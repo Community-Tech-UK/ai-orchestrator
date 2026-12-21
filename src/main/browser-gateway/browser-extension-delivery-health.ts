@@ -28,16 +28,11 @@ export interface BrowserExtensionDeliveryOutcome {
    */
   sentOrder: number;
   reason?: string;
-  /**
-   * Set while the coordinator has only given up waiting: the extension may still
-   * answer, so the outcome is left out of the verdict until this time passes.
-   */
-  provisionalUntil?: number;
+  /** Identifies a coordinator timeout for a possible late reply. */
+  commandId?: string;
 }
 
 const POST_DELIVERY_WINDOW = 5;
-/** How many given-up commands, and for how long, a late reply can still redeem. */
-const GIVEN_UP_COMMAND_MEMORY = 64;
 const GIVEN_UP_COMMAND_TTL_MS = 120_000;
 /**
  * How long a command the coordinator gave up on stays out of the verdict. Replies
@@ -49,19 +44,11 @@ export const BROWSER_GIVEN_UP_GRACE_MS = 15_000;
 
 interface GivenUpCommand<TQueueKey> {
   queueKey: TQueueKey;
-  at: number;
+  extensionInstanceId?: string;
   outcome: BrowserExtensionDeliveryOutcome;
 }
 
-function isSettled(outcome: BrowserExtensionDeliveryOutcome, now: number): boolean {
-  return outcome.provisionalUntil === undefined || outcome.provisionalUntil <= now;
-}
-
-function describeHistory(
-  allOutcomes: readonly BrowserExtensionDeliveryOutcome[],
-  now: number,
-): BrowserDeliveryHealth {
-  const recent = allOutcomes.filter((outcome) => isSettled(outcome, now));
+function describeHistory(recent: readonly BrowserExtensionDeliveryOutcome[]): BrowserDeliveryHealth {
   let consecutiveUnanswered = 0;
   for (let index = recent.length - 1; index >= 0; index -= 1) {
     if (recent[index]?.answered !== false) break;
@@ -86,6 +73,7 @@ function describeHistory(
 export class BrowserExtensionDeliveryHealthTracker<TQueueKey> {
   private readonly outcomes = new Map<TQueueKey, Map<string, BrowserExtensionDeliveryOutcome[]>>();
   private readonly givenUp = new Map<string, GivenUpCommand<TQueueKey>>();
+  private expiryTimer?: NodeJS.Timeout;
 
   /**
    * The coordinator stopped waiting for a delivered command (no receipt, or no
@@ -103,15 +91,34 @@ export class BrowserExtensionDeliveryHealthTracker<TQueueKey> {
     reason: string,
     extensionInstanceId?: string,
   ): void {
-    const at = Date.now();
-    const outcome: BrowserExtensionDeliveryOutcome = {
-      answered: false, at, sentOrder, reason, provisionalUntil: at + BROWSER_GIVEN_UP_GRACE_MS,
-    };
-    this.record(queueKey, outcome, extensionInstanceId);
-    this.givenUp.set(commandId, { queueKey, at, outcome });
+    this.givenUp.set(commandId, {
+      queueKey, extensionInstanceId,
+      outcome: { commandId, answered: false, at: Date.now(), sentOrder, reason },
+    });
+    this.scheduleExpiry();
+  }
+
+  // All waits have the same duration, so insertion order is deadline order.
+  // One timer drains even an idle channel after a burst. Reads also drain due
+  // entries in case the event loop has not run the timer yet.
+  private scheduleExpiry(): void {
+    if (this.expiryTimer) return;
+    const first = this.givenUp.values().next().value;
+    if (!first) return;
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = undefined;
+      this.settleExpired();
+      this.scheduleExpiry();
+    }, first.outcome.at + BROWSER_GIVEN_UP_GRACE_MS - Date.now());
+    this.expiryTimer.unref();
+  }
+
+  private settleExpired(): void {
+    const cutoff = Date.now() - BROWSER_GIVEN_UP_GRACE_MS;
     for (const [id, entry] of this.givenUp) {
-      if (this.givenUp.size <= GIVEN_UP_COMMAND_MEMORY && at - entry.at <= GIVEN_UP_COMMAND_TTL_MS) break;
+      if (entry.outcome.at > cutoff) break;
       this.givenUp.delete(id);
+      this.record(entry.queueKey, entry.outcome, entry.extensionInstanceId);
     }
   }
 
@@ -125,13 +132,30 @@ export class BrowserExtensionDeliveryHealthTracker<TQueueKey> {
    */
   recordLateReply(queueKey: TQueueKey, commandId: string, answered: boolean): void {
     const late = this.givenUp.get(commandId);
-    if (!late) return;
-    this.givenUp.delete(commandId);
-    if (late.queueKey !== queueKey || Date.now() - late.at > GIVEN_UP_COMMAND_TTL_MS) return;
-    delete late.outcome.provisionalUntil;
-    if (answered) {
-      late.outcome.answered = true;
-      delete late.outcome.reason;
+    if (late) {
+      if (late.queueKey !== queueKey) return;
+      this.givenUp.delete(commandId);
+      this.applyReply(late.outcome, answered);
+      this.record(queueKey, late.outcome, late.extensionInstanceId);
+      return;
+    }
+
+    // After grace, only the five settled outcomes per profile can still
+    // affect the verdict. No second history of expired command ids is needed.
+    for (const recent of this.outcomes.get(queueKey)?.values() ?? []) {
+      const outcome = recent.find((entry) => entry.commandId === commandId);
+      if (outcome) {
+        this.applyReply(outcome, answered);
+        return;
+      }
+    }
+  }
+
+  private applyReply(outcome: BrowserExtensionDeliveryOutcome, answered: boolean): void {
+    delete outcome.commandId;
+    if (answered && Date.now() - outcome.at <= GIVEN_UP_COMMAND_TTL_MS) {
+      outcome.answered = true;
+      delete outcome.reason;
     }
   }
 
@@ -149,22 +173,7 @@ export class BrowserExtensionDeliveryHealthTracker<TQueueKey> {
     let position = recent.length;
     while (position > 0 && recent[position - 1]!.sentOrder > outcome.sentOrder) position -= 1;
     recent.splice(position, 0, outcome);
-    // The window holds the last few SETTLED outcomes. Commands still inside their
-    // grace period are capped separately, and the cap never discards one: past it,
-    // the oldest settles at once as the miss it is (a late reply can still redeem
-    // it while it is remembered). Discarding instead let more than the cap's worth
-    // of misses per grace period keep every miss provisional for as long as they
-    // kept coming, and the verdict green with no reply at all.
-    const now = Date.now();
-    const provisional = recent.filter((entry) => !isSettled(entry, now));
-    for (const entry of provisional.slice(0, Math.max(0, provisional.length - GIVEN_UP_COMMAND_MEMORY))) {
-      delete entry.provisionalUntil;
-    }
-    let settledCount = recent.filter((entry) => isSettled(entry, now)).length;
-    while (settledCount > POST_DELIVERY_WINDOW) {
-      recent.splice(recent.findIndex((entry) => isSettled(entry, now)), 1);
-      settledCount -= 1;
-    }
+    if (recent.length > POST_DELIVERY_WINDOW) recent.shift();
     byInstance.set(extensionInstanceId ?? '', recent);
   }
 
@@ -178,17 +187,16 @@ export class BrowserExtensionDeliveryHealthTracker<TQueueKey> {
    * broken the moment it connected.
    */
   describe(queueKey: TQueueKey, extensionInstanceId?: string): BrowserDeliveryHealth {
-    const now = Date.now();
+    this.settleExpired();
     const byInstance = this.outcomes.get(queueKey);
     if (extensionInstanceId !== undefined || !byInstance || byInstance.size <= 1) {
       return describeHistory(
         extensionInstanceId !== undefined
           ? byInstance?.get(extensionInstanceId) ?? []
           : [...(byInstance?.values() ?? [])][0] ?? [],
-        now,
       );
     }
-    const described = [...byInstance.values()].map((history) => describeHistory(history, now));
+    const described = [...byInstance.values()].map(describeHistory);
     return described.find((health) => health.commandsAnswered) ?? described[0]!;
   }
 
@@ -202,6 +210,10 @@ export class BrowserExtensionDeliveryHealthTracker<TQueueKey> {
     this.outcomes.delete(queueKey);
     for (const [id, entry] of this.givenUp) {
       if (entry.queueKey === queueKey) this.givenUp.delete(id);
+    }
+    if (!this.givenUp.size) {
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = undefined;
     }
   }
 }

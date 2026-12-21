@@ -1113,7 +1113,7 @@ describe('BrowserExtensionCommandStore', () => {
       await letGraceLapse();
       expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
 
-      // More commands than the given-up memory holds are handed out together and none is answered.
+      // Hand out more than the former cap of 64 commands together. None is answered.
       const burst = Array.from({ length: 65 }, () =>
         store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 1_000 }));
       for (const pending of burst) pending.catch(() => undefined);
@@ -1123,11 +1123,10 @@ describe('BrowserExtensionCommandStore', () => {
       await vi.advanceTimersByTimeAsync(1_001);
       await Promise.allSettled(burst);
 
-      // No reply came, so the computer must not read as answering again. The one
-      // command over the memory settles at once as a miss rather than being dropped.
-      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 4 });
+      // Only the original three have expired. The burst fills the settled window after grace.
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
       await letGraceLapse();
-      expect(store.describeDeliveryHealth(QUEUE).commandsAnswered).toBe(false);
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 5 });
     });
 
     it('does not let a steady stream of unanswered commands keep the computer reading as answering', async () => {
@@ -1138,7 +1137,7 @@ describe('BrowserExtensionCommandStore', () => {
       store.resolveCommand({ commandId: answeredCommand!.id, ok: true, result: {}, queueKey: QUEUE } as never);
       await answered;
 
-      // Then a miss every 100 ms for a minute: far more than the given-up memory holds in one grace period.
+      // A timeout every 100 ms for a minute. The first three settle at 15.1, 15.2 and 15.3 seconds.
       const readings: Array<{ commandsAnswered: boolean }> = [];
       for (let miss = 1; miss <= 600; miss += 1) {
         const pending = store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 100 });
@@ -1146,10 +1145,12 @@ describe('BrowserExtensionCommandStore', () => {
         expect(await store.pollCommand(QUEUE, { timeoutMs: 1 })).not.toBeNull();
         await vi.advanceTimersByTimeAsync(100);
         if (miss % 150 === 0) readings.push(store.describeDeliveryHealth(QUEUE));
+        if (miss === 153) {
+          expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+        }
       }
 
-      expect(readings).toHaveLength(4);
-      for (const reading of readings) expect(reading.commandsAnswered).toBe(false);
+      expect(readings.map((reading) => reading.commandsAnswered)).toEqual([true, false, false, false]);
     });
 
     it('counts the extension\'s own timeout replies at once, without waiting for the grace period', async () => {

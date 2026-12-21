@@ -119,6 +119,7 @@ export function makeService(overrides: {
     updatedAt?: number;
   };
   extensionCommandStore?: Pick<BrowserExtensionCommandStore, 'sendCommand'>;
+  extensionTabStore?: BrowserGatewayServiceOptions['extensionTabStore'];
   extensionContactState?: BrowserGatewayServiceOptions['extensionContactState'];
   localExtensionChannel?: BrowserGatewayServiceOptions['localExtensionChannel'];
   persistenceSentinel?: BrowserGatewayServiceOptions['persistenceSentinel'];
@@ -315,6 +316,9 @@ export function makeService(overrides: {
     deleteProfile: vi.fn(),
     setRuntimeState: vi.fn((_profileId: string, patch) => ({ ...(profile ?? makeProfile()), ...patch })),
   };
+  const existingTab = overrides.existingTab ? {
+    tabId: 42, windowId: 7, attachedAt: 1, updatedAt: 2, ...overrides.existingTab,
+  } : null;
   const extensionTabStore = {
     attachTab: vi.fn((
       input,
@@ -350,29 +354,9 @@ export function makeService(overrides: {
       updatedAt: Date.now(),
     })),
     getTab: vi.fn((profileId: string, targetId: string) =>
-      overrides.existingTab &&
-        overrides.existingTab.profileId === profileId &&
-        overrides.existingTab.targetId === targetId
-        ? {
-          tabId: overrides.existingTab.tabId ?? 42,
-          windowId: overrides.existingTab.windowId ?? 7,
-          attachedAt: 1,
-          updatedAt: 2,
-          ...overrides.existingTab,
-        }
-        : null,
+      existingTab?.profileId === profileId && existingTab.targetId === targetId ? existingTab : null,
     ),
-    listTabs: vi.fn(() =>
-      overrides.existingTab
-        ? [{
-          tabId: overrides.existingTab.tabId ?? 42,
-          windowId: overrides.existingTab.windowId ?? 7,
-          attachedAt: 1,
-          updatedAt: 2,
-          ...overrides.existingTab,
-        }]
-        : [],
-    ),
+    listTabs: vi.fn(() => existingTab ? [existingTab] : []),
     detachTab: vi.fn(),
     reconcileInventory: vi.fn(() => 0),
   };
@@ -384,7 +368,7 @@ export function makeService(overrides: {
       selectTarget: vi.fn((targetId: string) => ({ ...target, id: targetId, status: 'selected' as const })),
     },
     driver,
-    extensionTabStore,
+    extensionTabStore: overrides.extensionTabStore ?? extensionTabStore,
     extensionCommandStore: overrides.extensionCommandStore,
     // Reliability hardening is exercised by its own dedicated specs; existing
     // service specs keep their exact command sequences (no sentinel scans).

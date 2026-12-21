@@ -35,29 +35,47 @@ export function isNotDeliveredFailure(message: string): boolean {
  * a read from a different session must then get the plain delivery error, never a
  * pop-up report that tells it what the owner's tab is showing.
  */
-export class BrowserDialogHeldTabs {
-  private readonly keys = new Set<string>();
+class BrowserDialogHeldTabs {
+  // The store replaces attachment objects on refresh, suspension and restore.
+  // Share one set across those versions, never across a removal and id reuse.
+  private readonly owners = new WeakMap<BrowserExistingTabAttachment, Set<string>>();
 
-  private key(attachment: BrowserExistingTabAttachment): string {
-    return `${currentBrowserSessionOwner() ?? ''}\u0000${attachment.profileId}\u0000${attachment.targetId}`;
+  refresh(previous: BrowserExistingTabAttachment, next: BrowserExistingTabAttachment): void {
+    // A command sent before the refresh may still report the first pop-up.
+    const owners = this.ownersFor(previous);
+    this.owners.set(next, owners);
+  }
+
+  private ownersFor(attachment: BrowserExistingTabAttachment): Set<string> {
+    let owners = this.owners.get(attachment);
+    if (!owners) {
+      owners = new Set<string>();
+      this.owners.set(attachment, owners);
+    }
+    return owners;
+  }
+
+  forget(attachment: BrowserExistingTabAttachment): void {
+    this.owners.get(attachment)?.clear();
+    this.owners.delete(attachment);
   }
 
   isHeld(attachment: BrowserExistingTabAttachment): boolean {
-    return this.keys.has(this.key(attachment));
+    return this.owners.get(attachment)?.has(currentBrowserSessionOwner() ?? '') ?? false;
   }
 
   /** Called with every failed command's message on the tab. */
   observeFailure(attachment: BrowserExistingTabAttachment, message: string): void {
     if (message.startsWith('browser_dialog_open')) {
-      this.keys.add(this.key(attachment));
+      this.ownersFor(attachment).add(currentBrowserSessionOwner() ?? '');
     } else if (message.startsWith('browser_no_dialog_seen') || isMissingExtensionTabError(message)) {
-      this.keys.delete(this.key(attachment));
+      this.owners.get(attachment)?.delete(currentBrowserSessionOwner() ?? '');
     }
   }
 
   /** Called with the result of any command that succeeded on the tab: a pop-up cannot be holding it. */
   clearOnSuccess<T>(attachment: BrowserExistingTabAttachment, result: T): T {
-    this.keys.delete(this.key(attachment));
+    this.owners.get(attachment)?.delete(currentBrowserSessionOwner() ?? '');
     return result;
   }
 
@@ -69,3 +87,5 @@ export class BrowserDialogHeldTabs {
       + '(or have the person at that computer answer it), then retry.';
   }
 }
+
+export const dialogHeldTabs = new BrowserDialogHeldTabs();

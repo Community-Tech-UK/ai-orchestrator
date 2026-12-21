@@ -31,7 +31,7 @@ import { isMissingExtensionTabError } from './browser-extension-command-failures
 export const CLOSE_TAB_LAST_IN_WINDOW_REASON = 'browser_close_last_tab_in_window_refused';
 
 /**
- * A close that got no answer, followed by a read of the tab that got none either: the close may well have run.
+ * A close that got no answer, followed by an inconclusive read of the tab: the close may well have run.
  * Only the delivery failure's code is kept: its own advice (for example a missing receipt's "it almost
  * certainly did not run") contradicts this outcome, and the caller would act on whichever it read first.
  */
@@ -331,10 +331,9 @@ export class BrowserCloseTabOperations {
    * a pop-up is reported as the close's outcome, because that is what the caller
    * must answer next; a tab that is gone means the close did run. A tab that
    * answers with nothing wrong leaves the original failure (the close did not run).
-   * A tab that cannot be asked either (no answer, or the read was never picked
-   * up) leaves the outcome unknown, and the caller is told so without the
-   * delivery error's own advice: its "almost certainly did not run" is untrue
-   * when the close did raise the pop-up. The read uses the short hold-check window: the extension refuses
+   * Any other failed read, including a refusal, leaves the outcome unknown.
+   * Omit the delivery advice because "almost certainly did not run" is untrue
+   * when the close raised a pop-up. The short hold-check window suffices: the extension refuses
    * a read on a held tab within about 1 to 3 seconds, and a run time this short
    * also keeps the read's own wait for pick-up short (longer commands wait out a
    * whole service-worker recovery before giving up).
@@ -352,8 +351,7 @@ export class BrowserCloseTabOperations {
       const message = error instanceof Error ? error.message : String(error);
       if (message.startsWith('browser_dialog_open')) return { reason: closeRaisedDialog(message) };
       if (isMissingExtensionTabError(message)) return { closed: true };
-      if (isNoAnswerFailure(message)) return { reason: closeOutcomeUnknown(original) };
-      return { reason: original };
+      return { reason: closeOutcomeUnknown(original) };
     }
   }
 

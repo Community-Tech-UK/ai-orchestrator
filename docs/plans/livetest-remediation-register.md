@@ -20511,6 +20511,11 @@ succeed, and health returned to `fresh`. The livetest worker saw the same unreac
 unanswered for about 10 minutes (`list_targets { refresh: true }` cleared it); it did not re-measure health then, and recorded the check as passed
 from earlier runs. The verifier's run shows Check 1 step 8 ("`browser.health` never shows `commands_unanswered`") does not hold.
 
+**Command-store reproductions, 19 December 2026.** In `browser-timeout-and-dialog.spec.ts`, the real command store dispatched snapshots at 10 ms intervals with 10 ms timeouts. The clock was simulated.
+
+- Three Windows commands timed out, then 64 Mac commands timed out. All three Windows replies arrived at 7 s with `browser_dialog_open`. At 15.03 s Windows still read unanswered. The same failure occurred with the 64 timeouts on another Chrome profile on Windows. The shared 64-entry lookup had lost the first three commands.
+- With all 67 on one profile, the first three counted as misses at 670 ms, before their 15 s grace periods ended. The first three replies at 7 s could no longer correct them. At 15.03 s only those three deadlines had passed. The expected count is zero both at 670 ms and at 15.03 s. The later commands that never reply must still count when their own deadlines pass.
+
 ### Cause (isolated from `app.log`, 14 December 2026)
 
 The coordinator log for the verifier's run (13 December, 22:14 to 22:15 UTC, windows-pc) shows the extension answering every command, but late once the pop-up was open: the `snapshot` (queued 22:14:17.279) was received at 22:14:18.830 (1.55 s, after its 1-second live window); `read_control` (queued 22:14:22.486) was received at 22:14:29.181 (6.7 s); `probe_one_time_code` (queued 22:14:26.986) at 22:14:34.311 (7.3 s). Each reply logs `accepted: false`, which means the gateway had already given up on that command. Giving up on a delivered command (no receipt or no result inside its window) records it as unanswered in `deliveryHealth`, three unanswered in a row mark the computer `commands_unanswered` / `commandsDeliverable: false` (`POST_DELIVERY_UNANSWERED_MIN`), and the gateway then refuses further commands with `browser_extension_unreachable ... polling without executing` until something is answered: `report_inventory` (22:14:51, from `list_targets { refresh: true }`) was answered in time and `handle_dialog` then went through at 22:14:57, exactly as the verifier saw. So the channel was slow, not dead; the late replies were thrown away instead of counted. (Hypothesis "the 1-second window counts a slow healthy reply" in the first filing was right; the evidence above is what it lacked. The "extension really stopped executing" alternative is ruled out by the replies.)
@@ -20541,6 +20546,8 @@ the pop-up open leave `browser.health` at `fresh` for the whole run (not yet run
 windows-pc (extension 0.2.68), two throwaway tabs, each with a `beforeunload` listener. Two `browser.close_tab` calls sent in parallel returned
 `browser_extension_command_receipt_missing ... almost certainly did not run`. The first had in fact raised the "Leave site?" pop-up on its tab (the
 expected `browser_dialog_open` outcome was never delivered), and the second tab was only closed after a later retry. The worker's rule of thumb: send these one at a time.
+
+**Gateway reproduction, 19 December 2026.** In `browser-timeout-and-dialog.spec.ts`, the real command store first received a receipt on the channel. The next `close_tab` was dispatched but received no acknowledgement within 15 s. The same tab's follow-up `snapshot` was refused with `browser_session_claims_unavailable`. The gateway returned `browser_extension_command_receipt_missing` with “almost certainly did not run”. A refused read establishes neither that the tab closed nor that it stayed open. The expected result is `browser_close_outcome_unknown` with advice to refresh the tab list before retrying. This exercise does not identify where a real receipt was lost.
 
 ### Evidence from the coordinator log (15 December 2026)
 

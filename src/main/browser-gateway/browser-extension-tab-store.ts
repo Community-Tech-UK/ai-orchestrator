@@ -9,6 +9,7 @@ import {
   BrowserTargetRegistry,
   getBrowserTargetRegistry,
 } from './browser-target-registry';
+import { dialogHeldTabs } from './browser-dialog-held-tabs';
 import { isOriginAllowed } from './browser-origin-policy';
 import {
   getBrowserReliabilityEvents,
@@ -202,6 +203,7 @@ export class BrowserExtensionTabStore {
         detail: { targetId, via: 'reattach' },
       });
     }
+    if (current) dialogHeldTabs.refresh(current, attachment);
     this.attachments.set(targetId, attachment);
     this.targetRegistry.upsertTarget(this.toTarget(attachment));
     return attachment;
@@ -218,9 +220,14 @@ export class BrowserExtensionTabStore {
     if (!attachment) {
       return null;
     }
-    this.attachments.delete(targetId);
-    this.targetRegistry.markClosed(targetId);
+    this.removeAttachment(attachment);
     return attachment;
+  }
+
+  private removeAttachment(attachment: BrowserExistingTabAttachment): void {
+    this.attachments.delete(attachment.targetId);
+    dialogHeldTabs.forget(attachment);
+    this.targetRegistry.markClosed(attachment.targetId);
   }
 
   listTabs(): BrowserExistingTabAttachment[] {
@@ -267,8 +274,7 @@ export class BrowserExtensionTabStore {
       if (isListed(attachment) || attachment.updatedAt >= beganAt - INVENTORY_PRUNE_GRACE_MS) {
         continue;
       }
-      this.attachments.delete(attachment.targetId);
-      this.targetRegistry.markClosed(attachment.targetId);
+      this.removeAttachment(attachment);
       pruned += 1;
     }
     if (pruned > 0) {
@@ -302,6 +308,7 @@ export class BrowserExtensionTabStore {
         continue;
       }
       const next = { ...attachment, suspendedAt: now, updatedAt: now };
+      dialogHeldTabs.refresh(attachment, next);
       this.attachments.set(targetId, next);
       this.targetRegistry.upsertTarget({ ...this.toTarget(next), stale: true });
       suspended += 1;
@@ -333,6 +340,7 @@ export class BrowserExtensionTabStore {
       }
       const { suspendedAt: _suspendedAt, ...rest } = attachment;
       const next = { ...rest, updatedAt: now };
+      dialogHeldTabs.refresh(attachment, next);
       this.attachments.set(targetId, next);
       this.targetRegistry.upsertTarget(this.toTarget(next));
       restored += 1;
@@ -348,13 +356,12 @@ export class BrowserExtensionTabStore {
 
   private sweepExpiredSuspensions(): void {
     const now = this.now();
-    for (const [targetId, attachment] of this.attachments.entries()) {
+    for (const attachment of this.attachments.values()) {
       if (
         attachment.suspendedAt !== undefined
         && now - attachment.suspendedAt > SUSPENDED_ATTACHMENT_GRACE_MS
       ) {
-        this.attachments.delete(targetId);
-        this.targetRegistry.markClosed(targetId);
+        this.removeAttachment(attachment);
       }
     }
     this.sweepSupersededAttachments();
@@ -383,15 +390,14 @@ export class BrowserExtensionTabStore {
       );
     }
     const prunedByChannel = new Map<string, number>();
-    for (const [targetId, attachment] of this.attachments.entries()) {
+    for (const attachment of this.attachments.values()) {
       if (attachment.suspendedAt !== undefined) {
         continue;
       }
       const channel = attachment.nodeId ?? '';
       const newest = newestByChannel.get(channel) ?? 0;
       if (newest - attachment.updatedAt > SUPERSEDED_ATTACHMENT_LAG_MS) {
-        this.attachments.delete(targetId);
-        this.targetRegistry.markClosed(targetId);
+        this.removeAttachment(attachment);
         prunedByChannel.set(channel, (prunedByChannel.get(channel) ?? 0) + 1);
       }
     }
@@ -425,8 +431,7 @@ export class BrowserExtensionTabStore {
         && attachment.extensionInstanceId === extensionInstanceId
         && attachment.url === url
       ) {
-        this.attachments.delete(targetId);
-        this.targetRegistry.markClosed(targetId);
+        this.removeAttachment(attachment);
         this.reliabilityEvents.record('attachment_rebound', {
           ...(nodeId ? { nodeId } : {}),
           detail: { fromTargetId: targetId, toTargetId: newTargetId },
@@ -459,8 +464,7 @@ export class BrowserExtensionTabStore {
     if (!legacy || legacyTargetId === newTargetId || legacy.extensionInstanceId) {
       return undefined;
     }
-    this.attachments.delete(legacyTargetId);
-    this.targetRegistry.markClosed(legacyTargetId);
+    this.removeAttachment(legacy);
     this.reliabilityEvents.record('attachment_rebound', {
       ...(nodeId ? { nodeId } : {}),
       detail: { fromTargetId: legacyTargetId, toTargetId: newTargetId },

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-16-browser-timeout-burst-and-closed-popups_plan.md",
+      "sha256": "3c02672f7072fed3c4c0e66efccc6733109a91950701109f88464015649e2837",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-16-browser-timeout-burst-and-closed-popups_history.md",
+      "sha256": "479a2ca27235202a1787d48b3dd91bf310cb4fda538c95c3d969f479ff030c42",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-16-browser-timeout-burst-and-closed-popups_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-16-browser-timeout-burst-and-closed-popups_plan_completed.md",
+      "sha256": "90547ace3fbe698787b8b2cf5e0f195900e070ed0698d6cfcd4a6a14df4eab16"
+    },
+    {
+      "relativePath": "2026-12-16-browser-timeout-burst-and-closed-popups_plan_history_fb0649c92d90ad69dd3c15c7121033a311e52a35daded555fde2a97d1f92bbad_completed.md",
+      "sha256": "693b7f325c42d33e1b4bba5fc28c88609a7d25b9996f01909c534a61bc23f474"
+    }
+  ]
+}

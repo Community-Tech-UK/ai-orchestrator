@@ -40,7 +40,7 @@ import {
 } from './browser-target-persistence-sentinel';
 import type { BrowserWriteJournal } from './browser-write-journal';
 import { extractScreenshotBase64 } from './browser-extension-result-normalizers';
-import { BrowserDialogHeldTabs } from './browser-dialog-held-tabs';
+import { dialogHeldTabs } from './browser-dialog-held-tabs';
 import { HOLD_CHECK_WAIT_MS, liveReadOrCachedCopy } from './browser-cached-read-probe';
 export { normalizeDownloadFileResult } from './browser-extension-result-normalizers';
 
@@ -70,7 +70,6 @@ interface BrowserExistingTabOperationsDeps {
 }
 
 export class BrowserExistingTabOperations {
-  private readonly dialogHeldTabs = new BrowserDialogHeldTabs();
   constructor(private readonly deps: BrowserExistingTabOperationsDeps) {}
 
   async navigate(
@@ -333,7 +332,7 @@ export class BrowserExistingTabOperations {
           : true,
         summary: this.describeChannel(attachment.nodeId),
       }),
-    }).then((result) => this.dialogHeldTabs.clearOnSuccess(attachment, result)).catch(async (error: unknown) => {
+    }).then((result) => dialogHeldTabs.clearOnSuccess(attachment, result)).catch(async (error: unknown) => {
       // A delivered mutation that times out in the user's real Chrome may have
       // already applied. Before surfacing the failure, re-read any control state
       // the command describes so callers get a concrete applied/not-applied/unknown
@@ -341,7 +340,7 @@ export class BrowserExistingTabOperations {
       // timeout (safe to retry) plus the "not a permission problem" note.
       const message = error instanceof Error ? error.message : String(error);
       const channel = this.describeChannel(attachment.nodeId);
-      this.dialogHeldTabs.observeFailure(attachment, message);
+      dialogHeldTabs.observeFailure(attachment, message);
       const blockedRead = this.deps.protectedTabs?.adviseOnBlockedRead(attachment.profileId, attachment.targetId, message);
       if (blockedRead) {
         throw new Error(blockedRead);
@@ -438,12 +437,12 @@ export class BrowserExistingTabOperations {
     // but only HOLD_CHECK_WAIT_MS: the extension's refusal arrives in about 1 to 3 s, and a read that gets no answer
     // is reported as the pop-up at once instead of after the 15-second receipt window.
     const cachedCopyExists = Boolean(attachment.text) && request.requireLive !== true;
-    const useCachedFallback = cachedCopyExists && !this.dialogHeldTabs.isHeld(attachment);
+    const useCachedFallback = cachedCopyExists && !dialogHeldTabs.isHeld(attachment);
     try {
       const read = useCachedFallback
         ? await liveReadOrCachedCopy((waitMs, onReceived) =>
           this.sendCommand(attachment, 'snapshot', undefined, waitMs, undefined, undefined, undefined, onReceived))
-        : { live: await this.sendCommand(attachment, 'snapshot', undefined, this.dialogHeldTabs.isHeld(attachment) ? HOLD_CHECK_WAIT_MS : 30_000) };
+        : { live: await this.sendCommand(attachment, 'snapshot', undefined, dialogHeldTabs.isHeld(attachment) ? HOLD_CHECK_WAIT_MS : 30_000) };
       if (read === 'cached') {
         return this.cachedSnapshotResult(request, attachment, originDecision.origin);
       }
@@ -505,7 +504,7 @@ export class BrowserExistingTabOperations {
         actionClass: 'read',
         decision: 'allowed',
         outcome: 'failed',
-        reason: this.dialogHeldTabs.readFailureReason(attachment, message),
+        reason: dialogHeldTabs.readFailureReason(attachment, message),
         summary: cachedCopyExists
           ? `Existing-tab live snapshot failed: ${message}`
           : request.requireLive === true
@@ -578,10 +577,10 @@ export class BrowserExistingTabOperations {
         screenshotPayload['fullPage'] = request.fullPage;
       }
       const payload = Object.keys(screenshotPayload).length > 0 ? screenshotPayload : undefined;
-      const read = attachment.screenshotBase64 && !this.dialogHeldTabs.isHeld(attachment)
+      const read = attachment.screenshotBase64 && !dialogHeldTabs.isHeld(attachment)
         ? await liveReadOrCachedCopy((waitMs, onReceived) =>
           this.sendCommand(attachment, 'screenshot', payload, waitMs, undefined, undefined, undefined, onReceived))
-        : { live: await this.sendCommand(attachment, 'screenshot', payload, this.dialogHeldTabs.isHeld(attachment) ? HOLD_CHECK_WAIT_MS : 30_000) };
+        : { live: await this.sendCommand(attachment, 'screenshot', payload, dialogHeldTabs.isHeld(attachment) ? HOLD_CHECK_WAIT_MS : 30_000) };
       if (read === 'cached') {
         return this.cachedScreenshotResult(request, attachment, originDecision.origin);
       }
@@ -614,7 +613,7 @@ export class BrowserExistingTabOperations {
         outcome: 'failed',
         reason: message === 'browser_extension_screenshot_result_invalid'
           ? 'existing_tab_screenshot_unavailable'
-          : this.dialogHeldTabs.readFailureReason(attachment, message),
+          : dialogHeldTabs.readFailureReason(attachment, message),
         summary: attachment.screenshotBase64
           ? `Existing-tab live screenshot failed: ${message}`
           : `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
