@@ -42,7 +42,8 @@ export const CLI_DEVICE_SIGN_IN_PROVIDERS: Readonly<Record<CliDeviceSignInProvid
     },
     codePattern: /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/,
     devicePage: { origin: 'https://github.com', path: '/login/device' },
-    codeInputs: Array.from({ length: 8 }, (_, index) => `#user-code-${index}`),
+    // GitHub displays the separator in its own read-only input at index 4.
+    codeInputs: [0, 1, 2, 3, 5, 6, 7, 8].map(index => `#user-code-${index}`),
     pageAccountExpression: `document.querySelector('meta[name="user-login"]')?.content ?? ''`,
     accountCheck: { command: 'gh', args: ['api', 'user', '--jq', '.login'] },
     signOut: { command: 'gh', args: ['auth', 'logout', '--hostname', 'github.com', '--user'] },

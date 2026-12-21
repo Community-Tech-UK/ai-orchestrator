@@ -48,7 +48,10 @@ describe('fillDeviceSignInCodeOperation', () => {
     const { deps, results, typed } = fixtureDeps({ url: 'https://github.com/login/device?skip=1#x', account: EXPECTED_ACCOUNT });
     expect(await fill(custody, handle, deps)).toBe(true);
     expect(typed.map(entry => entry.value).join('')).toBe('AAAA0000');
-    expect(typed.map(entry => entry.selector)).toEqual(github.codeInputs);
+    expect(typed.map(entry => entry.selector)).toEqual([
+      '#user-code-0', '#user-code-1', '#user-code-2', '#user-code-3',
+      '#user-code-5', '#user-code-6', '#user-code-7', '#user-code-8',
+    ]);
     expect(typed.every(entry => entry.origin === 'https://github.com' && entry.pageOrigin === 'https://github.com' && entry.portalPath === '/login/device')).toBe(true);
     expect(deps.driverType.mock.calls.every(call => call[5] === 'secret')).toBe(true);
     // The page's Continue click is then let through as the submit of a code Harness entered.

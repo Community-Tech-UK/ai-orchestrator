@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### GitHub device sign-in, 19 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1419 | **REPRODUCED.** GitHub CLI fill targets the dash and misses the final character. Patched in the queue worktree, live retest pending. [Detail](#lt-1419). |
+
 ### New finding — 2026-12-18 Cursor overflow recovery
 
 | ID | Current status |
@@ -673,6 +679,27 @@ Source branch had no register entries left (its branch was removed); these rows 
 | LT-1181 | P2 | **FIXED IN WORKTREE 16 NOV 2026; regression-tested; live-rechecked (small chat; the 100K hold is unit-tested only).** The cost sentence shown before a Claude model switch said "starts a new session with a short summary ... the rest does not carry over", but a resident local Claude session switches in place and keeps the whole conversation. The picker showed that sentence under the correct "Switches in place" line, and the held question asked for a yes for the wrong reason. | [LT-1181 detail](#lt-1181) | [Phase D livetest, evidence run 16 Nov 2026](2026-10-20-oct2-phaseD-tokens_livetest.md#evidence-run--2026-11-16-queue-worker-resumed) |
 | LT-1182 | P2 | **FIXED IN WORKTREE 16 NOV 2026; regression-tested; live-rechecked.** After a person approved a permission request once ("Allow this once"), the respawned Claude adapter was no longer a resident session, so Compact now silently replaced the session (new process, new session id, short summary) instead of compacting in place, and occupancy fell back to aggregate-only. | [LT-1182 detail](#lt-1182) | [Phase D livetest, evidence run 16 Nov 2026](2026-10-20-oct2-phaseD-tokens_livetest.md#evidence-run--2026-11-16-queue-worker-resumed) |
 | LT-1183 | P1 | **OPEN, FIX IN WORKTREE (16 NOV 2026).** A Claude session resumed with `--resume` and no re-sent Harness system prompt (the CLI is assumed to restore it from 2.1.267) loses that prompt once the conversation has been compacted: after Compact now then an app restart and history restore, or after a resume then Compact now. The whole Harness overlay is gone, including the reviewer rule, while the Sonnet helper setting still applies, so a review helper from an Opus root runs on Sonnet. | [LT-1183 detail](#lt-1183) | [Phase D livetest, evidence run 16 Nov 2026 (fourth session)](2026-10-20-oct2-phaseD-tokens_livetest.md#evidence-run--2026-11-16-queue-worker-fourth-session) |
+
+<a id="lt-1419"></a>
+
+## LT-1419
+
+Source: [Agent-operated setup, check 5](2026-12-01-agent-operated-setup_plan_livetest.md#5-github-device-sign-in-through-the-browser-gateway), 19 December 2026.
+
+**Observed.** The signed-in GitHub device page on the test Mac had nine numbered inputs, with a dash at 4.
+Comparing the provider's selectors with the eight live character boxes showed that the fifth character
+would target the read-only dash and the last box would be skipped. The first login attempt stopped
+before handoff. A later attempt on the installed gateway released the code to the matching account,
+reported `device_code_fill_failed` and cancelled at 04:01:03 UTC. The audit does not identify the failed input.
+
+**Root cause.** For a GitHub CLI request the controller passes the provider's consecutive indices 0 through 7
+to the fill operation, which strips the dash and writes one character per selector. The separate Copilot
+extension path already accounts for the dash.
+
+**Required behaviour and acceptance.** Use boxes 0 through 3 and 5 through 8 in order. Test the exact
+destinations independently of provider configuration. On a rebuilt Harness verify the allowed account
+authenticates, the separator remains intact, the wrong account gets no input, an empty setting refuses
+startup and the audit records outcomes without disclosing the code.
 
 <a id="lt-1179"></a>
 
