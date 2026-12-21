@@ -131,6 +131,16 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
         }
       }
     },
+    withAncestors: (id) => {
+      const lineage = [id];
+      for (let current = manager.getInstance(id); current;) {
+        const parent = helperParent(current);
+        if (!parent || lineage.includes(parent)) break;
+        lineage.push(parent);
+        current = manager.getInstance(parent);
+      }
+      return lineage;
+    },
     sessionIdentities: (id) => {
       const instance = manager.getInstance(id);
       return [id, instance?.historyThreadId, instance?.providerSessionId, instance?.sessionId].filter((identity): identity is string => Boolean(identity));
@@ -205,6 +215,7 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
           try {
             changed();
             if (ownershipLost) continue;
+            pause?.markStopped(instance.id);
             manager.interruptInstance(instance.id, 'pause');
             await manager.waitForInstanceSettled(instance.id, { mode: 'input-ready', timeoutMs: 31_000, signal: controller.signal });
           } catch (error) { if (!ownershipLost) throw error; }
@@ -215,7 +226,9 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
     stopHelpers: async (sessionId) => {
       const instances = manager.getAllInstances();
       for (const child of instances.filter((instance) => isHelperOf(instance, sessionId, instances) && !ownedByEngine(instance))) {
-        if (manager.getInstance(child.id)) await manager.terminateInstance(child.id, true);
+        if (!manager.getInstance(child.id)) continue;
+        GlobalPauseService.peek()?.markStopped(child.id);
+        await manager.terminateInstance(child.id, true);
       }
     },
     interruptSession: async (session) => {
@@ -242,6 +255,7 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
         }
         if (!instance || session.unavailableReason) return false;
         if (!BUSY.has(instance.status)) return true;
+        pause?.markStopped(session.id);
         manager.interruptInstance(session.id, 'pause');
         try {
           const settled = await withOperationDeadline({ name: 'global-pause-session-interrupt', owner: session.id, deadlineMs: 31_000,
@@ -350,7 +364,14 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
           break;
         }
         case 'campaign': await getCampaignCoordinator().resumeCampaign(entry.targetId); break;
-        case 'repo-job': if (!getRepoJobService().resumeForGlobalPause(entry.targetId)) throw new Error('Repository job could not resume'); break;
+        case 'repo-job': {
+          // A job the pause never held has nothing to resume. One a restart ended has failed, and that is worth reporting.
+          const resumed = getRepoJobService().resumeForGlobalPause(entry.targetId);
+          if (!resumed && !GlobalPauseService.peek()?.leftRunning(entry.id) && getRepoJobService().getJob(entry.targetId)?.status === 'failed') {
+            throw new Error('Repository job could not resume');
+          }
+          break;
+        }
         case 'automation-run': {
           const run = getAutomationStore().getRun(entry.targetId);
           if (!run || run.status !== 'running') return;
@@ -370,8 +391,20 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
           }
           if (run.configSnapshot?.destination.kind === 'thread') {
             const session = threadTargetEntry(run);
-            if (session?.state === 'resumed' && session.wasBusy) {
+            // The session was sent the continuation for this job too, unless the pause left that session running.
+            if (session?.state === 'resumed' && session.wasBusy && !GlobalPauseService.peek()?.leftRunning(session.id)) {
               if (manager.getInstance(session.targetId)) getAutomationRunner().resumeRunForGlobalPause(entry.targetId, session.targetId);
+              return;
+            }
+          }
+          const live = manager.getInstance(run.instanceId);
+          if (live && GlobalPauseService.peek()?.leftRunning(entry.id)) {
+            // A message still being delivered to a chat ends its run by itself.
+            if (run.configSnapshot?.destination.kind === 'thread' && getAutomationRunner().isRunStarting(run.id)) return;
+            // A turn that is still going needs no message. One that ended while its job was on hold gets the continuation below.
+            if (BUSY.has(live.status)) {
+              getAutomationRunner().resumeRunForGlobalPause(run.id, live.id);
+              getAutomationRunner().reconcileInstanceState(live);
               return;
             }
           }

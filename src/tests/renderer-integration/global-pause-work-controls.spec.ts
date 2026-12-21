@@ -118,10 +118,10 @@ describe('Work controls with the real persisted pause service', () => {
     expect(fixture.nativeElement.textContent).toContain('Pause did not finish');
     await TestBed.inject(RendererPauseStore).refresh(); fixture.detectChanges();
     expect(TestBed.inject(RendererPauseStore).error()).toBeNull();
-    expect(labels()).toEqual(expect.arrayContaining(['Pause for restart', 'Resume', 'Discard']));
+    expect(labels()).toEqual(expect.arrayContaining(['Try again', 'Resume', 'Discard']));
     expect(labels()).not.toContain('Skip the rest');
     expect(labels()).not.toContain('Quit Harness');
-    click(fixture.nativeElement, 'Pause for restart'); await fixture.whenStable(); fixture.detectChanges();
+    click(fixture.nativeElement, 'Try again'); await fixture.whenStable(); fixture.detectChanges();
     expect(service.getState().phase).toBe('ready');
     expect(labels()).toContain('Quit Harness');
   });

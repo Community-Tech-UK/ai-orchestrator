@@ -4,7 +4,7 @@
     <h2>Pause</h2>
     @if (store.error(); as error) {
       <p role="alert">{{ error }}</p>
-      <button type="button" (click)="store.refresh()">Try again</button>
+      @if (!store.state().collectionFailed) { <button type="button" (click)="store.refresh()">Try again</button> }
     }
     @if (quitError(); as error) { <p role="alert">{{ error }}</p> }
     @if (store.state().summary; as summary) { <p role="status">{{ summary }}</p> }
@@ -24,7 +24,11 @@
       }
     }
     @if (store.state().phase === 'ready' || store.state().resumeInterrupted || store.state().collectionFailed) {
-      <p>Resume reopens the recorded sessions and carries on their work, using model tokens.</p>
+      @if (store.state().collectionFailed) {
+        <p>Resume carries on the work this pause had already stopped, using model tokens. Anything still running is left alone.</p>
+      } @else {
+        <p>Resume reopens the recorded sessions and carries on their work, using model tokens.</p>
+      }
       <button type="button" [disabled]="pending()" (click)="act('resume')">{{ store.state().resumeInterrupted ? 'Resume the rest' : 'Resume' }}</button>
       <button type="button" [disabled]="pending()" (click)="confirmDiscard.set(true)">Discard</button>
       @if (confirmDiscard()) {
@@ -41,7 +45,7 @@
       @if (store.state().phase === 'ready') { <p>A session is working again. Pause again to include it before you quit.</p> }
       <p>Stops every session after it writes a note on where it got to. Nothing new starts until you press Resume.</p>
       <p>Uses one short model turn per busy session. Your own messages still go through.</p>
-      <button type="button" [disabled]="pending()" (click)="act('restart', { withNotes: true })">Pause for restart</button>
+      <button type="button" [disabled]="pending()" (click)="act('restart', { withNotes: true })">{{ store.state().collectionFailed ? 'Try again' : 'Pause for restart' }}</button>
       <button type="button" [disabled]="pending()" (click)="act('restart', { withNotes: false })">Pause now without notes</button>
     }
     @if (store.state().phase === 'none') {

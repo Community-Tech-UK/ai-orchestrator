@@ -23,7 +23,7 @@ describe('GlobalPauseService', () => {
     db = rlmTemplate.open(); db.pragma('foreign_keys = ON');
     store = new GlobalPauseStore(db); now = 100;
     runtime = { sessions: () => [session], engines: async () => [], pauseEngines: async () => undefined, stopHelpers: async () => undefined,
-      interruptSession: async () => true,
+      interruptSession: async ({ id }) => { service.markStopped(id); return true; },
       collectNote: async () => 'Next step: build', resumeSession: async () => 'chat', resumeEngine: async () => undefined, level: () => 3 };
     service = new GlobalPauseService({ store, runtime, setAdmissionPhase: vi.fn(), now: () => now });
   });
@@ -188,12 +188,119 @@ describe('GlobalPauseService', () => {
     release?.(); await retry;
     expect(service.getState().phase).toBe('ready');
   });
-  it('lets a failed pause be resumed without a restart', async () => {
+  it('releases sessions a failed pause never stopped, without telling them they were restarted', async () => {
+    vi.spyOn(runtime, 'pauseEngines').mockRejectedValue(new Error('Checkpoint could not finish'));
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    // A second failed attempt has still not stopped them.
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow();
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow();
+    expect(service.holdsAutomaticInput('chat')).toBe(true);
+    await service.resume();
+    expect(resume).not.toHaveBeenCalled();
+    expect(service.holdsAutomaticInput('chat')).toBe(false);
+    expect(service.getState()).toMatchObject({ phase: 'none', entries: [] });
+    expect(service.getState()).not.toHaveProperty('collectionFailed');
+  });
+  it('resumes only the sessions a failed pause had begun to stop', async () => {
+    runtime.level = () => 1;
+    runtime.sessions = () => [session, { ...session, id: 'stuck' }, { ...session, id: 'never-reached' }];
+    runtime.interruptSession = async ({ id }) => { service.markStopped(id); if (id === 'stuck') throw new GlobalPauseUnsafeError('A session could not be stopped'); return true; };
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('could not be stopped');
+    // A later attempt that fails earlier must not forget what the first one stopped.
+    vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('Checkpoint');
+    await service.resume();
+    expect(resume.mock.calls.map(([entry]) => entry.targetId).sort()).toEqual(['chat', 'stuck']);
+  });
+  it('counts a scheduled job and the session it runs in as stopped together', async () => {
+    const job = (id: string, originalInstanceId: string) => ({ kind: 'automation-run' as const, id, displayName: id, originalInstanceId });
+    runtime.sessions = () => [session, { ...session, id: 'other-chat' }];
+    runtime.engines = async () => [job('stopped-job', 'chat'), job('running-job', 'other-chat')];
+    runtime.pauseEngines = async () => { service.markStopped('chat'); throw new Error('Did not settle'); };
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    const leftRunning: Record<string, boolean> = {};
+    runtime.resumeEngine = async (entry) => { leftRunning[entry.targetId] = service.leftRunning(entry.id); };
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('Did not settle');
+    await service.resume();
+    expect(resume.mock.calls.map(([entry]) => entry.targetId)).toEqual(['chat']);
+    expect(leftRunning).toEqual({ 'stopped-job': false, 'running-job': true });
+  });
+  it('continues a chat, and the job in it, whose helper a failed pause ended', async () => {
+    runtime.withAncestors = (id) => id === 'nested-helper' ? ['nested-helper', 'helper', 'chat'] : [id];
+    runtime.sessions = () => [session, { ...session, id: 'other-chat' }];
+    runtime.pauseEngines = async () => { service.markStopped('nested-helper'); throw new Error('A loop is still stopping'); };
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('A loop');
+    await service.resume();
+    expect(resume.mock.calls.map(([entry]) => entry.targetId)).toEqual(['chat']);
+  });
+  it('leaves a session alone when James picked it up and the retry failed before reaching it', async () => {
+    vi.spyOn(runtime, 'interruptSession').mockImplementationOnce(async ({ id }) => { service.markStopped(id); throw new GlobalPauseUnsafeError('A session could not be stopped'); });
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('could not be stopped');
+    service.manualInput('chat');
+    vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('Checkpoint');
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    await service.resume();
+    expect(resume).not.toHaveBeenCalled();
+  });
+  it('neither wakes nor invents work for a session the failed pause reached but had nothing to stop in', async () => {
+    let finished = false;
+    runtime.level = () => 1;
+    runtime.sessions = () => [{ ...session, id: 'finished', busy: !finished }, { ...session, id: 'asleep' }, { ...session, id: 'stuck' }];
+    runtime.interruptSession = async ({ id }) => {
+      if (id !== 'stuck') return id === 'finished';
+      service.markStopped(id); throw new GlobalPauseUnsafeError('A session could not be stopped');
+    };
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('could not be stopped');
+    finished = true;
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('could not be stopped');
+    expect(service.getState().entries.find((entry) => entry.targetId === 'finished')).toMatchObject({ wasBusy: false, noteText: null });
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    await service.resume();
+    expect(resume.mock.calls.map(([entry]) => entry.targetId)).toEqual(['stuck']);
+  });
+  it('does not tell a session it was stopped when the pause failed waiting for it to start', async () => {
+    runtime.sessions = () => [{ ...session, waitingForInitialization: true, unavailableReason: 'The session was still starting. Its first message will wait for Resume.' }];
+    vi.spyOn(runtime, 'interruptSession').mockRejectedValueOnce(new GlobalPauseUnsafeError('A session is still starting'));
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('still starting');
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    await service.resume();
+    expect(resume).not.toHaveBeenCalled();
+  });
+  it('remembers on a retry which idle sessions the failed attempt stopped, and which finished by themselves', async () => {
+    let busy = true;
+    runtime.level = () => 1;
+    runtime.sessions = () => [{ ...session, busy }, { ...session, id: 'finished', busy }];
+    vi.spyOn(runtime, 'interruptSession').mockImplementationOnce(async ({ id }) => { service.markStopped(id); throw new GlobalPauseUnsafeError('A session could not be stopped'); });
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('could not be stopped');
+    busy = false;
+    await service.pauseForRestart({ withNotes: false });
+    const saved = Object.fromEntries(service.getState().entries.map((entry) => [entry.targetId, entry]));
+    expect(saved['chat']).toMatchObject({ state: 'ready', wasBusy: true, noteKind: 'basic' });
+    expect(saved['chat'].noteText).toContain('Fix export');
+    expect(saved['finished']).toMatchObject({ state: 'ready', wasBusy: false, noteKind: 'none', noteText: null });
+  });
+  it('still wakes a never-stopped session that has a message waiting', async () => {
+    runtime.sessions = () => [session, { ...session, id: 'starting' }];
+    vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
+    const resume = vi.spyOn(runtime, 'resumeSession');
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow();
+    service.addResumeNote('chat', 'The restart was called off.');
+    service.markInitialPromptQueued('starting');
+    await service.resume();
+    expect(resume.mock.calls.map(([entry]) => entry.targetId).sort()).toEqual(['chat', 'starting']);
+  });
+  it('continues every session once Harness has restarted after a failed pause', async () => {
     vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
     await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow();
+    service.shutdown();
+    service = new GlobalPauseService({ store, runtime, setAdmissionPhase: vi.fn(), now: () => now });
+    service.bootstrap();
+    const resume = vi.spyOn(runtime, 'resumeSession');
     await service.resume();
-    expect(service.getState().phase).toBe('none');
-    expect(service.getState()).not.toHaveProperty('collectionFailed');
+    expect(resume).toHaveBeenCalledTimes(1);
   });
   it('retries recorded engines after a failed checkpoint changes their running status', async () => {
     const queue = { kind: 'queue-run' as const, id: 'queue', displayName: 'Queue' };

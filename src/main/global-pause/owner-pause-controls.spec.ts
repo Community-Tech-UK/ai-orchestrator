@@ -82,6 +82,8 @@ describe('OwnerPauseControls', () => {
     await controls.pauseForRestart();
     expect(deps.pause.pauseForRestart).toHaveBeenCalledWith({ withNotes: true });
     current = state({ phase: 'collecting', collectionFailed: true });
+    await controls.restartSafely();
+    expect(deps.inform).toHaveBeenLastCalledWith('Harness cannot restart safely right now', expect.not.stringContaining('Wait for that to finish'));
     await controls.resume();
     expect(deps.pause.resume).toHaveBeenCalledTimes(1);
   });

@@ -28,6 +28,8 @@ export interface PauseEngineSnapshot {
 export interface GlobalPauseRuntime {
   sessions(): PauseSessionSnapshot[];
   sessionIdentities?(id: string): string[];
+  /** The session, then the sessions above it that are waiting on it as a helper. */
+  withAncestors?(id: string): string[];
   targetVoided?(identities: string[], reason: string): void;
   engines(): Promise<PauseEngineSnapshot[]>;
   pauseEngines(entries: PauseEngineSnapshot[]): Promise<void>;

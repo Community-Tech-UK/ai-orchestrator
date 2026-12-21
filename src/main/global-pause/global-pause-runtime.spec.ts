@@ -7,6 +7,7 @@ import { GlobalPauseService } from './global-pause-service';
 import { createGlobalPauseRuntime } from './global-pause-runtime';
 import { GLOBAL_PAUSE_NOTE_PROMPT, globalPauseResumePrompt } from './global-pause-prompts';
 import { beginAdapterLoan, endAdapterLoan } from '../instance/lifecycle/adapter-loan-registry';
+import { getRepoJobService } from '../repo-jobs/repo-job-service';
 import { getPlanQueueCoordinator, PlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
 
 const deps = vi.hoisted(() => ({ revive: vi.fn(), reassignQueue: vi.fn() }));
@@ -54,6 +55,35 @@ describe('global pause runtime', () => {
       instance('idle', { status: 'idle' }), instance('working', { status: 'busy' })]);
     expect(runtime.runningWork?.().sessions).toBe(5);
   });
+  it.each([
+    ['busy', {}, true], ['finished by itself', { status: 'idle' }, false], ['asleep', { status: 'hibernated' }, false],
+    ['waiting for its usage limit', { waitReason: { kind: 'quota-park' } }, false],
+    ['still starting', { status: 'initializing', readyPromise: Promise.resolve(), outputBuffer: [{ type: 'user', content: 'Initial task' }] }, false],
+  ] as const)('marks a session as stopped only when it interrupts it: %s', async (_name, overrides, stopped) => {
+    const markStopped = vi.fn();
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ markStopped, holdsAutomaticInput: () => true, on: vi.fn(), off: vi.fn(), getState: () => ({ entries: [] }) } as never);
+    const { runtime, manager } = fixture([instance('chat', overrides as unknown as Partial<Instance>)]);
+    const snapshot = runtime.sessions()[0] ?? { id: 'chat', displayName: 'chat', busy: true, lastRequest: '', lastReply: '', helperReplies: [] };
+    await runtime.interruptSession(snapshot);
+    expect(manager.interruptInstance).toHaveBeenCalledTimes(stopped ? 1 : 0);
+    expect(markStopped.mock.calls).toEqual(stopped ? [['chat']] : []);
+  });
+  it('marks a session as stopped when it ends one of its helpers, even while the session is starting', async () => {
+    const markStopped = vi.fn();
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ markStopped } as never);
+    const { runtime, manager } = fixture([instance('chat', { status: 'initializing' }), instance('helper', { parentId: 'chat' }), instance('alone')]);
+    await runtime.stopHelpers('alone');
+    expect(markStopped).not.toHaveBeenCalled();
+    await runtime.stopHelpers('chat');
+    expect(manager.terminateInstance).toHaveBeenCalledWith('helper', true);
+    // The service marks everything above the helper: see `withAncestors`.
+    expect(markStopped.mock.calls).toEqual([['helper']]);
+  });
+  it('finds every session waiting on a helper, including helpers started on another computer', () => {
+    const { runtime } = fixture([instance('chat'), instance('helper', { metadata: { spawnParentInstanceId: 'chat' } }), instance('nested', { parentId: 'helper' })]);
+    expect(runtime.withAncestors?.('nested')).toEqual(['nested', 'helper', 'chat']);
+    expect(runtime.withAncestors?.('chat')).toEqual(['chat']);
+  });
   it('counts only the jobs of running queue runs, not those a pause has stopped', () => {
     const coordinator = getPlanQueueCoordinator();
     const items: Record<string, { state: string }[]> = {
@@ -66,6 +96,18 @@ describe('global pause runtime', () => {
     } as never);
     const { runtime } = fixture([]);
     expect(runtime.runningWork?.().queueJobs).toBe(2);
+  });
+  it.each([
+    // Still in the same Harness: whatever has become of it, the pause had nothing to do with it.
+    ['running', true, true], ['cancelled', true, true], ['failed', true, true],
+    // After a restart, which ends a job that was not held.
+    ['completed', false, true], ['failed', false, false],
+  ] as const)('resuming a repository job the pause never held, now %s (left running: %s), is fine: %s', async (status, leftRunning, fine) => {
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ leftRunning: () => leftRunning } as never);
+    vi.spyOn(getRepoJobService(), 'resumeForGlobalPause').mockReturnValue(false);
+    vi.spyOn(getRepoJobService(), 'getJob').mockReturnValue({ status } as never);
+    const resuming = fixture().runtime.resumeEngine({ ...entry(), kind: 'repo-job', targetId: 'job' });
+    await (fine ? expect(resuming).resolves.toBeUndefined() : expect(resuming).rejects.toThrow('Repository job could not resume'));
   });
   it('records the permission mode of a session and reopens it in that mode (LT-1331)', async () => {
     const { runtime } = fixture([instance('chat', { yoloMode: true } as Partial<Instance>)]);
@@ -275,7 +317,7 @@ describe('global pause runtime', () => {
   it('does not terminate a manual replacement after the original interrupt settle wait fails', async () => {
     const { runtime, manager } = fixture();
     let held = true;
-    const pause = Object.assign(new EventEmitter(), { holdsAutomaticInput: () => held });
+    const pause = Object.assign(new EventEmitter(), { holdsAutomaticInput: () => held, markStopped: () => undefined });
     vi.spyOn(GlobalPauseService, 'peek').mockReturnValue(pause as unknown as GlobalPauseService);
     let rejectSettled!: (error: Error) => void;
     let waiting!: () => void;

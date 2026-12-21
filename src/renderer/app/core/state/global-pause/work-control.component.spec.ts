@@ -96,10 +96,21 @@ describe('WorkControlComponent', () => {
     state.update(s => ({ ...s, collectionFailed: true }));
     fixture.detectChanges();
     const labels = buttonLabels(fixture.nativeElement);
-    expect(labels).toEqual(expect.arrayContaining(['Pause for restart', 'Pause now without notes', 'Resume', 'Discard']));
+    expect(labels).toEqual(expect.arrayContaining(['Try again', 'Pause now without notes', 'Resume', 'Discard']));
+    expect(fixture.nativeElement.textContent).toContain('Anything still running is left alone.');
     expect(labels).not.toContain('Skip the rest');
     expect(labels).not.toContain('Quit Harness');
     expect(fixture.nativeElement.querySelector('summary').textContent).toContain('Pause did not finish');
+  });
+  it('has one Try again after a failed pause, and it pauses again', () => {
+    TestBed.overrideProvider(GlobalPauseStore, { useValue: { state, error: signal('Checkpoint could not finish'), command, initialize: vi.fn(), refresh: vi.fn() } });
+    state.update(s => ({ ...s, phase: 'collecting', collectionFailed: true }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    const retries = [...fixture.nativeElement.querySelectorAll('button')].filter((b: HTMLButtonElement) => b.textContent?.trim() === 'Try again');
+    expect(retries).toHaveLength(1);
+    retries[0].click();
+    expect(command).toHaveBeenCalledWith('restart', { withNotes: true });
   });
   it('shows Quit Harness only once the pause is saved, not after an interrupted resume', () => {
     state.update(s => ({ ...s, phase: 'resuming', resumeInterrupted: true }));

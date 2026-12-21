@@ -123,3 +123,72 @@ it.each([false,true])('resumes an attached automation exactly once, original pro
  expect(originalSend).toHaveBeenCalledWith('Original request',attachments);
  expect(observed).toMatchObject(delivered?{creations:1,originalSends:1,continuationCalls:[['restored',expect.stringContaining('<saved-automation-request>\nOriginal request'),undefined,{internalSource:'global-pause-resume'}]]}:{creations:2,originalSends:1,continuationCalls:[]});
 });
+
+/** A scheduled job running in its own session. */
+async function jobInOwnSession(){
+  GlobalPauseService._resetForTesting();WorkAdmission._resetForTesting();
+  const db=rlmTemplate.open();
+  const store=new AutomationStore(db,{prepare:async()=>[],replacePrepared:()=>undefined,listForAutomation:async()=>[]} as never);
+  const job={id:'job-session',status:'busy',outputBuffer:[] as object[]};
+  const sendInput=vi.fn(async()=>undefined);
+  const manager=Object.assign(new EventEmitter(),{createInstance:vi.fn(async()=>job),getAllInstances:()=>[job],getInstance:()=>job,sendInput,
+    terminateInstance:vi.fn(async()=>undefined),interruptInstance:vi.fn(),waitForInstanceSettled:vi.fn(async()=>job)});
+  const runner=new AutomationRunner(store,undefined,Date.now,undefined,undefined,undefined,undefined,()=>false,async(_run,_store,dispatch)=>dispatch());
+  runner.initialize(manager as unknown as InstanceManager);ports.store=store;ports.runner=runner;
+  const automation=await store.create({name:'Work',schedule:{type:'cron',expression:'0 * * * *',timezone:'UTC'},action:{prompt:'Original request',workingDirectory:'/tmp'}},1000);
+  await runner.fire(automation.id,{trigger:'manual'});const run=store.listActiveRuns()[0];
+  const runtime=createGlobalPauseRuntime(manager as unknown as InstanceManager);runtime.level=()=>3;runtime.runningWork=undefined;runtime.sessions=()=>[];
+  const service=GlobalPauseService.getInstance({store:new GlobalPauseStore(db),runtime});
+  ports.revive.mockResolvedValue({status:'live',instanceId:job.id,restoreMode:'native-resume'});
+  return {job,sendInput,manager,runtime,service,run:()=>store.getRun(run.id),
+    close:()=>{GlobalPauseService._resetForTesting();WorkAdmission._resetForTesting();db.close();}};
+}
+
+/** The same, after a pause that failed before stopping it. */
+async function jobLeftRunning(){
+  const left=await jobInOwnSession();
+  left.runtime.pauseEngines=async()=>{throw new Error('Queue checkpoint could not finish');};
+  await expect(left.service.pauseForRestart({withNotes:false})).rejects.toThrow('Queue checkpoint');
+  return left;
+}
+
+it('continues a job whose own stop is what failed the pause', async()=>{
+  const job=await jobInOwnSession();
+  job.manager.waitForInstanceSettled.mockRejectedValueOnce(new Error('Did not settle'));
+  await expect(job.service.pauseForRestart({withNotes:false})).rejects.toThrow('Did not settle');
+  expect(job.manager.interruptInstance).toHaveBeenCalledTimes(1);
+  await job.service.resume();
+  expect(job.sendInput).toHaveBeenCalledTimes(1);
+  job.close();
+});
+
+it.each(['busy','idle'] as const)('finishes a job the pause failed before stopping (its session is %s at Resume)', async statusAtResume => {
+  const left=await jobLeftRunning();
+  left.job.status=statusAtResume;
+  await left.service.resume();
+  // A turn still running needs nothing. One that ended while its job was on hold is asked to finish, or the job would never end.
+  expect(left.sendInput).toHaveBeenCalledTimes(statusAtResume==='busy'?0:1);
+  expect(left.run()?.status).toBe('running');
+  left.manager.emit('provider:normalized-event',{instanceId:left.job.id,event:{kind:'output',messageType:'assistant',content:'Completed original work'}});
+  left.manager.emit('provider:normalized-event',{instanceId:left.job.id,event:{kind:'complete'}});
+  await vi.waitFor(()=>expect(left.run()?.status).toBe('succeeded'));
+  left.close();
+});
+
+it('keeps a reply the job wrote while it was on hold', async()=>{
+  const left=await jobLeftRunning();
+  left.job.outputBuffer.push({type:'assistant',content:'Written while on hold',timestamp:Date.now()});
+  await left.service.resume();
+  left.manager.emit('provider:normalized-event',{instanceId:left.job.id,event:{kind:'complete'}});
+  await vi.waitFor(()=>expect(left.run()).toMatchObject({status:'succeeded',outputSummary:'Written while on hold'}));
+  left.close();
+});
+
+it('ends a job that began waiting for an answer while it was on hold', async()=>{
+  const left=await jobLeftRunning();
+  left.job.status='waiting_for_input';
+  await left.service.resume();
+  expect(left.run()).toMatchObject({status:'failed',error:'Automation requires unattended user input'});
+  expect(left.sendInput).not.toHaveBeenCalled();
+  left.close();
+});

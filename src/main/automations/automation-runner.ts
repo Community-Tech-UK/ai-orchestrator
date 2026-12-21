@@ -341,6 +341,8 @@ export class AutomationRunner {
     }
   }
 
+  isRunStarting(runId: string): boolean { return this.pauseStartup.isStarting(runId); }
+
   cancelRunForGlobalPause(runId: string, reason: string): void {
     if (this.store.getRun(runId)?.status !== 'running') return;
     this.pauseRunForGlobalPause(runId);
@@ -726,7 +728,8 @@ export class AutomationRunner {
     return this.loopRunDispatcher;
   }
 
-  private reconcileInstanceState(instance: Instance): void {
+  /** Settle whatever the session already did before its run was followed. */
+  reconcileInstanceState(instance: Instance): void {
     const tracking = this.trackingByInstance.get(instance.id);
     if (!tracking) {
       return;

@@ -3,6 +3,7 @@ import type { Instance } from '../../shared/types/instance.types';
 import { InstanceOrchestrationManager } from './instance-orchestration';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { pauseConsults } from '../work-admission/consult-admission';
+import { GlobalPauseService } from '../global-pause/global-pause-service';
 
 vi.mock('../learning/preference-store', () => ({ getPreferenceStore: () => ({ get: () => undefined }) }));
 vi.mock('../learning/strategy-learner', () => ({ StrategyLearner: { getInstance: () => ({ getRecommendation: () => ({ confidence: 0 }) }) } }));
@@ -26,6 +27,8 @@ describe('helper creation during restart pause', () => {
     orchestration.setupOrchestrationHandlers({ maxTotalInstances: 0, maxChildrenPerParent: 0, allowNestedOrchestration: false, maxSpawnDepth: 0 }, vi.fn(), vi.fn());
     const spawn = orchestration.getOrchestrationHandler().listeners('spawn-child')[0] as (...args: unknown[]) => Promise<void>;
     const spawning = spawn('parent', { task: 'Implement the export guard', model: 'fast', agentId: 'worker', ...(remote ? { node: 'windows-pc' } : {}) });
+    const markStopped = vi.fn();
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ markStopped } as never);
     await started; getWorkAdmission().setGlobalPhase('collecting');
     let stopped = false;
     const pausing = pauseConsults().then(() => { stopped = true; });
@@ -35,6 +38,8 @@ describe('helper creation during restart pause', () => {
     expect(stoppedBeforeCreation).toBe(false);
     expect(instances).toEqual([parent]);
     expect(terminateInstance).toHaveBeenCalledWith('late-child', false);
+    expect(markStopped).toHaveBeenCalledWith('parent');
+    vi.restoreAllMocks();
     WorkAdmission._resetForTesting();
   });
 });

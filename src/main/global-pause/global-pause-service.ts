@@ -29,6 +29,12 @@ export class GlobalPauseService extends EventEmitter {
   private collectionStage: GlobalPauseState['collectionStage'];
   /** The last collection threw; cleared when the next one starts or the batch moves on. */
   private collectionFailed = false;
+  /**
+   * Entries recorded by a pause that has not stopped them; `markStopped` takes them out. A pause that fails partway
+   * leaves some here, and Resume must not tell those sessions they were stopped for a restart. Memory only: a real
+   * restart stops everything.
+   */
+  private readonly neverStopped = new Set<string>();
   private sweepTimer?: ReturnType<typeof setInterval>;
   private readonly collectors = new Map<string, AbortController>();
   private readonly resumeNotes = new Map<string, string>();
@@ -111,12 +117,15 @@ export class GlobalPauseService extends EventEmitter {
   /** A line to add to one session's wake-up message, kept in memory until that session is resumed. */
   addResumeNote(sessionId: string, text: string): void { this.resumeNotes.set(sessionId, text); }
   resumeNoteFor(entry: GlobalPauseEntry): string | undefined {
-    const key = [entry.targetId, entry.originalInstanceId, entry.historyThreadId, entry.providerSessionId]
-      .find((identity) => identity && this.resumeNotes.has(identity));
+    const key = this.resumeNoteKey(entry);
     if (!key) return undefined;
     const text = this.resumeNotes.get(key);
     this.resumeNotes.delete(key);
     return text;
+  }
+  private resumeNoteKey(entry: GlobalPauseEntry): string | undefined {
+    return [entry.targetId, entry.originalInstanceId, entry.historyThreadId, entry.providerSessionId]
+      .find((identity): identity is string => Boolean(identity && this.resumeNotes.has(identity)));
   }
   /**
    * Stops waiting for a collection that has hung (a session that will not stop), so `resume()` can put the work back.
@@ -152,7 +161,9 @@ export class GlobalPauseService extends EventEmitter {
     }
     // Save the new snapshots before any notification can let James pick them up.
     const sessions = this.deps.runtime.sessions();
-    for (const session of sessions) this.recordSession(session);
+    const alreadyRecorded = new Set(this.entries().filter((entry) => entry.state !== 'void').map((entry) => entry.id));
+    const track = (entry: GlobalPauseEntry): void => { if (!alreadyRecorded.has(entry.id)) this.neverStopped.add(entry.id); };
+    for (const session of sessions) track(this.recordSession(this.batch.id, session));
     this.setAdmissionPhase('collecting');
     this.publish();
     try {
@@ -166,10 +177,10 @@ export class GlobalPauseService extends EventEmitter {
         engines.push({ kind: entry.kind, id: entry.targetId, displayName: entry.displayName,
           originalInstanceId: entry.originalInstanceId, historyThreadId: entry.historyThreadId, providerSessionId: entry.providerSessionId });
       }
-      for (const engine of engines) this.deps.store.refreshSnapshot(this.batch.id, {
+      for (const engine of engines) track(this.deps.store.refreshSnapshot(this.batch.id, {
         kind: engine.kind, targetId: engine.id, displayName: engine.displayName, wasBusy: true,
         originalInstanceId: engine.originalInstanceId, historyThreadId: engine.historyThreadId, providerSessionId: engine.providerSessionId,
-      }, this.now());
+      }, this.now()));
       // Runtime pauses queue workers/checkpointers before interrupting anything else.
       await this.deps.runtime.pauseEngines(engines);
       this.collectionStage = 'writing-notes'; this.publish();
@@ -183,7 +194,7 @@ export class GlobalPauseService extends EventEmitter {
       const results = await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(5, this.deps.runtime.level())) }, worker));
       const failure = results.find((result) => result.status === 'rejected');
       if (failure?.status === 'rejected') throw failure.reason;
-      if (generation === this.generation) this.changePhase('ready');
+      if (generation === this.generation) { this.neverStopped.clear(); this.changePhase('ready'); }
     } catch (error) {
       if (generation !== this.generation) return;
       // A failed engine checkpoint must never be labelled safe to restart.
@@ -195,16 +206,29 @@ export class GlobalPauseService extends EventEmitter {
     }
   }
 
-  private recordSession(session: PauseSessionSnapshot): void {
-    if (!this.batch) return;
-    const entry = this.deps.store.refreshSnapshot(this.batch.id, { kind: 'session', targetId: session.id, displayName: session.displayName,
+  /**
+   * Call just before a pause stops a session's turn, or ends a helper that session is waiting for. A scheduled job
+   * running in the session is stopped with it, and so is any session waiting on it as a helper.
+   */
+  markStopped(instanceId: string): void {
+    const stopped = this.deps.runtime.withAncestors?.(instanceId) ?? [instanceId];
+    for (const entry of this.entries()) {
+      if (stopped.includes(entry.targetId) || (entry.originalInstanceId && stopped.includes(entry.originalInstanceId))) this.neverStopped.delete(entry.id);
+    }
+  }
+  /** Recorded by a pause that failed before it stopped this work. */
+  leftRunning(entryId: string): boolean { return this.neverStopped.has(entryId); }
+  private recordSession(batchId: string, session: PauseSessionSnapshot): GlobalPauseEntry {
+    const entry = this.deps.store.refreshSnapshot(batchId, { kind: 'session', targetId: session.id, displayName: session.displayName,
       workspace: session.workspace, provider: session.provider, originalInstanceId: session.originalInstanceId ?? session.id,
-      historyThreadId: session.historyThreadId, providerSessionId: session.providerSessionId, wasBusy: session.busy, yoloMode: session.yoloMode }, this.now(), true);
-    // A held session is idle after its note finishes; preserve that unfinished task.
+      historyThreadId: session.historyThreadId, providerSessionId: session.providerSessionId, wasBusy: session.busy, yoloMode: session.yoloMode }, this.now(),
+      (recorded) => this.entryHeld(recorded) && (!this.neverStopped.has(recorded.id) || recorded.voidReason === 'initial-prompt-queued'));
+    // A session is idle once an earlier attempt has stopped it or its note has finished; preserve that unfinished task.
     // Picked-up sessions and newly busy turns instead get a fresh pending snapshot.
     if (entry.wasBusy && !entry.noteText && entry.state === 'pending') {
       this.deps.store.setEntry(entry.id, { noteText: basicPauseNote(session), noteKind: 'basic' }, this.now());
     }
+    return entry;
   }
   private async collectSession(session: PauseSessionSnapshot, withNotes: boolean): Promise<void> {
     const entry = this.entries().find((candidate) => candidate.kind === 'session' && candidate.targetId === session.id);
@@ -213,8 +237,8 @@ export class GlobalPauseService extends EventEmitter {
     // James may have picked this session up while its helpers were stopping.
     const current = this.entries().find((candidate) => candidate.id === entry.id);
     if (!current || !this.entryHeld(current)) return;
-    let note: string | null = null;
-    let kind: GlobalPauseEntry['noteKind'] = 'none';
+    let note = session.busy ? null : entry.noteText;
+    let kind = session.busy ? 'none' as const : entry.noteKind;
     if (!session.busy && session.waitingForInitialization) await this.deps.runtime.interruptSession(session);
     if (session.busy) {
       const controller = new AbortController(); this.collectors.set(session.id, controller);
@@ -252,8 +276,10 @@ export class GlobalPauseService extends EventEmitter {
     const resumeEntry = async (entry: GlobalPauseEntry): Promise<void> => {
       if (this.shuttingDown || this.entries().find((candidate) => candidate.id === entry.id)?.state === 'void') return;
       try {
-        if (entry.kind === 'session') await this.deps.runtime.resumeSession(entry);
-        else await this.deps.runtime.resumeEngine(entry);
+        // A note for this session is delivered in the continuation, so it gets one even if it was never stopped.
+        if (entry.kind === 'session' && this.resumeNoteKey(entry)) this.neverStopped.delete(entry.id);
+        if (entry.kind !== 'session') await this.deps.runtime.resumeEngine(entry);
+        else if (!this.leftRunning(entry.id) || entry.voidReason === 'initial-prompt-queued') await this.deps.runtime.resumeSession(entry);
         if (this.entries().find((candidate) => candidate.id === entry.id)?.state !== 'void') {
           this.deps.store.setEntry(entry.id, { state: 'resumed', noteText: null }, this.now()); resumed++;
         }
@@ -336,7 +362,7 @@ export class GlobalPauseService extends EventEmitter {
   private finish(phase: 'resumed' | 'discarded' | 'expired', summary: string): void {
     this.lastFailures = this.entries().filter((entry) => entry.state === 'failed').slice(0, 50).map((entry) => ({ ...entry, noteText: null }));
     if (this.batch) this.deps.store.finishBatch(this.batch.id, phase, this.now());
-    this.batch = null; this.summary = summary; this.resumeInterrupted = false; this.setAdmissionPhase('none'); this.publish();
+    this.batch = null; this.summary = summary; this.resumeInterrupted = false; this.collectionFailed = false; this.neverStopped.clear(); this.setAdmissionPhase('none'); this.publish();
   }
   private publish(): void { this.emit('state-changed', this.getState()); }
 }

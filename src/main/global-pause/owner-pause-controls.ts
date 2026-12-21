@@ -75,7 +75,7 @@ export class OwnerPauseControls {
   async restartSafely(): Promise<void> {
     const state = this.deps.pause.getState();
     if (state.phase !== 'none' && state.phase !== 'ready') {
-      await this.deps.inform('Harness cannot restart safely right now', `${describePauseState(state)}\n\nWait for that to finish, or resume or release it first.`);
+      await this.deps.inform('Harness cannot restart safely right now', `${describePauseState(state)}${state.collectionFailed ? '' : '\n\nWait for that to finish, or resume or release it first.'}`);
       return;
     }
     const confirmed = await this.deps.confirm('Restart Harness safely?', state.phase === 'ready'

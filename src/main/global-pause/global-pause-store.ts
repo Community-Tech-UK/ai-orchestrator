@@ -65,7 +65,7 @@ export class GlobalPauseStore {
   }
 
   /** Refresh only work observed in this explicit pause; absent entries retain their notes. */
-  refreshSnapshot(batchId: string, seed: EntrySeed, now = Date.now(), preserveReadyIdle = false): GlobalPauseEntry {
+  refreshSnapshot(batchId: string, seed: EntrySeed, now = Date.now(), keepWhenIdle: (entry: GlobalPauseEntry) => boolean = () => false): GlobalPauseEntry {
     return this.db.transaction(() => {
       const matches = this.entries(batchId).filter((entry) => entry.kind === seed.kind && (entry.targetId === seed.targetId
         || (seed.kind === 'session' && (!entry.provider || !seed.provider || entry.provider === seed.provider)
@@ -75,14 +75,14 @@ export class GlobalPauseStore {
       if (!entry) return this.addEntry(batchId, seed, now);
       // Older batches may already contain both runtime aliases. Keep one actionable entry.
       for (const duplicate of matches.slice(1)) this.db.prepareCached('DELETE FROM global_pause_entries WHERE id=?').run(duplicate.id);
-      const keepNote = preserveReadyIdle && !seed.wasBusy && entry.state === 'ready';
+      const keepNote = !seed.wasBusy && keepWhenIdle(entry);
       this.db.prepareCached(`UPDATE global_pause_entries SET target_id=?,display_name=?,workspace=?,provider=?,
         original_instance_id=?,history_thread_id=?,provider_session_id=?,was_busy=?,yolo_mode=?,state=?,note_text=?,note_kind=?,void_reason=?,updated_at=? WHERE id=?`)
         .run(seed.targetId, seed.displayName, seed.workspace ?? entry.workspace, seed.provider ?? entry.provider,
           entry.originalInstanceId ?? seed.originalInstanceId ?? null, seed.historyThreadId ?? entry.historyThreadId,
           seed.providerSessionId ?? entry.providerSessionId, (keepNote ? entry.wasBusy : seed.wasBusy) ? 1 : 0,
           (seed.yoloMode ?? entry.yoloMode) === undefined ? null : (seed.yoloMode ?? entry.yoloMode) ? 1 : 0,
-          keepNote ? 'ready' : 'pending', keepNote ? entry.noteText : null, keepNote ? entry.noteKind : 'none',
+          keepNote && entry.state === 'ready' ? 'ready' : 'pending', keepNote ? entry.noteText : null, keepNote ? entry.noteKind : 'none',
           keepNote ? entry.voidReason : null, now, entry.id);
       const refreshed = this.entries(batchId).find((candidate) => candidate.id === entry.id);
       if (!refreshed) throw new Error('Pause snapshot could not be refreshed');

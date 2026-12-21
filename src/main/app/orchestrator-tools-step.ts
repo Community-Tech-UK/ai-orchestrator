@@ -77,6 +77,7 @@ import { IPC_CHANNELS } from '../../shared/types/ipc.types';
 import { accountProfilesInUse } from '../providers/account-pool/provider-account-list-rules';
 import { isResumingAfterDeferredPermission } from '../instance/lifecycle/deferred-permission-resume-registry';
 import { runAutomaticStartup } from '../work-admission/automatic-startup';
+import { endStartingHelper } from '../work-admission/helper-startup';
 import { reserveHelperAdmission } from '../work-admission/helper-admission';
 import { waitForRunOnNodeReadiness } from './run-on-node-readiness';
 import { createSendNodeInput } from './send-node-input';
@@ -432,7 +433,7 @@ export function createOrchestratorToolsStep(
               },
             });
           } finally { releaseHelperSlot(); }
-          startup.register(instance, () => instanceManager.terminateInstance(instance.id, false));
+          startup.register(instance, () => endStartingHelper(meta?.callerInstanceId, () => instanceManager.terminateInstance(instance.id, false)));
           // Remote provider startup includes worker-local checks that the
           // coordinator cannot perform (for example Copilot account binding).
           // Return after the worker starts the initial input, rather than after

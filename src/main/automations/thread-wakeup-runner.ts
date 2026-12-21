@@ -77,6 +77,7 @@ export class ThreadWakeupRunner {
         try {
           pickedUp();
           if (controller.signal.aborted) return;
+          pause?.markStopped(instanceId);
           this.instanceManager.interruptInstance(instanceId, 'pause');
           await this.instanceManager.waitForInstanceSettled(instanceId, { timeoutMs: 31_000, signal: controller.signal });
         } catch (error) { if (!controller.signal.aborted) throw error; }

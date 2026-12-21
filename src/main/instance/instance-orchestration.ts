@@ -373,7 +373,7 @@ export class InstanceOrchestrationManager {
             logger.info('Estimated cost savings from model routing', { savingsPercent: routingDecision.estimatedSavingsPercent });
           }
 
-          const child = await runHelperStartup({ remote: ownedByEngine(parent), otherComputer: !!command.node },
+          const child = await runHelperStartup(parentId, { remote: ownedByEngine(parent), otherComputer: !!command.node },
             () => this.deps.createChildInstance(parentId, command, routingDecision),
             (id) => this.deps.terminateInstance(id, false));
 	          emitPluginHook('orchestration.child.started', {

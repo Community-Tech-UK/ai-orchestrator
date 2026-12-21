@@ -31,8 +31,8 @@ export class WorkControlComponent {
   protected readonly runningCount = computed(() => [...this.instances.state().instances.values()]
     .filter(instance => instance.status === 'busy').length);
   /**
-   * Once a restart pause is saved, admission refuses queue jobs and loops, and the queue-job count still includes jobs
-   * the pause stopped. Only a session you message can be busy again, so only sessions call for a second pause.
+   * Once a restart pause is saved, admission refuses new queue jobs and loops. Only a session you message can be busy
+   * again, so only sessions call for a second pause.
    */
   protected readonly sessionStartedSincePause = computed(() => (this.store.state().runningWork?.sessions ?? 0) > 0);
   protected readonly label = computed(() => this.store.state().phase === 'none' && (this.settings.get('workloadLevel') ?? 3) !== 3

@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOrchestratorToolsStep } from './orchestrator-tools-step';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { pauseConsults } from '../work-admission/consult-admission';
+import { GlobalPauseService } from '../global-pause/global-pause-service';
 import { EventEmitter } from 'node:events';
 import { markAutomaticStartupInputDispatched } from '../work-admission/automatic-startup';
 
-const state = vi.hoisted(() => ({ options: undefined as undefined | { spawnRemoteInstance(args: { node: string; prompt: string; provider: string }): Promise<unknown> } }));
+const state = vi.hoisted(() => ({ options: undefined as undefined | { spawnRemoteInstance(args: { node: string; prompt: string; provider: string }, meta?: { callerInstanceId?: string }): Promise<unknown> } }));
 vi.mock('./account-trial-wiring', () => ({ startAccountTrial: async () => ({}) }));
 vi.mock('../mcp/orchestrator-tools-rpc-server', () => ({ initializeOrchestratorToolsRpcServer: async (options: typeof state.options) => { state.options = options; } }));
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ get: () => 3, getAll: () => ({ maxSpawnDepth: 3, maxTotalInstances: 20, defaultCli: 'codex' }) }) }));
@@ -27,7 +28,7 @@ vi.mock('../orchestration/default-loop-cli-operations', () => ({ createDefaultLo
 vi.mock('../mcp/copilot-account-cli-operations', () => ({ createDefaultCopilotAccountCliOperations: () => ({}) }));
 vi.mock('../instance/cross-session-messaging', () => ({ getCrossSessionMessagingService: () => ({}) }));
 
-afterEach(() => WorkAdmission._resetForTesting());
+afterEach(() => { WorkAdmission._resetForTesting(); vi.restoreAllMocks(); });
 describe('run_on_node startup pause', () => {
   it('returns a working session after initial input dispatch without awaiting its entire first turn', async () => {
     let finishTurn!: () => void;
@@ -66,7 +67,9 @@ describe('run_on_node startup pause', () => {
     const manager = { getAllInstances: () => [], getInstance: () => undefined, terminateInstance,
       createInstance: async () => { entered(); await creation; return { id: 'late-remote', status: 'busy' }; } };
     await createOrchestratorToolsStep(manager as never, {} as never).fn();
-    const spawning = state.options!.spawnRemoteInstance({ node: 'windows', provider: 'codex', prompt: 'Implement the export guard' });
+    const markStopped = vi.fn();
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ markStopped } as never);
+    const spawning = state.options!.spawnRemoteInstance({ node: 'windows', provider: 'codex', prompt: 'Implement the export guard' }, { callerInstanceId: 'caller' });
     const cancelled = expect(spawning).rejects.toThrow('cancelled for restart');
     await started; getWorkAdmission().setGlobalPhase('collecting');
     let stopped = false;
@@ -76,5 +79,6 @@ describe('run_on_node startup pause', () => {
     release(); await cancelled; await pausing;
     expect(stoppedBeforeCreation).toBe(false);
     expect(terminateInstance).toHaveBeenCalledWith('late-remote', false);
+    expect(markStopped).toHaveBeenCalledWith('caller');
   });
 });

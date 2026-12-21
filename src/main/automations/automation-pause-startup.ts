@@ -24,6 +24,8 @@ export class AutomationPauseStartup {
 
   cancel(runId: string): void { this.pause(runId); this.cancelActive.get(runId)?.(); }
 
+  isStarting(runId: string): boolean { return this.pending.has(runId); }
+
   resume(runId: string): void { this.paused.delete(runId); }
 
   run(runId: string, operation: (startup: AutomaticStartup) => Promise<void>, paused: () => void, current: () => boolean): Promise<void> {
