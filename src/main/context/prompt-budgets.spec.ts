@@ -30,6 +30,7 @@ import { buildWaitingCheckInPrompt } from '../instance/instance-waiting-check-in
 import { loopPromptSurface } from '../orchestration/loop-child-invoker';
 import { queuePromptSurface } from '../plan-queue/plan-queue-prompt-surface';
 import { CONNECTOR_TOOL_DESCRIPTIONS } from '../mcp/connector-agent-tools';
+import { appendRunReplyContract } from '../automations/automation-run-reply-ending';
 
 const item: PlanQueueItem = {
   id: 'item-budget', runId: 'run-budget', sourceRef: '/workspace/docs/fixture_plan.md',
@@ -229,6 +230,8 @@ const BUDGET = {
   titleRequestWithReply: { chars: 12300, render: () => buildTitleUserPrompt(`${'<'.repeat(1000)}...`, ['fixture.ts'], `${'<'.repeat(1000)}...`) },
   // Connector tools (13 Dec 2026): the six descriptions a session gets when it finds them, measured at 1,487 characters.
   connectorToolDescriptions: { chars: 1500, render: () => CONNECTOR_TOOL_DESCRIPTIONS.join('\n') },
+  // 21 Dec 2026: the scheduled-run reply contract, with its nothing-to-do line (measured 729; the quiet-only one was 532).
+  automationReplyContract: { chars: 800, render: () => appendRunReplyContract('', 'scheduled') },
 };
 
 describe('prompt character budgets', () => {

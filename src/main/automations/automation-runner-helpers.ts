@@ -15,7 +15,8 @@ const CHANNEL_DELIVERY_MAX_CHARS = 3500;
 export interface RunTracking {
   runId: string;
   automationId: string;
-  quietReplyEligible: boolean;
+  /** The run was started with the reply contract (`automation-run-reply-ending.ts`), so its closing line counts. */
+  replyContractTaught: boolean;
   seenAssistantOutput: boolean;
   completionReceipt?: CompletionReceipt;
   lastAssistantOutput?: string;

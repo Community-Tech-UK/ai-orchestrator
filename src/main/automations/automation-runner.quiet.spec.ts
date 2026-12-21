@@ -1,7 +1,9 @@
 /**
- * 8c — quiet replies. A succeeded run whose final reply ends in the sentinel
+ * Reply endings. A succeeded run whose final reply ends in the quiet sentinel
  * is filed quiet and is already seen before the terminal handling announces it
- * (so the unread badge never lights). Anything else is not quiet.
+ * (so the unread badge never lights). One ending in the nothing-to-do sentinel
+ * keeps its report, without the line, and stays unread; the desktop reads the line
+ * to close the session. Anything else is neither.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +13,7 @@ import type { InstanceManager } from '../instance/instance-manager';
 import type { AutomationStore } from './automation-store';
 import { AutomationRunner } from './automation-runner';
 import { getAutomationEvents, resetAutomationEventsForTesting } from './automation-events';
-import { QUIET_RUN_SENTINEL } from './automation-run-quiet';
+import { NOTHING_TO_DO_SENTINEL, QUIET_RUN_SENTINEL } from '../../shared/automations/run-reply-ending';
 
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => '/tmp/ai-orchestrator-test') },
@@ -240,6 +242,25 @@ describe('AutomationRunner quiet replies (8c)', () => {
     expect(callLog.indexOf('markSeen')).toBeLessThan(callLog.indexOf('emitRunTerminal'));
     const announced = vi.mocked(getAutomationEvents().emitRunChanged).mock.calls.at(-1)?.[0].run;
     expect(announced).toMatchObject({ status: 'succeeded', outcome: 'quiet', seenAt: 2_000 });
+  });
+
+  it('a reply ending in the nothing-to-do sentinel keeps its report without the line and stays unread', async () => {
+    await runToIdle(`Two councils changed their dates; both are entered.\n${NOTHING_TO_DO_SENTINEL}`);
+
+    expect(store.terminalizeRun).toHaveBeenCalledWith(
+      'run-1', 'succeeded', undefined, 'Two councils changed their dates; both are entered.',
+      expect.objectContaining({ quietReply: false }),
+    );
+    expect(checkStoreMocks.setRunOutcome).not.toHaveBeenCalled();
+    expect(store.markSeen).not.toHaveBeenCalled();
+  });
+
+  it.each(['manual', 'webhook'] as const)('a %s run, never taught the line, keeps the nothing-to-do sentinel literal', async trigger => {
+    await runToIdle(`Done.\n${NOTHING_TO_DO_SENTINEL}`, trigger);
+
+    expect(store.terminalizeRun).toHaveBeenCalledWith(
+      'run-1', 'succeeded', undefined, `Done.\n${NOTHING_TO_DO_SENTINEL}`, expect.objectContaining({ quietReply: false }),
+    );
   });
 
   it('the sentinel quoted mid-reply is not quiet', async () => {

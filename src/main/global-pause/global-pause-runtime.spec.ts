@@ -48,6 +48,12 @@ describe('global pause runtime', () => {
       instance('sleeping', { status: 'hibernated' }), instance('starting', { status: 'busy' })]);
     expect(runtime.sessions().map((session) => session.id)).toEqual(['used', 'sleeping', 'starting']);
   });
+  it('counts every session the pause would record as busy, including ones asking a question or stopping', () => {
+    const { runtime } = fixture([instance('asking', { status: 'waiting_for_permission' }), instance('question', { status: 'waiting_for_input' }),
+      instance('stopping', { status: 'interrupting' }), instance('restarting', { status: 'respawning' }),
+      instance('idle', { status: 'idle' }), instance('working', { status: 'busy' })]);
+    expect(runtime.runningWork?.().sessions).toBe(5);
+  });
   it('records the permission mode of a session and reopens it in that mode (LT-1331)', async () => {
     const { runtime } = fixture([instance('chat', { yoloMode: true } as Partial<Instance>)]);
     expect(runtime.sessions()[0].yoloMode).toBe(true);

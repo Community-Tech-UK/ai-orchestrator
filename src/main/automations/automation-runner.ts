@@ -76,7 +76,8 @@ import { isProviderExcludedFromAutomation } from '../providers/automation-provid
 import { revealHiddenAutomationSession, stampHiddenAutomationOutcome } from './automation-hidden-outcome';
 import { defaultAutomationNetworkGate, type AutomationNetworkGate } from './automation-network-gate';
 import { runAutomationPreCheckGate, type AutomationPreCheckGate } from './automation-pre-check-gate';
-import { appendQuietReplyContract, isQuietReply, stripQuietSentinel } from './automation-run-quiet';
+import { appendRunReplyContract } from './automation-run-reply-ending';
+import { runReplyEnding, stripRunReplySentinel, wasTaughtReplyEnding } from '../../shared/automations/run-reply-ending';
 import { getAutomationCheckStore } from './automation-check-store';
 import { automationAccountPreferences, type AutomationAccountPreferencesResolver } from './automation-account-rules';
 import { GlobalPauseService } from '../global-pause/global-pause-service';
@@ -466,7 +467,7 @@ export class AutomationRunner {
         displayName: claimed.run.attempt > 1 ? `${claimed.snapshot.name} (retry ${claimed.run.attempt})` : claimed.snapshot.name,
         isRenamed: true,
         workingDirectory: claimed.snapshot.action.workingDirectory,
-        initialPrompt: appendQuietReplyContract(claimed.snapshot.action.prompt, claimed.run.trigger),
+        initialPrompt: appendRunReplyContract(claimed.snapshot.action.prompt, claimed.run.trigger),
         attachments: claimed.snapshot.action.attachments,
         // WS-C7: contained forces the CLI's sandbox read-only via yoloMode=false.
         yoloMode: contained ? false : claimed.snapshot.action.yoloMode,
@@ -556,8 +557,7 @@ export class AutomationRunner {
     this.trackingByInstance.set(instanceId, {
       runId: run.id,
       automationId: run.automationId,
-      quietReplyEligible: (run.trigger === 'scheduled' || run.trigger === 'catchUp')
-        && run.configSnapshot?.destination.kind === 'newInstance' && !run.configSnapshot.action.loop,
+      replyContractTaught: wasTaughtReplyEnding(run),
       seenAssistantOutput: false,
       outputChunks: [],
     });
@@ -756,9 +756,9 @@ export class AutomationRunner {
     const status = partial ? 'succeeded' : reportedStatus;
     const error = partial ? undefined : reportedError;
     this.limits?.clear(instanceId);
-    const quietReply = !partial && tracking.quietReplyEligible && status === 'succeeded' && isQuietReply(tracking.lastAssistantOutput);
-    const summarySource = quietReply && tracking.lastAssistantOutput
-      ? stripQuietSentinel(tracking.lastAssistantOutput)
+    const ending = !partial && tracking.replyContractTaught && status === 'succeeded' ? runReplyEnding(tracking.lastAssistantOutput) : null;
+    const summarySource = ending && tracking.lastAssistantOutput
+      ? stripRunReplySentinel(tracking.lastAssistantOutput)
       : tracking.lastAssistantOutput;
 
     this.trackingByInstance.delete(instanceId);
@@ -772,13 +772,13 @@ export class AutomationRunner {
       status,
       error,
       summarySource ? summarySource.slice(0, 4000) : undefined,
-      { now: this.now(), outputFullRef, quietReply, partial },
+      { now: this.now(), outputFullRef, quietReply: ending === 'quiet', partial },
     );
     if (!run) {
       return;
     }
 
-    if (quietReply) {
+    if (ending === 'quiet') {
       getAutomationCheckStore().setRunOutcome(run.id, 'quiet');
       this.store.markSeen({ runId: run.id });
       run = { ...run, outcome: 'quiet', seenAt: this.now() };

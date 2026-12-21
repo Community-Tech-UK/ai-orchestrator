@@ -22,8 +22,10 @@ const sources: Record<string, string> = {
 let root: string;
 let outputPath: string;
 let originalArgv: string[];
+let fixtures: Record<string, string>;
 
 beforeEach(() => {
+  fixtures = { ...sources };
   vi.resetModules();
   root = mkdtempSync(join(tmpdir(), 'aio-protocol-generator-test-'));
   outputPath = join(root, 'src/main/cli/adapters/codex/generated/app-server-protocol.gen.ts');
@@ -35,7 +37,7 @@ beforeEach(() => {
     if (command !== 'codex') throw new Error('Unexpected subprocess');
     if (args[0] === '--version') return 'codex-cli 0.162.1';
     const outputDir = args[args.indexOf('--out') + 1];
-    for (const [name, source] of Object.entries(sources)) {
+    for (const [name, source] of Object.entries(fixtures)) {
       const path = join(outputDir, name);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, source);
@@ -52,6 +54,26 @@ afterEach(() => {
 });
 
 describe('Codex protocol generator check', () => {
+  it('accepts new fields before required response properties, as in Codex 0.179.0', async () => {
+    fixtures['v2/ThreadStartResponse.ts'] = `export type ThreadStartResponse = {
+      /** Dynamic-only startup policy. */
+      isolatedDynamicTools?: boolean, thread: Thread, model: string,
+    };`;
+    fixtures['v2/ThreadResumeResponse.ts'] = 'export type ThreadResumeResponse = { model: string; thread: Thread };';
+    fixtures['v2/TurnStartResponse.ts'] = 'export type TurnStartResponse = { model: string, turn: Turn };';
+    await expect(import('../generate-codex-app-server-protocol')).resolves.toBeDefined();
+  });
+
+  it.each(['model: string', 'thread?: Thread', 'thread: ThreadSummary', 'nested: { thread: Thread }'])(
+    'rejects thread/start without a required top-level Thread (%s)',
+    async (fields) => {
+      fixtures['v2/ThreadStartResponse.ts'] = `export type ThreadStartResponse = { ${fields} };`;
+      await expect(import('../generate-codex-app-server-protocol')).rejects.toThrow(
+        'Generated Codex protocol no longer contains thread/start response thread',
+      );
+    },
+  );
+
   it('reports both versions and the minor-version gap without replacing the stale manifest', async () => {
     const previous = 'export const CODEX_APP_SERVER_PROTOCOL_VERSION = "codex-cli 0.144.4" as const;\n';
     writeFileSync(outputPath, previous);

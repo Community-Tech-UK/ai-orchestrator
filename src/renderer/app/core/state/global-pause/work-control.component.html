@@ -23,7 +23,20 @@
         </details>
       }
     }
-    @if (store.state().phase === 'none' || store.state().phase === 'holding' || store.state().phase === 'ready' || (store.state().phase === 'collecting' && store.error())) {
+    @if (store.state().phase === 'ready' || store.state().resumeInterrupted) {
+      <p>Resume reopens the recorded sessions and carries on their work, using model tokens.</p>
+      <button type="button" [disabled]="pending()" (click)="act('resume')">{{ store.state().resumeInterrupted ? 'Resume the rest' : 'Resume' }}</button>
+      <button type="button" [disabled]="pending()" (click)="confirmDiscard.set(true)">Discard</button>
+      @if (confirmDiscard()) {
+        <p>Deletes the saved notes. Queue runs, loops and campaigns stopped by this pause stay paused.</p>
+        <button type="button" [disabled]="pending()" (click)="act('discard')">Delete notes and discard</button>
+        <button type="button" (click)="confirmDiscard.set(false)">Keep pause</button>
+      }
+      <p>Quit Harness when you are ready. Restart it yourself, then press Resume.</p>
+      <button type="button" [disabled]="pending()" (click)="quit()">Quit Harness</button>
+    }
+    @if (store.state().phase === 'none' || store.state().phase === 'holding' || (store.state().phase === 'ready' && sessionStartedSincePause()) || (store.state().phase === 'collecting' && store.error())) {
+      @if (store.state().phase === 'ready') { <p>A session is working again. Pause again to include it before you quit.</p> }
       <p>Stops every session after it writes a note on where it got to. Nothing new starts until you press Resume.</p>
       <p>Uses one short model turn per busy session. Your own messages still go through.</p>
       <button type="button" [disabled]="pending()" (click)="act('restart', { withNotes: true })">Pause for restart</button>
@@ -41,18 +54,6 @@
       <p role="status">{{ label() }}</p>
       <p>Skip the remaining model turns and save basic notes instead.</p>
       <button type="button" (click)="act('skip-notes')">Skip the rest</button>
-    }
-    @if (store.state().phase === 'ready' || store.state().resumeInterrupted) {
-      <p>Resume reopens the recorded sessions and carries on their work, using model tokens.</p>
-      <button type="button" [disabled]="pending()" (click)="act('resume')">{{ store.state().resumeInterrupted ? 'Resume the rest' : 'Resume' }}</button>
-      <button type="button" [disabled]="pending()" (click)="confirmDiscard.set(true)">Discard</button>
-      @if (confirmDiscard()) {
-        <p>Deletes the saved notes. Queue runs, loops and campaigns stopped by this pause stay paused.</p>
-        <button type="button" [disabled]="pending()" (click)="act('discard')">Delete notes and discard</button>
-        <button type="button" (click)="confirmDiscard.set(false)">Keep pause</button>
-      }
-      <p>Quit Harness when you are ready. Restart it yourself, then press Resume.</p>
-      <button type="button" [disabled]="pending()" (click)="quit()">Quit Harness</button>
     }
     @if (settings.isInitialized() && settings.get('pauseFeatureEnabled')) { <app-pause-toggle /> }
     <app-workload-slider />

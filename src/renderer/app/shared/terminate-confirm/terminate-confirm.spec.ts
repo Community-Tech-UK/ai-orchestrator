@@ -72,6 +72,15 @@ const ALLOWED_UNCONFIRMED: readonly { file: string; why: string }[] = [
     file: 'app/features/instance-detail/instance-detail.component.ts',
     why: 'force-terminate + restart recovery after a rejected interrupt',
   },
+  {
+    // Nobody pressed anything: a scheduled job ended with a closing line that
+    // says James has nothing to answer, decide or do. Closing keeps the whole
+    // conversation in history, and `finishedSessionVerdict` keeps it open when
+    // it is on screen, has unsent input, a person typed in it, or a helper is
+    // still working or waiting.
+    file: 'app/core/services/finished-automation-session-closer.service.ts',
+    why: 'automatic close of a finished scheduled job that left nothing for James',
+  },
 ];
 
 const ALLOWED_ALL = [

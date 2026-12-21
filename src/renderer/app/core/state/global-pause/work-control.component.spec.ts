@@ -21,10 +21,11 @@ describe('WorkControlComponent', () => {
   const set = vi.fn();
   const pauseFeatureEnabled = signal(false);
   const setManual = vi.fn();
+  const buttonLabels = (el: HTMLElement) => [...el.querySelectorAll('button')].map(b => b.textContent?.trim());
   beforeEach(() => {
     pauseFeatureEnabled.set(false);
     vi.clearAllMocks();
-    state.update(s => ({ ...s, phase: 'none', collectionStage: undefined, entries: [], completedNotes: 0, totalNotes: 0, resumeInterrupted: false }));
+    state.update(s => ({ ...s, phase: 'none', collectionStage: undefined, entries: [], completedNotes: 0, totalNotes: 0, resumeInterrupted: false, runningWork: undefined }));
     TestBed.configureTestingModule({ imports: [WorkControlComponent], providers: [
       { provide: GlobalPauseStore, useValue: { state, error: signal(null), command, initialize: vi.fn() } },
       { provide: SettingsStore, useValue: {
@@ -33,6 +34,75 @@ describe('WorkControlComponent', () => {
       { provide: GlobalPauseIpcService, useValue: { quit: vi.fn() } },
       { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },
     ] });
+  });
+  it('offers Resume and no second pause when a saved pause has nothing running', () => {
+    state.update(s => ({ ...s, phase: 'ready', runningWork: { sessions: 0, queueJobs: 0, loops: 0 } }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    const labels = buttonLabels(fixture.nativeElement);
+    expect(labels).toContain('Resume');
+    expect(labels).not.toContain('Pause for restart');
+    expect(labels).not.toContain('Pause now without notes');
+    expect(fixture.nativeElement.textContent).not.toContain('A session is working again');
+  });
+  it('puts Resume above a second pause when a session is working again', () => {
+    state.update(s => ({ ...s, phase: 'ready', runningWork: { sessions: 1, queueJobs: 0, loops: 0 } }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    const labels = buttonLabels(fixture.nativeElement);
+    expect(labels).toContain('Resume');
+    expect(labels).toContain('Pause for restart');
+    expect(labels.indexOf('Resume')).toBeLessThan(labels.indexOf('Pause for restart'));
+    expect(fixture.nativeElement.textContent).toContain('A session is working again');
+  });
+  it('ignores queue jobs and loops the saved pause has stopped', () => {
+    state.update(s => ({ ...s, phase: 'ready', runningWork: { sessions: 0, queueJobs: 2, loops: 1 } }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    expect(buttonLabels(fixture.nativeElement)).not.toContain('Pause for restart');
+  });
+  it('keeps the pause buttons while holding new work', () => {
+    state.update(s => ({ ...s, phase: 'holding' }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    expect(buttonLabels(fixture.nativeElement)).toEqual(expect.arrayContaining(['Pause for restart', 'Pause now without notes', 'Release']));
+  });
+  it('never offers a pause while resuming, even with sessions working', () => {
+    state.update(s => ({ ...s, phase: 'resuming', runningWork: { sessions: 2, queueJobs: 0, loops: 0 } }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    expect(buttonLabels(fixture.nativeElement)).not.toContain('Pause for restart');
+  });
+  it('offers only Resume the rest after an interrupted resume, even with sessions working', () => {
+    state.update(s => ({ ...s, phase: 'resuming', resumeInterrupted: true, runningWork: { sessions: 2, queueJobs: 0, loops: 0 } }));
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    const labels = buttonLabels(fixture.nativeElement);
+    expect(labels).toContain('Resume the rest');
+    expect(labels).not.toContain('Pause for restart');
+    expect(fixture.nativeElement.textContent).not.toContain('A session is working again');
+  });
+  it('keeps the pause buttons when nothing is paused yet', () => {
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    expect(buttonLabels(fixture.nativeElement)).toEqual(expect.arrayContaining(['Pause for restart', 'Pause now without notes']));
+  });
+  it('offers the pause again during note writing only after it failed', () => {
+    state.update(s => ({ ...s, phase: 'collecting', totalNotes: 2, runningWork: { sessions: 2, queueJobs: 0, loops: 0 } }));
+    const writing = TestBed.createComponent(WorkControlComponent);
+    writing.detectChanges();
+    expect(buttonLabels(writing.nativeElement)).not.toContain('Pause for restart');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ imports: [WorkControlComponent], providers: [
+      { provide: GlobalPauseStore, useValue: { state, error: signal('Pause did not finish.'), command, initialize: vi.fn(), refresh: vi.fn() } },
+      { provide: SettingsStore, useValue: { get: (key: string) => key === 'pauseFeatureEnabled' ? false : 3, set, isInitialized: () => true } },
+      { provide: PauseStore, useValue: { manualPaused: signal(false), setManual } },
+      { provide: GlobalPauseIpcService, useValue: { quit: vi.fn() } },
+      { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },
+    ] });
+    const failed = TestBed.createComponent(WorkControlComponent);
+    failed.detectChanges();
+    expect(buttonLabels(failed.nativeElement)).toContain('Pause for restart');
   });
   it('renders collection progress and allows skipping remaining model calls', () => {
     state.update(s => ({ ...s, phase: 'collecting', completedNotes: 4, totalNotes: 6 }));

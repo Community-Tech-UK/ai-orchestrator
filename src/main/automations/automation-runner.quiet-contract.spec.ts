@@ -1,7 +1,7 @@
 /**
- * 8c — the quiet-reply contract reaches the real `initialPrompt`.
+ * The reply contract (quiet / nothing-to-do endings) reaches the real `initialPrompt`.
  *
- * `appendQuietReplyContract` is applied at the shared `createInstance` call in
+ * `appendRunReplyContract` is applied at the shared `createInstance` call in
  * `automation-runner.ts`, reached by both first attempts and retries.
  * Scheduled and catch-up runs on a new instance get the
  * reply instruction; manual, webhook and the other triggers do not, and thread
@@ -21,7 +21,7 @@ import type { AutomationStore } from './automation-store';
 import type { ThreadWakeupRunner } from './thread-wakeup-runner';
 import { AutomationRunner } from './automation-runner';
 import { getAutomationEvents, resetAutomationEventsForTesting } from './automation-events';
-import { QUIET_RUN_SENTINEL } from './automation-run-quiet';
+import { NOTHING_TO_DO_SENTINEL, QUIET_RUN_SENTINEL } from '../../shared/automations/run-reply-ending';
 
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => '/tmp/ai-orchestrator-test') },
@@ -191,7 +191,8 @@ describe('AutomationRunner quiet-reply contract wiring (8c)', () => {
 
           const prompt = spawnedPrompt();
           expect(prompt.startsWith(`${JOB_PROMPT}\n\n<harness_run_contract>`)).toBe(true);
-          expect(prompt).toContain(`make the last line of your final reply exactly:\n${QUIET_RUN_SENTINEL}`);
+          expect(prompt).toContain(`make the last line of your final reply exactly one of:\n- ${QUIET_RUN_SENTINEL} when`);
+          expect(prompt).toContain(`\n- ${NOTHING_TO_DO_SENTINEL} when`);
           expect(prompt.endsWith('</harness_run_contract>')).toBe(true);
         },
       );

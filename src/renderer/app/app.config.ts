@@ -18,6 +18,7 @@ import { ToastService } from './core/services/toast.service';
 import { RendererErrorHandler } from './core/services/renderer-error-handler';
 import { RendererHeartbeatService } from './core/services/renderer-heartbeat.service';
 import { MobileCompletionSyncService } from './core/services/mobile-completion-sync.service';
+import { FinishedAutomationSessionCloser } from './core/services/finished-automation-session-closer.service';
 import { VisibleAnimationsService } from './core/services/visible-animations.service';
 import { NextAttentionSessionService } from './core/services/next-attention-session.service';
 
@@ -45,6 +46,9 @@ export const appConfig: ApplicationConfig = {
 
     // Reading a finished session on the desktop or the phone clears it on both.
     provideAppInitializer(() => { inject(MobileCompletionSyncService); }),
+
+    // A scheduled job that finished with nothing left for James closes its session.
+    provideAppInitializer(() => { inject(FinishedAutomationSessionCloser); }),
 
     {
       provide: CLIPBOARD_TOAST,

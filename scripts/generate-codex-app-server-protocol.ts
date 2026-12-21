@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 
 const ROOT = resolve(process.cwd());
 const OUTPUT_PATH = join(
@@ -75,6 +76,21 @@ function extractRequestContract(source: string, typeName: string): RequestContra
   return { requiredKeys, supportedKeys };
 }
 
+function assertResponseField(
+  source: string, typeName: string, method: string, key: string, fieldType: string,
+): void {
+  const file = ts.createSourceFile(`${typeName}.ts`, source, ts.ScriptTarget.Latest);
+  const alias = file.statements.find((node): node is ts.TypeAliasDeclaration =>
+    ts.isTypeAliasDeclaration(node) && node.name.text === typeName,
+  );
+  const found = alias && ts.isTypeLiteralNode(alias.type) && alias.type.members.some(member =>
+    ts.isPropertySignature(member) && !member.questionToken &&
+    (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
+    member.name.text === key && member.type?.getText(file) === fieldType,
+  );
+  if (!found) throw new Error(`Generated Codex protocol no longer contains ${method} response ${key}`);
+}
+
 function assertContains(source: string, pattern: RegExp, description: string): void {
   if (!pattern.test(source)) {
     throw new Error(`Generated Codex protocol no longer contains ${description}`);
@@ -110,9 +126,9 @@ function buildManifest(outputDir: string, version: string): string {
   assertContains(turnStartParams, /outputSchema\?:/, 'turn/start.outputSchema');
   assertExcludes(turnStartParams, /reasoningEffort\?:/, 'turn/start.reasoningEffort');
   assertExcludes(threadStartParams, /reasoningEffort\?:|effort\?:/, 'thread/start reasoning effort');
-  assertContains(turnStartResponse, /\{\s*turn:\s*Turn/, 'turn/start response turn');
-  assertContains(threadStartResponse, /\{\s*thread:\s*Thread/, 'thread/start response thread');
-  assertContains(threadResumeResponse, /\{\s*thread:\s*Thread/, 'thread/resume response thread');
+  assertResponseField(turnStartResponse, 'TurnStartResponse', 'turn/start', 'turn', 'Turn');
+  assertResponseField(threadStartResponse, 'ThreadStartResponse', 'thread/start', 'thread', 'Thread');
+  assertResponseField(threadResumeResponse, 'ThreadResumeResponse', 'thread/resume', 'thread', 'Thread');
   assertContains(turnInterruptResponse, /Record<string, never>/, 'empty turn/interrupt response');
   assertContains(threadCompactResponse, /Record<string, never>/, 'empty thread/compact response');
 

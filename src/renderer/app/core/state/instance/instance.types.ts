@@ -88,6 +88,8 @@ export interface OutputMessage {
   metadata?: Record<string, unknown> & {
     crossSessionMessage?: CrossSessionMessageMetadata;
     internalInput?: InternalInputMetadata;
+    /** A person typed or spoke this message in this session. */
+    inputOrigin?: PersonInputOrigin;
   };
   /** File attachments associated with this message. */
   attachments?: FileAttachment[];

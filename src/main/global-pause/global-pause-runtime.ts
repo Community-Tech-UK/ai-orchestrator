@@ -136,7 +136,8 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
       return [id, instance?.historyThreadId, instance?.providerSessionId, instance?.sessionId].filter((identity): identity is string => Boolean(identity));
     },
     runningWork: () => ({ sessions: manager.getAllInstances().filter((instance) => !helperParent(instance) && !ownedByEngine(instance)
-      && ['busy', 'processing', 'thinking_deeply', 'initializing'].includes(instance.status)).length,
+      // The statuses a pause treats as a running turn, so a session asking a question mid-turn still counts.
+      && BUSY.has(instance.status)).length,
       queueJobs: getWorkAdmission().getCounts()['queue-job'] ?? 0,
       loops: getLoopCoordinator().getActiveLoops().filter((loop) => Boolean(loop.inFlightIteration)).length }),
     level: () => getSettingsManager().get('workloadLevel') ?? 3,
