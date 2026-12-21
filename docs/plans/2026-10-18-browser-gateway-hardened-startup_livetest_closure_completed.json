@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-18-browser-gateway-hardened-startup_livetest.md",
+      "sha256": "ee5e473bdf8dee6c80cf12b27f5cc06dca49b01ecf8545b632d156661df87a91",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-18-browser-gateway-hardened-startup_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-18-browser-gateway-hardened-startup_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-18-browser-gateway-hardened-startup_livetest_completed.md",
+      "sha256": "ee5e473bdf8dee6c80cf12b27f5cc06dca49b01ecf8545b632d156661df87a91"
+    }
+  ]
+}
