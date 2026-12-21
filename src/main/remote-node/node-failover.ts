@@ -58,6 +58,16 @@ function isTerminalFailoverStatus(status: string): boolean {
 }
 
 /**
+ * A sleeping session has no process on the node: its transcript is saved on the coordinator and the next message
+ * wakes it. Losing the node loses nothing of it, so failover never touches one (LT-1392). Checked again whenever a
+ * timer or a reconnect acts, because a session that was still going to sleep when the node dropped (`hibernating`,
+ * then `degraded`) finishes sleeping while the timers are running.
+ */
+function isAsleep(status: string): boolean {
+  return status === 'hibernated';
+}
+
+/**
  * How long the same failed-instance recovery offer is suppressed for a node.
  * A flapping node fires `node:connected` on every reconnect; without this the
  * identical "recovery available" set is re-broadcast on every flap cycle.
@@ -94,9 +104,11 @@ export function _resetRecoveryOfferDebounceForTesting(): void {
 export function handleNodeFailover(nodeId: string, instanceManager: InstanceManager): void {
   const registry = getWorkerNodeRegistry();
 
+  // Sleeping sessions are left out (see isAsleep). Degrading one and failing it after the hard timeout turned a
+  // session that was meant to wake on a message into one that cannot.
   const affected: { id: string; originalStatus: InstanceStatus }[] = instanceManager
     .getInstancesByNode(nodeId)
-    .filter((inst) => !isTerminalFailoverStatus(inst.status))
+    .filter((inst) => !isTerminalFailoverStatus(inst.status) && !isAsleep(inst.status))
     .map((inst) => ({
       id: inst.id,
       originalStatus: inst.status,
@@ -155,7 +167,8 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
     // connection, so this is an effective re-attach rather than a fresh spawn.
     for (const { id, originalStatus } of affected) {
       const inst = instanceManager.getInstance(id);
-      if (inst && !isTerminalFailoverStatus(inst.status)) {
+      // One that finished going to sleep while the node was away stays asleep: restoring `hibernating` is illegal.
+      if (inst && !isTerminalFailoverStatus(inst.status) && !isAsleep(inst.status)) {
         try {
           instanceManager.updateInstanceStatus(id, originalStatus, {
             reason: 'worker-node-reconnected',
@@ -201,7 +214,7 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
 
     for (const { id } of affected) {
       const inst = instanceManager.getInstance(id);
-      if (inst && !isTerminalFailoverStatus(inst.status)) {
+      if (inst && !isTerminalFailoverStatus(inst.status) && !isAsleep(inst.status)) {
         // Instances stay 'degraded'; this is an informational, recoverable loss.
         instanceManager.emit('instance:remote-lost', { instanceId: id, nodeId, recoverable: true });
       }
@@ -228,7 +241,7 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
 
     for (const { id } of affected) {
       const inst = instanceManager.getInstance(id);
-      if (inst && !isTerminalFailoverStatus(inst.status)) {
+      if (inst && !isTerminalFailoverStatus(inst.status) && !isAsleep(inst.status)) {
         instanceManager.updateInstanceStatus(id, 'failed', {
           reason: 'worker-node-hard-timeout',
           nodeId,
@@ -247,7 +260,8 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
  *
  * Idle sessions are put to sleep: their state is saved and the next message
  * wakes them, which spawns them on the node again and resumes the provider
- * session. The stale remote adapter's terminate is a no-op on the new worker.
+ * session. No stop is sent for the old remote session: the new worker never had
+ * it, and a reply lost to a second disconnect used to fail the session (LT-1392).
  * The worker self-updater relies on this to restart over idle sessions.
  *
  * A `ready` session (awake, no message yet) is idle too: the worker lets it
@@ -269,8 +283,8 @@ export function handleWorkerRestart(nodeId: string, instanceManager: InstanceMan
         warn(error); // A listener of registration: never throw into it.
         continue;
       }
-      instanceManager.hibernateInstance(inst.id).catch(warn);
-    } else if (!isTerminalFailoverStatus(inst.status) && inst.status !== 'hibernated' && inst.status !== 'hibernating') {
+      instanceManager.hibernateInstance(inst.id, { workerRestarted: true }).catch(warn);
+    } else if (!isTerminalFailoverStatus(inst.status) && !isAsleep(inst.status) && inst.status !== 'hibernating') {
       logger.warn('Worker restarted: session was not idle and has lost its running work', {
         nodeId,
         instanceId: inst.id,

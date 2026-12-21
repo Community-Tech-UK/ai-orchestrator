@@ -14,6 +14,7 @@ import {
 } from '../cli/adapters/adapter-factory';
 import type { CliType } from '../cli/cli-detection';
 import type { ResumeAttemptResult } from '../cli/adapters/base-cli-adapter';
+import { RemoteCliAdapter } from '../cli/adapters/remote-cli-adapter';
 import type { ExecutionLocation } from '../../shared/types/worker-node.types';
 import {
   getProviderModelContextWindow,
@@ -2070,8 +2071,13 @@ export class InstanceLifecycleManager extends EventEmitter {
    * Hibernate an instance: save state, kill the adapter process, and mark the
    * instance as hibernated. The instance stays in the store so the UI can show
    * it. Call wakeInstance() to bring it back.
+   *
+   * `workerRestarted`: the worker process that ran this remote session has
+   * restarted, so nothing of it is left on the node to stop. The stop request
+   * is skipped: a connection that dropped again before its reply would
+   * otherwise fail a session that is meant to wake on the next message (LT-1392).
    */
-  async hibernateInstance(instanceId: string): Promise<void> {
+  async hibernateInstance(instanceId: string, options?: { workerRestarted?: boolean }): Promise<void> {
     const instance = this.deps.getInstance(instanceId);
     if (!instance) {
       throw new Error(`Instance ${instanceId} not found`);
@@ -2103,7 +2109,11 @@ export class InstanceLifecycleManager extends EventEmitter {
       const adapter = this.deps.getAdapter(instanceId);
       if (adapter) {
         adapter.removeAllListeners();
-        await adapter.terminate(true);
+        if (options?.workerRestarted && adapter instanceof RemoteCliAdapter) {
+          adapter.forceCleanup();
+        } else {
+          await adapter.terminate(true);
+        }
         this.deps.deleteAdapter(instanceId);
       }
       this.deps.deleteDiffTracker?.(instanceId);

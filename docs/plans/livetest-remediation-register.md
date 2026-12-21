@@ -490,6 +490,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1397 | P3 | **FIXED + LIVE VERIFIED 17 December 2026 (check 19).** On a rebuilt test-Mac copy a loop whose step timed out three times paused with one desktop notice, "Loop paused: a step failed" (round 12). Reproduced live 16 December 2026 (check 19, round 6): one failed-step pause sent two desktop notices, the general "Loop paused" one and "Loop paused: a step failed", two milliseconds apart. A failed-step pause now sends only its own notice. | [LT-1397 detail](#lt-1397) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md) check 19 |
 | LT-1374 | P3 | **REPRODUCED LIVE 2026-12-15 (UTC); FIXED IN SOURCE AND COVERED BY A TEST the same day; the installed app needs a rebuild and restart before it shows.** A loop waiting for a test machine writes two full stops in its activity line: `…and this Mac is switched off.. The verify runs again in 5 minutes.` | [LT-1374 detail](#lt-1374) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
 | LT-1380 | P3 | **REPRODUCED 2026-12-16 (measured on the real run log, 10 to 16 December); NOT FIXED. A partial change (slot choice by matching compiled files) is on the queue branch `2026-11-12-mac-still-pinned`, not yet landed or measured.** With this Mac switched off, small test runs sent to a test machine mostly take over a minute, against the plan's "most finish in under a minute": 10 to 15 December, 593 of 1,273 targeted plus small commit runs (46.6%) under a minute, median 63.2 s; none of the 10 small commit runs; 10 to 16 December targeted alone, 635 of 1,386 (45.8%), median 63.8 s. Ten small commits replayed through the branch's runner took 96 to 289 s. | [LT-1380 detail](#lt-1380) | [Keep this Mac as a backup live checks, LT-A2b](2026-11-12-mac-still-pinned_livetest.md) |
+| LT-1392 | P1 | **REPRODUCED 2026-12-14 on the real windows-pc (Mac `app.log.4`); FIXED IN SOURCE AND COVERED BY TESTS 2026-12-17, extended 2026-12-18 to a connection lost while the session is being put to sleep; the installed app needs a rebuild and restart, then Check 2 of the linked live test must be re-run with a fresh session.** A session put to sleep after a worker restart (the idle-session update change) was marked degraded when its computer later lost its connection, and failed 10 minutes later (`worker-node-hard-timeout`). A failed session cannot be woken by an ordinary message, so the promise "the next message wakes it" broke. Session `xlwa2bbcu`: hibernated 13 December 20:57 UTC, degraded 14 December 09:43, failed 09:53, then offered for recovery after the reconnect. | [LT-1392 detail](#lt-1392) | [Idle sessions no longer block worker updates](2026-10-30-worker-update-idle-sessions_livetest.md#check-2--an-idle-session-survives-a-worker-restart) |
 | LT-1376 | P3 | **OPEN; REPRODUCED LIVE 16 December 2026 (signed packaged copy, test Mac); NOT REPAIRED.** Pause for restart reports "Safe to restart" while a loop that was paused by hand is still finishing its round (the screen also reads "1 loops" running). | [LT-1376 detail](#lt-1376) | [Pause for restart live checks](2026-10-24-pause-everything-and-workload_livetest.md#seen-outside-the-check-lt-1376) |
 | LT-1372 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 10 December 2026.** Two buyer portals that share one web address (Publica `/publicagroup` and Connected Places Catapult `/cpcatapult`, both on `https://supplier.in-tend.co.uk`) could not keep separate saved login recipes: remembering the second one replaced the first, so a look-up for Catapult returned Publica's login URL and account reference. Reproduced 27 October 2026 through the real SQLite-backed store (one row left, `overwritten: true`); no credential reached the wrong portal. Recipes are now keyed by computer, origin, portal path and account, the live page's path selects the recipe, and the fill itself refuses when the page leaves the portal. (Filed on 27 October under the number LT-708, which the shared register had already given to an unrelated Claude approval defect; this is the same defect under its own number.) | [LT-1372 detail](#lt-1372) | [Multi-portal Windows live checks](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-12-10-plan-queue-livetest-worker) |
 | LT-1373 | P3 | **SOURCE FIX VERIFIED ON A HARNESS COPY 2026-12-10; installed-app check pending.** A scheduled job held back because its computer is away or full showed no reason anywhere a person or agent could read: the run record, the Automations screen and `app.log` carried nothing, so the expected "Waiting for the test Mac: ..." wording (LT-B1b) could not be observed. The held run is now given the reason as its note, logged, shown on the Automations screen and cleared on start. The installed app (built 14 December) contains the change; the form-saved B1b run is still to do. | [LT-1373 detail](#lt-1373) | [Part B live check, round 2](2026-11-12-mac-still-pinned-part-b_livetest.md#evidence-run--10-december-2026-round-2-verifier-finding-the-waiting-for-the-test-mac-wording-was-not-visible) |
@@ -21172,6 +21173,45 @@ finish in under a minute, and their median is under a minute. Recorded in the LT
 Partial, on queue branch `2026-11-12-mac-still-pinned` (not landed): `remote-run.sh` tries first a slot whose kept `dist` was built from the same compiled inputs
 (`dist-tree-stamp`), and commit run-log lines now carry `specs`. It aims at repeat targeted runs only; it does not shorten commit runs, which would need a different way
 of choosing and building their tests. Implementation notes belong in the live test or a follow-up plan, not here.
+
+<a id="lt-1392"></a>
+
+## LT-1392 — A sleeping session on a remote computer was failed when that computer lost its connection
+
+**Status: reproduced on 14 December 2026 from the real Mac `app.log`; fixed in source and covered by tests on 17 December 2026, extended on 18 December 2026; installed app not yet rebuilt. Priority P1.**
+Found by the independent verifier of [the idle-session update live test](2026-10-30-worker-update-idle-sessions_livetest.md), Check 2.
+
+### Observed behaviour
+
+Session `xlwa2bbcu` (Codex on windows-pc), `app.log.4` in the production logs: `Instance hibernated` 13 December 20:57:16 UTC (line 8831, after the worker restart put it to sleep),
+`Instance status updated … degraded … worker-node-disconnected` 14 December 09:43:39 UTC (line 24211), `… failed … worker-node-hard-timeout` 09:53:39 UTC (line 24318),
+then `Late node reconnect: found failed instances, signalling recovery available` (line 24985). A failed session is refused by an ordinary send (`awaitInstanceInputReady` wakes only
+`hibernated` and `waking` sessions and rejects `failed`), so the message that should have woken it could not.
+
+### Root cause
+
+`handleNodeFailover` (`src/main/remote-node/node-failover.ts`) took every non-terminal session on the node as affected, including `hibernated` ones. A sleeping session has no process on
+the node, so there is nothing to lose or recover, but the handler degraded it, and the hard timeout failed it. `handleWorkerRestart` already skipped sleeping sessions; the disconnect path did not.
+
+### Required behaviour and acceptance
+
+A node disconnect leaves sleeping sessions asleep (no status change, no notice, no `instance:remote-lost`), whatever the length of the outage, and the next message still wakes them.
+Acceptance: the regression tests below, and Check 2 of the linked live test re-run with a fresh session on a rebuilt app.
+
+### Fix
+
+`handleNodeFailover` now leaves out `hibernated` sessions. A second timing case was found by the independent verifier on 17 December: the computer drops while the session is still going to sleep
+(`hibernating`, so it is degraded), the sleep then finishes (`hibernated`), and the 10-minute timer failed it anyway (observed in a controlled run as hibernating, degraded, hibernated, failed). The grace timer,
+the hard timer and the reconnect handler now each re-check the session's current status and leave a sleeping one alone (`isAsleep`). Two more tests ("is not failed or announced as lost by the timers, so a message can still wake it",
+"is left asleep when the node comes back, not pushed back to hibernating") use the real state machine and fail without the change. Two tests in `node-failover.spec.ts` ("leaves a sleeping session alone when its node disconnects, even past the hard timeout",
+"does nothing at all when the only sessions on the node are asleep") failed before the change (the sleeping session went `degraded`, then `failed` with `worker-node-hard-timeout`) and pass after it.
+A third case was found by the independent verifier on 18 December: putting the sleeping session to sleep after a worker restart sent a stop for the old session to the node and waited for the
+reply. If the connection dropped again before that reply, the rejected stop failed the session (observed in a controlled run as idle, hibernating, degraded, failed). The new worker process
+never had the old session, so there was nothing to stop. `handleWorkerRestart` now asks for the sleep with `workerRestarted`, and `hibernateInstance` then lets go of the old remote adapter
+without sending a stop. Ordinary hibernation still sends the stop. Test: `instance-hibernation-worker-restart.spec.ts` (real `RemoteCliAdapter` and state machine, a transport that rejects
+with "Connection closed"); it fails without the change with the rejected stop and passes with it.
+
+The session that was already failed in the running app is not repaired by this change.
 
 <a id="lt-1372"></a>
 

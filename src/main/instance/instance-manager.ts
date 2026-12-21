@@ -1421,8 +1421,8 @@ export class InstanceManager extends EventEmitter {
     });
   }
 
-  async hibernateInstance(instanceId: string): Promise<void> {
-    return this.runSessionOperation(() => this.lifecycle.hibernateInstance(instanceId));
+  async hibernateInstance(instanceId: string, options?: { workerRestarted?: boolean }): Promise<void> {
+    return this.runSessionOperation(() => this.lifecycle.hibernateInstance(instanceId, options));
   }
 
   async wakeInstance(instanceId: string): Promise<void> {

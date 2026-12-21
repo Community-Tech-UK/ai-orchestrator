@@ -394,6 +394,83 @@ describe('handleNodeFailover', () => {
       expect.any(Object),
     );
   });
+
+  // LT-1392: a sleeping session runs nothing on the node, so losing the node must not touch it. It used to be
+  // degraded and then failed after 10 minutes, and a failed session cannot be woken by an ordinary message.
+  it('leaves a sleeping session alone when its node disconnects, even past the hard timeout', () => {
+    mockInstances.push(
+      { id: 'asleep', status: 'hibernated', nodeId: 'node-sleep' },
+      { id: 'awake', status: 'idle', nodeId: 'node-sleep' },
+    );
+
+    handleNodeFailover('node-sleep', mockInstanceManager as never);
+    vi.advanceTimersByTime(FAILOVER_HARD_FAIL_MS + 1_000);
+
+    const touched = mockInstanceManager.updateInstanceStatus.mock.calls.map(([id]) => id);
+    expect(touched).toContain('awake');
+    expect(touched).not.toContain('asleep');
+    expect(mockInstanceManager.emit).not.toHaveBeenCalledWith('instance:remote-lost', expect.objectContaining({ instanceId: 'asleep' }));
+    expect(mockInstanceManager.emitSystemMessage).not.toHaveBeenCalledWith('asleep', expect.anything(), expect.anything());
+  });
+
+  it('does nothing at all when the only sessions on the node are asleep', () => {
+    mockInstances.push({ id: 'asleep', status: 'hibernated', nodeId: 'node-all-asleep' });
+
+    handleNodeFailover('node-all-asleep', mockInstanceManager as never);
+    vi.advanceTimersByTime(FAILOVER_HARD_FAIL_MS + 1_000);
+
+    expect(mockInstanceManager.updateInstanceStatus).not.toHaveBeenCalled();
+    expect(mockInstanceManager.emit).not.toHaveBeenCalled();
+  });
+
+  // LT-1392, timing case: the node drops while the session is still going to sleep. It is degraded at that moment
+  // (hibernating -> degraded), then finishes sleeping (degraded -> hibernated) while the failover timers run.
+  describe('a session that finishes going to sleep after its node dropped', () => {
+    function startSleepingDuringDisconnect(nodeId: string): { session: MockInstance } {
+      const session = { id: 'going-to-sleep', status: 'hibernating', nodeId };
+      mockInstances.push(session);
+      const stateMachine = new InstanceStateMachine('hibernating');
+      mockInstanceManager.updateInstanceStatus.mockImplementation((_id: string, status: string) => {
+        stateMachine.transition(status as InstanceStatus);
+        session.status = status;
+      });
+      handleNodeFailover(nodeId, mockInstanceManager as never);
+      expect(session.status).toBe('degraded');
+      // The held adapter termination completes: the saved session is now asleep.
+      stateMachine.transition('hibernated');
+      session.status = 'hibernated';
+      mockInstanceManager.updateInstanceStatus.mockClear();
+      mockInstanceManager.emit.mockClear();
+      mockInstanceManager.emitSystemMessage.mockClear();
+      return { session };
+    }
+
+    afterEach(() => {
+      mockInstanceManager.updateInstanceStatus.mockReset();
+    });
+
+    it('is not failed or announced as lost by the timers, so a message can still wake it', () => {
+      const { session } = startSleepingDuringDisconnect('node-late-sleep');
+
+      vi.advanceTimersByTime(FAILOVER_HARD_FAIL_MS + 1_000);
+
+      expect(session.status).toBe('hibernated');
+      expect(mockInstanceManager.updateInstanceStatus).not.toHaveBeenCalled();
+      expect(mockInstanceManager.emit).not.toHaveBeenCalled();
+      expect(mockInstanceManager.emitSystemMessage).not.toHaveBeenCalled();
+    });
+
+    it('is left asleep when the node comes back, not pushed back to hibernating', () => {
+      const { session } = startSleepingDuringDisconnect('node-late-sleep-back');
+
+      registry.registerNode(makeNode('node-late-sleep-back', { status: 'connected' }));
+      vi.advanceTimersByTime(FAILOVER_HARD_FAIL_MS + 1_000);
+
+      expect(session.status).toBe('hibernated');
+      expect(mockInstanceManager.updateInstanceStatus).not.toHaveBeenCalled();
+      expect(mockInstanceManager.emitSystemMessage).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('handleWorkerRestart', () => {
@@ -418,7 +495,7 @@ describe('handleWorkerRestart', () => {
 
     handleWorkerRestart('node-w', mockInstanceManager as never);
 
-    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-1']]);
+    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-1', { workerRestarted: true }]]);
     expect(mockInstanceManager.updateInstanceStatus).not.toHaveBeenCalled();
   });
 
@@ -435,7 +512,7 @@ describe('handleWorkerRestart', () => {
 
     expect(mockInstanceManager.updateInstanceStatus).toHaveBeenCalledWith('ready-1', 'idle', expect.any(Object));
     expect(ready.status).toBe('idle');
-    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['ready-1']]);
+    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['ready-1', { workerRestarted: true }]]);
   });
 
   it('skips a session it cannot settle without throwing into node registration', () => {
@@ -446,7 +523,7 @@ describe('handleWorkerRestart', () => {
     mockInstanceManager.updateInstanceStatus.mockImplementation(() => { throw new Error('illegal transition'); });
 
     expect(() => handleWorkerRestart('node-w', mockInstanceManager as never)).not.toThrow();
-    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-ok']]);
+    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-ok', { workerRestarted: true }]]);
   });
 
   it('after a slow restart, restores the degraded session on reconnect and then puts it to sleep', () => {
@@ -471,7 +548,7 @@ describe('handleWorkerRestart', () => {
     registry.noteWorkerRestarted('node-slow');
 
     expect(session.status).toBe('idle');
-    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-slow']]);
+    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-slow', { workerRestarted: true }]]);
     vi.useRealTimers();
   });
 
@@ -485,6 +562,6 @@ describe('handleWorkerRestart', () => {
     expect(() => handleWorkerRestart('node-w', mockInstanceManager as never)).not.toThrow();
     await Promise.resolve();
 
-    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-a'], ['idle-b']]);
+    expect(mockInstanceManager.hibernateInstance.mock.calls).toEqual([['idle-a', { workerRestarted: true }], ['idle-b', { workerRestarted: true }]]);
   });
 });
