@@ -12,6 +12,7 @@ import type { GlobalPauseState } from '@contracts/schemas/global-pause';
 import { getLogger } from '../logging/logger';
 import type { GlobalPauseService } from './global-pause-service';
 import type { SafeRestartService } from './safe-restart';
+import { pauseAlreadyInPlace, pauseCanResume } from './pause-state-rules';
 
 const logger = getLogger('OwnerPauseControls');
 const REQUESTED_BY = 'owner:menu';
@@ -32,16 +33,14 @@ export function describePauseState(state: GlobalPauseState): string {
   switch (state.phase) {
     case 'none': return 'Right now nothing is paused.';
     case 'holding': return 'Right now new work is being held back, but nothing has been paused for a restart.';
-    case 'collecting': return 'Harness is pausing now: it is stopping work and writing notes.';
+    case 'collecting': return state.collectionFailed
+      ? 'A pause stopped partway. Pause again to finish it, or resume to carry on without restarting.'
+      : 'Harness is pausing now: it is stopping work and writing notes.';
     case 'ready': return `Everything is paused and it is safe to restart (${held} ${held === 1 ? 'session' : 'sessions'} waiting).`;
     case 'resuming': return state.resumeInterrupted
       ? 'A resume was cut short by a restart, so some work is still paused.'
       : 'Paused work is being resumed now.';
   }
-}
-
-function canResume(state: GlobalPauseState): boolean {
-  return state.phase === 'ready' || (state.phase === 'resuming' && state.resumeInterrupted);
 }
 
 function message(error: unknown): string {
@@ -53,7 +52,7 @@ export class OwnerPauseControls {
 
   async pauseForRestart(): Promise<void> {
     const state = this.deps.pause.getState();
-    if (state.phase === 'collecting' || state.phase === 'ready' || state.phase === 'resuming') {
+    if (pauseAlreadyInPlace(state)) {
       await this.deps.inform('Harness is already paused', describePauseState(state));
       return;
     }
@@ -99,7 +98,7 @@ export class OwnerPauseControls {
 
   async resume(): Promise<void> {
     const state = this.deps.pause.getState();
-    if (!canResume(state)) {
+    if (!pauseCanResume(state)) {
       await this.deps.inform('Nothing is waiting to be resumed', describePauseState(state));
       return;
     }
@@ -108,7 +107,7 @@ export class OwnerPauseControls {
     if (!confirmed) return;
     // The question can stay open a while; something else may have resumed or discarded the pause meanwhile.
     const now = this.deps.pause.getState();
-    if (!canResume(now)) {
+    if (!pauseCanResume(now)) {
       await this.deps.inform('Nothing is waiting to be resumed any more', describePauseState(now));
       return;
     }

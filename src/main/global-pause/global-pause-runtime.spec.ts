@@ -54,6 +54,19 @@ describe('global pause runtime', () => {
       instance('idle', { status: 'idle' }), instance('working', { status: 'busy' })]);
     expect(runtime.runningWork?.().sessions).toBe(5);
   });
+  it('counts only the jobs of running queue runs, not those a pause has stopped', () => {
+    const coordinator = getPlanQueueCoordinator();
+    const items: Record<string, { state: string }[]> = {
+      running: [{ state: 'working' }, { state: 'verifying' }, { state: 'done' }], paused: [{ state: 'awaiting-slot' }, { state: 'landing' }],
+    };
+    vi.spyOn(coordinator, 'isInitialized').mockReturnValue(true);
+    vi.spyOn(coordinator, 'store', 'get').mockReturnValue({
+      listActiveRuns: () => [{ id: 'running', status: 'running' }, { id: 'paused', status: 'paused' }],
+      listItems: (runId: string) => items[runId],
+    } as never);
+    const { runtime } = fixture([]);
+    expect(runtime.runningWork?.().queueJobs).toBe(2);
+  });
   it('records the permission mode of a session and reopens it in that mode (LT-1331)', async () => {
     const { runtime } = fixture([instance('chat', { yoloMode: true } as Partial<Instance>)]);
     expect(runtime.sessions()[0].yoloMode).toBe(true);

@@ -23,7 +23,7 @@
         </details>
       }
     }
-    @if (store.state().phase === 'ready' || store.state().resumeInterrupted) {
+    @if (store.state().phase === 'ready' || store.state().resumeInterrupted || store.state().collectionFailed) {
       <p>Resume reopens the recorded sessions and carries on their work, using model tokens.</p>
       <button type="button" [disabled]="pending()" (click)="act('resume')">{{ store.state().resumeInterrupted ? 'Resume the rest' : 'Resume' }}</button>
       <button type="button" [disabled]="pending()" (click)="confirmDiscard.set(true)">Discard</button>
@@ -32,10 +32,12 @@
         <button type="button" [disabled]="pending()" (click)="act('discard')">Delete notes and discard</button>
         <button type="button" (click)="confirmDiscard.set(false)">Keep pause</button>
       }
-      <p>Quit Harness when you are ready. Restart it yourself, then press Resume.</p>
-      <button type="button" [disabled]="pending()" (click)="quit()">Quit Harness</button>
+      @if (store.state().phase === 'ready') {
+        <p>Quit Harness when you are ready. Restart it yourself, then press Resume.</p>
+        <button type="button" [disabled]="pending()" (click)="quit()">Quit Harness</button>
+      }
     }
-    @if (store.state().phase === 'none' || store.state().phase === 'holding' || (store.state().phase === 'ready' && sessionStartedSincePause()) || (store.state().phase === 'collecting' && store.error())) {
+    @if (store.state().phase === 'none' || store.state().phase === 'holding' || (store.state().phase === 'ready' && sessionStartedSincePause()) || store.state().collectionFailed) {
       @if (store.state().phase === 'ready') { <p>A session is working again. Pause again to include it before you quit.</p> }
       <p>Stops every session after it writes a note on where it got to. Nothing new starts until you press Resume.</p>
       <p>Uses one short model turn per busy session. Your own messages still go through.</p>
@@ -50,7 +52,7 @@
       @if (store.state().reason; as reason) { <p>{{ reason }}</p> }
       <button type="button" [disabled]="pending()" (click)="act('release')">Release</button>
     }
-    @if (store.state().phase === 'collecting') {
+    @if (store.state().phase === 'collecting' && !store.state().collectionFailed) {
       <p role="status">{{ label() }}</p>
       <p>Skip the remaining model turns and save basic notes instead.</p>
       <button type="button" (click)="act('skip-notes')">Skip the rest</button>

@@ -68,6 +68,18 @@ describe('owner control handler', () => {
     expect(deps.pause.pauseForRestart).not.toHaveBeenCalled();
   });
 
+  it('tries a pause again after it stopped partway, and can resume it instead', async () => {
+    current = state({ phase: 'collecting', collectionFailed: true });
+    expect((await createOwnerControlHandler(deps)('status')).message).toContain('stopped partway');
+    await createOwnerControlHandler(deps)('pause-for-restart');
+    expect(deps.pause.pauseForRestart).toHaveBeenCalledWith({ withNotes: true });
+    agentSwitch = true;
+    await createOwnerControlHandler(deps)('resume');
+    expect(deps.pause.resume).toHaveBeenCalledTimes(1);
+    current = state({ phase: 'collecting' });
+    await expect(createOwnerControlHandler(deps)('pause-for-restart')).rejects.toThrow('already paused (collecting)');
+  });
+
   it('reloads the window without asking', async () => {
     await createOwnerControlHandler(deps)('reload-window');
     expect(deps.reloadWindow).toHaveBeenCalledWith('owner-cli:reload-window');

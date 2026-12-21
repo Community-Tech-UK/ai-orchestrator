@@ -168,8 +168,32 @@ describe('GlobalPauseService', () => {
     vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
     await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow('Checkpoint could not finish');
     expect(service.getState().summary).toContain('did not finish');
+    expect(service.getState().collectionFailed).toBe(true);
     await service.pauseForRestart({ withNotes: false });
     expect(service.getState()).toMatchObject({ phase: 'ready', summary: null });
+    expect(service.getState()).not.toHaveProperty('collectionFailed');
+  });
+  it('marks a failed pause for retry and broadcasts it, clearing the mark while the retry runs', async () => {
+    const published: unknown[] = [];
+    service.on('state-changed', state => published.push(state.collectionFailed));
+    vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow();
+    expect(published.at(-1)).toBe(true);
+    let release: (() => void) | undefined;
+    vi.spyOn(runtime, 'pauseEngines').mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    const retry = service.pauseForRestart({ withNotes: false });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(service.getState()).toMatchObject({ phase: 'collecting' });
+    expect(service.getState()).not.toHaveProperty('collectionFailed');
+    release?.(); await retry;
+    expect(service.getState().phase).toBe('ready');
+  });
+  it('lets a failed pause be resumed without a restart', async () => {
+    vi.spyOn(runtime, 'pauseEngines').mockRejectedValueOnce(new Error('Checkpoint could not finish'));
+    await expect(service.pauseForRestart({ withNotes: false })).rejects.toThrow();
+    await service.resume();
+    expect(service.getState().phase).toBe('none');
+    expect(service.getState()).not.toHaveProperty('collectionFailed');
   });
   it('retries recorded engines after a failed checkpoint changes their running status', async () => {
     const queue = { kind: 'queue-run' as const, id: 'queue', displayName: 'Queue' };

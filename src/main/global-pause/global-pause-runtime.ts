@@ -7,6 +7,7 @@ import { GlobalPauseService } from './global-pause-service';
 import { pauseConsults } from '../work-admission/consult-admission';
 import { ownedByEngine } from '../work-admission/engine-ownership';
 import { getPlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
+import { itemHoldsWorktree } from '../plan-queue/plan-queue-state';
 import { getLoopCoordinator } from '../orchestration/loop-coordinator';
 import { getLoopStore } from '../orchestration/loop-store';
 import { resumeLoopRun } from '../orchestration/loop-resume';
@@ -20,7 +21,6 @@ import { globalPauseAutomationResumePrompt, globalPauseNotePrompt, globalPauseRe
 import type { GlobalPauseRuntime, PauseEngineSnapshot, PauseSessionSnapshot } from './global-pause-runtime.types';
 import { GlobalPauseUnsafeError } from './global-pause-runtime.types';
 import { isAdapterOnLoan } from '../instance/lifecycle/adapter-loan-registry';
-import { getWorkAdmission } from '../work-admission/work-admission';
 import { getPromptHistoryService } from '../prompt-history/prompt-history-service';
 import { hasConfiguredInitialPrompt } from '../instance/lifecycle/initial-prompt-dispatch';
 import { hasPendingInitialPrompt, retryPendingInitialPrompt } from '../instance/lifecycle/initial-prompt-recovery';
@@ -135,11 +135,17 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
       const instance = manager.getInstance(id);
       return [id, instance?.historyThreadId, instance?.providerSessionId, instance?.sessionId].filter((identity): identity is string => Boolean(identity));
     },
-    runningWork: () => ({ sessions: manager.getAllInstances().filter((instance) => !helperParent(instance) && !ownedByEngine(instance)
-      // The statuses a pause treats as a running turn, so a session asking a question mid-turn still counts.
-      && BUSY.has(instance.status)).length,
-      queueJobs: getWorkAdmission().getCounts()['queue-job'] ?? 0,
-      loops: getLoopCoordinator().getActiveLoops().filter((loop) => Boolean(loop.inFlightIteration)).length }),
+    runningWork: () => {
+      const queue = getPlanQueueCoordinator();
+      return {
+        // The statuses a pause treats as a running turn, so a session asking a question mid-turn still counts.
+        sessions: manager.getAllInstances().filter((instance) => !helperParent(instance) && !ownedByEngine(instance) && BUSY.has(instance.status)).length,
+        // Jobs in running queue runs only: the admission count also keeps the jobs of runs a pause has stopped.
+        queueJobs: queue.isInitialized() ? queue.store.listActiveRuns().filter((run) => run.status === 'running')
+          .flatMap((run) => queue.store.listItems(run.id)).filter((item) => itemHoldsWorktree(item.state)).length : 0,
+        loops: getLoopCoordinator().getActiveLoops().filter((loop) => Boolean(loop.inFlightIteration)).length,
+      };
+    },
     level: () => getSettingsManager().get('workloadLevel') ?? 3,
     engines: async () => {
       const queue = getPlanQueueCoordinator();

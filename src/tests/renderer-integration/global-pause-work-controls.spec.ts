@@ -25,17 +25,19 @@ describe('Work controls with the real persisted pause service', () => {
   let admission: WorkAdmission;
   let resumed: string[];
   let notesRequested: string[];
+  let failNextCheckpoint: boolean;
   beforeEach(() => {
     db = defaultDriverFactory(':memory:'); db.pragma('foreign_keys = ON');
     createTables(db); createMigrationsTable(db); runMigrations(db);
     admission = new WorkAdmission({ cpuCount: () => 8, loadAverage: () => [0, 0] });
-    resumed = []; notesRequested = [];
+    resumed = []; notesRequested = []; failNextCheckpoint = false;
     const runtime: GlobalPauseRuntime = {
       sessions: () => [
         { id: 'agent', displayName: 'Writing session', busy: true, lastRequest: 'Fix export', lastReply: 'Added a guard', helperReplies: [] },
         { id: 'basic', displayName: 'Parked session', busy: true, lastRequest: 'Check imports', lastReply: 'Waiting for quota', helperReplies: [], unavailableReason: 'Waiting for quota' },
       ],
-      engines: async () => [], pauseEngines: async () => undefined, stopHelpers: async () => undefined,
+      engines: async () => [], stopHelpers: async () => undefined,
+      pauseEngines: async () => { if (failNextCheckpoint) { failNextCheckpoint = false; throw new Error('Queue checkpoint could not finish'); } },
       interruptSession: async () => true,
       collectNote: async session => { notesRequested.push(session.id); return 'Task\nFix export\nDone\nAdded a guard\nIn progress\nBuild\nNext step\nVerify\nWaiting on James\nNothing'; },
       resumeSession: async entry => { resumed.push(entry.targetId); return entry.targetId; },
@@ -51,12 +53,14 @@ describe('Work controls with the real persisted pause service', () => {
           service.on('state-changed', callback); return () => service.off('state-changed', callback);
         },
         command: async (command: string, payload?: { withNotes?: boolean; instanceId?: string }) => {
-          switch (command) {
+          try { switch (command) {
             case 'hold': service.hold(); break;
             case 'release': service.release(); break;
             case 'restart': await service.pauseForRestart({ withNotes: payload?.withNotes === true }); break;
             case 'resume': await service.resume(); break;
             case 'pick-up': service.manualInput(payload?.instanceId ?? ''); break;
+          } } catch (error) {
+            return { success: false, error: { code: 'GLOBAL_PAUSE_FAILED', message: (error as Error).message, timestamp: 0 } };
           }
           return { success: true, data: service.getState() };
         },
@@ -105,5 +109,20 @@ describe('Work controls with the real persisted pause service', () => {
     await fixture.whenStable(); fixture.detectChanges();
     expect(resumed).toEqual(['basic']);
     expect(admission.check('queue-job').allowed).toBe(true);
+  });
+  it('keeps a failed pause retryable after the panel reloads its state, and the retry saves it', async () => {
+    failNextCheckpoint = true;
+    const fixture = await create();
+    click(fixture.nativeElement, 'Pause for restart'); await fixture.whenStable(); fixture.detectChanges();
+    const labels = () => [...fixture.nativeElement.querySelectorAll('button')].map(b => (b as HTMLButtonElement).textContent?.trim());
+    expect(fixture.nativeElement.textContent).toContain('Pause did not finish');
+    await TestBed.inject(RendererPauseStore).refresh(); fixture.detectChanges();
+    expect(TestBed.inject(RendererPauseStore).error()).toBeNull();
+    expect(labels()).toEqual(expect.arrayContaining(['Pause for restart', 'Resume', 'Discard']));
+    expect(labels()).not.toContain('Skip the rest');
+    expect(labels()).not.toContain('Quit Harness');
+    click(fixture.nativeElement, 'Pause for restart'); await fixture.whenStable(); fixture.detectChanges();
+    expect(service.getState().phase).toBe('ready');
+    expect(labels()).toContain('Quit Harness');
   });
 });

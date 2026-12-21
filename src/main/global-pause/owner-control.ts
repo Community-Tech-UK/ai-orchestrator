@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { GlobalPauseState } from '@contracts/schemas/global-pause';
 import type { GlobalPauseService } from './global-pause-service';
 import type { SafeRestartService } from './safe-restart';
+import { pauseAlreadyInPlace, pauseCanResume } from './pause-state-rules';
 
 /**
  * James's own command line for pause and restart (`aio-mcp pause ...` run outside a Harness session: a plain
@@ -69,10 +70,6 @@ export interface OwnerControlDeps {
   log(message: string, details: Record<string, unknown>): void;
 }
 
-function canResume(state: GlobalPauseState): boolean {
-  return state.phase === 'ready' || (state.phase === 'resuming' && state.resumeInterrupted);
-}
-
 /**
  * Returns the request handler. It throws a plain-English refusal the command line prints as it is. Only one Allow
  * question is on the Mac at a time, so a looping caller cannot stack dialogs that each steal focus.
@@ -101,15 +98,16 @@ async function handleOwnerControl(method: OwnerControlMethod, deps: OwnerControl
     }
   };
   deps.log('Owner command-line request', { method });
-  const phase = deps.pause.getState().phase;
+  const pauseState = deps.pause.getState();
+  const phase = pauseState.phase;
 
   switch (method) {
     case 'status':
       return reply(phase === 'none' ? 'Nothing is paused.' : phase === 'holding' ? 'New work is being held.'
-        : phase === 'collecting' ? 'Pausing for a restart.' : phase === 'ready' ? 'Paused and safe to restart.' : 'Resuming.');
+        : phase === 'collecting' ? (pauseState.collectionFailed ? 'The pause stopped partway. Pause again or resume.' : 'Pausing for a restart.') : phase === 'ready' ? 'Paused and safe to restart.' : 'Resuming.');
 
     case 'pause-for-restart':
-      if (phase === 'collecting' || phase === 'ready' || phase === 'resuming') throw new Error(`Harness is already paused (${phase}).`);
+      if (pauseAlreadyInPlace(pauseState)) throw new Error(`Harness is already paused (${phase}).`);
       deps.pause.pauseForRestart({ withNotes: true })
         .catch((error: unknown) => deps.log('Pause for restart from the command line did not finish', { error: String(error) }));
       return reply('Pausing every session and queue run. Run "aio-mcp pause status" to see when it is safe to restart.');
@@ -129,10 +127,10 @@ async function handleOwnerControl(method: OwnerControlMethod, deps: OwnerControl
     }
 
     case 'resume': {
-      if (!canResume(deps.pause.getState())) throw new Error('Nothing is waiting to be resumed.');
+      if (!pauseCanResume(deps.pause.getState())) throw new Error('Nothing is waiting to be resumed.');
       await allowed('resume');
       // The question can stay open a while; something else may have resumed or discarded the pause meanwhile.
-      if (!canResume(deps.pause.getState())) throw new Error('Nothing is waiting to be resumed any more.');
+      if (!pauseCanResume(deps.pause.getState())) throw new Error('Nothing is waiting to be resumed any more.');
       deps.pause.resume().catch((error: unknown) => deps.log('Resume from the command line did not finish', { error: String(error) }));
       return reply('Resuming every paused session and queue run.');
     }

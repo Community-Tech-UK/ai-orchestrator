@@ -22,10 +22,16 @@ import { recordWorkerReport } from '../plan-queue-worker-report';
 import type { PlanQueueItem, PlanQueueRemoteJob, PlanQueueRun } from '../plan-queue.types';
 import { placeJob, type Placement, type QueueJobNodeView } from './plan-queue-remote-placement';
 import { AWAY_CHECK_MS, AWAY_LIMIT_MS, AwayWatch, PendingRemovals } from './plan-queue-remote-away';
-import type { QueueJobComputerSource } from '../../../shared/types/plan-queue-computers.types';
+import type { QueueJobComputer, QueueJobComputerSource } from '../../../shared/types/plan-queue-computers.types';
+import { QUEUE_JOBS_PROTOCOL } from '../../remote-node/queue-job-rpc-schemas';
 import { RemoteDefectReservationRequestSchema, reserveRemoteDefectIdentifiers } from './remote-defect-reservation';
 
 const logger = getLogger('PlanQueueRemoteTurns');
+
+/** A failed project check is run again after this long, in case what failed has been fixed there. */
+const RECHECK_FAILED_MS = 60 * 60_000;
+/** A project check that couldn't be started (the computer didn't answer) is tried again after this long. */
+const RETRY_PROJECT_CHECK_MS = 10 * 60_000;
 
 export const ACTIVE_JOB_STATES: ReadonlySet<string> = new Set(['queued', 'preparing', 'working', 'fixing', 'awaiting-slot', 'verifying', 'landing']);
 
@@ -35,6 +41,8 @@ export interface PlanQueueRemoteDeps {
   nodes: QueueJobNodeView;
   /** The Computers page's switch for this Mac as a backup (`readUseThisMac`). Read at each decision, so a change applies at once. */
   useThisMac: () => boolean;
+  /** The Computers page's project check: sends the project to the computer, runs its checks there and saves the result placement reads. */
+  checkProject: (nodeId: string, repoRoot: string) => Promise<void>;
   newTurnId?: () => string;
   /** Where jobs still to be removed from a computer are kept, so a restart doesn't forget them. Memory only when absent. */
   removalsFile?: string;
@@ -67,6 +75,9 @@ export class PlanQueueRemoteTurns {
   private readonly removals: PendingRemovals;
   /** Placement decisions go one at a time, so two jobs started together cannot both take a computer's last place. */
   private placing: Promise<unknown> = Promise.resolve();
+  /** Project checks running now, and when each was last started (key: node id and project key). */
+  private readonly projectChecks = new Map<string, Promise<void>>();
+  private readonly projectCheckTries = new Map<string, number>();
   private readonly watch: AwayWatch;
   constructor(private readonly host: Pick<PlanQueueFlowHost, 'getItem' | 'save' | 'getRun' | 'store' | 'history' | 'transition'>, private readonly deps: PlanQueueRemoteDeps,
     private readonly captureCapabilities: (caller: string, report: PlanQueueReportReadyArgs) => Promise<void>) {
@@ -115,13 +126,44 @@ export class PlanQueueRemoteTurns {
 
   private placementFor(item: PlanQueueItem, run: PlanQueueRun): Placement {
     try {
-      return placeJob({ run, item, computers: this.deps.computers().list(), nodes: this.deps.nodes,
-        jobsOn: nodeId => this.jobsOn(nodeId, item.id), projectKey: this.deps.jobs.projectKey(run.workspaceCwd), useThisMac: this.deps.useThisMac() });
+      const computers = this.deps.computers().list();
+      const projectKey = this.deps.jobs.projectKey(run.workspaceCwd);
+      const placement = placeJob({ run, item, computers, nodes: this.deps.nodes,
+        jobsOn: nodeId => this.jobsOn(nodeId, item.id), projectKey, useThisMac: this.deps.useThisMac() });
+      if (placement.kind !== 'there' && run.kind === 'plans' && run.config.keepOnThisMac !== true) this.checkProjectWhereMissing(computers, run.workspaceCwd, projectKey);
+      return placement;
     } catch (error) {
       // The saved Computers settings could not be read: run here rather than guess.
       return { kind: 'here', reason: `This job runs on this Mac because the Computers settings could not be read (${error instanceof Error ? error.message : String(error)}).` };
     }
   }
+
+  /**
+   * A computer set to take jobs, here and able to, that has never been checked for this project, or failed its check
+   * over an hour ago, is checked now in the background, so nobody has to press Check on the Computers page. The job
+   * being placed doesn't wait for it; jobs placed after the result is saved can go there. A check that couldn't be
+   * started is tried again after ten minutes.
+   */
+  private checkProjectWhereMissing(computers: readonly QueueJobComputer[], repoRoot: string, projectKey: string): void {
+    const now = (this.deps.now ?? Date.now)();
+    for (const computer of computers) {
+      const key = `${computer.nodeId}\n${projectKey}`;
+      const check = computer.projects[projectKey];
+      if (!computer.takesJobs || computer.paused || this.projectChecks.has(key)) continue;
+      if (check && (check.ok || now - check.checkedAt < RECHECK_FAILED_MS)) continue;
+      if ((this.projectCheckTries.get(key) ?? -Infinity) > now - RETRY_PROJECT_CHECK_MS) continue;
+      if (!this.deps.nodes.isConnected(computer.nodeId) || this.deps.nodes.capabilities(computer.nodeId)?.queueJobs !== QUEUE_JOBS_PROTOCOL) continue;
+      this.projectCheckTries.set(key, now);
+      const running = this.deps.checkProject(computer.nodeId, repoRoot)
+        .then(() => logger.info('Checked a project for Plan Queue jobs', { nodeId: computer.nodeId, projectKey }))
+        .catch((error: unknown) => logger.warn('Could not check a project for Plan Queue jobs', { nodeId: computer.nodeId, projectKey, error: error instanceof Error ? error.message : String(error) }))
+        .finally(() => this.projectChecks.delete(key));
+      this.projectChecks.set(key, running);
+    }
+  }
+
+  /** Waits for the project checks started so far (tests). */
+  async projectChecksSettled(): Promise<void> { await Promise.all(this.projectChecks.values()); }
 
   /**
    * Where this job's next turn would go. `there`: another computer, so the scheduler counts it apart from this Mac's own

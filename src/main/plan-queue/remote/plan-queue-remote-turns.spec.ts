@@ -34,6 +34,8 @@ let events: { reason: string | null; detailHead: string | null }[];
 let turns: PlanQueueRemoteTurns;
 let run: PlanQueueRun;
 let ids: number;
+let clock: number;
+let checkProject: (nodeId: string, repoRoot: string) => Promise<void>;
 
 const write = (base: string, rel: string, text: string): void => { mkdirSync(dirname(join(base, rel)), { recursive: true }); writeFileSync(join(base, rel), text); };
 /** The queue's checkpoint: a planning file moves to the root checkout and stays out of the commit, then the rest is committed. */
@@ -48,6 +50,8 @@ const current = (): PlanQueueItem => rows.get(JOB)!;
 beforeEach(() => {
   connected = true;
   thisMac = true;
+  clock = 5000;
+  checkProject = vi.fn(async () => undefined);
   fx = makeFixture();
   root = realpathSync(fx.mac);
   _setPlanQueueDataDirForTesting(join(fx.dir, 'data'));
@@ -75,7 +79,7 @@ beforeEach(() => {
   }, {
     jobs, computers: () => ({ list: () => computers }),
     nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }] }) as WorkerNodeCapabilities },
-    useThisMac: () => thisMac, newTurnId: () => `turn-${++ids}`, awayLimitMs: 1000, now: () => 5000,
+    useThisMac: () => thisMac, checkProject: (nodeId, repoRoot) => checkProject(nodeId, repoRoot), newTurnId: () => `turn-${++ids}`, awayLimitMs: 1000, now: () => clock,
   }, async () => undefined);
 });
 afterEach(() => { _setPlanQueueDataDirForTesting(null); turns.shutdown(); fx.dispose(); });
@@ -123,9 +127,65 @@ describe('starting a turn on another computer', () => {
     const broken = new PlanQueueRemoteTurns(
       { getItem: id => rows.get(id)!, save: item => item, getRun: () => run, transition: item => item, store: { listActiveRuns: () => [], listItems: () => [] } as never,
         history: { recordEvent: (event: { reason: string | null; detailHead: string | null }) => { events.push(event); } } as never },
-      { jobs: {} as never, computers: () => { throw new Error('unreadable'); }, nodes: { isConnected: () => true, capabilities: () => undefined }, useThisMac: () => true }, async () => undefined);
+      { jobs: {} as never, computers: () => { throw new Error('unreadable'); }, nodes: { isConnected: () => true, capabilities: () => undefined }, useThisMac: () => true,
+        checkProject: async () => undefined }, async () => undefined);
     expect((await broken.arrange(current(), run)).remote).toBeUndefined();
     expect(events.at(-1)!.detailHead).toContain('could not be read (unreadable)');
+  });
+
+  describe('a computer not yet checked for the project', () => {
+    const key = (): string => new RemoteQueueJobs().projectKey(root);
+    beforeEach(() => { computers[0]!.projects = {}; });
+
+    it('is checked by the queue itself, and takes the jobs placed once it passes', async () => {
+      checkProject = vi.fn(async (nodeId: string) => { computers[0]!.projects[key()] = { ok: true, checkedAt: clock, problem: null, summary: `fine on ${nodeId}` }; });
+      expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+      expect(events.at(-1)!.detailHead).toContain("hasn't been checked for this project yet");
+      expect(checkProject).toHaveBeenCalledWith('pc', root);
+      await turns.projectChecksSettled();
+      expect((await turns.arrange(current(), run)).remote).toMatchObject({ nodeId: 'pc' });
+      expect(checkProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not checked again while its check runs, and is tried again ten minutes after one that could not start', async () => {
+      let finish!: () => void;
+      checkProject = vi.fn(() => new Promise<void>((_resolve, reject) => { finish = () => reject(new Error('no answer')); }));
+      turns.computerPlacement(current(), run);
+      turns.computerPlacement(current(), run);
+      expect(checkProject).toHaveBeenCalledTimes(1);
+      finish();
+      await turns.projectChecksSettled();
+      clock += 9 * 60_000;
+      turns.computerPlacement(current(), run);
+      expect(checkProject).toHaveBeenCalledTimes(1);
+      clock += 2 * 60_000;
+      turns.computerPlacement(current(), run);
+      expect(checkProject).toHaveBeenCalledTimes(2);
+    });
+
+    it('is checked again an hour after a failed check, not before', () => {
+      computers[0]!.projects[key()] = { ok: false, checkedAt: clock, problem: 'npm ci failed', summary: 'failed' };
+      clock += 59 * 60_000;
+      turns.computerPlacement(current(), run);
+      expect(checkProject).not.toHaveBeenCalled();
+      clock += 2 * 60_000;
+      turns.computerPlacement(current(), run);
+      expect(checkProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('is left alone when it is paused, away or switched off, and for a live-test run or one kept on this Mac', () => {
+      computers[0] = { ...computers[0]!, paused: true };
+      turns.computerPlacement(current(), run);
+      computers[0] = { ...computers[0]!, paused: false, takesJobs: false };
+      turns.computerPlacement(current(), run);
+      computers[0] = { ...computers[0]!, takesJobs: true };
+      connected = false;
+      turns.computerPlacement(current(), run);
+      connected = true;
+      turns.computerPlacement(current(), { ...run, kind: 'livetests' });
+      turns.computerPlacement(current(), { ...run, config: { ...run.config, keepOnThisMac: true } });
+      expect(checkProject).not.toHaveBeenCalled();
+    });
   });
 
   it('sends a job that is already there again, with a fresh report file, after a merge of main here', async () => {

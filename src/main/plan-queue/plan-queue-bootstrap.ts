@@ -25,6 +25,8 @@ import { PlanQueueRelaxation } from './plan-queue-relaxation';
 import { PlanQueueStore } from './plan-queue-store';
 import * as path from 'node:path';
 import { getQueueJobComputers } from '../computers/queue-job-computers';
+import { remoteProjectChecker } from '../computers/queue-job-projects';
+import { currentBranch } from './plan-queue-git';
 import { readUseThisMac } from '../computers/test-machine-file';
 import { getWorkerNodeConnectionServer } from '../remote-node/worker-node-connection';
 import { getWorkerNodeRegistry, resolveWorkerNodeTarget } from '../remote-node/worker-node-registry';
@@ -92,17 +94,22 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
   const coordinator = getPlanQueueCoordinator();
   const store = new PlanQueueStore(db);
   planQueueStore = store;
+  const remoteJobs = new RemoteQueueJobs();
+  const checkProject = remoteProjectChecker(remoteJobs, getQueueJobComputers(), currentBranch);
   coordinator.initialize({
     store: planQueueStore,
     instances: instanceManager,
     remote: {
-      jobs: new RemoteQueueJobs(),
+      jobs: remoteJobs,
       computers: () => getQueueJobComputers(),
       nodes: {
         isConnected: nodeId => getWorkerNodeConnectionServer().isNodeConnected(nodeId),
         capabilities: nodeId => getWorkerNodeRegistry().getNode(nodeId)?.capabilities,
       },
       useThisMac: readThisMacSwitch,
+      checkProject: async (nodeId, repoRoot) => {
+        getQueueJobComputers().recordProjectCheck(nodeId, remoteJobs.projectKey(repoRoot), await checkProject(nodeId, repoRoot));
+      },
       removalsFile: path.join(getPlanQueueDataDir(), 'queue-job-removals.json'),
     },
     postNote: (parentId, text) => instanceManager.emitSystemMessage(parentId, text, { source: 'plan-queue' }),

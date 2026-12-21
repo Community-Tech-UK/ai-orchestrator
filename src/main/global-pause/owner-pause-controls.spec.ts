@@ -76,6 +76,23 @@ describe('OwnerPauseControls', () => {
     expect(deps.inform).toHaveBeenLastCalledWith('The pause did not finish', expect.stringContaining('could not be checkpointed'));
   });
 
+  it('tries a pause again, or resumes it, after it stopped partway', async () => {
+    current = state({ phase: 'collecting', collectionFailed: true });
+    expect(describePauseState(current)).toContain('stopped partway');
+    await controls.pauseForRestart();
+    expect(deps.pause.pauseForRestart).toHaveBeenCalledWith({ withNotes: true });
+    current = state({ phase: 'collecting', collectionFailed: true });
+    await controls.resume();
+    expect(deps.pause.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not pause again while a pause is still being written', async () => {
+    current = state({ phase: 'collecting' });
+    await controls.pauseForRestart();
+    expect(deps.pause.pauseForRestart).not.toHaveBeenCalled();
+    expect(deps.inform).toHaveBeenLastCalledWith('Harness is already paused', expect.stringContaining('writing notes'));
+  });
+
   it('does not pause again while already paused', async () => {
     current = state({ phase: 'ready', entries: [heldSession] });
     await controls.pauseForRestart();

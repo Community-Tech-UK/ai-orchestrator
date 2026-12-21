@@ -24,6 +24,8 @@ export const GlobalPauseEntrySchema = z.object({
 export const GlobalPauseStateSchema = z.object({
   phase: GlobalPausePhaseSchema,
   collectionStage: z.enum(['stopping-work', 'writing-notes']).optional(),
+  /** A pause that stopped partway: nothing is collecting any more, and it can be retried, resumed or discarded. */
+  collectionFailed: z.literal(true).optional(),
   since: z.number().nullable(),
   reason: z.string().nullable(),
   batchId: z.string().nullable(),

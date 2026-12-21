@@ -27,6 +27,8 @@ export class GlobalPauseService extends EventEmitter {
   /** Changes when a collection that will not finish is abandoned, so its late results are ignored. */
   private generation = 0;
   private collectionStage: GlobalPauseState['collectionStage'];
+  /** The last collection threw; cleared when the next one starts or the batch moves on. */
+  private collectionFailed = false;
   private sweepTimer?: ReturnType<typeof setInterval>;
   private readonly collectors = new Map<string, AbortController>();
   private readonly resumeNotes = new Map<string, string>();
@@ -78,7 +80,9 @@ export class GlobalPauseService extends EventEmitter {
     const liveAliases = heldEntries.length ? this.deps.runtime.sessions().filter((session) => heldEntries.some((entry) =>
       [entry.targetId, entry.originalInstanceId, entry.historyThreadId, entry.providerSessionId].some((identity) => identity
         && [session.id, session.originalInstanceId, session.historyThreadId, session.providerSessionId].includes(identity)))).map((session) => session.id) : [];
-    return { phase: this.batch?.phase ?? 'none', ...(this.batch?.phase === 'collecting' ? { collectionStage: this.collectionStage } : {}),
+    const collecting = this.batch?.phase === 'collecting';
+    return { phase: this.batch?.phase ?? 'none', ...(collecting ? { collectionStage: this.collectionStage } : {}),
+      ...(collecting && this.collectionFailed ? { collectionFailed: true as const } : {}),
       since: this.batch?.since ?? null, reason: this.batch?.reason ?? null,
       batchId: this.batch?.id ?? null, entries, heldInstanceIds: [...new Set([...heldEntries.map((entry) => entry.targetId), ...liveAliases])],
       totalNotes: sessionEntries.filter((entry) => entry.wasBusy).length,
@@ -138,6 +142,7 @@ export class GlobalPauseService extends EventEmitter {
   private async collect(withNotes: boolean): Promise<void> {
     if (this.batch?.phase === 'resuming') return;
     this.summary = null;
+    this.collectionFailed = false;
     const generation = this.generation;
     this.collectionStage = 'stopping-work';
     if (!this.batch) this.batch = this.deps.store.createBatch('collecting', null, this.now());
@@ -184,6 +189,7 @@ export class GlobalPauseService extends EventEmitter {
       // A failed engine checkpoint must never be labelled safe to restart.
       const reason = (error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, '');
       this.summary = `Pause did not finish: ${reason}. Try again before restarting.`;
+      this.collectionFailed = true;
       this.publish();
       throw error;
     }
@@ -324,6 +330,7 @@ export class GlobalPauseService extends EventEmitter {
   private changePhase(phase: PauseBatch['phase']): void {
     if (!this.batch) return;
     this.deps.store.setPhase(this.batch.id, phase, this.now()); this.batch = { ...this.batch, phase };
+    this.collectionFailed = false;
     this.setAdmissionPhase(phase); this.publish();
   }
   private finish(phase: 'resumed' | 'discarded' | 'expired', summary: string): void {
