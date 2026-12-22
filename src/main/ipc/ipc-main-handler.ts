@@ -102,6 +102,7 @@ import {
   registerRemoteNodeHandlers,
   registerComputersHandlers,
   registerLiveTestTestMacHandlers,
+  registerLiveTestLinearStandInHandlers,
   registerLiveTestQuotaSnapshotHandlers,
   registerPairBothHandlers,
   registerImageHandlers,
@@ -586,6 +587,7 @@ export class IpcMainHandler {
     registerRemoteNodeHandlers();
     registerComputersHandlers();
     registerLiveTestTestMacHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
+    registerLiveTestLinearStandInHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerLiveTestQuotaSnapshotHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerPairBothHandlers({ windowManager: this.windowManager });
 

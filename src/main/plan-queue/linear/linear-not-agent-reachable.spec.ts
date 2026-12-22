@@ -51,9 +51,13 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  * - the "Spare time" IPC handlers (`spare-time-handlers.ts`): they answer the page only, behind the trusted-sender check.
  *   They tell the connection a Linear read failed and turn a Linear failure into Harness's own words. Their one action is Stop,
  *   which only the app's own window can send.
+ * - the live-test stand-in Linear's IPC handler (`live-test-linear-stand-in-handlers.ts`): registered only in a live-test copy
+ *   (it returns before `ipcMain.handle` otherwise), behind the trusted-sender check. It starts and clears a loopback server of
+ *   invented tickets; it calls no real Linear and nothing under `src/main/mcp/` names it.
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
+  join('src', 'main', 'ipc', 'handlers', 'live-test-linear-stand-in-handlers.ts'),
   join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-checked-saves.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
@@ -234,8 +238,11 @@ describe('the Linear call is not reachable by agents', () => {
       .map((path) => relative(ROOT, path))
       .filter((path) => write.test(readFileSync(join(ROOT, path), 'utf8')))
       .sort();
+    // `linear-live-test-stand-in.ts` is the live-test copy's loopback server: it answers these two tools from invented
+    // tickets and calls nothing, so it is a listener of the write names, not a caller of them.
     expect(reachers).toEqual([
       join('src', 'main', 'plan-queue', 'linear', 'linear-call.ts'),
+      join('src', 'main', 'plan-queue', 'linear', 'linear-live-test-stand-in.ts'),
       join('src', 'main', 'plan-queue', 'linear', 'linear-write.ts'),
       join('src', 'main', 'spare-usage', 'spare-time-outbox-sender-singleton.ts'),
     ]);

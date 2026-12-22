@@ -62,6 +62,8 @@ export const COMMUNICATION_CHANNELS = {
   LIVE_TEST_TEST_MAC: 'live-test:test-mac',
   /** Live-test app only: hold a Claude usage snapshot (for example one model's weekly window spent) in the copy. */
   LIVE_TEST_QUOTA_SNAPSHOT: 'live-test:quota-snapshot',
+  /** Live-test app only: a stand-in Linear (private team, statuses, invented tickets) the copy's Linear code can connect to. */
+  LIVE_TEST_LINEAR_STAND_IN: 'live-test:linear-stand-in',
   REMOTE_NODE_REPAIR_DIAGNOSE: 'remote-node:repair:diagnose',
   REMOTE_NODE_REPAIR_COMMAND: 'remote-node:repair:command',
   REMOTE_NODE_PROVIDER_DIAGNOSE: 'remote-node:provider:diagnose',

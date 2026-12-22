@@ -281,6 +281,18 @@ export const LiveTestTestMacPayloadSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('clear') }).strict(),
 ]);
 
+/** Live-test copy only: its own stand-in Linear. Tickets and statuses are named by this workspace's own identifiers and status names. */
+export const LiveTestLinearStandInPayloadSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('start'), tickets: z.number().int().min(0).max(5).optional() }).strict(),
+  z.object({ action: z.literal('status') }).strict(),
+  z.object({
+    action: z.literal('edit'),
+    ticket: z.string().regex(/^ORC-\d{1,3}$/),
+    status: z.enum(['Backlog', 'Todo', 'Ready for Harness', 'In Progress', 'Ready for QA/Test', 'Done']),
+  }).strict(),
+  z.object({ action: z.literal('clear') }).strict(),
+]);
+
 export type ValidatedTestMachineChange = z.infer<typeof ComputersTestMachineChangeSchema>;
 export type ValidatedChangeTestMachinePayload = z.infer<typeof ComputersChangeTestMachinePayloadSchema>;
 export type ValidatedChangeQueueJobsPayload = z.infer<typeof ComputersChangeQueueJobsPayloadSchema>;

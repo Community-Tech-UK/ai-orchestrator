@@ -4,16 +4,40 @@
  * someone later edits the connector to point somewhere else.
  */
 import type { OrchestratorMcpServer } from '../../../shared/types/mcp-orchestrator.types';
+import { isHarnessLiveTest } from '../../app/live-test-context';
 import type { LinearConnectorProblem } from './linear-errors';
 
 export const LINEAR_CONNECTOR_HOST = 'mcp.linear.app';
 /** The read-and-write address and the older streaming one, which Linear still serves. */
 export const LINEAR_CONNECTOR_PATHS: readonly string[] = ['/mcp', '/sse'];
 const LINEAR_READ_ONLY_PATH = '/mcp/readonly';
+/** The id of the one connector a live-test copy's stand-in Linear makes for itself. */
+export const LIVE_TEST_LINEAR_CONNECTOR_ID = 'live-test-linear';
 
 export type LinearRecordCheck =
   | { ok: true }
   | { ok: false; problem: LinearConnectorProblem; reason: string };
+
+/**
+ * Live-test copies only: the one loopback address of the copy's own stand-in Linear (`linear-live-test-stand-in.ts`), or
+ * null. Held in memory, so it ends with the copy. It adds exactly this address, for the stand-in's own remote bearer
+ * record only, and relaxes nothing else: every other connector, and that record when it is off or changed, is judged by
+ * the Linear rule below.
+ */
+let liveTestStandInUrl: string | null = null;
+
+/** Accepts (or, with null, stops accepting) the stand-in's address. Refused outside a live-test copy and for any address but loopback `/mcp`. */
+export function setLiveTestLinearStandInAddress(url: string | null): void {
+  if (url === null) {
+    liveTestStandInUrl = null;
+    return;
+  }
+  if (!isHarnessLiveTest()) throw new Error('The stand-in Linear address is only accepted in a live-test copy of Harness.');
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || parsed.pathname !== '/mcp' || parsed.port === '' || parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '')
+    throw new Error('The stand-in Linear address must be http://127.0.0.1:<port>/mcp.');
+  liveTestStandInUrl = parsed.href;
+}
 
 function refuse(problem: LinearConnectorProblem, reason: string): LinearRecordCheck {
   return { ok: false, problem, reason };
@@ -34,6 +58,8 @@ export function checkLinearConnectorRecord(record: OrchestratorMcpServer): Linea
   } catch {
     return refuse('not-linear', 'The connector address is not a web address.');
   }
+  if (url.href === liveTestStandInUrl && record.id === LIVE_TEST_LINEAR_CONNECTOR_ID && record.kind === 'remote'
+    && record.transport === 'http' && record.authType === 'bearer') return { ok: true };
   if (url.protocol !== 'https:' || url.hostname !== LINEAR_CONNECTOR_HOST)
     return refuse('not-linear', 'The connector is not at Linear\'s own address.');
   if (url.username !== '' || url.password !== '' || url.port !== '' || url.search !== '' || url.hash !== '')
