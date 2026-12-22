@@ -56,11 +56,6 @@ const MAX_LANDING_REFUSALS = 2;
 /** Returns to the worker for the base branch moving under the item (conflict or failed post-merge check) before it parks. */
 const MAX_BASE_RETURNS = 3;
 
-/** Set for "Land anyway": who authorised it, worded to follow "Landed without a verifier PASS" in the item's note. */
-export interface PlanQueueLandingOptions {
-  landAnywayBy?: string;
-}
-
 export interface PlanQueueLandingContext {
   readonly host: PlanQueueFlowHost;
   /** Back to the worker with a prompt; `detail` tells the panel why. Lock held. */
@@ -100,11 +95,12 @@ export class PlanQueueItemLanding {
   /** Stops a landing before its commit hook starts. One already committing finishes: stopping a commit or hook part way is unsafe. */
   cancel(itemId: string): void { if (!this.committing.has(itemId)) this.active.get(itemId)?.abort(); }
 
-  async land(itemId: string, options: PlanQueueLandingOptions): Promise<void> {
+  async land(itemId: string): Promise<void> {
     const controller = new AbortController();
     this.active.set(itemId, controller);
-    if (options.landAnywayBy === undefined && this.ctx.host.getRun(this.ctx.host.getItem(itemId).runId).status === 'paused') controller.abort();
-    try { await this.landActive(itemId, options, controller.signal); }
+    const { landAnyway, runId } = this.ctx.host.getItem(itemId);
+    if (!landAnyway && this.ctx.host.getRun(runId).status === 'paused') controller.abort();
+    try { await this.landActive(itemId, controller.signal); }
     catch (error) {
       const item = this.ctx.host.getItem(itemId);
       if (controller.signal.aborted && error === controller.signal.reason && item.landingAutomatic) {
@@ -143,7 +139,7 @@ export class PlanQueueItemLanding {
     return false;
   }
 
-  private async landActive(itemId: string, options: PlanQueueLandingOptions, signal: AbortSignal): Promise<void> {
+  private async landActive(itemId: string, signal: AbortSignal): Promise<void> {
     const { host } = this.ctx;
     let item = host.getItem(itemId);
     if (item.state !== 'landing') return;
@@ -157,7 +153,7 @@ export class PlanQueueItemLanding {
     const repoRoot = run.workspaceCwd;
     const baseBranch = requireBaseBranch(run);
     // A step job never closes its plan: James or a closing session does that once the last step has landed.
-    const closeDocuments = options.landAnywayBy === undefined && item.section == null && (item.verdict?.documentComplete ?? true);
+    const closeDocuments = !item.landAnyway && item.section == null && (item.verdict?.documentComplete ?? true);
 
     // A recorded promotion is not complete until pending root edits are restored.
     // This runs before the already-landed shortcut, outside any Git write thunk.
@@ -179,7 +175,7 @@ export class PlanQueueItemLanding {
       if (rescueRef) item = host.save({ ...item, detail: rescueNote(rescueRef) });
       // Land anyway only: a merge of the base finished by hand in the folder (no clashes left) is committed first, as git
       // will not merge the base again while that merge is open. A checked landing never lands content its checker missed.
-      if (options.landAnywayBy !== undefined && (await unresolvedMergeFiles(folder))?.length === 0) {
+      if (item.landAnyway && (await unresolvedMergeFiles(folder))?.length === 0) {
         item = await host.worktrees.checkpoint(item, 'merge finished by hand');
         // The base is now on the branch, so the sync below finds nothing to merge; the check after a merge still runs.
         recordMergeCheckOwed(host, item);
@@ -193,13 +189,13 @@ export class PlanQueueItemLanding {
       const planProblem = await workSourceFor(item.sourceKind).landingProblem(item);
       if (planProblem) { await this.ctx.park(item, 'missing-document', planProblem); return; }
       // The request-time check cannot see the future: a resumed attempt can reach this point after a newer one merged.
-      if (options.landAnywayBy === undefined && (host.store.newerAttemptLanded(item) || await this.newerAttemptOnBase(item, baseTip, repoRoot))) {
+      if (!item.landAnyway && (host.store.newerAttemptLanded(item) || await this.newerAttemptOnBase(item, baseTip, repoRoot))) {
         await this.ctx.park(item, 'land-blocked', 'Nothing was landed: a newer attempt at this document merged first.');
         return;
       }
-      // Land anyway can't wait: the pump's later attempt wouldn't know it was an override. Nor does Harness's own retry:
+      // Land anyway doesn't wait: it is set aside at once, saying what is in the way. Nor does Harness's own retry:
       // its run has usually ended, and a wait would hold one of the few job places for a day. It tries again tomorrow.
-      const landed = await this.buildAndPromote(item, run, baseTip, closeDocuments, signal, options.landAnywayBy === undefined && !item.landingAutomatic);
+      const landed = await this.buildAndPromote(item, run, baseTip, closeDocuments, signal, !item.landAnyway && !item.landingAutomatic);
       if (!landed) return;
       item = landed;
     }
@@ -208,8 +204,9 @@ export class PlanQueueItemLanding {
     const notes: string[] = [];
     if (item.detail?.startsWith('Merged with your uncommitted edits to ')) notes.push(item.detail);
     if (rescueRef) notes.push(rescueNote(rescueRef));
-    if (options.landAnywayBy !== undefined) {
-      notes.push(`Landed without a verifier PASS ${options.landAnywayBy}; the document was left open.`);
+    if (item.landAnyway) {
+      const { by, over } = item.landAnyway;
+      notes.push(`Landed without a verifier PASS ${by}${over ? `, over this stop: ${over}` : ''}; the document was left open.`);
     } else if (closeDocuments) {
       notes.push(...(await this.finishDocuments(item, repoRoot, baseBranch)));
     }

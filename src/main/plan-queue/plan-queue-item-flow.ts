@@ -53,7 +53,7 @@ import { isNeverAutoRetried } from './plan-queue-park-policy';
 import { directChangesForItem, UNDO_DIRECT_CHANGE_REFUSAL } from './plan-queue-direct-changes';
 import { findingKind, refuseInconsistentVerdict, refuseUnclosedPlanPass } from './plan-queue-deferred-checks';
 import { settleFindings } from './plan-queue-findings-settle';
-import { hasPendingLandingCleanup, PlanQueueItemLanding, isAncestor, type PlanQueueLandingOptions } from './plan-queue-item-landing';
+import { hasPendingLandingCleanup, PlanQueueItemLanding, isAncestor } from './plan-queue-item-landing';
 import type { LandAnywayApproval } from './plan-queue-land-anyway-authority';
 import { PlanQueueLandingWaits } from './plan-queue-landing-wait';
 import { isLandingWait } from './plan-queue-state';
@@ -300,7 +300,7 @@ export class PlanQueueItemFlow {
 
   private async holdUnlocked(item: PlanQueueItem, reason = 'Paused'): Promise<void> {
     // A waiting landing has nothing to stop and keeps its wait through Pause.
-    if (item.state === 'landing' && !isLandingWait(item)) { await this.landing.land(item.id, {}); await this.releaseRemote(item.id); item = this.host.getItem(item.id); }
+    if (item.state === 'landing' && !isLandingWait(item)) { await this.landing.land(item.id); await this.releaseRemote(item.id); item = this.host.getItem(item.id); }
     if (hasPendingLandingCleanup(item)) return this.landing.finishCleanup(item);
     if (item.workerInstanceId) { this.workerSessions.record(item.id, item.workerInstanceId); item = this.host.getItem(item.id); }
     const copyBack = item.remote && this.remoteFlow
@@ -769,9 +769,9 @@ export class PlanQueueItemFlow {
 
   // Landing — serial, one at a time across every run
   /** Queue a landing. Never await this while holding the item's lock. */
-  enqueueLanding(itemId: string, options: PlanQueueLandingOptions = {}): Promise<void> {
+  enqueueLanding(itemId: string): Promise<void> {
     const previous = this.landingChain;
-    this.landingChain = this.withItemLock(itemId, async () => { await previous; await this.landing.land(itemId, options); await this.releaseRemote(itemId); })
+    this.landingChain = this.withItemLock(itemId, async () => { await previous; await this.landing.land(itemId); await this.releaseRemote(itemId); })
       .catch((error: unknown) => {
         logger.error('Plan queue landing recovery failed', error instanceof Error ? error : undefined, { itemId });
       });
@@ -915,8 +915,8 @@ export class PlanQueueItemFlow {
       const reattached = await this.host.worktrees.reattach(item, this.host.getRun(item.runId).workspaceCwd);
       this.host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
         reason: LAND_ANYWAY_AUTHORISED, detailHead: JSON.stringify(approval.reference), round: item.round, tokens: 0 });
-      this.host.transition(reattached, 'landing', { verifiedMainCommit: null, parkReason: null, detail: null });
-      void this.enqueueLanding(itemId, { landAnywayBy: approval.by });
+      this.host.transition(reattached, 'landing', { verifiedMainCommit: null, parkReason: null, detail: null, landAnyway: { by: approval.by, over: item.detail?.slice(0, 200) } });
+      void this.enqueueLanding(itemId);
     });
   }
 

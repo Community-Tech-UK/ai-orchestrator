@@ -340,11 +340,12 @@ describe('4.2: a blocked landing waits instead of parking', () => {
     expect(git(['show', 'main:docs/register.md'])).toContain('item beta');
   });
 
-  it('Land anyway never waits, because the pump\'s later attempt would not know it was an override', async () => {
+  it('Land anyway never waits: it is set aside at once, saying what is in the way', async () => {
     landingItem('a', { 'src/a.ts': withLine(0, 'item') });
     stagedEdit('src/a.ts');
+    store.upsertItem({ ...item('a'), landAnyway: { by: 'on a test' } });
 
-    await flow.enqueueLanding('a', { landAnywayBy: 'on a test' }); await flow.whenSettled();
+    await flow.enqueueLanding('a'); await flow.whenSettled();
 
     expect(item('a')).toMatchObject({ state: 'parked', parkReason: 'land-blocked' });
     expect(item('a').detail).toContain('src/a.ts');

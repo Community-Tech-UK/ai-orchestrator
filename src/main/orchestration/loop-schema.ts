@@ -14,8 +14,9 @@ import { PLAN_QUEUE_STEP_LANDINGS_MIGRATION } from '../plan-queue/plan-queue-ste
 import { PLAN_QUEUE_CLOSE_IT_MIGRATION } from '../plan-queue/plan-queue-close-it-migration';
 import { PLAN_QUEUE_USAGE_MOVE_MIGRATION } from '../plan-queue/plan-queue-usage-move-migration';
 import { PLAN_QUEUE_CHECKER_HEALTH_MIGRATION } from '../plan-queue/plan-queue-checker-health-migration';
+import { PLAN_QUEUE_LAND_ANYWAY_MIGRATION } from '../plan-queue/plan-queue-land-anyway-migration';
 
-export const LOOP_SCHEMA_VERSION = 67;
+export const LOOP_SCHEMA_VERSION = 68;
 
 export interface LoopMigration {
   version: number;
@@ -643,6 +644,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   PLAN_QUEUE_CLOSE_IT_MIGRATION,
   PLAN_QUEUE_USAGE_MOVE_MIGRATION,
   PLAN_QUEUE_CHECKER_HEALTH_MIGRATION,
+  PLAN_QUEUE_LAND_ANYWAY_MIGRATION,
 ];
 
 export function createLoopMigrationsTable(db: SqliteDriver): void {

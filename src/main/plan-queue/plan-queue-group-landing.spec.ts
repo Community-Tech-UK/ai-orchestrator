@@ -109,12 +109,12 @@ async function group(ids = ['one', 'two'], separateFirstRun = false): Promise<Pl
 }
 
 async function landFirst(): Promise<void> {
-  await landing.land('one', {});
+  await landing.land('one');
   expect(store.getItem('one')?.state).toBe('landed');
   expect(existsSync(gateLog)).toBe(false);
 }
 async function landSecondWithGate(): Promise<void> {
-  await landing.land('two', {});
+  await landing.land('two');
   expect(store.getItem('two')?.state).toBe('landed');
   expect(readFileSync(gateLog, 'utf8')).toBe('checked\n');
 }
@@ -123,7 +123,7 @@ describe('landing a member of a passing combined check', () => {
   it('still syncs and checkpoints the second member while skipping its covered post-merge check', async () => {
     const [, second] = await group();
     await landFirst();
-    await landing.land('two', {});
+    await landing.land('two');
     const landed = store.getItem('two')!;
     expect(landed.state).toBe('landed');
     expect(landed.checkpointCommit).not.toBe(second.checkpointCommit);
@@ -172,7 +172,7 @@ describe('landing a member of a passing combined check', () => {
 
   it('also skips the third member after the second member was synced and checkpointed', async () => {
     await group(['one', 'two', 'three']); await landFirst();
-    await landing.land('two', {}); await landing.land('three', {});
+    await landing.land('two'); await landing.land('three');
     expect(store.getItem('three')?.state).toBe('landed');
     expect(existsSync(gateLog)).toBe(false);
     expect(git(['show', 'main:one.txt'])).toBe('one');

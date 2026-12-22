@@ -89,7 +89,7 @@ describe('landing with planning files in the work folder', () => {
   it('moves a worker-created _history.md to the root, lands the code, and never commits the file', async () => {
     await itemInLanding({ 'docs/plans/one_history.md': 'journal\n', 'docs/plans/one_livetest.md': '# live\n' });
 
-    await landing.land('one', {});
+    await landing.land('one');
 
     expect(store.getItem('one')?.state).toBe('landed');
     expect(git(['show', 'main:one.txt'])).toBe('one');
@@ -103,7 +103,7 @@ describe('landing with planning files in the work folder', () => {
     write(repo, 'blocked', 'a file where the folder should be\n');
     const item = await itemInLanding({ 'blocked/plans/one_history.md': 'journal\n' });
 
-    await landing.land('one', {});
+    await landing.land('one');
 
     expect(parked).toHaveLength(1);
     expect(parked[0].reason).toBe('land-blocked');

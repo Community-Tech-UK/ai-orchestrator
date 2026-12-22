@@ -16,6 +16,7 @@ import {
   writeDoc,
   planDoc,
   implement,
+  itemIdOf,
   pass,
   waitForRun,
   never,
@@ -132,13 +133,15 @@ describe('PlanQueueCoordinator — merge conflicts are never committed unresolve
     git(['add', 'shared.txt'], beta.worktreePath!);
 
     const checksBefore = landing.mergeChecks;
+    const stop = conflicted(runId).detail;
+    const over = stop ? `, over this stop: ${stop.slice(0, 200)}` : '';
     await coordinator.control({ action: 'land-anyway', itemId: beta.id });
     await coordinator._whenSettledForTesting();
 
     // The project's check after a merge ran on the hand-finished result.
     expect(landing.mergeChecks).toBe(checksBefore + 1);
     // Landed on this first try, not after a failed landing set it aside.
-    expect(conflicted(runId)).toMatchObject({ state: 'landed', detail: 'Landed without a verifier PASS from the Plan Queue page; the document was left open.' });
+    expect(conflicted(runId)).toMatchObject({ state: 'landed', detail: `Landed without a verifier PASS from the Plan Queue page${over}; the document was left open.` });
     expect(git(['show', 'main:shared.txt'])).toBe('alpha+beta');
   });
 
@@ -536,6 +539,37 @@ describe('PlanQueueCoordinator — the landing commit runs the repository hooks'
     expect(coordinator.getRunDto(run.id)!.items[0].state).toBe('landed');
     expect(git(['ls-tree', '-r', '--name-only', 'main'])).toContain('docs/plans/2026-01-01-alpha_plan_completed.md');
     expect(git(['log', '--format=%s', 'main']).split('\n').filter((line) => line.startsWith('Plan: '))).toHaveLength(1);
+  });
+
+  it('is still Land anyway after a restart before promotion: the note names the stop and the document stays open', async () => {
+    const doc = planDoc('2026-01-01-alpha');
+    const parent = fake.addParent();
+    fake.scripts.verifier = (instance) => {
+      coordinator.reportVerdict(instance.id, {
+        item_id: itemIdOf(instance), verdict: 'FAIL', findings: [], gates_run: [], document_complete: true, need_james: [], not_checked: [],
+      });
+    };
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans', config: { maxRounds: 1 } });
+    await waitForRun(run.id);
+    const itemId = coordinator.getRunDto(run.id)!.items[0].id;
+    const stop = store.getItem(itemId)!.detail!;
+    expect(stop).toBeTruthy();
+
+    landing.hangPromotion = true;
+    await coordinator.control({ action: 'land-anyway', itemId });
+    await vi.waitFor(() => { if (!landing.hung) throw new Error('promotion not reached'); }, { timeout: 30_000 });
+    expect(store.getItem(itemId)).toMatchObject({ state: 'landing', landedCommit: expect.any(String) });
+
+    landing.hangPromotion = false;
+    await restart();
+    await waitForRun(run.id);
+
+    expect(coordinator.getRunDto(run.id)!.items[0]).toMatchObject({
+      state: 'landed',
+      detail: `Landed without a verifier PASS from the Plan Queue page, over this stop: ${stop.slice(0, 200)}; the document was left open.`,
+    });
+    expect(existsSync(doc)).toBe(true);
+    expect(git(['ls-tree', '-r', '--name-only', 'main'])).not.toContain('_completed.md');
   });
 
   it('rebuilds a recorded landing commit, documents included, when the base moved before it was promoted', async () => {

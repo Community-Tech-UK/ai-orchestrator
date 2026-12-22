@@ -41,6 +41,7 @@ export interface ItemRow {
   landing_wait_since: number | null;
   landing_wait_paths: string | null;
   landing_automatic: number;
+  land_anyway_json?: string | null;
   discarded_at: number | null;
   discarded_by: string | null;
   discard_ref_expires_at: number | null;
@@ -132,6 +133,7 @@ export function rowToItem(row: ItemRow): PlanQueueItem {
     ...(row.landing_wait_since === null || row.landing_wait_since === undefined ? {} : { landingWaitSince: row.landing_wait_since }),
     ...(row.landing_wait_paths ? { landingWaitPaths: JSON.parse(row.landing_wait_paths) as string[] } : {}),
     ...(row.landing_automatic ? { landingAutomatic: true } : {}),
+    ...(row.land_anyway_json ? { landAnyway: JSON.parse(row.land_anyway_json) as PlanQueueItem['landAnyway'] } : {}),
     ...(row.discarded_at ? { discardedAt: row.discarded_at, discardedBy: row.discarded_by } : {}),
     ...(row.discard_ref_expires_at ? { discardRefExpiresAt: row.discard_ref_expires_at } : {}),
     branchName: row.branch_name,

@@ -421,13 +421,16 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     it('lands in the turn a person\'s message started after the item parked, names the actor and keeps a reference, not the text', async () => {
       const { runId, itemId, parentId } = await parkedAtRoundLimit();
       personMessage(parentId, parkedAt(itemId) + 60_000);
+      const stop = store.getItem(itemId)!.detail;
+      expect(stop).toBeTruthy();
+      const over = stop ? `, over this stop: ${stop.slice(0, 200)}` : '';
 
       await coordinator.control({ action: 'land-anyway', itemId }, parentId);
       await coordinator._whenSettledForTesting();
 
       const item = coordinator.getRunDto(runId)!.items[0];
       expect(item.state).toBe('landed');
-      expect(item.detail).toMatch(/^Landed without a verifier PASS by the session that started the run, after James's message at \d\d:\d\d; the document was left open\./);
+      expect(item.detail!.replace(/message at \d\d:\d\d/, 'message at <hh:mm>')).toBe(`Landed without a verifier PASS by the session that started the run, after James's message at <hh:mm>${over}; the document was left open.`);
       expect(item.detail).not.toContain('by James');
       const note = store.history.listEvents(itemId).find((event) => event.reason === 'land-anyway-authorised')!;
       expect(JSON.parse(note.detailHead!)).toEqual({ actor: 'session', instanceId: parentId, messageId: 'msg-1', typedAt: parkedAt(itemId) + 60_000 });
@@ -436,12 +439,44 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
 
     it('the Plan Queue page still lands, with no message needed, and says so', async () => {
       const { runId, itemId } = await parkedAtRoundLimit();
+      const stop = store.getItem(itemId)!.detail;
+      expect(stop).toBeTruthy();
+      const over = stop ? `, over this stop: ${stop.slice(0, 200)}` : '';
 
       await coordinator.control({ action: 'land-anyway', itemId });
       await coordinator._whenSettledForTesting();
 
-      expect(coordinator.getRunDto(runId)!.items[0].detail).toMatch(/^Landed without a verifier PASS from the Plan Queue page; the document was left open\./);
+      expect(coordinator.getRunDto(runId)!.items[0].detail).toBe(`Landed without a verifier PASS from the Plan Queue page${over}; the document was left open.`);
       expect(JSON.parse(store.history.listEvents(itemId).find((event) => event.reason === 'land-anyway-authorised')!.detailHead!)).toEqual({ actor: 'page' });
+    });
+
+    it('keeps the first 200 characters of a long stop note in the landed note, and nothing after them', async () => {
+      const { runId, itemId } = await parkedAtRoundLimit();
+      const note = `${'a'.repeat(150)}${'b'.repeat(50)}${'c'.repeat(60)}`;
+      store.upsertItem({ ...store.getItem(itemId)!, detail: note });
+
+      await coordinator.control({ action: 'land-anyway', itemId });
+      await coordinator._whenSettledForTesting();
+
+      const landed = coordinator.getRunDto(runId)!.items[0];
+      expect(landed.state).toBe('landed');
+      expect(landed.detail).toContain(`over this stop: ${note.slice(0, 200)}; the document was left open.`);
+      expect(landed.detail).not.toContain(note.slice(0, 201));
+    });
+
+    it('adds nothing for a stop with no note, and never a reason code', async () => {
+      const { runId, itemId } = await parkedAtRoundLimit();
+      const parkReason = store.getItem(itemId)!.parkReason!;
+      store.upsertItem({ ...store.getItem(itemId)!, detail: null });
+
+      await coordinator.control({ action: 'land-anyway', itemId });
+      await coordinator._whenSettledForTesting();
+
+      const landed = coordinator.getRunDto(runId)!.items[0];
+      expect(landed.state).toBe('landed');
+      expect(landed.detail).toBe('Landed without a verifier PASS from the Plan Queue page; the document was left open.');
+      expect(landed.detail).not.toContain('over this stop');
+      expect(landed.detail).not.toContain(parkReason);
     });
 
     it.each([
