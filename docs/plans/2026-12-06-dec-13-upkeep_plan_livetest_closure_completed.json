@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan_livetest.md",
+      "sha256": "030507771d0adbc80c3760a420e7794878301c3e577508debdad374efcbe02d1",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan_livetest_completed.md",
+      "sha256": "030507771d0adbc80c3760a420e7794878301c3e577508debdad374efcbe02d1"
+    }
+  ]
+}
