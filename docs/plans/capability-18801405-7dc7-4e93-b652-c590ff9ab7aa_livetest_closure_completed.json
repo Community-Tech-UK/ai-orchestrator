@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "capability-18801405-7dc7-4e93-b652-c590ff9ab7aa_livetest.md",
+      "sha256": "fb9f7264193e298d231377e0ba9297237a21813dc457e485ecc85b169b2e4daa",
+      "retire": true
+    },
+    {
+      "relativePath": "capability-18801405-7dc7-4e93-b652-c590ff9ab7aa_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "capability-18801405-7dc7-4e93-b652-c590ff9ab7aa_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "capability-18801405-7dc7-4e93-b652-c590ff9ab7aa_livetest_completed.md",
+      "sha256": "fb9f7264193e298d231377e0ba9297237a21813dc457e485ecc85b169b2e4daa"
+    }
+  ]
+}
