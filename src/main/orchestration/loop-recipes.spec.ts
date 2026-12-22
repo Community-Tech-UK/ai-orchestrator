@@ -108,6 +108,9 @@ describe('registry loading and user overrides', () => {
   }
 
   it('built-ins load with no diagnostics', () => {
+    // Never this computer's own packs, which would show as overrides.
+    fakeHome = mkdtempSync(join(tmpdir(), 'loop-recipes-home-'));
+    _setLoopRecipeUserDirForTesting(fakeHome);
     const registry = loadLoopRecipeRegistry(true);
     expect([...registry.recipes.keys()]).toEqual(expect.arrayContaining(['coding', 'doc-work', 'investigation']));
     expect(registry.diagnostics).toEqual([]);

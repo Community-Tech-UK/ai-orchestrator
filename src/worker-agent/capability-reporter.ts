@@ -28,7 +28,7 @@ import { LOCAL_AI_TARGET_NUMERIC_LIMITS } from '../shared/types/local-ai-guard.t
 const STREAM_EPOCH = Date.now();
 import type { CanonicalCliType } from '../shared/types/settings.types';
 import { ProjectDiscovery } from '../main/remote-node/project-discovery';
-import { getAccountProfilesRoot } from '../main/cli/adapters/account-pool/provider-account-home-resolver';
+import { getAccountProfilesRoot, sharedClaudeAccountIds } from '../main/cli/adapters/account-pool/provider-account-home-resolver';
 import { listWorkerAccountProfileIds, listWorkerOpenCodeAccountProfileIds } from './worker-account-route';
 import { getCachedWorkerSignIns } from './worker-sign-ins';
 import { listWorkerCopilotSignIns } from './worker-copilot-sign-ins';
@@ -146,7 +146,7 @@ export async function reportCapabilities(
   const localSttEndpoints = await detectLocalSttEndpoints();
 
   const hasBrowserRuntime = resolveChromeExecutablePath() !== null;
-  const accountProfileIds = listWorkerAccountProfileIds(getAccountProfilesRoot);
+  const accountProfileIds = listWorkerAccountProfileIds(getAccountProfilesRoot, sharedClaudeAccountIds());
   // MiMo accounts keep no profile home on this node (one OpenCode key store),
   // so their advertisement comes from `opencode auth list` instead.
   const openCodeAccountProfileIds = await listWorkerOpenCodeAccountProfileIds();

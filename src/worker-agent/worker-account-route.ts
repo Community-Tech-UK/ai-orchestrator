@@ -171,26 +171,27 @@ export async function materializeWorkerAccountRoute(
 /**
  * Profiles that have a home on this node, per provider. A placement HINT only:
  * a home can exist without a valid sign-in, and the spawn-time binding check
- * above is what actually decides. Never includes paths. OpenCode/MiMo has no
- * per-account homes at all — see `listWorkerOpenCodeAccountProfileIds`.
+ * above is what actually decides. `sharedClaudeIds` are accounts whose home is
+ * another Harness's folder on this computer. Never includes paths.
+ * OpenCode/MiMo has no per-account homes at all — see
+ * `listWorkerOpenCodeAccountProfileIds`.
  */
 export function listWorkerAccountProfileIds(
   profilesRoot: (provider: PooledProvider) => string,
+  sharedClaudeIds: readonly string[] = [],
 ): Partial<Record<PooledProvider, string[]>> {
   const result: Partial<Record<PooledProvider, string[]>> = {};
   for (const provider of POOLED_PROVIDERS) {
-    let entries: string[];
+    let homes: string[] = [];
     try {
-      entries = readdirSync(profilesRoot(provider), { withFileTypes: true })
+      homes = readdirSync(profilesRoot(provider), { withFileTypes: true })
         .filter((entry) => entry.isDirectory() && PROVIDER_ACCOUNT_PROFILE_ID_PATTERN.test(entry.name))
-        .map((entry) => entry.name)
-        .sort()
-        .slice(0, 16);
+        .map((entry) => entry.name);
     } catch {
-      // OpenCode/MiMo resolves no profile root at all: skipped here and
+      // No folder yet. OpenCode/MiMo resolves no profile root at all and is
       // advertised from its key store instead.
-      continue;
     }
+    const entries = [...new Set([...homes, ...(provider === 'claude' ? sharedClaudeIds : [])])].sort().slice(0, 16);
     if (entries.length > 0) result[provider] = entries;
   }
   return result;

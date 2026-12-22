@@ -71,6 +71,7 @@ import {
 } from './coordinator-network-readiness';
 import { LocalNetworkEvidence } from './local-network-evidence';
 import { isDefaultWorkerHome, applyWorkerProviderStateEnv, workerRelayHostName } from './worker-home';
+import { setSharedClaudeAccountHomes } from '../main/cli/adapters/account-pool/provider-account-home-resolver';
 import { WorkerTestBrowser } from './worker-test-browser';
 import { WorkerClaudeToken } from './worker-claude-token';
 import { WorkerProviderKey } from './worker-provider-key';
@@ -180,6 +181,7 @@ export class WorkerAgent extends EventEmitter {
     // Both user-session workers use this computer's existing provider sign-ins.
     // Service mode retains its separate service account storage.
     applyWorkerProviderStateEnv(path.dirname(this.configPath), serviceMode, config.isolatedProviderState === true);
+    setSharedClaudeAccountHomes(config.claudeAccountHomes);
     this.codexDeviceLogin = new WorkerCodexDeviceLogin({ config, getSocket: () => this.ws,
       getRegistered: () => this.registrationAccepted, getToken: () => this.config.nodeToken ?? this.config.authToken });
     this.claudeToken = new WorkerClaudeToken({ config, getSocket: () => this.ws,

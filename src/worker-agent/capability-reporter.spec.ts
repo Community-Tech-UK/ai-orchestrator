@@ -57,6 +57,7 @@ vi.mock('../main/remote-node/project-discovery', () => ({
 }));
 
 import { reportCapabilities, parseLmStudioLoadedModels } from './capability-reporter';
+import { getAccountProfilesRoot, setSharedClaudeAccountHomes } from '../main/cli/adapters/account-pool/provider-account-home-resolver';
 import { assertRemoteCodexWorkerSupported } from '../main/cli/adapters/remote-codex-helper-policy';
 import { _resetHostHealthSamplerForTesting, startHostHealthSampling } from './host-health-sampler';
 import { ProjectDiscovery } from '../main/remote-node/project-discovery';
@@ -1030,6 +1031,16 @@ describe('capability-reporter OpenCode advertisement', () => {
     accounts.openCode.mockResolvedValueOnce(['legacy', 'mimo-b']);
     const caps = await reportCapabilities([]);
     expect(caps.accountProfileIds).toEqual({ claude: ['work'], opencode: ['legacy', 'mimo-b'] });
+  });
+
+  it('asks for the accounts whose sign-in folder is shared with this computer\'s own Harness', async () => {
+    setSharedClaudeAccountHomes({ 'work-1111': '/shared/work-9999' });
+    try {
+      await reportCapabilities([]);
+      expect(accounts.homes).toHaveBeenLastCalledWith(getAccountProfilesRoot, ['work-1111']);
+    } finally {
+      setSharedClaudeAccountHomes(undefined);
+    }
   });
 
   it('advertises no account ids when no account is set up on this node', async () => {

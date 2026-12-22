@@ -34,6 +34,21 @@ export const CODEX_PROFILES_ROOT_DIR = 'codex-cli-profiles';
 
 export type AccountProfileHome = { kind: 'legacy' } | { kind: 'derived'; home: string };
 
+/**
+ * Claude accounts whose sign-in on this computer lives in another Harness's profile folder (`claudeAccountHomes` in a
+ * worker's config file). One sign-in has one home: copying it to a second folder gets both revoked, so the worker uses
+ * the folder that already holds it, under the exact path the Keychain item is named after.
+ */
+let sharedClaudeHomes: Readonly<Record<string, string>> = {};
+
+export function setSharedClaudeAccountHomes(homes: Readonly<Record<string, string>> | undefined): void {
+  sharedClaudeHomes = { ...homes };
+}
+
+export function sharedClaudeAccountIds(): string[] {
+  return Object.keys(sharedClaudeHomes);
+}
+
 export interface ResolveAccountProfileHomeOptions {
   /** Skip directory creation, for read-only callers (Doctor, binding checks). */
   createIfMissing?: boolean;
@@ -94,6 +109,15 @@ export function resolveAccountProfileHome(
   }
 
   const label = pooledProviderLabel(provider);
+  const shared = provider === 'claude' && Object.hasOwn(sharedClaudeHomes, profileId) ? sharedClaudeHomes[profileId] : undefined;
+  if (shared !== undefined) {
+    // Never created here: the other Harness owns this folder, so a missing one is a wrong or outdated entry.
+    try {
+      return { kind: 'derived', home: stripTrailingSeparator(realpathSync(shared)) };
+    } catch {
+      throw new Error(`The shared Claude sign-in folder set for ${profileId} in this computer's worker config can't be opened.`);
+    }
+  }
   const root = getAccountProfilesRoot(provider);
   const home = resolve(join(root, profileId));
   if (!isDirectChildOf(root, home)) {

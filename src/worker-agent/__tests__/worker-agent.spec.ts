@@ -1,5 +1,6 @@
 import nodePath from 'node:path';
 import os from 'node:os';
+import { realpathSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import type { WorkerConfig } from '../worker-config';
@@ -194,6 +195,7 @@ vi.mock('../provider-runtime-diagnostics', () => ({
 import { WorkerAgent, buildCoordinatorCandidates } from '../worker-agent';
 import { reportCapabilities } from '../capability-reporter';
 import { NO_THINK_DIRECTIVE } from '../../shared/utils/openai-response';
+import { resolveAccountProfileHome, sharedClaudeAccountIds } from '../../main/cli/adapters/account-pool/provider-account-home-resolver';
 
 const mockConfig: WorkerConfig = {
   nodeId: 'test-node-1',
@@ -263,6 +265,15 @@ describe('WorkerAgent', () => {
 
   it('creates without error', () => {
     expect(agent).toBeDefined();
+  });
+
+  it('runs Claude accounts on the sign-in folders its config names, and on its own without any', () => {
+    const home = realpathSync(os.tmpdir());
+    agent = new WorkerAgent({ ...mockConfig, claudeAccountHomes: { 'work-1111': home } });
+    expect(resolveAccountProfileHome({ provider: 'claude', profileId: 'work-1111' })).toEqual({ kind: 'derived', home });
+
+    agent = new WorkerAgent(mockConfig);
+    expect(sharedClaudeAccountIds()).toEqual([]);
   });
 
   it('uses a re-discovered coordinator IP when an explicit LAN IP stops connecting', async () => {

@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as crypto from 'crypto';
 import { isDefaultWorkerHome, resolveWorkerHome, workerRelaySocketPath } from './worker-home';
 import type { WorkerNodeFileTransferRoot } from '../shared/types/worker-node.types';
+import { LEGACY_ACCOUNT_PROFILE_ID, PROVIDER_ACCOUNT_PROFILE_ID_PATTERN } from '../shared/types/provider-account.types';
 import { formatHostPort } from '../shared/remote-node/host-address';
 import type { CodexDeviceLoginPolicy, CopilotDeviceLoginPolicy } from '../main/remote-node/codex-device-login-rpc';
 import { normalizeOmittedCapabilities, type OmittableCapability } from './omitted-capabilities';
@@ -121,6 +122,12 @@ export interface WorkerConfig {
   omitCapabilities?: OmittableCapability[];
   /** Explicit local policy for Claude one-year tokens (mint here, hold for sessions here); not settable by config.update. */
   claudeToken?: { enabled: true };
+  /**
+   * Claude accounts already signed in here by this computer's own Harness: the controller's account id -> that Harness's
+   * profile folder. Sessions for those accounts use that one sign-in instead of needing a second. The spawn-time check
+   * still refuses a folder signed in as anyone else. File only: config.update cannot set it.
+   */
+  claudeAccountHomes?: Record<string, string>;
   /** Explicit local policy for Copilot and Cursor keys (hold them for sessions here); not settable by config.update. */
   providerKey?: { enabled: true };
   nodeId: string;
@@ -386,8 +393,17 @@ function normalizeFileConfig(fileConfig: Partial<WorkerConfig> & PairingConfigFi
   const omitted = normalizeOmittedCapabilities(fileConfig.omitCapabilities);
   if (omitted) normalized.omitCapabilities = omitted;
   else delete normalized.omitCapabilities;
+  if (fileConfig.claudeAccountHomes !== undefined) assertClaudeAccountHomes(fileConfig.claudeAccountHomes);
 
   return normalized;
+}
+
+/** Refused rather than skipped: a mistyped entry would otherwise look like an account that is signed out here. */
+function assertClaudeAccountHomes(raw: unknown): void {
+  const entries = raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw) : null;
+  const valid = entries?.every(([id, home]) => PROVIDER_ACCOUNT_PROFILE_ID_PATTERN.test(id) && id !== LEGACY_ACCOUNT_PROFILE_ID
+    && typeof home === 'string' && path.isAbsolute(home));
+  if (!valid) throw new Error('claudeAccountHomes in the worker config must map named account ids to absolute folder paths.');
 }
 
 export function normalizeCoordinatorUrl(value: unknown): string | undefined {

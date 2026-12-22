@@ -756,6 +756,30 @@ TLS; over plain WebSocket the worker refuses. The coordinator also needs the Bit
 Tech organisation and collection set (`browserVaultOrganizationId`, `browserVaultCollectionId`). Each account's token is
 used only after you turn on "Use the one-year token for this account" in Settings, Accounts.
 
+## Using Claude Sign-ins Another Harness on This Computer Already Has (Optional)
+
+A computer can run both its own Harness and a worker for another one. Each keeps its own account folders, so an account
+signed in for the first still reads as signed out for the worker. Point the worker at the folder that holds the sign-in,
+in its own config file (`~/.orchestrator/worker-node.json`). Stop the worker before you edit the file and start it
+afterwards, because a running worker can save its own copy over yours:
+
+```json
+{ "claudeAccountHomes": { "<account id on the coordinator>": "/Users/me/Library/Application Support/harness/claude-cli-profiles/<account id here>" } }
+```
+
+Both then use one sign-in, renewed in one place. Never copy or link a login into a second folder instead: two copies of
+one renewing login revoke it for both. Before a session starts on the folder's sign-in, the worker checks that it belongs
+to the account's own email address. (A session using a one-year token held here, as above, runs on the token instead.)
+
+- Write the path exactly as the other Harness does, as in the example, with `harness` in lower case whatever Finder
+  shows. On a Mac, Claude Code finds the sign-in by that exact text, so other capitals read as signed out.
+- Removing the account from the other Harness does not stop the worker using it: the folder and its sign-in stay. To stop
+  it, delete the entry here and restart the worker.
+- A malformed entry stops the worker from starting and says why. A path to a folder that isn't there does not: sessions
+  for that account are refused with advice to sign in, but the fix is the path.
+
+The coordinator cannot set this for you.
+
 ## Copilot and Cursor Keys (Optional)
 
 A worker can hold a GitHub Copilot or Cursor key so a session of that tool started on this computer is signed in without

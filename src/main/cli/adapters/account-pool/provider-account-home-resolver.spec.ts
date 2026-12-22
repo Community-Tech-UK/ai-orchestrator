@@ -16,6 +16,7 @@ import {
   assertSafeAccountProfileId,
   claudeKeychainServiceName,
   resolveAccountProfileHome,
+  setSharedClaudeAccountHomes,
 } from './provider-account-home-resolver';
 
 let tempRoot = '';
@@ -26,6 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSharedClaudeAccountHomes(undefined);
   rmSync(tempRoot, { recursive: true, force: true });
 });
 
@@ -60,6 +62,29 @@ describe('resolveAccountProfileHome', () => {
     mkdirSync(join(tempRoot, CLAUDE_PROFILES_ROOT_DIR), { recursive: true });
     symlinkSync(outside, join(tempRoot, CLAUDE_PROFILES_ROOT_DIR, 'evil'));
     expect(() => resolveAccountProfileHome({ provider: 'claude', profileId: 'evil' })).toThrow(/outside the profiles root/);
+  });
+
+  describe('a Claude account whose sign-in another Harness on this computer holds', () => {
+    it('resolves to exactly that folder, for that account and tool only', () => {
+      const other = join(tempRoot, 'Application Support', 'claude-cli-profiles', 'work-9999');
+      mkdirSync(other, { recursive: true });
+      setSharedClaudeAccountHomes({ 'work-1111': `${other}/` });
+      const expected = { kind: 'derived', home: realpathSync(other) };
+      expect(resolveAccountProfileHome({ provider: 'claude', profileId: 'work-1111' })).toEqual(expected);
+      expect(resolveAccountProfileHome({ provider: 'claude', profileId: 'work-1111' }, { createIfMissing: false })).toEqual(expected);
+      expect(existsSync(join(tempRoot, CLAUDE_PROFILES_ROOT_DIR))).toBe(false);
+      expect(resolveAccountProfileHome({ provider: 'claude', profileId: 'max-a' }))
+        .toEqual({ kind: 'derived', home: realpathSync(join(tempRoot, CLAUDE_PROFILES_ROOT_DIR, 'max-a')) });
+      expect(resolveAccountProfileHome({ provider: 'codex', profileId: 'work-1111' }))
+        .toEqual({ kind: 'derived', home: realpathSync(join(tempRoot, CODEX_PROFILES_ROOT_DIR, 'work-1111')) });
+    });
+
+    it('fails without creating anything, or naming the path, when that folder has gone', () => {
+      const gone = join(tempRoot, 'gone');
+      setSharedClaudeAccountHomes({ 'work-1111': gone });
+      expect(() => resolveAccountProfileHome({ provider: 'claude', profileId: 'work-1111' })).toThrow(/work-1111 in this computer's worker config can't be opened\.$/);
+      expect(existsSync(gone)).toBe(false);
+    });
   });
 
   it('rejects unsafe ids before building a path', () => {
