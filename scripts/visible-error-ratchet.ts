@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { normalizePath } from './ui-hints/types';
 
 export interface VisibleErrorSite { key: string; line: number }
 
@@ -11,8 +13,10 @@ const ERROR_NAME = /\b(?:error|err|e)\b|\b(?:error|err)[A-Z]|\.error\b/;
 /** Conservative source guard: raw error text belongs in diagnostic logs or Details. */
 export function collectVisibleErrorSites(path: string, source: string): VisibleErrorSite[] {
   const sites: VisibleErrorSite[] = [];
+  // The records use forward slashes; on native Windows `join` gives backslashes.
+  const repositoryPath = normalizePath(path);
   const add = (text: string, position: number) => sites.push({
-    key: `${path}:${createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16)}`,
+    key: `${repositoryPath}:${createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16)}`,
     line: source.slice(0, position).split('\n').length,
   });
   if (path.endsWith('.html')) {
@@ -21,7 +25,7 @@ export function collectVisibleErrorSites(path: string, source: string): VisibleE
     }
     return sites;
   }
-  const mainSource = path.replace(/\\/g, '/').startsWith('src/main/');
+  const mainSource = repositoryPath.startsWith('src/main/');
   // Most files cannot contain either guarded expression. Avoid building their ASTs.
   // Escaped identifiers still get parsed, so this is only a performance filter.
   if (!source.includes('message') && !source.includes('${') && !source.includes('\\u')) return sites;
@@ -60,28 +64,45 @@ export function collectVisibleErrorSites(path: string, source: string): VisibleE
   return sites;
 }
 
-export function rendererSources(directory = 'src/renderer'): [string, string][] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+export function rendererSources(directory = 'src/renderer', root = '.'): [string, string][] {
+  return readdirSync(join(root, directory), { withFileTypes: true }).flatMap(entry => {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) return rendererSources(path);
+    if (entry.isDirectory()) return rendererSources(path, root);
     return /\.(?:ts|html)$/.test(path) && !/\.(?:spec|test)\.ts$/.test(path)
-      ? [[path, readFileSync(path, 'utf8')] as [string, string]] : [];
+      ? [[path, readFileSync(join(root, path), 'utf8')] as [string, string]] : [];
   });
 }
 
-export function presentationSources(): [string, string][] {
-  return [...rendererSources(), ...rendererSources('src/main')];
+/** Every renderer and main-process source, keyed by its path below `root` (the current folder by default). */
+export function presentationSources(root = '.'): [string, string][] {
+  return [...rendererSources('src/renderer', root), ...rendererSources('src/main', root)];
+}
+
+/**
+ * The record after an improvement: each recorded key keeps the lower of its recorded and measured count, and a key
+ * whose measured count is 0 is dropped. A key that is not in the record is never added and no count is ever raised.
+ */
+export function tightenBaseline(baseline: Record<string, number>, counts: Map<string, number>): Record<string, number> {
+  const tightened: Record<string, number> = {};
+  for (const [key, recorded] of Object.entries(baseline)) {
+    const count = Math.min(recorded, counts.get(key) ?? 0);
+    if (count > 0) tightened[key] = count;
+  }
+  return tightened;
 }
 
 // Bootstrap from committed source, never from the working tree. New work cannot grandfather itself.
-if (process.argv.includes('--baseline-from-head') || process.argv.includes('--baseline-main-from-head')) {
-  const main = process.argv.includes('--baseline-main-from-head');
-  const paths = execFileSync('rtk', ['proxy', 'git', 'ls-files', main ? 'src/main' : 'src/renderer'], { encoding: 'utf8' }).trim().split('\n');
+function main(args: string[]): void {
+  if (!args.includes('--baseline-from-head') && !args.includes('--baseline-main-from-head')) return;
+  const main = args.includes('--baseline-main-from-head');
+  const paths = execFileSync('git', ['ls-files', main ? 'src/main' : 'src/renderer'], { encoding: 'utf8' }).trim().split('\n');
   const baseline: Record<string, number> = {};
   for (const path of paths.filter(path => /\.(?:ts|html)$/.test(path) && !/\.(?:spec|test)\.ts$/.test(path))) {
-    const source = execFileSync('rtk', ['proxy', 'git', 'show', `HEAD:${path}`], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+    const source = execFileSync('git', ['show', `HEAD:${path}`], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
     for (const site of collectVisibleErrorSites(path, source)) baseline[site.key] = (baseline[site.key] ?? 0) + 1;
   }
   const target = main ? 'scripts/visible-main-error-baseline.json' : 'scripts/visible-error-baseline.json';
   writeFileSync(target, JSON.stringify(baseline, null, 2) + '\n');
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

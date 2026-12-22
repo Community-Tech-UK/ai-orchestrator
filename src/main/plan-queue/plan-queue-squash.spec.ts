@@ -252,6 +252,20 @@ describe('commitWithHooks', () => {
     expect(delays.mock.calls.map(([, ms]) => ms)).not.toContain(15 * 60_000);
   });
 
+  it.skipIf(process.platform === 'win32')('tells the hook this is the queue landing, even when the caller already has the name set', async () => {
+    const hooks = join(repo, '.git', 'landing-hooks');
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nprintf "%s" "${AIO_PLAN_QUEUE_LANDING:-unset}" > "$(git rev-parse --git-common-dir)/captured-landing"\n');
+    chmodSync(join(hooks, 'pre-commit'), 0o755);
+    git(['config', 'core.hooksPath', hooks]);
+    vi.stubEnv('AIO_PLAN_QUEUE_LANDING', '0');
+
+    const result = await commitWithHooks(repo, 'landing', null);
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(repo, '.git', 'captured-landing'), 'utf-8')).toBe('1');
+  });
+
   it('commits when the hook passes', async () => {
     const result = await commitWithHooks(repo, 'ok', null);
 

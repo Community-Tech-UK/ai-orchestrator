@@ -114,6 +114,7 @@
     "audit:ui-hints": "tsx scripts/audit-ui-hints.ts",
     "audit:ui-words": "tsx scripts/ui-text/audit-ui-words.ts",
     "check:ui-hints": "tsx scripts/check-ui-hints.ts",
+    "tighten:records": "tsx scripts/tighten-records.ts",
     "report:where-work-ran": "node scripts/remote-checks/report.js",
     "checks": "node scripts/remote-checks/checks.js",
     "glossary:agents": "tsx scripts/generate-agent-glossary.ts"

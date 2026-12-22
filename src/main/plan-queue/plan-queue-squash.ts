@@ -191,6 +191,9 @@ export function commitWithHooks(
   const env = hermeticGitEnv({ ...buildCliEnv(), ...QUEUE_TEST_ENV }, worktreePath);
   delete env['AIO_PLAN_QUEUE_TESTS_COVERED'];
   delete env['AIO_PLAN_QUEUE_TESTS_COVERED_TREE'];
+  // Tells the hook this is the queue's landing commit, the one commit where it lowers the recorded counts
+  // (scripts/run-git-hook.js). Set here and nowhere else.
+  env['AIO_PLAN_QUEUE_LANDING'] = '1';
   if (testedIndexTree) {
     env['AIO_PLAN_QUEUE_TESTS_COVERED'] = '1';
     env['AIO_PLAN_QUEUE_TESTS_COVERED_TREE'] = testedIndexTree;

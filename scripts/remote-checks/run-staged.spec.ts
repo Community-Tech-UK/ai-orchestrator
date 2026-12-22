@@ -51,6 +51,7 @@ function setUp({ specs = RELATED_SPECS, withConfig = true } = {}): Setup {
   copyFileSync(join(__dirname, '../test-staged.js'), join(project, 'scripts/test-staged.js'));
   copyFileSync(join(__dirname, '../run-git-hook.js'), join(project, 'scripts/run-git-hook.js'));
   copyFileSync(join(__dirname, '../generated-artifacts.json'), join(project, 'scripts/generated-artifacts.json'));
+  copyFileSync(join(__dirname, '../record-files.json'), join(project, 'scripts/record-files.json'));
   for (const file of ['snapshot.js', 'route.js', 'mac-only.js', 'run-remote.js', 'remote-run.sh', 'related-estimate.js', 'run-staged.js']) {
     copyFileSync(join(__dirname, file), join(project, 'scripts/remote-checks', file));
   }

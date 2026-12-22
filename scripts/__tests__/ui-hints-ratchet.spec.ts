@@ -93,7 +93,7 @@ describe('UI hints ratchet', () => {
       const warned = runCheck(args);
       expect(warned.exitCode).toBe(0);
       expect(warned.output).toContain('H2a stale');
-      expect(warned.output).toContain('Run --tighten');
+      expect(warned.output).toContain('Run npm run tighten:records.');
       expect(runCheck([...args, '--tighten']).exitCode).toBe(0);
       expect(runCheck(args).output).toContain('UI hints OK');
     } finally { tree.cleanup(); }

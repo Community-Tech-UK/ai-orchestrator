@@ -107,7 +107,7 @@ export function runCheck(args: string[]): CliResult {
     const message = (finding: { kind: string; code: string; owner: string; measured: number; recorded: number }): string => {
       const hits = analysis.violations.filter(violation => violation.code === finding.code && violation.ownerFile === finding.owner).slice(0, 20).map(violation => `  ${violation.file}:${violation.line} ${violation.message}`).join('\n');
       const rule = RULE_CATALOGUE[finding.code as keyof typeof RULE_CATALOGUE];
-      return `${finding.code} ${finding.kind}: ${finding.owner} measured ${finding.measured}, recorded ${finding.recorded}. ${finding.kind === 'stale' ? 'Run --tighten (combine it with --exempt or --retire when that change needs both records).' : rule?.fix ?? 'Fix measurement/exemption integrity.'}${hits ? '\n' + hits : ''}`;
+      return `${finding.code} ${finding.kind}: ${finding.owner} measured ${finding.measured}, recorded ${finding.recorded}. ${finding.kind === 'stale' ? 'Run npm run tighten:records. Combine --tighten with --exempt or --retire by hand when that change needs both records.' : rule?.fix ?? 'Fix measurement/exemption integrity.'}${hits ? '\n' + hits : ''}`;
     };
     // A stale record (measured below recorded) is a warning: an improvement without
     // a tightened record must not fail the gate or block unrelated record writes.

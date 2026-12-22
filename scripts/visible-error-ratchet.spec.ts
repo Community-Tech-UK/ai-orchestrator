@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { collectVisibleErrorSites, presentationSources } from './visible-error-ratchet';
+import { collectVisibleErrorSites, presentationSources, tightenBaseline } from './visible-error-ratchet';
 
 describe('raw provider error ratchet', () => {
   it('catches direct interpolation and error.message, including optional access', () => {
@@ -26,6 +26,26 @@ describe('raw provider error ratchet', () => {
     expect(collectVisibleErrorSites('src/main/example.ts', 'const output = { content: error.message };')).toHaveLength(1);
     expect(collectVisibleErrorSites('src/main/example.ts', 'deps.emitSystemMessage(id, `Failed: ${error}`);')).toHaveLength(1);
     expect(collectVisibleErrorSites('src/main/example.ts', 'deps.emitSystemMessage(id, presented.headline, { rawDetail: error.message });')).toEqual([]);
+  });
+
+  it('keys a Windows path like the recorded one, so tightening keeps an unchanged finding', () => {
+    for (const [path, source] of [
+      ['src/renderer/app/example.ts', 'notice.set(error.message);'],
+      ['src/main/example.ts', 'const output = { content: error.message };'],
+    ] as const) {
+      const recorded = collectVisibleErrorSites(path, source);
+      const measured = collectVisibleErrorSites(path.replaceAll('/', '\\'), source);
+      expect(measured).toEqual(recorded);
+      expect(tightenBaseline({ [recorded[0]!.key]: 1 }, new Map([[measured[0]!.key, 1]]))).toEqual({ [recorded[0]!.key]: 1 });
+    }
+  });
+
+  it('tightens a record: lowers a count, drops a fixed key, never raises one and never adds a key', () => {
+    const baseline = { a: 3, b: 1, c: 2, d: 4 };
+    const counts = new Map([['a', 1], ['b', 0], ['c', 5], ['new', 2]]);
+    expect(tightenBaseline(baseline, counts)).toEqual({ a: 1, c: 2 });
+    expect(tightenBaseline(baseline, new Map())).toEqual({});
+    expect(baseline).toEqual({ a: 3, b: 1, c: 2, d: 4 });
   });
 
   it('does not allow new raw error sites above the existing baseline', () => {

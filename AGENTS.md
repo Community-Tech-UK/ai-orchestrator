@@ -45,10 +45,14 @@ For architecture and subsystem ownership, read `docs/architecture.md`. Key direc
 After code changes, run all applicable targeted tests, then these project gates:
 
 ```bash
+npm run tighten:records
 npm run checks
 npm run test:quiet
 ```
 
+- `npm run tighten:records` is optional: the Plan Queue runs it when a job lands. Run it yourself, in your job's own
+  checkout, to see the new counts: it lowers the recorded counts of raw error messages and hover findings when your
+  change fixed some, and never raises one. It changes nothing in the shared main folder.
 - `npm run checks` runs `npm run typecheck`, `typecheck:spec`, `lint`, `check:ts-max-loc`, `check:ui-hints`,
   `build:main` and `build:renderer` from one snapshot, on the test machine when one is set up and on this Mac
   otherwise, and says where. Every check runs whatever fails, and each still works on its own. Name checks to run only

@@ -188,6 +188,9 @@ export function writeBaseline(dir: string, baseline: Baseline): void {
   for (const [code, owners] of Object.entries(baseline.rules)) for (const [owner, count] of Object.entries(owners)) (shard(owner).rules[code] ??= {})[owner] = count;
   for (const [kind, owners] of Object.entries(baseline.markers)) for (const [owner, entry] of Object.entries(owners)) (shard(owner).markers[kind] ??= {})[owner] = entry;
   for (const [owner, count] of Object.entries(baseline.unreadable)) shard(owner).unreadable[owner] = count;
+  // Git keeps no empty folders, and a checkout without this one fails the check as "Missing baseline". So a record
+  // with nothing left in it is still one (empty) file.
+  if (!shards.size) shards.set('app', emptyBaseline());
   mkdirSync(dir, { recursive: true });
   for (const name of readdirSync(dir).filter(file => file.endsWith('.json'))) if (!shards.has(name.slice(0, -'.json'.length))) rmSync(join(dir, name));
   for (const [group, value] of shards) writeFileSync(join(dir, group + '.json'), serialize(value));

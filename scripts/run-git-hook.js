@@ -10,6 +10,10 @@ const { spawnSync } = require('node:child_process');
 // landing never refuses a root copy of a file this hook rebuilds anyway.
 // `generators` are npm script names, run in this order before the artifacts are staged.
 const { artifacts: GENERATED_ARTIFACTS, generators: GENERATORS } = require('./generated-artifacts.json');
+// The record files the Plan Queue's landing may lower (scripts/tighten-records.ts reads the same list). Not generated
+// files: they hold reasons written by hand, so they are never in `generated-artifacts.json`.
+const RECORD_FILES = require('./record-files.json');
+const TIGHTEN_RECORDS_ARGS = ['run', 'tighten:records', '--', '--stage'];
 
 const HOOK_COMMANDS = {
   'pre-commit': [
@@ -17,6 +21,9 @@ const HOOK_COMMANDS = {
     // generate/test steps below.
     { command: 'npm', args: ['run', 'lint:fast'] },
     ...GENERATORS.map((script) => ({ command: 'npm', args: ['run', script] })),
+    // Lowers the recorded raw-error and hover counts for a fix this commit holds. Run only for the Plan Queue's
+    // landing commit (runHook skips it otherwise) and never able to fail the hook.
+    { command: 'npm', args: [...TIGHTEN_RECORDS_ARGS] },
     // Warn-only locally so a commit/push is never blocked purely by file size.
     // CI runs `npm run check:ts-max-loc` without --warn, so it stays the enforcing gate.
     { command: 'npm', args: ['run', 'check:ts-max-loc', '--', '--warn'] },
@@ -83,7 +90,7 @@ function getHookCommands(hookName) {
 
 // Regenerated documentation, not code: nothing at run time or in a test reads it. Queue workers commit without this
 // hook, so nearly every landing rebuilds it, and a fresher copy alone must not count as untested code. Regenerated
-// code files (aliases, IPC channels) still do.
+// code files (aliases, IPC channels) still do. The record files a landing may lower are left out the same way.
 const DOCUMENTATION_ARTIFACTS = GENERATED_ARTIFACTS.filter((file) => file.startsWith('docs/'));
 
 /** True only when the staged index is the tested tree, apart from regenerated documentation. Any git failure is false. */
@@ -94,8 +101,29 @@ function stagedCodeMatches(run, cwd, env, testedTree) {
   const staged = String(tree.stdout).trim();
   if (staged === testedTree) return true;
   const diff = run('git', ['diff-tree', '--quiet', '-r', testedTree, staged, '--', '.',
-    ...DOCUMENTATION_ARTIFACTS.map((file) => `:(exclude,literal)${file}`)], git);
+    ...DOCUMENTATION_ARTIFACTS.map((file) => `:(exclude,literal)${file}`),
+    // A landing may lower the records (see RECORD_FILES); that cannot break a test, because the script only lowers a
+    // count to what it just measured in this same tree.
+    ...RECORD_FILES.map((file) => `:(exclude,literal)${file}`)], git);
   return !diff.error && !diff.signal && diff.status === 0;
+}
+
+function isTightenRecords(command, args) {
+  return command === 'npm' && args[1] === TIGHTEN_RECORDS_ARGS[1];
+}
+
+/** Tightening the records is a courtesy of the landing: whatever goes wrong, say so and let the commit go on. */
+function runTightenRecords(run, command, args, cwd, env) {
+  let failure = '';
+  try {
+    const result = run(command, args, { cwd, env, stdio: 'inherit', shell: process.platform === 'win32' });
+    if (result.error) failure = result.error.message;
+    else if (result.signal) failure = `"${command} ${args.join(' ')}" received ${result.signal}`;
+    else if ((result.status ?? 1) !== 0) failure = `"${command} ${args.join(' ')}" exited with status ${result.status ?? 1}`;
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+  if (failure) console.error(`Records not tightened: ${failure}`);
 }
 
 function runHook(hookName, options = {}) {
@@ -112,6 +140,10 @@ function runHook(hookName, options = {}) {
   }
 
   for (const { command, args } of commands) {
+    if (hookName === 'pre-commit' && isTightenRecords(command, args)) {
+      if (env.AIO_PLAN_QUEUE_LANDING === '1') runTightenRecords(run, command, args, cwd, env);
+      continue;
+    }
     if (hookName === 'pre-commit' && command === 'npm' && args[0] === 'run' && args[1] === 'test:staged'
       && env.AIO_PLAN_QUEUE_TESTS_COVERED === '1'
       && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(env.AIO_PLAN_QUEUE_TESTS_COVERED_TREE ?? '')) {
