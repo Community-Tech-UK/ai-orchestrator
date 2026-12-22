@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-02-close-the-trials_plan_livetest.md",
+      "sha256": "7a3278e47e1507f576ce0c7b0a5388d53be947c09d98acb6906e02f7802733d8",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-02-close-the-trials_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-02-close-the-trials_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-02-close-the-trials_plan_livetest_completed.md",
+      "sha256": "7a3278e47e1507f576ce0c7b0a5388d53be947c09d98acb6906e02f7802733d8"
+    }
+  ]
+}
