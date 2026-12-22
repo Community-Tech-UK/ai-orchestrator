@@ -65,7 +65,7 @@ describe('reattachOnCurrentBase', () => {
   });
 
   it('passes a failed merge on, so the job is set aside with the reason and no worker starts on old files', async () => {
-    syncItemWithBase.mockRejectedValue(new Error('Merging main failed without conflicts'));
-    await expect(reattachOnCurrentBase(worktrees, parked, run)).rejects.toThrow('Merging main failed without conflicts');
+    syncItemWithBase.mockRejectedValue(new Error('Merging main failed: git ran out of time'));
+    await expect(reattachOnCurrentBase(worktrees, parked, run)).rejects.toThrow('Merging main failed: git ran out of time');
   });
 });

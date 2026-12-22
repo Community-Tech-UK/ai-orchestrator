@@ -17,7 +17,7 @@ import * as path from 'path';
 import { stripVTControlCharacters } from 'node:util';
 import { buildCliEnv } from '../cli/cli-environment';
 import { getLogger } from '../logging/logger';
-import { gitExec, gitExecSafe } from '../workspace/git/git-exec';
+import { gitExec, gitExecSafe, gitFailureReason, WORKTREE_CHECKOUT_TIMEOUT_MS } from '../workspace/git/git-exec';
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { integrationOwnershipRef, promoteIntegrationBranch } from '../workspace/git/worktree-integration';
 import { CONFLICT_CODES } from './plan-queue-git';
@@ -97,14 +97,15 @@ export async function syncItemWithBase(item: PlanQueueItem, baseBranch: string, 
       await gitExec(
         ['merge', '--no-verify', '--no-gpg-sign', '--no-edit', '-m', `Plan queue: merge ${baseBranch}`, baseBranch],
         worktreePath,
+        WORKTREE_CHECKOUT_TIMEOUT_MS,
       );
-    } catch {
-      const status = await gitExec(['status', '--porcelain'], worktreePath);
+    } catch (error) {
+      const status = await gitExec(['status', '--porcelain'], worktreePath, WORKTREE_CHECKOUT_TIMEOUT_MS);
       const conflictFiles = status
         .split('\n')
         .filter((line) => CONFLICT_CODES.has(line.slice(0, 2)))
         .map((line) => line.slice(3).trim());
-      if (conflictFiles.length === 0) throw new Error(`Merging ${baseBranch} failed without conflicts`);
+      if (conflictFiles.length === 0) throw new Error(`Merging ${baseBranch} failed: ${gitFailureReason(error)}`);
       if (!await workSourceFor(item.sourceKind).resolveSyncConflict(worktreePath, conflictFiles)) return { status: 'conflict', conflictFiles };
     }
     return { status: 'merged', head: await gitExec(['rev-parse', 'HEAD'], worktreePath) };

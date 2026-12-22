@@ -151,6 +151,14 @@ describe('syncItemWithBase', () => {
     expect(readFileSync(join(item.worktreePath ?? '', 'a.txt'), 'utf8')).toContain('<<<<<<<');
   });
 
+  it("gives git's reason when the merge fails without a conflict", async () => {
+    const item = makeItemWithWork({ 'work.txt': 'work\n' });
+    writeFileSync(join(item.worktreePath ?? '', 'other.txt'), 'not committed\n');
+    commitOnMain('other.txt', 'landed by someone else\n');
+
+    await expect(syncItemWithBase(item, 'main', repo)).rejects.toThrow(/^Merging main failed: .*untracked working tree files would be overwritten/);
+  });
+
   describe('when the only clash is the live-test register', () => {
     const REGISTER = 'docs/plans/livetest-remediation-register.md';
     const register = (...rows: string[]) => ['| Id | Status |', '| --- | --- |', ...rows, '', '## Notes', ''].join('\n');

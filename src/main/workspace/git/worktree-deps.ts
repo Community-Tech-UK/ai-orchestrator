@@ -113,6 +113,12 @@ export async function repairWorkspaceLinks(worktreePath: string): Promise<void> 
   }
 }
 
+/** Like `Promise.all`, but a failure is thrown only once nothing is still writing, so the folder can be deleted. */
+async function allSettledOrThrow(copies: Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(copies)).find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 async function copyNodeModulesWithNode(src: string, dest: string, worktreePath: string): Promise<void> {
   async function copyEntry(srcPath: string, destPath: string, relativePath: string): Promise<void> {
     const workspaceName = workspaceLinkName(relativePath);
@@ -135,7 +141,7 @@ async function copyNodeModulesWithNode(src: string, dest: string, worktreePath: 
     if (stat.isDirectory()) {
       await fs.mkdir(destPath, { recursive: true });
       const entries = await fs.readdir(srcPath);
-      await Promise.all(
+      await allSettledOrThrow(
         entries.map((entry) => copyEntry(path.join(srcPath, entry), path.join(destPath, entry), path.join(relativePath, entry))),
       );
       return;
@@ -147,7 +153,88 @@ async function copyNodeModulesWithNode(src: string, dest: string, worktreePath: 
 
   await fs.mkdir(dest, { recursive: true });
   const entries = await fs.readdir(src);
-  await Promise.all(entries.map((entry) => copyEntry(path.join(src, entry), path.join(dest, entry), entry)));
+  await allSettledOrThrow(entries.map((entry) => copyEntry(path.join(src, entry), path.join(dest, entry), entry)));
+}
+
+/** Long enough for a full copy on a busy disk: one clone alone took 105 s on 22 Dec 2026. */
+const COPY_TIMEOUT_MS = 300_000;
+
+let copyTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * One copy of a root `node_modules` at a time, app-wide. Ten Plan Queue jobs copying together on 22 Dec 2026 starved
+ * each other until the copies, and the git merges beside them, ran out of time.
+ */
+function inCopyTurn<T>(copy: () => Promise<T>): Promise<T> {
+  const turn = copyTurn.then(copy);
+  copyTurn = turn.catch(() => undefined);
+  return turn;
+}
+
+/** Copy the root `node_modules`, trying the cheapest way first. Null, leaving nothing behind, when every way fails. */
+async function copyRootNodeModules(
+  rootModules: string,
+  destModules: string,
+  worktreePath: string,
+): Promise<'cloned' | 'copied' | null> {
+  // 1) Copy-on-write clone. The clone flag is platform-specific: macOS/BSD `cp`
+  //    uses `-c` (clonefile(2)); GNU `cp` (Linux) uses `--reflink=auto`, which
+  //    silently falls back to a full copy on filesystems without reflink. Both
+  //    copy in-tree symlinks AS symlinks (so the `@ai-orchestrator/*` links stay
+  //    relative and resolve inside the worktree). `-Rc` is NOT valid on GNU cp,
+  //    so we must branch on platform rather than try the BSD form everywhere.
+  const cloneArgs =
+    process.platform === 'darwin'
+      ? ['-Rc', rootModules, destModules]
+      : ['-R', '--reflink=auto', rootModules, destModules];
+  try {
+    await execFileAsync('cp', cloneArgs, { timeout: COPY_TIMEOUT_MS });
+    await repairWorkspaceLinks(worktreePath);
+    logger.info('WorktreeDeps: cloned node_modules (copy-on-write)', {
+      worktreePath,
+      platform: process.platform,
+    });
+    return 'cloned';
+  } catch (cloneErr) {
+    logger.warn('WorktreeDeps: clone failed, falling back to plain copy', {
+      worktreePath,
+      message: cloneErr instanceof Error ? cloneErr.message : String(cloneErr),
+    });
+  }
+
+  // 2) Plain recursive copy (no reflink; symlinks still preserved by `-R`). The
+  //    clone may have left part of the folder, and `cp -R dir dest` would copy
+  //    INTO an existing dest. Copying `dir/.` completes it instead, and `-f`
+  //    replaces read-only files already there.
+  try {
+    await execFileAsync('cp', ['-Rf', `${rootModules}/.`, destModules], { timeout: COPY_TIMEOUT_MS });
+    await repairWorkspaceLinks(worktreePath);
+    logger.info('WorktreeDeps: copied node_modules (no clone)', { worktreePath });
+    return 'copied';
+  } catch (copyErr) {
+    logger.warn('WorktreeDeps: plain copy failed', {
+      worktreePath,
+      message: copyErr instanceof Error ? copyErr.message : String(copyErr),
+    });
+    await removeTree(destModules);
+    // The disk is too slow, and the copy below has no deadline to give the next worktree its turn.
+    if ((copyErr as { killed?: boolean }).killed) return null;
+  }
+
+  // 3) For a computer whose `cp` is missing or can't copy these links (Windows).
+  try {
+    await copyNodeModulesWithNode(rootModules, destModules, worktreePath);
+    await repairWorkspaceLinks(worktreePath);
+    logger.info('WorktreeDeps: copied node_modules with Node fallback', { worktreePath });
+    return 'copied';
+  } catch (nodeCopyErr) {
+    await removeTree(destModules);
+    logger.warn('WorktreeDeps: Node copy failed, falling back to install', {
+      worktreePath,
+      message: nodeCopyErr instanceof Error ? nodeCopyErr.message : String(nodeCopyErr),
+    });
+    return null;
+  }
 }
 
 /**
@@ -169,59 +256,13 @@ export async function provisionNodeModules(
   }
 
   if (await pathExists(rootModules)) {
-    // 1) Copy-on-write clone. The clone flag is platform-specific: macOS/BSD `cp`
-    //    uses `-c` (clonefile(2)); GNU `cp` (Linux) uses `--reflink=auto`, which
-    //    silently falls back to a full copy on filesystems without reflink. Both
-    //    copy in-tree symlinks AS symlinks (so the `@ai-orchestrator/*` links stay
-    //    relative and resolve inside the worktree). `-Rc` is NOT valid on GNU cp,
-    //    so we must branch on platform rather than try the BSD form everywhere.
-    const cloneArgs =
-      process.platform === 'darwin'
-        ? ['-Rc', rootModules, destModules]
-        : ['-R', '--reflink=auto', rootModules, destModules];
-    try {
-      await execFileAsync('cp', cloneArgs, { timeout: 120_000 });
-      await repairWorkspaceLinks(worktreePath);
-      logger.info('WorktreeDeps: cloned node_modules (copy-on-write)', {
-        worktreePath,
-        platform: process.platform,
-      });
-      return 'cloned';
-    } catch (cloneErr) {
-      logger.warn('WorktreeDeps: clone failed, falling back to plain copy', {
-        worktreePath,
-        message: cloneErr instanceof Error ? cloneErr.message : String(cloneErr),
-      });
-    }
-
-    // 2) Plain recursive copy (no reflink; symlinks still preserved by `-R`).
-    try {
-      await execFileAsync('cp', ['-R', rootModules, destModules], { timeout: 300_000 });
-      await repairWorkspaceLinks(worktreePath);
-      logger.info('WorktreeDeps: copied node_modules (no clone)', { worktreePath });
-      return 'copied';
-    } catch (copyErr) {
-      logger.warn('WorktreeDeps: plain copy failed, falling back to install', {
-        worktreePath,
-        message: copyErr instanceof Error ? copyErr.message : String(copyErr),
-      });
-    }
-
-    try {
-      await copyNodeModulesWithNode(rootModules, destModules, worktreePath);
-      await repairWorkspaceLinks(worktreePath);
-      logger.info('WorktreeDeps: copied node_modules with Node fallback', { worktreePath });
-      return 'copied';
-    } catch (nodeCopyErr) {
-      await removeTree(destModules);
-      logger.warn('WorktreeDeps: Node copy failed, falling back to install', {
-        worktreePath,
-        message: nodeCopyErr instanceof Error ? nodeCopyErr.message : String(nodeCopyErr),
-      });
-    }
+    const method = await inCopyTurn(async () =>
+      // Someone else may have filled it while this waited its turn.
+      await pathExists(destModules) ? 'skipped' : copyRootNodeModules(rootModules, destModules, worktreePath));
+    if (method) return method;
   }
 
-  // 3) Last resort: a real install in the worktree.
+  // Last resort: a real install in the worktree.
   const installCommand = opts?.installCommand ?? 'npm install --prefer-offline';
   if (await pathExists(path.join(worktreePath, 'package.json'))) {
     // Scripts-only projects need no npm invocation. Explicit custom setup commands still run.

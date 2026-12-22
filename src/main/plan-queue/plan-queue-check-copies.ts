@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { z } from 'zod';
 import { getLogger } from '../logging/logger';
-import { gitExec } from '../workspace/git/git-exec';
+import { gitExec, gitFailureReason, WORKTREE_CHECKOUT_TIMEOUT_MS } from '../workspace/git/git-exec';
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { provisionWorktreeDependencies } from '../workspace/git/worktree-deps';
 import { deleteLocalBranchIfPresent, pathCompareKey, removeManagedWorktreeDirectory,
@@ -121,11 +121,11 @@ export async function withPlanQueueCombinedCopy<T>(
       signal?.throwIfAborted();
       const included = await getGitWriteQueue().enqueue('plan-queue-combined-merge', async () => {
         try {
-          await gitExec(['merge', '--no-ff', '--no-verify', '--no-edit', '--no-gpg-sign', member.head], cwd);
+          await gitExec(['merge', '--no-ff', '--no-verify', '--no-edit', '--no-gpg-sign', member.head], cwd, WORKTREE_CHECKOUT_TIMEOUT_MS);
           return true;
         } catch (error) {
           const conflicts = await unresolvedMergeFiles(cwd);
-          if (!conflicts?.length) throw error;
+          if (!conflicts?.length) throw new Error(`Merging the jobs to check together failed: ${gitFailureReason(error)}`);
           await gitExec(['merge', '--abort'], cwd);
           return false;
         }

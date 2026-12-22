@@ -22,6 +22,14 @@ export async function gitExec(args: string[], cwd: string, timeoutMs = 30_000): 
   return typeof stdout === 'string' ? stdout.trim() : String(stdout).trim();
 }
 
+/** Why a `gitExec` call failed, on one line: git's own words, or that it ran out of time. */
+export function gitFailureReason(error: unknown): string {
+  const { killed, stderr } = error as { killed?: boolean; stderr?: string };
+  if (killed) return 'git ran out of time';
+  const reason = stderr?.trim() || (error instanceof Error ? error.message : String(error));
+  return reason.replace(/\s+/g, ' ');
+}
+
 /** Run git and return stdout, empty string on failure. */
 export async function gitExecSafe(args: string[], cwd: string): Promise<string> {
   try {

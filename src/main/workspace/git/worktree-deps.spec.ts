@@ -5,7 +5,7 @@
  * binary is preserved (or repaired from the known-good root binary).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync, readlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, lstatSync, readlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { isAbsolute } from 'node:path';
@@ -195,6 +195,70 @@ describe('provisionNodeModules', () => {
     const checks = await assertWorkspaceSymlinks(worktree);
     expect(checks).toHaveLength(2);
     expect(checks.every((c) => c.ok)).toBe(true);
+  });
+
+  describe.skipIf(process.platform === 'win32')('with a stand-in for cp', () => {
+    let bin: string;
+    let log: string;
+
+    /** Runs the shell lines before handing over to the real cp. */
+    function standInCp(...lines: string[]): void {
+      writeFileSync(join(bin, 'cp'), ['#!/bin/sh', ...lines, 'exec /bin/cp "$@"', ''].join('\n'));
+      chmodSync(join(bin, 'cp'), 0o755);
+      vi.stubEnv('PATH', `${bin}${delimiter}${process.env['PATH']}`);
+    }
+
+    beforeEach(() => {
+      bin = mkdtempSync(join(tmpdir(), 'wt-deps-bin-'));
+      log = join(bin, 'log');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      rmSync(bin, { recursive: true, force: true });
+    });
+
+    it('completes a half-made clone in place when the plain copy takes over', async () => {
+      const dest = join(worktree, 'node_modules');
+      standInCp(`if [ ! -e '${log}' ]; then touch '${log}'; mkdir -p '${dest}/left-pad'; echo half > '${dest}/left-pad/index.js'; exit 1; fi`);
+
+      await expect(provisionNodeModules(root, worktree)).resolves.toBe('copied');
+
+      expect(readFileSync(join(dest, 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = () => {};\n');
+      expect(readdirSync(dest).sort()).toEqual(readdirSync(join(root, 'node_modules')).sort());
+    });
+
+    it('starts the Node copy on a clean folder when cp fails part-way', async () => {
+      const dest = join(worktree, 'node_modules');
+      standInCp(`mkdir -p '${dest}/@ai-orchestrator'`, `ln -sf nowhere '${dest}/@ai-orchestrator/sdk'`, `echo half > '${dest}/leftover'`, 'exit 1');
+
+      await expect(provisionNodeModules(root, worktree)).resolves.toBe('copied');
+
+      expect(readdirSync(dest).sort()).toEqual(readdirSync(join(root, 'node_modules')).sort());
+      expect((await assertWorkspaceSymlinks(worktree)).every((c) => c.ok)).toBe(true);
+    });
+
+    it('leaves a folder alone when it was filled while this copy waited its turn', async () => {
+      standInCp('sleep 0.3');
+
+      // Either call may get the first turn.
+      const methods = await Promise.all([provisionNodeModules(root, worktree), provisionNodeModules(root, worktree)]);
+
+      expect(methods.sort()).toEqual([expect.stringMatching(/cloned|copied/), 'skipped']);
+
+      expect(existsSync(join(worktree, 'node_modules', 'node_modules'))).toBe(false);
+    });
+
+    it('copies for one worktree at a time', async () => {
+      const second = join(worktree, 'second');
+      mkdirSync(second);
+      standInCp(`echo start >> '${log}'`, 'sleep 0.3', '/bin/cp "$@"', `echo end >> '${log}'`, 'exit 0');
+
+      await Promise.all([provisionNodeModules(root, worktree), provisionNodeModules(root, second)]);
+
+      expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['start', 'end', 'start', 'end']);
+      expect(existsSync(join(second, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
+    });
   });
 
   it('skips when the worktree already has node_modules (adopted worktree)', async () => {
