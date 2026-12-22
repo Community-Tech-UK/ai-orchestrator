@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Approval stall on the unshared-tab probe, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1460 | **OPEN, reproduced 22 December 2026. Priority P3.** Settings, Permissions, Requests says "Nothing waiting for your approval" while a session is waiting at an approval. This is the empty approval batch behind the 11 December stall of Codex session `xjotcw6k1` on `probe_test_browser_unshared_tab`. The session's own approval card does show and can be answered. [Detail](#lt-1460). |
+
 ### Capability repair job stopped at the readiness check, 22 December 2026
 
 | ID | Current status |
@@ -21557,6 +21563,49 @@ message says the certificates are kept, and the clean-up still counts as confirm
 ### Fix
 
 The receipt and message changed as above. What is removed or kept is unchanged.
+
+<a id="lt-1460"></a>
+
+## LT-1460
+
+**The Settings list of waiting approvals is always empty (P3).** Found from the 11 December stall recorded in
+[the unshared-tab probe live check](capability-9f51c40c-2945-4fc1-92bd-8347bbb02d65_plan_livetest.md): a Codex session
+without auto-approval (`xjotcw6k1`) sat in `waiting_for_permission` while `permissionGetPendingBatch()` was empty.
+
+### Observed behaviour
+
+Reproduced twice on 22 December 2026 on an isolated `ct-test-mac` copy (tree
+`f38f947824c4af3df7b28bced27640ae0b68c528`), with a real Codex session created with `yoloMode: false` and asked to call
+`probe_test_browser_unshared_tab` with a node name that does not exist. Each time the session went to
+`waiting_for_permission` and `permissionGetPendingBatch()` returned `{ requests: [] }`.
+
+- The approval itself works. A banner said the session "is waiting for you", its row read "Needs your OK", and opening
+  it showed "Permission Required: Allow the orchestrator MCP server to run tool "orchestrator.tool_execute"?" with
+  Don't allow, Auto-approve and Allow this once. Allow this once logged "You allowed once", the call ran and returned
+  `No worker node with name or id "lt-none"`, and the session went back to idle (first run, session `xod2y8y80`).
+- Settings, Permissions, Requests did not. With session `x5ortnhsa` still waiting, "Waiting for your approval" read
+  "Nothing waiting for your approval", also after Refresh, under the banner saying a session was waiting.
+
+The 11 December session is gone, so that it was this same ordinary approval card is inferred: it matches both recorded
+symptoms, and the approval bridge and card have no commits since 8 December.
+
+### Root cause
+
+`permissions-settings-tab.component.ts` fills the list from `PERMISSION_GET_PENDING_BATCH`, which reads
+`PermissionManager.getPendingBatches()` (`security-handlers.ts`). Only `queuePermission` adds to that queue
+(`permission-manager-extensions.ts`), and only a spec calls it. A Codex approval travels another way:
+`CodexMcpElicitationBridge` emits `input_required`, which reaches the session's card
+(`user-action-request.component.ts`) and never enters the batch queue.
+
+### Required behaviour and acceptance
+
+The Settings section lists the approvals sessions are actually waiting on, or it is removed. It never says nothing is
+waiting while a session is at an approval. Acceptance: with a session waiting at an approval, the section shows that
+request (or no longer exists), and after the request is answered it is gone.
+
+### Fix
+
+Not started. It is outside the unshared-tab probe plan.
 
 ## LT-1458
 
