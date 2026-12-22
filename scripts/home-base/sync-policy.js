@@ -33,7 +33,10 @@ const BUNDLED_DRIVERS = ['chrome', 'computer-use', 'browser', 'unified-computer-
 // The installed bundled manifests identify Messages as native macOS app access,
 // computer-history/record-and-replay as desktop capture, and codex-app-tools as
 // a native pipe exposing provider-app management (including opening app panels).
-const SAFE_BUNDLED = new Set(['visualize', 'latex', 'documents', 'presentations', 'spreadsheets', 'pdf']);
+// plan is instructions only: it ships no scripts, servers or hooks. Its text asks
+// for Codex app tools (open a page panel, read/rename the task) and the hosted
+// Pages connector, but it supplies none of them; codex-app-tools stays disabled.
+const SAFE_BUNDLED = new Set(['visualize', 'plan', 'latex', 'documents', 'presentations', 'spreadsheets', 'pdf']);
 
 function safeKey(value) { return /^[\w.@/-]{1,100}$/.test(value) ? value : '[unsupported key]'; }
 function fail(label, reason) { throw new Error(`Refused ${label}: ${reason}`); }

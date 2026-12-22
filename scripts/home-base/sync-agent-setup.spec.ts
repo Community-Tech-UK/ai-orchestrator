@@ -333,7 +333,7 @@ describe('home-base agent setup sync', () => {
     }
   });
   it('removes direct drivers, preserves known safe plugins and refuses unclassified bundled plugins', () => {
-    const next = filterCodexConfig(`model = "example-model"\n[mcp_servers.playwright]\ncommand = "driver"\n[mcp_servers.safe]\ncommand = "safe-server"\n[plugins."chrome@openai-bundled"]\nenabled = true\n[plugins."visualize@openai-bundled"]\nenabled = true\n`);
+    const next = filterCodexConfig(`model = "example-model"\n[mcp_servers.playwright]\ncommand = "driver"\n[mcp_servers.safe]\ncommand = "safe-server"\n[plugins."chrome@openai-bundled"]\nenabled = true\n[plugins."visualize@openai-bundled"]\nenabled = true\n[plugins."plan@openai-bundled"]\nenabled = true\n`);
     expect(next).not.toContain('mcp_servers.playwright');
     expect(next).toContain('safe-server');
     expect(next).toContain('"chrome@openai-bundled"');
@@ -343,6 +343,7 @@ describe('home-base agent setup sync', () => {
     const parsed = parser.getStaticTOMLValue(parser.parseTOML(next));
     expect(parsed.plugins['chrome@openai-bundled'].enabled).toBe(false);
     expect(parsed.plugins['visualize@openai-bundled'].enabled).toBe(true);
+    expect(parsed.plugins['plan@openai-bundled'].enabled).toBe(true);
   });
   it('filters existing default and named account configs while preserving their local sign-in state', () => {
     const source = home(); const destination = home();
