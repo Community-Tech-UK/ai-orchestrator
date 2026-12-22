@@ -534,9 +534,11 @@ The test Mac already runs James's own worker, so this worker must never be start
    UUID, `workingDirectories` of one scratch folder, the copy's port) and `maxConcurrentInstances` 2.
 3. Never run `dist/worker-agent/index.js` with `--help` or any unknown flag: it ignores the flag and starts a worker from
    the default config (it exited here only because James's worker held the lock).
-4. A fresh `HOME` finds almost no AI tools (only `gh`, so Copilot) and no sign-ins. Do not copy a login into it. A
-   session on it can run only a scripted stand-in `claude` placed first on that worker's `PATH` (label any result
-   "scripted stand-in", never a provider result); `node` shebang, answers `--version`/`--help`, replies `OK` in stream-json.
+4. A fresh `HOME` has no sign-ins. Which AI tools it finds depends on the `PATH` it inherits, so read
+   `supportedClis` from `remoteNodeList()` (on 22 December 2026 the `disposable-worker.js` worker on the test Mac
+   reported Codex and Copilot). Do not copy a login into it. Without a sign-in a session on it can run only a scripted
+   stand-in `claude` placed first on that worker's `PATH` (label any result "scripted stand-in", never a provider
+   result); `node` shebang, answers `--version`/`--help`, replies `OK` in stream-json.
 5. Stop it by the recorded pid only after checking that its command line names your config path, revoke its node with
    `remoteNodeRevokeNode` (a killed worker still shows `connected` for up to about 30 seconds), and delete its folder.
    Restarting the same config without a token reconnects it; a session that was on it stays in `error` until

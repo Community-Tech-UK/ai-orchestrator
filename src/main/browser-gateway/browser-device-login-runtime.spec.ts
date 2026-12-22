@@ -12,6 +12,7 @@ import type { CodexDeviceLoginHandoffParams } from '../remote-node/codex-device-
 import type { BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
 import { mintBrowserDeviceLoginCapability, verifyBrowserDeviceLoginCapability } from './browser-device-login-capability';
 import { createBrowserDeviceLoginRuntime, type BrowserDeviceLoginRuntimeOwner } from './browser-device-login-runtime';
+import { createRouteBSignInExecutor } from '../providers/account-pool/route-b-sign-in-executor';
 
 const handle = '11111111-1111-4111-8111-111111111111';
 const documentId = '22222222-2222-4222-8222-222222222222';
@@ -195,6 +196,91 @@ describe('device login runtime composition', () => {
       await s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, held.owner);
       expect(await s.runtime.controller.fill({ loginHandle: handle, profileId: s.tab.profileId, targetId: s.tab.targetId }, held.owner))
         .toMatchObject({ status: 'requires_approval' });
+    });
+    const permissions = [
+      ['standing approval', 'route-b-approval'],
+      ['shared-tab sign-in', 'route-b-shared-tab'],
+    ] as const;
+    const permissionListeners = new Set<() => void>();
+    /** Withdraws one, then says so, as saving the setting does. */
+    const withdraw = (s: ReturnType<typeof setup>, permission: typeof permissions[number][0]) => {
+      if (permission === 'standing approval') delete s.profile.signInApprovedAt;
+      else s.settings.browserAllowSharedTabCredentialFill = false;
+      for (const listener of [...permissionListeners]) listener();
+    };
+    const sentMethods = (s: ReturnType<typeof setup>) => s.connection.sendRpc.mock.calls.map(([, method]) => method);
+    /** Runs one Route B attempt against the real controller and returns what it sent the worker. */
+    async function repairAttempt(s: ReturnType<typeof setup>) {
+      // The clock moves only when the executor waits, so a wait that never ends times out instead of spinning.
+      let clock = 0;
+      const executor = createRouteBSignInExecutor({
+        controller: () => s.runtime.controller,
+        acquireOwner: id => s.runtime.createInternalOwner(id),
+        nodeCanSignIn: () => true,
+        sharedTabSignInAllowed: () => s.settings.browserAllowSharedTabCredentialFill,
+        hasStandingApproval: () => s.profile.signInApprovedAt !== undefined,
+        onPermissionChange: listener => { permissionListeners.add(listener); return () => permissionListeners.delete(listener); },
+        listDeviceTabs: () => [{ profileId: s.tab.profileId, targetId: s.tab.targetId }],
+        openDevicePage: async () => 'failed',
+        now: () => clock,
+        sleep: async ms => { clock += ms; },
+      });
+      const result = await executor.run({ tool: 'codex', profileId: s.profile.id, nodeId: 'native', computerName: 'Native', route: 'B', attemptId: 'repair-abc' });
+      return { result, methods: sentMethods(s) };
+    }
+    it.each(permissions)('asks for the %s withdrawn before the code is released, not for another tab', async (permission, cause) => {
+      const s = setup(); s.profile.signInApprovedAt = 1;
+      const original = s.commands.sendCommand.getMockImplementation()!;
+      s.commands.sendCommand.mockImplementation(async request => {
+        if (request.command === 'codex_device_attest') withdraw(s, permission);
+        return original(request);
+      });
+      const { result, methods } = await repairAttempt(s);
+      expect(result).toMatchObject({ outcome: 'needs-you', cause });
+      expect(methods.filter(method => method.endsWith('.start'))).toHaveLength(1);
+      expect(methods.some(method => method.endsWith('.handoff'))).toBe(false);
+      expect(methods.some(method => method.endsWith('.cancel'))).toBe(true);
+    });
+    it.each(permissions)('cancels the worker\'s login when the %s is withdrawn while the worker prepares it', async (permission, cause) => {
+      const s = setup(); s.profile.signInApprovedAt = 1;
+      const original = s.connection.sendRpc.getMockImplementation()!;
+      s.connection.sendRpc.mockImplementation(async (node, method, params) => {
+        if (method.endsWith('.read')) withdraw(s, permission);
+        return { ...await original(node, method, params), state: 'starting' };
+      });
+      const { result, methods } = await repairAttempt(s);
+      expect(result).toMatchObject({ outcome: 'needs-you', cause });
+      expect(methods.filter(method => method.endsWith('.read'))).toHaveLength(1);
+      expect(methods.some(method => method.endsWith('.handoff'))).toBe(false);
+      expect(methods.some(method => method.endsWith('.cancel'))).toBe(true);
+      expect(s.commands.sendCommand).not.toHaveBeenCalled();
+    });
+    describe.each(['start', 'read', 'handoff'] as const)('while the worker has not answered the %s request', step => {
+      it.each(permissions)('cancels the login and asks at once when the %s is withdrawn', async (permission, cause) => {
+        const s = setup(); s.profile.signInApprovedAt = 1;
+        const original = s.connection.sendRpc.getMockImplementation()!;
+        let answer: (() => void) | undefined;
+        s.connection.sendRpc.mockImplementation(async (node, method, params) => {
+          if (method.endsWith(`.${step}`)) await new Promise<void>(resolve => { answer = resolve; });
+          const view = await original(node, method, params);
+          return step === 'read' ? { ...view, state: 'starting' } : view;
+        });
+        const running = repairAttempt(s);
+        await vi.waitFor(() => expect(answer).toBeDefined());
+        withdraw(s, permission);
+        const { result, methods } = await running;
+        expect(result).toMatchObject({ outcome: 'needs-you', cause });
+        // A login with no handle yet can only be cancelled when the worker names it.
+        expect(methods.filter(method => method.endsWith('.cancel'))).toHaveLength(step === 'start' ? 0 : 1);
+
+        answer!();
+        await vi.waitFor(() => expect(sentMethods(s).filter(method => method.endsWith('.cancel'))).toHaveLength(1));
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(sentMethods(s).filter(method => method.endsWith('.start'))).toHaveLength(1);
+        const commands = s.commands.sendCommand.mock.calls.map(([request]) => request.command);
+        expect(commands).not.toContain('codex_device_fill');
+        expect(commands).not.toContain('codex_device_submit');
+      });
     });
     it('cancels the native login and its approval on release, and refuses the owner afterwards', async () => {
       const s = setup(); s.profile.signInApprovedAt = 1;

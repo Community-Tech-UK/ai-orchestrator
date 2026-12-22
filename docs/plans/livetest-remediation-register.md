@@ -75,6 +75,13 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Automatic sign-in permissions, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1461 | **FIXED IN THE CAPABILITY-A22881EB QUEUE WORKTREE 22 December 2026; covered by tests against the real sign-in controller; independent verification pending. Priority P2.** With sign-in on shared tabs off, or the standing approval withdrawn mid-way, the automatic repair asked for a browser tab instead of the missing permission, and with the setting off it started logins that could not succeed. [Detail](#lt-1461). |
+| LT-1471 | **OPEN. Reproduced live on 22 December 2026 in an isolated test-Mac copy (made-up Copilot account), and for Codex and Copilot against the real sign-in code; not fixed on `main`. Fix awaiting landing on `queue/2026-11-15-codex-device-login-aa3880`. Priority P2.** The automatic repair cannot sign an account in on a computer where the account's folder already exists, so the retry after a cancelled or failed sign-in is always refused (`device_login_start_refused`). [Detail](#lt-1471). |
+
 ### Phone app Loops list header has no side margin, 22 December 2026
 
 | ID | Current status |
@@ -21771,3 +21778,102 @@ the feedback line take `--mobile-gutter` themselves, so the header gets none. `l
 
 The Loops list header keeps the same side margin as the rest of the screen. Acceptance: on an iPhone simulator the Back
 button on the Loops list lines up with the Back button on a loop's page, and the run cards do not move.
+
+## LT-1461
+
+### LT-1461 — Automatic Codex sign-in asks for a browser tab when a permission of James's is missing
+
+**Status: fixed in the capability-a22881eb queue worktree 22 December 2026; independent verification pending. Priority P2.**
+Found while correcting checks 2 and 3 of
+[the Route B live check](capability-a22881eb-3a31-453c-8b2b-d28a9fd47f4d_livetest.md).
+
+### Observed behaviour
+
+Reproduced 22 December 2026 with the real device-login controller and the Route B executor
+(`browser-device-login-runtime.spec.ts`), not with a real OpenAI sign-in:
+
+- Withdrawing the account's standing approval while the browser was being checked gave the notice for
+  `route-b-browser-tab` ("no browser tab ... was accepted"), not `route-b-approval`. Turning sign-in on shared tabs off
+  at the same moment gave the same wrong notice.
+- From source: with "Allow autonomous sign-in on your shared browser tabs" off (its default), every fill is refused, so
+  the repair started a login for up to three tabs before showing that notice.
+
+### Root cause
+
+`route-b-sign-in-executor.ts` treated every refused fill as an unsuitable browser tab. It never looked at the two
+permissions the controller requires.
+
+Verification round 2 (22 December 2026) found the first fix incomplete, reproduced by the added tests: a permission
+withdrawn while the page was being opened still started a login, one withdrawn while the worker prepared its code ended as
+`handoff_timeout` with no notice, and writing the shared-tab setting (even to off) released every held repair.
+
+Verification round 3 (22 December 2026) found that a permission withdrawn while a request to the worker was unanswered
+was noticed only when the answer came. The login kept running and the notice waited, for up to the request's five-minute
+limit. The executor read the permissions between steps, and nothing told it of a change during one.
+
+### Required behaviour and acceptance
+
+A missing permission is asked for by name. With one missing, no page is opened and no login is started. One withdrawn at
+any point before the controller reports the code delivered ends the attempt at once, without waiting for an unanswered
+page, start, status or handoff request: the login is cancelled and no second login starts. A login whose start is still
+unanswered has no name to cancel by, so it is cancelled when the worker names it. Once the controller reports the code
+delivered, the login is left to finish. Turning the shared-tab setting on retries only the repairs held for that setting. Covered by `route-b-sign-in-executor.spec.ts` (`with the ... withdrawn during the attempt`),
+`browser-device-login-runtime.spec.ts` (`withdrawn before the code is released`, `withdrawn while the worker prepares
+it`, `while the worker has not answered the ... request`), `route-b-sign-in-route.spec.ts` and `provider-sign-in-repair.spec.ts` (`held for the cause that was fixed`).
+
+### Fix
+
+The executor reads both permissions at every step until the controller reports the code delivered. Until then it also
+listens for saved changes to the shared-tab setting and the Codex and Copilot accounts, and a change that withdraws one
+ends the attempt and releases its owner, which cancels the login. A held repair records
+which cause it is waiting on, and the setting releases only `route-b-shared-tab`, and only when the value is on. An account change
+releases every held repair; a Copilot account's change did not until round 3, so its retry waited up to a day. The controller's own checks are unchanged.
+
+Turning a withdrawn permission back on does start another attempt, but that attempt cannot sign in until
+[LT-1471](#lt-1471) is fixed, because the cancelled one left the account's folder behind.
+
+## LT-1471
+
+### LT-1471 — The automatic repair is refused when the account's folder already exists on the computer
+
+**Status: open; reproduced 22 December 2026; not fixed on `main`. The fix is on
+`queue/2026-11-15-codex-device-login-aa3880` (`ccf4880a5`), which had not landed on 22 December 2026. Priority P2.**
+Found by [the Route B live check](capability-a22881eb-3a31-453c-8b2b-d28a9fd47f4d_livetest.md), run after its
+verification round 3.
+
+### Observed behaviour
+
+- Live, 22 December 2026, test Mac, a disposable worker over verified TLS, a made-up Copilot account and a scripted
+  stand-in for `copilot login`: the account's first repair was cancelled when its standing approval was turned off
+  (15:38:31). The approval was turned back on at 15:39:07. The next pass (15:43:22) tried again and failed with
+  `device_login_start_refused`.
+- The worker answers every refusal alike, so the live run does not show the reason. A throwaway test the same day did,
+  using the real `CodexDeviceLoginService` and the real folder preparation for each tool, with only the login process
+  faked: start, cancel, start again. For both Codex and Copilot the folder was still there after the cancel, the second
+  start threw `fresh_profile_required`, and no second login process was started.
+- From source, not run live: the same refusal meets any signed-out account whose folder is already on the computer, and
+  the second browser tab the repair tries after the first tab's code entry is refused.
+
+### Root cause
+
+`prepareCodexDeviceLoginHome` (`codex-device-login-runtime.ts`) and `prepareCopilotDeviceLoginHome`
+(`copilot-device-login-native.ts`) create the account's folder and refuse one that exists. That is right for a sign-in
+someone starts by hand with a new account. The repair (`route-b-sign-in-executor.ts`) signs in an account that already
+exists and starts it the same way, and cancelling a login does not remove the folder. The worker
+(`worker-codex-device-login.ts`) has no way to be told that a start is a repair.
+
+### Required behaviour and acceptance
+
+A repair may sign an account in where its own real folder already is, only after the worker has checked that the account
+is signed out there. It never uses a link or the built-in account's folder. A sign-in started by hand still needs a new
+folder. Acceptance: tests for both tools in which a repair starts after an earlier attempt was cancelled and a manual
+start is still refused; and, live, a repair cancelled by withdrawing a permission starts a login on its next attempt once
+the permission is back on.
+
+### Fix
+
+Not made here, so that the two branches do not each carry a version of it. The device login branch adds a `repair` flag
+to the start request, set only by the repair, with the worker's own signed-out check and tests for both tools (its plan's
+history, Round 13, finding 1). Read from that branch, not run here. When it lands, keep LT-1461's permission checks in
+`route-b-sign-in-executor.ts`, which both branches change, then repeat the live acceptance above before closing this.
+Checks 1 and 3 of the Route B live check already require a build that contains both branches.

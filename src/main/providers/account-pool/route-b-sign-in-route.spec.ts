@@ -8,6 +8,9 @@ const fakes = vi.hoisted(() => ({
   register: vi.fn(),
   cleanup: vi.fn(),
   controller: { start: vi.fn(), read: vi.fn(), fill: vi.fn() },
+  settings: { get: vi.fn(), on: vi.fn(), off: vi.fn() },
+  releaseHeld: vi.fn(),
+  hasStandingApproval: vi.fn(),
   owner: { owner: { sessionId: 'repair-x', generation: 'g' }, release: vi.fn() },
 }));
 
@@ -19,7 +22,12 @@ vi.mock('../../browser-gateway/browser-device-login-runtime', () => ({
   createBrowserDeviceLoginInternalOwner: () => fakes.owner,
 }));
 vi.mock('../../util/cleanup-registry', () => ({ registerCleanup: fakes.cleanup }));
-vi.mock('./provider-sign-in-repair', () => ({ getProviderSignInRepair: () => ({ registerExecutor: fakes.register }) }));
+vi.mock('../../core/config/settings-manager', () => ({ getSettingsManager: () => fakes.settings }));
+vi.mock('./provider-sign-in-repair', () => ({
+  getProviderSignInRepair: () => ({
+    registerExecutor: fakes.register, releaseHeldRepairs: fakes.releaseHeld, hasStandingApproval: fakes.hasStandingApproval,
+  }),
+}));
 
 import { initializeRouteBSignInRoute } from './route-b-sign-in-route';
 
@@ -38,13 +46,64 @@ describe('Route B wiring', () => {
     fakes.nodes.clear(); fakes.tabs.length = 0;
     fakes.nodes.set('pc', { status: 'connected', capabilities: { codexDeviceLogin: 1 } });
     fakes.controller.start.mockRejectedValue(new Error('refused'));
+    fakes.settings.get.mockReturnValue(true);
+    fakes.hasStandingApproval.mockReturnValue(true);
   });
 
-  it('registers one executor for route B and removes it on cleanup', async () => {
+  it('registers one executor for route B and removes it and its setting listener on cleanup', async () => {
     const unregister = vi.fn(); fakes.register.mockReturnValue(unregister);
     initializeRouteBSignInRoute();
     expect(fakes.register).toHaveBeenCalledWith('B', ['codex', 'copilot'], expect.objectContaining({ run: expect.any(Function) }));
-    expect(fakes.cleanup).toHaveBeenCalledWith(unregister);
+    fakes.cleanup.mock.calls[0]![0]();
+    expect(unregister).toHaveBeenCalledTimes(1);
+    expect(fakes.settings.off).toHaveBeenCalledWith(...fakes.settings.on.mock.calls[0]!);
+  });
+
+  it('reads the account\'s standing approval from the repair loop at each attempt', async () => {
+    const { executor } = await run();
+    fakes.hasStandingApproval.mockReturnValue(false);
+    expect(await executor.run(target)).toMatchObject({ outcome: 'needs-you', cause: 'route-b-approval' });
+    expect(fakes.hasStandingApproval).toHaveBeenCalledWith('codex', 'work');
+  });
+
+  it('reads the shared-tab setting at each attempt', async () => {
+    const { executor } = await run();
+    fakes.settings.get.mockReturnValue(false);
+    expect(await executor.run(target)).toMatchObject({ outcome: 'needs-you', cause: 'route-b-shared-tab' });
+    expect(fakes.settings.get).toHaveBeenCalledWith('browserAllowSharedTabCredentialFill');
+    expect(fakes.findOrOpen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['codex', 'providerAccountProfiles', 'route-b-approval'],
+    ['copilot', 'copilotAccountProfiles', 'route-b-approval'],
+    ['codex', 'browserAllowSharedTabCredentialFill', 'route-b-shared-tab'],
+  ] as const)('stops a %s attempt waiting on the worker as soon as saving %s withdraws a permission', async (tool, setting, cause) => {
+    fakes.nodes.set('pc', { status: 'connected', capabilities: { codexDeviceLogin: 1, copilotDeviceLogin: 1 } });
+    fakes.tabs.push(tab({}), tab({ origin: 'https://github.com' }));
+    fakes.controller.start.mockReturnValue(new Promise(() => undefined));
+    const { executor } = await run();
+    fakes.settings.on.mockClear();
+    const running = executor.run({ ...target, tool });
+    expect(fakes.controller.start).toHaveBeenCalledTimes(1);
+
+    const listening = fakes.settings.on.mock.calls as [string, () => void][];
+    if (cause === 'route-b-approval') fakes.hasStandingApproval.mockReturnValue(false);
+    else fakes.settings.get.mockReturnValue(false);
+    listening.find(([event]) => event === `setting:${setting}`)![1]();
+    await expect(running).resolves.toMatchObject({ outcome: 'needs-you', cause });
+    expect(fakes.owner.release).toHaveBeenCalledTimes(1);
+    expect(fakes.settings.off.mock.calls).toEqual(listening);
+  });
+
+  it('releases only the repairs held for the shared-tab setting, and only when it is on', async () => {
+    await run();
+    expect(fakes.settings.on).toHaveBeenCalledWith('setting:browserAllowSharedTabCredentialFill', expect.any(Function));
+    const changed = fakes.settings.on.mock.calls[0]![1] as (value: boolean) => void;
+    changed(false);
+    expect(fakes.releaseHeld).not.toHaveBeenCalled();
+    changed(true);
+    expect(fakes.releaseHeld).toHaveBeenCalledExactlyOnceWith('route-b-shared-tab');
   });
 
   it('only signs in on a connected computer whose own policy allows a Codex device login', async () => {

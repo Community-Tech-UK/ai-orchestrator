@@ -17,6 +17,7 @@ type Mocked = { [K in keyof RouteBController]: Mock<RouteBController[K]> };
 function setup(overrides: Partial<RouteBSignInDeps> = {}, controller: Partial<Mocked> = {}) {
   let clock = 0;
   const release = vi.fn();
+  const listeners = new Set<() => void>();
   const ctl: Mocked = {
     start: vi.fn(async () => view('awaiting_handoff')),
     read: vi.fn(async () => view('authenticated')),
@@ -27,6 +28,9 @@ function setup(overrides: Partial<RouteBSignInDeps> = {}, controller: Partial<Mo
     controller: () => ctl,
     acquireOwner: vi.fn(() => ({ owner, release })),
     nodeCanSignIn: () => true,
+    sharedTabSignInAllowed: () => true,
+    hasStandingApproval: () => true,
+    onPermissionChange: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     listDeviceTabs: () => [tab(1)],
     openDevicePage: vi.fn(async () => 'opened' as const),
     now: () => clock,
@@ -34,7 +38,8 @@ function setup(overrides: Partial<RouteBSignInDeps> = {}, controller: Partial<Mo
     pollMs: 1000, handoffWaitMs: 5000, tabWaitMs: 3000, loginWaitMs: 5000,
     ...overrides,
   };
-  return { ctl, deps, release, executor: createRouteBSignInExecutor(deps) };
+  return { ctl, deps, release, listeners, executor: createRouteBSignInExecutor(deps),
+    permissionsChanged: () => { for (const listener of [...listeners]) listener(); } };
 }
 
 describe('Route B sign-in executor', () => {
@@ -137,6 +142,135 @@ describe('Route B sign-in executor', () => {
     const s = setup({ listDeviceTabs: () => [] });
     await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause: 'route-b-browser-tab' });
     expect(s.ctl.start).not.toHaveBeenCalled();
+  });
+
+  it.each(['codex', 'copilot'] as const)('asks James once shared-tab sign-in is off, opening no page and starting no %s login', async (tool) => {
+    const s = setup({ sharedTabSignInAllowed: () => false, listDeviceTabs: vi.fn(() => []) });
+    const result = await s.executor.run({ ...target, tool });
+    expect(result).toMatchObject({ outcome: 'needs-you', cause: 'route-b-shared-tab' });
+    expect((result as { message: string }).message).toContain('on PC, because "Allow autonomous sign-in on your shared browser tabs" is off');
+    expect(s.deps.openDevicePage).not.toHaveBeenCalled();
+    expect(s.deps.acquireOwner).not.toHaveBeenCalled();
+    expect(s.ctl.start).not.toHaveBeenCalled();
+  });
+
+  it('asks James once the standing approval is gone before the attempt, opening no page and starting no login', async () => {
+    const hasStandingApproval = vi.fn(() => false);
+    const s = setup({ hasStandingApproval, listDeviceTabs: () => [] });
+    await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause: 'route-b-approval' });
+    expect(hasStandingApproval).toHaveBeenCalledWith('codex', 'work');
+    expect(s.deps.openDevicePage).not.toHaveBeenCalled();
+    expect(s.ctl.start).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    ['standing approval', 'route-b-approval'],
+    ['shared-tab sign-in', 'route-b-shared-tab'],
+  ] as const)('with the %s withdrawn during the attempt', (permission, cause) => {
+    function withdrawable() {
+      let granted = true;
+      const check = () => granted;
+      return {
+        withdraw: () => { granted = false; },
+        override: (permission === 'standing approval' ? { hasStandingApproval: check } : { sharedTabSignInAllowed: check }) as Partial<RouteBSignInDeps>,
+      };
+    }
+
+    /** One step of the attempt that gives no answer until the test supplies it. */
+    function heldStep<T>() {
+      let answer!: (value: T) => void;
+      const step = vi.fn(() => new Promise<T>((resolve) => { answer = resolve; }));
+      return { step, answer: (value: T) => answer(value) };
+    }
+
+    it.each(['page', 'start', 'read', 'fill'] as const)('stops at once, without waiting for the %s to be answered', async (waiting) => {
+      const p = withdrawable();
+      const page = heldStep<'opened'>();
+      const login = heldStep<CodexDeviceLoginView>();
+      const filled = heldStep<{ status: 'submitted'; operation: CodexDeviceLoginView }>();
+      const s = setup({ ...p.override, ...(waiting === 'page' ? { listDeviceTabs: () => [], openDevicePage: page.step } : {}) }, {
+        ...(waiting === 'start' ? { start: login.step } : {}),
+        ...(waiting === 'read' ? { start: vi.fn(async () => view('starting')), read: login.step } : {}),
+        ...(waiting === 'fill' ? { fill: filled.step } : {}),
+      });
+      const running = s.executor.run(target);
+      const step = { page: page.step, start: login.step, read: login.step, fill: filled.step }[waiting];
+      await vi.waitFor(() => expect(step).toHaveBeenCalledTimes(1));
+
+      s.permissionsChanged();
+      await Promise.resolve();
+      expect(s.release).not.toHaveBeenCalled();
+
+      p.withdraw(); s.permissionsChanged();
+      await expect(running).resolves.toMatchObject({ outcome: 'needs-you', cause });
+      expect(s.release).toHaveBeenCalledTimes(1);
+      expect(s.listeners.size).toBe(0);
+    });
+
+    it.each(['opened', 'failed', 'needs-you'] as const)('starts no login when it goes while the page is being opened (%s)', async (opened) => {
+      const p = withdrawable();
+      const tabs: ReturnType<typeof tab>[] = [];
+      const s = setup({ ...p.override, listDeviceTabs: () => tabs,
+        openDevicePage: async () => { p.withdraw(); tabs.push(tab(2)); return opened; } });
+      await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause });
+      expect(s.ctl.start).not.toHaveBeenCalled();
+      expect(s.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops waiting for a tab, and starts no login', async () => {
+      const p = withdrawable();
+      let looks = 0;
+      const listDeviceTabs = vi.fn(() => { if (++looks > 1) p.withdraw(); return []; });
+      const s = setup({ ...p.override, listDeviceTabs });
+      await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause });
+      expect(listDeviceTabs).toHaveBeenCalledTimes(2);
+      expect(s.ctl.start).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for the worker\'s code at once, and releases so the login is cancelled', async () => {
+      const p = withdrawable();
+      const read = vi.fn(async () => { p.withdraw(); return view('starting'); });
+      const s = setup(p.override, { start: vi.fn(async () => view('starting')), read });
+      await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(s.ctl.fill).not.toHaveBeenCalled();
+      expect(s.release).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['the start is refused', 'the read is refused', 'the login ends'] as const)('still asks for it when %s', async (ending) => {
+      const p = withdrawable();
+      const s = setup(p.override, {
+        start: vi.fn(async () => {
+          if (ending !== 'the start is refused') return view('starting');
+          p.withdraw(); throw new Error('refused');
+        }),
+        read: vi.fn(async () => {
+          p.withdraw();
+          if (ending === 'the read is refused') throw new Error('refused');
+          return view('failed');
+        }),
+      });
+      await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause });
+      expect(s.ctl.fill).not.toHaveBeenCalled();
+    });
+
+    it('lets the login finish when it goes after the code was reported delivered', async () => {
+      const p = withdrawable();
+      const s = setup(p.override, { fill: vi.fn(async () => { p.withdraw(); return { status: 'submitted' as const, operation: view('verifying') }; }) });
+      await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
+    });
+
+    it('lets the login finish when it goes while Harness waits for the login to end', async () => {
+      const p = withdrawable();
+      const login = heldStep<CodexDeviceLoginView>();
+      const s = setup(p.override, { read: login.step });
+      const running = s.executor.run(target);
+      await vi.waitFor(() => expect(login.step).toHaveBeenCalledTimes(1));
+      p.withdraw(); s.permissionsChanged();
+      login.answer(view('authenticated'));
+      await expect(running).resolves.toEqual({ outcome: 'succeeded' });
+      expect(s.listeners.size).toBe(0);
+    });
   });
 
   it('starts afresh for the next tab after a refused one, and succeeds', async () => {

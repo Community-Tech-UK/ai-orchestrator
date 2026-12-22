@@ -30,6 +30,7 @@ import { SIGN_IN_ROUTES, type SignInRoute, type SignInStartedBy, type SignInTool
 import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
 import { accountFamilyName } from '../../../shared/display-names';
 import { redactAllSecrets } from '../../security/secret-redaction';
+import { getSettingsManager } from '../../core/config/settings-manager';
 import { getLogger } from '../../logging/logger';
 import { nodeSignInState } from '../../remote-node/node-eligibility';
 import { getCopilotAccountRoutingService } from '../copilot/copilot-account-routing-service';
@@ -138,7 +139,8 @@ function isReportedTool(tool: SignInTool): tool is ReportedTool {
   return (REPORTED_TOOLS as readonly SignInTool[]).includes(tool);
 }
 
-interface Backoff { failures: number; retryAt: number; heldForYou: boolean }
+/** `heldFor` is the cause James was asked to fix, or null when the wait is only for time to pass. */
+interface Backoff { failures: number; retryAt: number; heldFor: string | null }
 interface RaisedNotice { tool: SignInTool; profileId: string; cause: string; computers: Set<string>; shown: boolean }
 
 function noticeKey(tool: SignInTool, profileId: string, cause: string): string {
@@ -222,9 +224,19 @@ export class ProviderSignInRepair {
     this.timer = undefined;
   }
 
-  /** Forget a wait that was only for James to fix something, after an account change that may have fixed it. */
-  releaseHeldRepairs(): void {
-    for (const [key, entry] of [...this.backoff]) if (entry.heldForYou) this.backoff.delete(key);
+  /** James's standing sign-in approval for this account, as it is now. */
+  hasStandingApproval(tool: SignInTool, profileId: string): boolean {
+    return this.accountOf(tool, profileId)?.signInApprovedAt !== undefined;
+  }
+
+  /**
+   * Forget waits that were only for James to fix something, after a change that may have fixed it: all of them after an
+   * account change, or only those for `cause` when that one thing is known to be fixed.
+   */
+  releaseHeldRepairs(cause?: string): void {
+    for (const [key, entry] of [...this.backoff]) {
+      if (entry.heldFor !== null && (cause === undefined || entry.heldFor === cause)) this.backoff.delete(key);
+    }
   }
 
   private decide(request: SignInRepairRequest): SignInRepairDecision {
@@ -272,24 +284,24 @@ export class ProviderSignInRepair {
     const now = this.now();
     const previous = this.backoff.get(key)?.failures ?? 0;
     if (result.outcome === 'succeeded') {
-      this.backoff.set(key, { failures: 0, retryAt: now + SIGN_IN_REPAIR_SETTLE_MS, heldForYou: false });
+      this.backoff.set(key, { failures: 0, retryAt: now + SIGN_IN_REPAIR_SETTLE_MS, heldFor: null });
       this.record({ ...use, outcome: 'succeeded' });
       return;
     }
     const failures = previous + 1;
-    const needsYou = result.outcome === 'needs-you';
-    // A fix only James can make waits a day, or until an account change may have fixed it (`releaseHeldRepairs`).
-    const waitMs = needsYou ? SIGN_IN_REPAIR_BACKOFF_MS.at(-1)! : SIGN_IN_REPAIR_BACKOFF_MS[Math.min(failures, SIGN_IN_REPAIR_BACKOFF_MS.length) - 1]!;
-    this.backoff.set(key, { failures, retryAt: now + waitMs, heldForYou: needsYou });
-    if (result.outcome === 'needs-you') {
-      const cause = safeCause(result.cause);
-      this.record({ ...use, outcome: 'failed', reason: `needs_you_${cause}` });
-      const profile = isReportedTool(target.tool) ? this.accountOf(target.tool, target.profileId) : null;
-      this.raiseNotice(target.tool, target.profileId, cause, target.computerName,
-        `${accountFamilyName(target.tool)} account ${profile?.label ?? target.profileId}: ${result.message}`);
-    } else {
+    if (result.outcome === 'failed') {
+      const waitMs = SIGN_IN_REPAIR_BACKOFF_MS[Math.min(failures, SIGN_IN_REPAIR_BACKOFF_MS.length) - 1]!;
+      this.backoff.set(key, { failures, retryAt: now + waitMs, heldFor: null });
       this.record({ ...use, outcome: 'failed', reason: safeReason(result.reason) });
+      return;
     }
+    // A fix only James can make waits a day, or until a change may have fixed it (`releaseHeldRepairs`).
+    const cause = safeCause(result.cause);
+    this.backoff.set(key, { failures, retryAt: now + SIGN_IN_REPAIR_BACKOFF_MS.at(-1)!, heldFor: cause });
+    this.record({ ...use, outcome: 'failed', reason: `needs_you_${cause}` });
+    const profile = isReportedTool(target.tool) ? this.accountOf(target.tool, target.profileId) : null;
+    this.raiseNotice(target.tool, target.profileId, cause, target.computerName,
+      `${accountFamilyName(target.tool)} account ${profile?.label ?? target.profileId}: ${result.message}`);
   }
 
   private record(use: SignInUse): void {
@@ -389,8 +401,14 @@ export function startProviderSignInRepair(): void {
   const repair = getProviderSignInRepair();
   repair.start();
   setSignInRepairRequester((request) => repair.request(request));
-  // Any account change (a new approval, a fixed sign-in) may be what a held repair was waiting for.
-  stopWatchingAccounts ??= onProviderAccountsChanged(() => repair.releaseHeldRepairs());
+  if (stopWatchingAccounts) return;
+  // Any account change (a new approval, a fixed sign-in) may be what a held repair was waiting for. Copilot accounts are
+  // kept apart from the pooled ones, so their changes are heard from the setting that holds them.
+  const release = () => repair.releaseHeldRepairs();
+  const settings = getSettingsManager();
+  const stopPooled = onProviderAccountsChanged(release);
+  settings.on('setting:copilotAccountProfiles', release);
+  stopWatchingAccounts = () => { stopPooled(); settings.off('setting:copilotAccountProfiles', release); };
 }
 
 export function _resetProviderSignInRepairForTesting(next?: ProviderSignInRepair): void {

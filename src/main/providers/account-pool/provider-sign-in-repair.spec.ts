@@ -7,16 +7,25 @@ import type { WorkerNodeSignIn } from '../../../shared/types/worker-node.types';
 vi.mock('../../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
-vi.mock('./provider-account-store', () => ({ getProviderAccountStore: vi.fn(), onProviderAccountsChanged: vi.fn(() => () => undefined) }));
+const accountEvents = vi.hoisted(() => ({ pooled: new Set<() => void>(), settings: new Map<string, () => void>() }));
+vi.mock('./provider-account-store', () => ({ getProviderAccountStore: vi.fn(), onProviderAccountsChanged: (listener: () => void) => {
+  accountEvents.pooled.add(listener); return () => accountEvents.pooled.delete(listener);
+} }));
+vi.mock('../../core/config/settings-manager', () => ({ getSettingsManager: () => ({
+  on: (event: string, listener: () => void) => accountEvents.settings.set(event, listener),
+  off: (event: string) => accountEvents.settings.delete(event),
+}) }));
 vi.mock('../../remote-node/worker-node-registry', () => ({ getWorkerNodeRegistry: vi.fn() }));
 vi.mock('../../notifications/notification-service', () => ({ getNotificationService: vi.fn() }));
 vi.mock('../../storage/low-disk-space-watcher', () => ({ wasNotificationShown: vi.fn() }));
 vi.mock('./provider-sign-in-audit', () => ({ getProviderSignInAudit: vi.fn() }));
 
 import {
+  _resetProviderSignInRepairForTesting,
   ProviderSignInRepair,
   SIGN_IN_REPAIR_BACKOFF_MS,
   SIGN_IN_REPAIR_SETTLE_MS,
+  startProviderSignInRepair,
   type SignInRepairNode,
   type SignInRepairResult,
   type SignInRepairTarget,
@@ -68,6 +77,14 @@ describe('provider sign-in repair loop', () => {
     const s = setup();
     expect(ask(s)).toBe('no-route');
     expect(s.uses).toEqual([]); expect(s.notices).toEqual([]);
+  });
+
+  it('reads an account\'s standing approval as it is now, so a withdrawal is seen at once', () => {
+    const s = setup();
+    expect(s.repair.hasStandingApproval('codex', 'pro-b')).toBe(true);
+    delete s.accounts[0]!.signInApprovedAt;
+    expect(s.repair.hasStandingApproval('codex', 'pro-b')).toBe(false);
+    expect(s.repair.hasStandingApproval('codex', 'unknown')).toBe(false);
   });
 
   it('picks Route B for Codex from the table and records the attempt before it starts', async () => {
@@ -200,6 +217,34 @@ describe('provider sign-in repair loop', () => {
       ask(s); await s.settle({ outcome: 'needs-you', cause: 'captcha', message: 'A captcha needs you.' });
       s.advance(SIGN_IN_REPAIR_BACKOFF_MS[1]!); expect(ask(s)).toBe('backing-off');
       s.repair.releaseHeldRepairs(); expect(ask(s)).toBe('started');
+    });
+
+    it('releases only the repairs held for the cause that was fixed', async () => {
+      const s = setup(undefined, [node('mac', 'signed-out', 'Test Mac'), node('pc', 'signed-out', 'Windows PC'), node('spare', 'signed-out', 'Spare')]);
+      s.repair.registerExecutor('B', ['codex'], s.executor);
+      ask(s); await s.settle({ outcome: 'needs-you', cause: 'route-b-shared-tab', message: 'Turn the setting on.' });
+      ask(s, { nodeIndex: 1 }); await s.settle({ outcome: 'needs-you', cause: 'captcha', message: 'A captcha needs you.' }, 1);
+      ask(s, { nodeIndex: 2 }); await s.settle({ outcome: 'failed', reason: 'login_failed' }, 2);
+      s.repair.releaseHeldRepairs('route-b-shared-tab');
+      expect(ask(s)).toBe('started');
+      expect(ask(s, { nodeIndex: 1 })).toBe('backing-off');
+      expect(ask(s, { nodeIndex: 2 })).toBe('backing-off');
+    });
+
+    it.each([
+      ['pooled', () => { for (const listener of accountEvents.pooled) listener(); }],
+      ['Copilot', () => accountEvents.settings.get('setting:copilotAccountProfiles')!()],
+    ] as const)('tries again after a %s account change, and stops listening once reset', async (_kind, change) => {
+      const s = setup(); s.repair.registerExecutor('B', ['codex'], s.executor);
+      _resetProviderSignInRepairForTesting(s.repair);
+      startProviderSignInRepair();
+      try {
+        ask(s); await s.settle({ outcome: 'needs-you', cause: 'route-b-approval', message: 'Turn the approval on.' });
+        expect(ask(s)).toBe('backing-off');
+        change();
+        expect(ask(s)).toBe('started');
+      } finally { _resetProviderSignInRepairForTesting(); }
+      expect(accountEvents.pooled.size + accountEvents.settings.size).toBe(0);
     });
 
     it('keeps free text out of the audit log: an unsafe cause or reason becomes a fixed code', async () => {
