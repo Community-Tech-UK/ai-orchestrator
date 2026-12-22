@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Masked read withheld on a site that was released once, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1462 | **OPEN. Reproduced live on 22 December 2026 in an isolated test-Mac copy (extension 0.2.70); not fixed. Priority P2.** Once a site's protection has lifted by itself, the next time a saved value is entered there a read of a page showing that value is withheld completely instead of showing it masked. A protected page on another site showing the same value is also withheld, and the refusal names the wrong reason. Nothing leaks. [Detail](#lt-1462). |
+
 ### Approval stall on the unshared-tab probe, 22 December 2026
 
 | ID | Current status |
@@ -21642,3 +21648,48 @@ A `discovered` repair job whose readiness agent reports a technical gap leaves t
 with the same prerequisite wording a worker's report gets; it does not count against the run or start a second readiness
 agent. Acceptance: a coordinator or capability spec where the reporter has the triage role on a repair's own `discovered`
 job ends with that state and detail.
+
+## LT-1462
+
+### LT-1462 — a masked read is withheld on a site whose protection was lifted once before
+
+**Status: OPEN. Reproduced live on 22 December 2026; not fixed. Priority P2 (fails closed, but it takes away the masked
+reads a signed-in agent relies on, on any site that is signed in to a second time).**
+Found while running check 2 of
+[the capability a5df2798 live check](capability-a5df2798-a64d-4120-933d-7a1e0e74cd91_livetest.md).
+
+### Observed behaviour
+
+Isolated `ct-test-mac` copy, extension 0.2.70, a disposable worker's own Chrome for Testing 159 (new profile). Fixture
+sign-in page on `http://localhost:8766` that copies the password box into visible page text. The value written is the
+fixed stand-in from `electronAPI.liveTestBrowserChromeControl({action: 'stand-in-fill'})`.
+
+1. First fill on the never-released site: `browser.snapshot` returned `Mirrored: [saved secret]`, also after a real
+   service worker stop and restart (10:06:56 and 10:10:42 UTC).
+2. The page was reloaded, the value was gone and protection lifted by itself (`inspectionState: readable`, 10:11:13).
+3. Same page, same value, filled again (10:11:37): the same read returned title "Secret-filled tab", address cut to the
+   origin, empty text and `browser_secret_observation_blocked_for_tainted_origin`.
+
+Earlier in the same run, after `http://127.0.0.1:8766` had been released, a first fill on `http://localhost:8766` (same
+stand-in value) made `browser.snapshot` fail with `existing_tab_origin_not_allowed:host_not_allowed` (10:01:26 and
+10:01:44). With the run's first disposable worker the same withheld result appeared on `127.0.0.1:8766` itself after its
+release (09:59:02 and 09:59:41).
+
+### Root cause (from source; the three live results match it)
+
+In `resources/browser-extension/background.js`, `buildTabPayloadLocked` turns a masked read into an unprotected capture
+(`secretTainted = false`) and skips the first recheck for it, but not the later released-site check: `writtenSecretOriginIn`
+still runs over the captured title, address and text. It matches every remembered value of every site in
+`secretAutoReleasedOrigins`, and the origin stays in that set when a later fill protects it again. So the page that is
+about to be masked is treated as a leak and thrown away. When the matching site is a different one, the payload's address
+is set to that other site's origin, and the gateway then refuses the tab's own read as an origin that is not allowed.
+`browser-secret-masked-reads.spec.ts` has no case with a released site.
+
+### Required behaviour and acceptance
+
+A masked read on a protected tab returns the page with every written value replaced by `[saved secret]`, including values
+of sites released earlier, whether or not this site was released before. A payload never reports another site's address
+for a tab. Protection on unprotected tabs is unchanged: a released site's value appearing on one still protects it again.
+Acceptance: extension specs for a masked read after a release of the same site and of another site with the same value,
+failing before the fix, and the three steps above live. A change to the extension needs its version and hash entry, and a
+real browser computer needs the new extension loaded.
