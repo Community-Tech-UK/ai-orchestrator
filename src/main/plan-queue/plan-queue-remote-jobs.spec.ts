@@ -21,11 +21,14 @@ import { makeFixture, type Fixture } from '../../worker-agent/queue-jobs/queue-j
 import { GitWriteQueue } from '../workspace/git/git-write-queue';
 import { WorktreeManager } from '../workspace/git/worktree-manager';
 import { InputTurnRegistry } from '../instance/input-turn-registry';
+import type { PlanQueueRouting } from '@contracts/schemas/plan-queue';
+import type { PlanQueueItem } from './plan-queue.types';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { _setPlanQueueDataDirForTesting } from './plan-queue-data-dir';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import { PlanQueueStore } from './plan-queue-store';
 import { _setReportRequiredProvidersForTesting, recordWorkerReport } from './plan-queue-worker-report';
+import type { QueueJobAccount } from './remote/plan-queue-remote-account';
 import { RpcQueueJobLink } from './remote/queue-job-link';
 import { RemoteQueueJobs } from './remote/queue-job-remote';
 import { _setConnectionProbeForTesting, CONNECTION_RESEND_DELAY_MS } from './plan-queue-connection-wait';
@@ -54,6 +57,9 @@ let connected: boolean;
 /** Whether the other computer's own internet works (its answer to `queue.internet`). */
 let farInternet: boolean;
 let computers: QueueJobComputer[];
+/** The accounts each worker choice would run on, as placement and the session's start see them. */
+let accounts: (item: PlanQueueItem) => QueueJobAccount[];
+let savedRouting: PlanQueueRouting;
 let dataDir: string;
 let seq = 0;
 
@@ -158,6 +164,8 @@ beforeEach(() => {
   _setReportRequiredProvidersForTesting(new Set());
   connected = true;
   farInternet = true;
+  accounts = () => [{ provider: 'claude', profileId: 'legacy' }];
+  savedRouting = { workers: [], verifiers: [] };
   repo = realpathSync(mkdtempSync(join(tmpdir(), 'plan-queue-remote-')));
   git(['init', '-q', '-b', 'main']); git(['config', 'user.name', 'Plan Queue Test']); git(['config', 'user.email', 'plan-queue@example.invalid']); git(['config', 'commit.gpgsign', 'false']);
   write(join(repo, '.gitignore'), '.worktrees/\n'); write(join(repo, 'a.txt'), 'base\n');
@@ -186,14 +194,14 @@ beforeEach(() => {
   coordinator.initialize({
     store, instances: fake, worktreeCreator: WorktreeManager.getInstance(), skipInstall: true,
     selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }),
-    routing: { readSaved: () => ({ workers: [], verifiers: [] }), readAccountRules: () => ({ never: [], last: [] }), copilotProfileFor: () => null, poolProfiles: () => [],
+    routing: { readSaved: () => savedRouting, readAccountRules: () => ({ never: [], last: [] }), copilotProfileFor: () => null, poolProfiles: () => [],
       copilotProfiles: () => [], isProviderExcluded: () => false, defaultProvider: () => null, checkerScopeKind: () => 'none', listInstalledProviders: async () => ['claude', 'codex'],
       routeUsage: async () => ({ usable: true, resumeAt: null }) },
     folderChecklists: () => [], thisRepositoryRootCommit: 'not-a-real-commit', loadAverage: () => [0, 0, 0], personTurns: new InputTurnRegistry(), relaxation: null, pumpIntervalMs: null,
     remote: {
       jobs, computers: () => ({ list: () => computers }),
       nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }] }) as WorkerNodeCapabilities },
-      useThisMac: () => true, checkProject: async () => undefined, removalsFile: join(dataDir, 'removals.json'), awayLimitMs: 200, awayCheckMs: 20,
+      useThisMac: () => true, checkProject: async () => undefined, jobAccounts: item => accounts(item), removalsFile: join(dataDir, 'removals.json'), awayLimitMs: 200, awayCheckMs: 20,
     },
   });
 });
@@ -254,6 +262,7 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
     expect(item).toMatchObject({ state: 'landed' });
     const worker = workers()[0]!;
     expect(worker.config.forceNodeId).toBe('pc');
+    expect(worker.config.metadata?.['planQueueWorkspace']).toBe(repo);
     expect(worker.config.workingDirectory).toContain(far.root);
     expect(worker.config.initialPrompt).toContain('This job runs on the Windows PC');
     expect(worker.config.initialPrompt).not.toContain('ROOT checkout');
@@ -306,6 +315,35 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
     expect(workers()[0]!.config.forceNodeId).toBeUndefined();
     const note = store.history.listRunEvents(run.id, 100).find(event => event.reason === 'job-placement');
     expect(note?.detailHead).toContain("hasn't been checked for this project yet");
+    expect(store.listItems(run.id)[0]!.state).toBe('landed');
+  });
+
+  it('starts on the account it checked, and carries on here when that account changes before the worker starts', async () => {
+    accounts = item => [{ provider: 'claude', profileId: item.remote ? 'work-2' : 'legacy' }];
+    planDoc();
+    const run = await start();
+    await waitForRun(run.id);
+    expect(workers()).toHaveLength(1);
+    expect(workers()[0]!.config.forceNodeId).toBeUndefined();
+    expect(workers()[0]!.config.initialPrompt).not.toContain('This job runs on the Windows PC');
+    expect(store.listItems(run.id)[0]!.state).toBe('landed');
+    const notes = store.history.listRunEvents(run.id, 100).filter(event => event.reason === 'job-placement').map(event => event.detailHead);
+    expect(notes.some(note => note?.includes("it isn't signed in to the Claude account this job would use"))).toBe(true);
+  });
+
+  it('hands a failing job to a stronger worker here when its computer lacks that worker\'s sign-in', async () => {
+    savedRouting = { workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'codex' } };
+    accounts = item => [{ provider: item.steppedUpAt ? 'codex' : 'claude', profileId: 'legacy', pooled: true }];
+    fake.scripts.verifier = instance => {
+      if (workers().length > 1) return pass(instance, '');
+      coordinator.reportVerdict(instance.id, { item_id: itemIdOf(instance), verdict: 'FAIL', gates_run: [], document_complete: true, need_james: [], not_checked: [],
+        findings: [{ severity: 'high', confidence: 100, summary: 'Not right yet', evidence: 'a.txt:1' }] } as unknown as Parameters<typeof coordinator.reportVerdict>[1]);
+    };
+    planDoc();
+    const run = await start({ maxRounds: 1 });
+    await waitForRun(run.id);
+    expect(workers().map(worker => [worker.provider, worker.config.forceNodeId])).toEqual([['claude', 'pc'], ['codex', undefined]]);
+    expect(workers()[0]!.config.accountProfileId).toBe('legacy');
     expect(store.listItems(run.id)[0]!.state).toBe('landed');
   });
 

@@ -9,13 +9,15 @@ import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { runQueueJobCall } from '../../../worker-agent/queue-jobs/queue-job-dispatch';
 import { BRANCH, JOB, commitAll, makeFixture, runGit, type Fixture } from '../../../worker-agent/queue-jobs/queue-job-fixture.test-helpers';
 import type { QueueJobComputer } from '../../../shared/types/plan-queue-computers.types';
-import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
+import type { WorkerNodeCapabilities, WorkerNodeSignIn } from '../../../shared/types/worker-node.types';
 import { _setPlanQueueDataDirForTesting } from '../plan-queue-data-dir';
 import { newPlanQueueItem } from '../plan-queue-state';
+import { continuableWorkerSession } from '../plan-queue-spawn';
 import type { PlanQueueItem, PlanQueueRun } from '../plan-queue.types';
+import { queueJobAccounts, type QueueJobAccount } from './plan-queue-remote-account';
 import { RpcQueueJobLink } from './queue-job-link';
 import { RemoteQueueJobs } from './queue-job-remote';
-import { RemoteCollectRefused, PlanQueueRemoteTurns } from './plan-queue-remote-turns';
+import { RemoteCollectRefused, PlanQueueRemoteTurns, type PlanQueueRemoteDeps } from './plan-queue-remote-turns';
 import { PlanQueueRemoteFlow } from './plan-queue-remote-flow';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
@@ -36,6 +38,9 @@ let run: PlanQueueRun;
 let ids: number;
 let clock: number;
 let checkProject: (nodeId: string, repoRoot: string) => Promise<void>;
+let accounts: QueueJobAccount[];
+let jobAccounts: PlanQueueRemoteDeps['jobAccounts'];
+let signIns: WorkerNodeSignIn[] | undefined;
 
 const write = (base: string, rel: string, text: string): void => { mkdirSync(dirname(join(base, rel)), { recursive: true }); writeFileSync(join(base, rel), text); };
 /** The queue's checkpoint: a planning file moves to the root checkout and stays out of the commit, then the rest is committed. */
@@ -52,6 +57,9 @@ beforeEach(() => {
   thisMac = true;
   clock = 5000;
   checkProject = vi.fn(async () => undefined);
+  accounts = [{ provider: 'claude', profileId: 'legacy' }];
+  jobAccounts = () => accounts;
+  signIns = [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }];
   fx = makeFixture();
   root = realpathSync(fx.mac);
   _setPlanQueueDataDirForTesting(join(fx.dir, 'data'));
@@ -78,8 +86,8 @@ beforeEach(() => {
     history: { recordEvent: (event: { reason: string | null; detailHead: string | null }) => { events.push(event); } } as never,
   }, {
     jobs, computers: () => ({ list: () => computers }),
-    nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }] }) as WorkerNodeCapabilities },
-    useThisMac: () => thisMac, checkProject: (nodeId, repoRoot) => checkProject(nodeId, repoRoot), newTurnId: () => `turn-${++ids}`, awayLimitMs: 1000, now: () => clock,
+    nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, signIns }) as WorkerNodeCapabilities },
+    useThisMac: () => thisMac, checkProject: (nodeId, repoRoot) => checkProject(nodeId, repoRoot), jobAccounts: (item, of, jobFolder) => jobAccounts(item, of, jobFolder), newTurnId: () => `turn-${++ids}`, awayLimitMs: 1000, now: () => clock,
   }, async () => undefined);
 });
 afterEach(() => { _setPlanQueueDataDirForTesting(null); turns.shutdown(); fx.dispose(); });
@@ -128,9 +136,88 @@ describe('starting a turn on another computer', () => {
       { getItem: id => rows.get(id)!, save: item => item, getRun: () => run, transition: item => item, store: { listActiveRuns: () => [], listItems: () => [] } as never,
         history: { recordEvent: (event: { reason: string | null; detailHead: string | null }) => { events.push(event); } } as never },
       { jobs: {} as never, computers: () => { throw new Error('unreadable'); }, nodes: { isConnected: () => true, capabilities: () => undefined }, useThisMac: () => true,
-        checkProject: async () => undefined }, async () => undefined);
+        checkProject: async () => undefined, jobAccounts: () => [] }, async () => undefined);
     expect((await broken.arrange(current(), run)).remote).toBeUndefined();
     expect(events.at(-1)!.detailHead).toContain('could not be read (unreadable)');
+  });
+
+  describe('the accounts the job could run on', () => {
+    const claude = (profileId: string | null): QueueJobAccount => ({ provider: 'claude', profileId, pooled: true });
+
+    it('keeps the job here when the computer is signed in only to another account of the same tool', async () => {
+      accounts = [claude('work-2')];
+      expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+      expect(events.at(-1)!.detailHead).toContain("isn't signed in to Claude");
+      expect(turns.computerPlacement(current(), run)).toEqual({ kind: 'here' });
+    });
+
+    it('sends the job to a computer signed in to that account, whatever other sign-ins it has', async () => {
+      accounts = [claude('work-2')];
+      signIns = [{ provider: 'claude', profileId: 'legacy', state: 'signed-out' }, { provider: 'claude', profileId: 'work-2', state: 'expiring' }];
+      expect((await turns.arrange(current(), run)).remote).toMatchObject({ nodeId: 'pc' });
+    });
+
+    it('needs every ranked worker choice signed in there, because which has usage left is settled only at the start', async () => {
+      accounts = [claude('legacy'), { provider: 'codex', profileId: 'legacy' }];
+      expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+      signIns!.push({ provider: 'codex', profileId: 'legacy', state: 'signed-in' });
+      const placed = await turns.arrange(current(), run);
+      expect(placed.remote).toMatchObject({ nodeId: 'pc' });
+      expect(turns.spawnConfig(placed, 'claude')).not.toHaveProperty('accountProfileId');
+    });
+
+    it('goes by the tool the job moved to, not the one its run started on', async () => {
+      accounts = [{ provider: 'codex', profileId: 'legacy' }];
+      expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+      expect(events.at(-1)!.detailHead).toContain("isn't signed in to Codex");
+      accounts = [claude('legacy'), { provider: 'cursor', profileId: null }];
+      await turns.arrange(current(), run);
+      expect(events.at(-1)!.detailHead).toContain('only runs Claude and Codex jobs');
+    });
+
+    it('keeps the job here when no account can run it, or the computer has not reported its sign-ins', async () => {
+      accounts = [claude(null)];
+      expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+      accounts = [claude('legacy')];
+      signIns = undefined;
+      expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+      expect(events.at(-1)!.detailHead).toContain("hasn't reported its sign-ins yet");
+    });
+
+    it('starts the session on the account it checked, and refuses the start when the computer would', async () => {
+      accounts = [claude('legacy')];
+      const placed = await turns.arrange(current(), run);
+      expect(turns.spawnConfig(placed, 'claude')).toMatchObject({ forceNodeId: 'pc', accountProfileId: 'legacy' });
+      accounts = [claude('work-2')];
+      expect(() => turns.spawnConfig(placed, 'claude')).toThrow("isn't signed in to the Claude account");
+      accounts = [{ provider: 'copilot', profileId: null }];
+      expect(() => turns.spawnConfig(placed, 'copilot')).toThrow('only runs Claude and Codex jobs');
+    });
+
+    it('names no account for a tool with one sign-in, so the next round can reopen the conversation', async () => {
+      accounts = [{ provider: 'claude', profileId: 'legacy' }];
+      const config = turns.spawnConfig(await turns.arrange(current(), run), 'claude')!;
+      expect(config).not.toHaveProperty('accountProfileId');
+      const session = { provider: 'claude', model: null, accountProfileId: config.accountProfileId ?? null, providerSessionId: 's', workingDirectory: config.workingDirectory!, recordedAt: 1 };
+      expect(continuableWorkerSession({ ...current(), workerSession: session }, { provider: 'claude', workingDirectory: config.workingDirectory! })).toBe(session);
+    });
+
+    it('reopens a conversation from before other accounts were added there, on the sign-in it ran on', async () => {
+      const placed = await turns.arrange(current(), run);
+      const folder = turns.spawnConfig(placed, 'claude')!.workingDirectory!;
+      rows.set(JOB, { ...current(), workerSession: { provider: 'claude', model: null, accountProfileId: null, providerSessionId: 's', workingDirectory: folder, recordedAt: 1 } });
+      jobAccounts = (item, of, jobFolder) => queueJobAccounts(item, of, { accountRules: () => ({ never: [], last: [] }), peekAccount: () => 'work-2',
+        isPoolActive: () => true, isProviderExcluded: () => false }, jobFolder);
+      expect(turns.spawnConfig(placed, 'claude')).toMatchObject({ forceNodeId: 'pc', accountProfileId: 'legacy' });
+    });
+
+    it('leaves the start to the computer when it cannot say, or while no account can run the job', async () => {
+      const placed = await turns.arrange(current(), run);
+      signIns = [{ provider: 'claude', profileId: 'legacy', state: 'unknown' }];
+      expect(turns.spawnConfig(placed, 'claude')).toMatchObject({ forceNodeId: 'pc' });
+      accounts = [claude(null)];
+      expect(turns.spawnConfig(placed, 'claude')).not.toHaveProperty('accountProfileId');
+    });
   });
 
   describe('a computer not yet checked for the project', () => {

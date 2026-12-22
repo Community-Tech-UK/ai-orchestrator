@@ -96,11 +96,11 @@ export function getOrderedRootIds(
 export function getProjectKeysWithOpenSessions(
   instances: readonly Instance[],
   showHiddenAutomations: boolean,
-  projectKeyOf: (workingDirectory: string) => string,
+  projectKeyOf: (instance: Instance) => string,
 ): Set<string> {
   const hiddenAutomationSessionIds = getHiddenAutomationSessionIds(instances, showHiddenAutomations, null);
   return new Set(instances
     .filter((instance) => !instance.parentId && !isProjectRailHiddenInstance(instance)
       && !hiddenAutomationSessionIds.has(instance.id))
-    .map((root) => projectKeyOf(root.workingDirectory)));
+    .map((root) => projectKeyOf(root)));
 }

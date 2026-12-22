@@ -142,7 +142,7 @@ export class InstanceListComponent implements OnDestroy {
   /** Projects with an open session can't be removed: the session, then its history, puts them back. */
   private readonly projectKeysWithOpenSessions = computed(() => getProjectKeysWithOpenSessions(
     this.store.instances(), this.showHiddenAutomations(),
-    (directory) => this.projectRailPaths.getProjectKey(this.projectRailPaths.getSessionProjectPath(directory))));
+    (instance) => this.projectRailPaths.getProjectKey(this.projectRailPaths.getInstanceProjectPath(instance))));
   openProjectMenuKey = signal<string | null>(null);
   preferredEditorLabel = signal('Editor');
   lastVisitedHistoryThreadId = signal<string | null>(null);
@@ -244,7 +244,7 @@ export class InstanceListComponent implements OnDestroy {
       this.lastVisitedHistoryThreadId.set(getInstanceThreadId(selected));
 
       const projectKey = this.projectRailPaths.getProjectKey(
-        this.projectRailPaths.getSessionProjectPath(selected.workingDirectory),
+        this.projectRailPaths.getInstanceProjectPath(selected),
       );
       this.collapsedProjectKeys.update((current) => {
         if (!current.has(projectKey)) {
@@ -287,14 +287,11 @@ export class InstanceListComponent implements OnDestroy {
 
       // Sync live workspaces into the persisted recent-project index.
       for (const instance of this.store.rootInstances()) {
-        const workingDirectory = this.projectRailPaths.getSessionProjectPath(instance.workingDirectory)?.trim();
+        const workingDirectory = this.projectRailPaths.getInstanceProjectPath(instance)?.trim();
         if (workingDirectory && !knownRecentDirectories.has(this.projectRailPaths.getProjectKey(workingDirectory))) {
           knownRecentDirectories.add(this.projectRailPaths.getProjectKey(workingDirectory));
-          const loc = instance.executionLocation;
-          missingDirectories.push({
-            path: workingDirectory,
-            ...(loc?.type === 'remote' ? { nodeId: loc.nodeId } : {}),
-          });
+          const nodeId = this.projectRailPaths.getInstanceProjectNodeId(instance);
+          missingDirectories.push({ path: workingDirectory, ...(nodeId ? { nodeId } : {}) });
         }
       }
       for (const entry of historyEntries) {
@@ -965,12 +962,12 @@ export class InstanceListComponent implements OnDestroy {
       }
     }
 
-    // Fall back to live instances' execution location
-    const remoteItem = group.liveItems.find(
-      (item) => item.instance.executionLocation?.type === 'remote',
-    );
-    const remoteLoc = remoteItem?.instance.executionLocation;
-    return remoteLoc?.type === 'remote' ? remoteLoc.nodeId : null;
+    return this.getLiveProjectNodeId(group) ?? null;
+  }
+
+  /** The computer a project is on, going by its running sessions. */
+  private getLiveProjectNodeId(group: ProjectGroup): string | undefined {
+    return group.liveItems.map((item) => this.projectRailPaths.getInstanceProjectNodeId(item.instance)).find(Boolean);
   }
 
   onDrop(event: CdkDragDrop<HierarchicalInstance[]>, group: ProjectGroup): void {
@@ -1042,12 +1039,7 @@ export class InstanceListComponent implements OnDestroy {
     if (unregistered.length > 0) {
       await Promise.all(
         unregistered.map(({ group }) => {
-          const remoteItem = group.liveItems.find(
-            (item) => item.instance.executionLocation?.type === 'remote'
-          );
-          const remoteLoc = remoteItem?.instance.executionLocation;
-          const nodeId =
-            remoteLoc?.type === 'remote' ? remoteLoc.nodeId : undefined;
+          const nodeId = this.getLiveProjectNodeId(group);
           return this.recentDirectoriesService.addDirectory(
             group.path!,
             nodeId ? { nodeId } : undefined

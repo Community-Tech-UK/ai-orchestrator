@@ -1,6 +1,6 @@
 import { isOccupancyPressureReading } from '../../shared/utils/context-occupancy';
 import { crossPlatformBasename } from '../../shared/utils/cross-platform-path';
-import { isPlanQueueWorktreePath } from '../../shared/utils/worktree-project-path';
+import { isPlanQueueWorktreePath, sessionFolder } from '../../shared/utils/worktree-project-path';
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import type {
   MobileHistorySessionDto,
@@ -102,7 +102,7 @@ export function serializeInstance(
   instance: Instance,
   options: SerializeInstanceOptions = {},
 ): MobileInstanceDto {
-  const workingDirectory = instance.workingDirectory || '';
+  const workingDirectory = sessionFolder(instance) || '';
   return {
     id: instance.id,
     displayName: instance.displayName,

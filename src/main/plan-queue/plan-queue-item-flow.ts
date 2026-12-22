@@ -32,6 +32,7 @@ import { splitFindings } from './plan-queue-finding-triage';
 import type { PlanQueueAnswerChoice, PlanQueueParkReason, PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 import type { InstanceProvider } from '../../shared/types/instance.types';
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
+import { PLAN_QUEUE_WORKSPACE_KEY } from '../../shared/utils/worktree-project-path';
 import { getLogger } from '../logging/logger';
 import { logQueuePrompt } from './plan-queue-prompt-surface';
 import { holdFromReclaim, releaseReclaimHold } from '../process/reclaim-holds';
@@ -334,7 +335,7 @@ export class PlanQueueItemFlow {
         ...(run.workerModel ? { modelOverride: run.workerModel } : {}),
         yoloMode: true,
         // A handed-over document's every later worker takes the run's step-up choice (`queueWorkerChoices`).
-        metadata: { planQueueLargeDocument: workSourceFor(item.sourceKind).isLarge(item), planQueueRunId: run.id, planQueueItemId: item.id, planQueueRole: 'worker', planQueueRound: item.round, ...(run.kind === 'livetests' || run.config.capabilityRepairId ? { planQueueLiveChecks: true } : {}), ...(continuePrompt ? { planQueueContinuePrompt: continuePrompt } : {}), ...(item.steppedUpAt ? { planQueueSteppedUp: true } : {}) },
+        metadata: { planQueueLargeDocument: workSourceFor(item.sourceKind).isLarge(item), planQueueRunId: run.id, planQueueItemId: item.id, planQueueRole: 'worker', planQueueRound: item.round, ...(run.kind === 'livetests' || run.config.capabilityRepairId ? { planQueueLiveChecks: true } : {}), ...(continuePrompt ? { planQueueContinuePrompt: continuePrompt } : {}), ...(far ? { [PLAN_QUEUE_WORKSPACE_KEY]: run.workspaceCwd } : {}), ...(item.steppedUpAt ? { planQueueSteppedUp: true } : {}) },
       });
       this.host.registerRole(instance.id, { role: 'worker', runId: run.id, itemId: item.id });
       if (far) this.host.remote!.noteSession(item, instance.id);

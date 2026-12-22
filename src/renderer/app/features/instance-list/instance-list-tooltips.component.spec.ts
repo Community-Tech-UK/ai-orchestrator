@@ -59,6 +59,8 @@ describe('Session list tooltip DOM', () => {
       { provide: ProjectRailBuilderService, useValue: { buildProjectGroups: () => [group] } },
       { provide: ProjectRailPathService, useValue: {
         getSessionProjectPath: ProjectRailPathService.prototype.getSessionProjectPath,
+        getInstanceProjectPath: ProjectRailPathService.prototype.getInstanceProjectPath,
+        getInstanceProjectNodeId: ProjectRailPathService.prototype.getInstanceProjectNodeId,
         getProjectKey: (path: string) => path.toLowerCase(),
       } },
       { provide: HistoryRailService, useValue: { historyDisplayLimit: 5, getVisibleHistoryItems: () => group.historyItems,

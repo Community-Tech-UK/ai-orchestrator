@@ -132,7 +132,7 @@ export class ProjectRailBuilderService {
     const groups = new Map<string, ProjectGroup>();
 
     for (const root of getOrderedRootInstances(visibleInstances, input.rootInstanceOrder)) {
-      const projectPath = this.paths.getSessionProjectPath(root.workingDirectory);
+      const projectPath = this.paths.getInstanceProjectPath(root);
       const projectKey = this.paths.getProjectKey(projectPath);
       const title = this.paths.getProjectTitle(projectPath);
       const subtitle = this.paths.getProjectSubtitle(projectPath);

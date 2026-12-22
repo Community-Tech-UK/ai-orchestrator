@@ -1,8 +1,11 @@
 import { Injectable, inject } from '@angular/core';
+import type { Instance } from '../../core/state/instance.store';
 import { ScratchDirectoryService } from '../../core/services/scratch-directory.service';
 import {
+  PLAN_QUEUE_WORKSPACE_KEY,
   isPlanQueueWorktreePath,
   isWorktreePath,
+  sessionFolder,
   sessionProjectPath,
 } from '../../../../shared/utils/worktree-project-path';
 import {
@@ -17,6 +20,17 @@ export class ProjectRailPathService {
   /** The project directory a session belongs to; see `sessionProjectPath`. */
   getSessionProjectPath(workingDirectory: string | null | undefined): string | null | undefined {
     return sessionProjectPath(workingDirectory);
+  }
+
+  /** The project directory a running session belongs to, including a Plan Queue job on another computer. */
+  getInstanceProjectPath(instance: Pick<Instance, 'workingDirectory' | 'metadata'>): string | null | undefined {
+    return sessionProjectPath(sessionFolder(instance));
+  }
+
+  /** The other computer that directory is on. None for a Plan Queue job running elsewhere: its project is on this Mac. */
+  getInstanceProjectNodeId(instance: Pick<Instance, 'executionLocation' | 'metadata'>): string | undefined {
+    const location = instance.executionLocation;
+    return location?.type === 'remote' && !instance.metadata?.[PLAN_QUEUE_WORKSPACE_KEY] ? location.nodeId : undefined;
   }
 
   isWorktreePath(workingDirectory: string | null | undefined): boolean {

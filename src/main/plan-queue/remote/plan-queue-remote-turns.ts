@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import type { InstanceCreateConfig } from '../../../shared/types/instance.types';
 import { PlanQueueReportReadyArgsSchema, type PlanQueueReportReadyArgs } from '@contracts/schemas/plan-queue';
+import { providerName } from '../../../shared/display-names';
 import { getLogger } from '../../logging/logger';
 import { gitText } from './queue-job-git';
 import { unresolvedMergeFiles } from '../plan-queue-git';
@@ -21,8 +22,10 @@ import { TIMING_REASONS, recordTiming } from '../plan-queue-timings';
 import { recordWorkerReport } from '../plan-queue-worker-report';
 import type { PlanQueueItem, PlanQueueRemoteJob, PlanQueueRun } from '../plan-queue.types';
 import { placeJob, type Placement, type QueueJobNodeView } from './plan-queue-remote-placement';
+import { isRemoteJobTool, type QueueJobAccount } from './plan-queue-remote-account';
 import { AWAY_CHECK_MS, AWAY_LIMIT_MS, AwayWatch, PendingRemovals } from './plan-queue-remote-away';
 import type { QueueJobComputer, QueueJobComputerSource } from '../../../shared/types/plan-queue-computers.types';
+import { isUsableSignIn, nodeSignInState, type NodeSignInState } from '../../remote-node/node-eligibility';
 import { QUEUE_JOBS_PROTOCOL } from '../../remote-node/queue-job-rpc-schemas';
 import { RemoteDefectReservationRequestSchema, reserveRemoteDefectIdentifiers } from './remote-defect-reservation';
 
@@ -43,6 +46,8 @@ export interface PlanQueueRemoteDeps {
   useThisMac: () => boolean;
   /** The Computers page's project check: sends the project to the computer, runs its checks there and saves the result placement reads. */
   checkProject: (nodeId: string, repoRoot: string) => Promise<void>;
+  /** The account of each worker choice the job's next worker could take (`queueJobAccounts`); empty when the run leaves the tool open. */
+  jobAccounts: (item: PlanQueueItem, run: PlanQueueRun, jobFolder?: string) => QueueJobAccount[];
   newTurnId?: () => string;
   /** Where jobs still to be removed from a computer are kept, so a restart doesn't forget them. Memory only when absent. */
   removalsFile?: string;
@@ -102,12 +107,24 @@ export class PlanQueueRemoteTurns {
     return paths ? { ...paths, repoRoot, ...(reportProblem ? { reportProblem } : {}) } : undefined;
   }
 
-  /** Session settings for a job on another computer: the node, and the folder there. */
+  /**
+   * Session settings for a job on another computer: the node, the folder there, and the account just checked, so the pool
+   * can't pick one the computer lacks. Throws when the computer would refuse the worker; the caller then carries on here.
+   */
   spawnConfig(item: Pick<PlanQueueItem, 'id'>, provider: string | undefined): Partial<InstanceCreateConfig> | undefined {
-    const remote = this.host.getItem(item.id).remote;
+    const current = this.host.getItem(item.id);
+    const remote = current.remote;
     const paths = this.paths.get(item.id);
     if (!remote || !paths) return undefined;
+    const accounts = this.deps.jobAccounts(current, this.host.getRun(current.runId), paths.jobFolder);
+    const refusal = this.refusedThere(remote, accounts);
+    if (refusal) throw new Error(refusal);
+    // A tool with one sign-in has nothing to hold in place, and naming its account would stop the next round from
+    // reopening the conversation (`continuableWorkerSession` matches one saved without an account).
+    const [only] = accounts;
+    const pin = accounts.length === 1 && only?.pooled ? only.profileId : null;
     return {
+      ...(pin ? { accountProfileId: pin } : {}),
       forceNodeId: remote.nodeId, workingDirectory: paths.jobFolder,
       ...(provider === 'opencode' ? { additionalDirectories: [paths.planningFolder, paths.reportFile.replace(/[\\/][^\\/]*$/, '')] } : {}),
     };
@@ -128,14 +145,59 @@ export class PlanQueueRemoteTurns {
     try {
       const computers = this.deps.computers().list();
       const projectKey = this.deps.jobs.projectKey(run.workspaceCwd);
-      const placement = placeJob({ run, item, computers, nodes: this.deps.nodes,
+      const mayLeave = run.kind === 'plans' && run.config.keepOnThisMac !== true;
+      const accounts = mayLeave && computers.some(computer => computer.takesJobs) ? this.deps.jobAccounts(item, run) : [];
+      const tools = [...new Set(accounts.map(account => account.provider))];
+      // The tool placement checks: the one no other computer can run if there is one, else the only one, else either.
+      const workerProvider = accounts.length ? tools.find(tool => !isRemoteJobTool(tool)) ?? (tools.length === 1 ? tools[0]! : null) : run.workerProvider;
+      const placement = placeJob({ run: { ...run, workerProvider }, item, computers, nodes: this.nodesFor(accounts),
         jobsOn: nodeId => this.jobsOn(nodeId, item.id), projectKey, useThisMac: this.deps.useThisMac() });
-      if (placement.kind !== 'there' && run.kind === 'plans' && run.config.keepOnThisMac !== true) this.checkProjectWhereMissing(computers, run.workspaceCwd, projectKey);
+      if (placement.kind !== 'there' && mayLeave) this.checkProjectWhereMissing(computers, run.workspaceCwd, projectKey);
       return placement;
     } catch (error) {
       // The saved Computers settings could not be read: run here rather than guess.
       return { kind: 'here', reason: `This job runs on this Mac because the Computers settings could not be read (${error instanceof Error ? error.message : String(error)}).` };
     }
+  }
+
+  /**
+   * The computers as this job sees them: only the sign-ins of the accounts it could run on count, and one that is missing
+   * rules the computer out. A computer signed in to another account of the same tool refuses the worker's session.
+   */
+  private nodesFor(accounts: readonly QueueJobAccount[]): QueueJobNodeView {
+    const { nodes } = this.deps;
+    if (!accounts.length) return nodes;
+    return {
+      isConnected: nodeId => nodes.isConnected(nodeId),
+      capabilities: nodeId => {
+        const capabilities = nodes.capabilities(nodeId);
+        if (!capabilities) return undefined;
+        const signIns: NonNullable<typeof capabilities.signIns> = [];
+        for (const { provider, profileId } of accounts) {
+          if (!isRemoteJobTool(provider)) continue;
+          const state: NodeSignInState = profileId === null ? 'signed-out' : nodeSignInState(capabilities, provider, profileId);
+          if (state === 'unreported') return { ...capabilities, signIns: undefined };
+          signIns.push({ provider, profileId: profileId ?? '', state });
+        }
+        const missing = signIns.filter(entry => !isUsableSignIn(entry.state));
+        return { ...capabilities, signIns: missing.length ? missing : signIns };
+      },
+    };
+  }
+
+  /**
+   * Why the job's computer would refuse the worker about to start, or null. Asked as the session starts, because the
+   * account or tool can have changed since the job was placed (a limit, a usage move, a stronger worker). A computer
+   * that can't say, or an account that can't run anywhere now, is left to the start itself.
+   */
+  private refusedThere(remote: PlanQueueRemoteJob, accounts: readonly QueueJobAccount[]): string | null {
+    const capabilities = this.deps.nodes.capabilities(remote.nodeId);
+    for (const { provider, profileId } of accounts) {
+      if (!isRemoteJobTool(provider)) return `it only runs Claude and Codex jobs, and this one uses ${providerName(provider)}`;
+      const state = capabilities && profileId ? nodeSignInState(capabilities, provider, profileId) : 'unknown';
+      if (state === 'signed-out' || state === 'expired') return `it isn't signed in to the ${providerName(provider)} account this job would use`;
+    }
+    return null;
   }
 
   /**

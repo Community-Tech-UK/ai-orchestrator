@@ -33,6 +33,11 @@ describe('mobile-gateway-serializers WS-C2 attention scale', () => {
     expect([...WAITING_STATUSES].sort()).toEqual(['waiting_for_input', 'waiting_for_permission']);
   });
 
+  it('names the project here for a Plan Queue job on another computer', () => {
+    const job = inst({ workingDirectory: '/Users/tester/.orchestrator/queue-worktrees/queue/item-abc123', metadata: { planQueueWorkspace: '/work/project' } });
+    expect(serializeInstance(job)).toMatchObject({ workingDirectory: '/work/project', projectName: 'project' });
+  });
+
   it('serializeInstance carries the same attentionLevel Workboard would compute for this status', () => {
     expect(serializeInstance(inst({ status: 'waiting_for_permission' })).attentionLevel).toBe('blocked');
     expect(serializeInstance(inst({ status: 'error' })).attentionLevel).toBe('failed');

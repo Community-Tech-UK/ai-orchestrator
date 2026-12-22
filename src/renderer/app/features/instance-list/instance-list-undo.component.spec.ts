@@ -65,6 +65,8 @@ describe('Session list actions', () => {
       { provide: ProjectRailBuilderService, useValue: { buildProjectGroups: () => [group] } },
       { provide: ProjectRailPathService, useValue: {
         getSessionProjectPath: ProjectRailPathService.prototype.getSessionProjectPath,
+        getInstanceProjectPath: ProjectRailPathService.prototype.getInstanceProjectPath,
+        getInstanceProjectNodeId: ProjectRailPathService.prototype.getInstanceProjectNodeId,
         getProjectKey: (path: string) => path.toLowerCase(),
       } },
       { provide: HistoryRailService, useValue: { historyDisplayLimit: 5, getVisibleHistoryItems: () => group.historyItems,
@@ -165,6 +167,27 @@ describe('Session list actions', () => {
       await fixture.whenStable(); fixture.detectChanges();
       const labels = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map((button) => button.textContent?.trim());
       expect(labels).toEqual(expect.arrayContaining(['Restart and resume', 'Restart (fresh context)']));
+    } finally { fixture.destroy(); }
+  });
+
+  it.each([
+    ['an ordinary session on another computer', { workingDirectory: '/project' }, 'other'],
+    ['a Plan Queue job on another computer', { workingDirectory: '/Users/tester/.orchestrator/queue-worktrees/queue/item-1',
+      metadata: { planQueueWorkspace: '/project' } }, null],
+  ])('records and reopens the project of %s on the computer it is on', async (_name, session, nodeId) => {
+    const instance = { id: 'live-1', provider: 'claude', status: 'busy', childrenIds: [],
+      executionLocation: { type: 'remote', nodeId: 'other' }, ...session } as unknown as Instance;
+    const addDirectory = vi.fn(async () => undefined);
+    TestBed.overrideProvider(RecentDirectoriesIpcService, { useValue: { getDirectories: async () => [], addDirectory } });
+    TestBed.overrideProvider(InstanceStore, { useValue: { selectedInstanceId: signal(null), selectedInstance: signal(null),
+      instances: signal([instance]), rootInstances: signal([instance]), setSelectedInstance: vi.fn() } });
+    const fixture = TestBed.createComponent(InstanceListComponent);
+    try {
+      fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+      expect(addDirectory).toHaveBeenCalledWith('/project', nodeId ? { nodeId } : undefined);
+      const live = { ...group, key: '/project', path: '/project', liveItems: [{ kind: 'live', instance }] } as unknown as ProjectGroup;
+      fixture.componentInstance.startProjectConversation(live, new MouseEvent('click'));
+      expect(TestBed.inject(NewSessionDraftService).open).toHaveBeenCalledWith('/project', nodeId);
     } finally { fixture.destroy(); }
   });
 

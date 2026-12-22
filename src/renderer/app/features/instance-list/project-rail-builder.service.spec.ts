@@ -396,7 +396,7 @@ describe('ProjectRailBuilderService', () => {
     const keysOf = (instances: Instance[], showHiddenAutomations = false) => {
       const paths = TestBed.inject(ProjectRailPathService);
       return getProjectKeysWithOpenSessions(instances, showHiddenAutomations,
-        (directory) => paths.getProjectKey(paths.getSessionProjectPath(directory)));
+        (instance) => paths.getProjectKey(paths.getInstanceProjectPath(instance)));
     };
 
     it('keys a session the way the list groups it, counting sessions the filters hide', () => {
@@ -477,6 +477,31 @@ describe('ProjectRailBuilderService', () => {
       expect(groups).toHaveLength(1);
       expect(groups[0]?.liveItems.map((item) => item.instance.id)).toEqual(['queue-verifier-live']);
       expect(groups[0]?.historyItems.map((item) => item.entry.id)).toEqual(['project-session']);
+    });
+
+    it.each([
+      ['a Mac', '/Users/tester/.orchestrator/queue-worktrees/queue/item-abc123'],
+      ['Windows', 'C:\\Users\\tester\\.orchestrator\\queue-worktrees\\queue\\item-abc123'],
+    ])('lists a Plan Queue job on another computer (%s) under its project here, and drops it once finished', (_name, folder) => {
+      const remote = { type: 'remote' as const, nodeId: 'other' };
+      const live = makeInstance('remote-worker', { workingDirectory: folder, executionLocation: remote, metadata: { planQueueWorkspace: repo } });
+      const input = {
+        historyEntries: [
+          makeHistoryEntry('remote-finished', { workingDirectory: folder, executionLocation: remote }),
+          makeHistoryEntry('project-session'),
+        ],
+        recentDirectories: [{ path: folder, displayName: 'item-abc123', lastAccessed: 5000, accessCount: 1, isPinned: false }],
+        showEmptyProjects: true,
+      };
+
+      const running = service.buildProjectGroups(buildInput({ ...input, instances: [live] }));
+      expect(running.map((group) => [group.key, group.path])).toEqual([[repo.toLowerCase(), repo]]);
+      expect(running[0]?.liveItems.map((item) => item.instance.id)).toEqual(['remote-worker']);
+      expect(running[0]?.historyItems.map((item) => item.entry.id)).toEqual(['project-session']);
+
+      const finished = service.buildProjectGroups(buildInput(input));
+      expect(finished.map((group) => group.key)).toEqual([repo.toLowerCase()]);
+      expect(finished[0]?.historyItems.map((item) => item.entry.id)).toEqual(['project-session']);
     });
   });
 });

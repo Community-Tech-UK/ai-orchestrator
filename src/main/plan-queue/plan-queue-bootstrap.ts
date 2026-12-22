@@ -25,6 +25,8 @@ import { PlanQueueRelaxation } from './plan-queue-relaxation';
 import { PlanQueueStore } from './plan-queue-store';
 import * as path from 'node:path';
 import { getQueueJobComputers } from '../computers/queue-job-computers';
+import { getProviderAccountRoutingService } from '../providers/account-pool/provider-account-routing-service';
+import { queueJobAccounts } from './remote/plan-queue-remote-account';
 import { remoteProjectChecker } from '../computers/queue-job-projects';
 import { currentBranch } from './plan-queue-git';
 import { readUseThisMac } from '../computers/test-machine-file';
@@ -110,6 +112,12 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
       checkProject: async (nodeId, repoRoot) => {
         getQueueJobComputers().recordProjectCheck(nodeId, remoteJobs.projectKey(repoRoot), await checkProject(nodeId, repoRoot));
       },
+      jobAccounts: (item, run, jobFolder) => queueJobAccounts(item, run, {
+        accountRules: () => settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES,
+        peekAccount: request => getProviderAccountRoutingService().peekNewSessionProfileId(request),
+        isPoolActive: provider => getProviderAccountRoutingService().isPoolActive(provider),
+        isProviderExcluded: isProviderExcludedFromAutomation,
+      }, jobFolder),
       removalsFile: path.join(getPlanQueueDataDir(), 'queue-job-removals.json'),
     },
     postNote: (parentId, text) => instanceManager.emitSystemMessage(parentId, text, { source: 'plan-queue' }),
