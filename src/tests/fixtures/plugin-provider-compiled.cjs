@@ -4,6 +4,7 @@ const { tmpdir } = require('node:os');
 const { EventEmitter } = require('node:events');
 const Module = require('node:module');
 const assert = require('node:assert/strict');
+const { finished } = require('node:stream/promises');
 
 const root = process.cwd();
 const extension = process.argv[2] || 'cjs';
@@ -143,7 +144,8 @@ ${extension === 'mjs' ? 'export default' : 'module.exports ='} {
     }
     let shippedRoot = packaged;
     if (archiveMode) {
-      await require('@electron/asar').createPackage(packaged, packaged + '.asar');
+      // createPackage returns its output stream before the last bytes reach disk.
+      await finished(await require('@electron/asar').createPackage(packaged, packaged + '.asar'));
       report.archiveFile = packaged + '.asar';
       shippedRoot = report.archiveFile;
     }

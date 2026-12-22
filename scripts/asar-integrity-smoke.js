@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
+const { finished } = require('node:stream/promises');
 const asar = require('@electron/asar');
 
 const repo = path.resolve(__dirname, '..');
@@ -99,7 +100,8 @@ async function main() {
     fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name: 'asar-integrity-smoke', version: '1.0.0', main: 'main.cjs' }));
     fs.copyFileSync(path.join(__dirname, 'fixtures', 'asar-integrity-smoke', 'main.cjs'), path.join(directory, 'main.cjs'));
     fs.writeFileSync(path.join(directory, 'index.html'), html(version));
-    await asar.createPackage(directory, path.join(root, `${name}.asar`));
+    // createPackage returns its output stream before the last bytes reach disk.
+    await finished(await asar.createPackage(directory, path.join(root, `${name}.asar`)));
   }
   fs.renameSync(path.join(root, 'replacement.asar'), path.join(root, 'replacement-template.asar'));
   const original = path.join(root, 'original.asar');

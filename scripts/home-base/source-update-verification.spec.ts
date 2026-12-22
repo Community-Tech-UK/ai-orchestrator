@@ -2,10 +2,11 @@ import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { finished } from 'node:stream/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Run, SourceUpdateConfig } from './source-update-types';
 const require = createRequire(import.meta.url);
-const { createPackage } = require('@electron/asar') as { createPackage: (source: string, archive: string) => Promise<void> };
+const { createPackage } = require('@electron/asar') as { createPackage: (source: string, archive: string) => Promise<NodeJS.WritableStream> };
 const verifier = () => require('./source-update-build.cjs') as { verifyApp: (config: SourceUpdateConfig, app: string, commit: string, run: Run) => Promise<void> };
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
@@ -17,7 +18,8 @@ async function fixture(options: { dirty?: boolean; runtime?: boolean; commit?: s
   const commit = 'b'.repeat(40);
   writeFileSync(path.join(contents, 'dist/build-info.json'), JSON.stringify({ commit: options.commit ?? commit, branch: 'main', dirty: options.dirty ?? false }));
   if (options.runtime !== false) writeFileSync(path.join(contents, 'dist/main/updates/source-update-runtime.js'), 'module.exports = {};');
-  await createPackage(contents, path.join(candidate, 'Contents/Resources/app.asar'));
+  // createPackage returns its output stream before the last bytes reach disk.
+  await finished(await createPackage(contents, path.join(candidate, 'Contents/Resources/app.asar')));
   const config: SourceUpdateConfig = { version: 1, repositoryPath: root, remote: 'origin', branch: 'main', appPath, nodePath: process.execPath, driverPath: path.join(root, 'driver.cjs'), stateDirectory: root };
   const calls: string[][] = [];
   const run: Run = async (file, args) => { calls.push([file, ...args]); return { code: 0, stdout: '', stderr: 'TeamIdentifier=TEAM123456\nIdentifier=com.ai.orchestrator\n' }; };
