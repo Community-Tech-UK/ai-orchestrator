@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Capability repair job stopped at the readiness check, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1458 | **OPEN. Reproduced live once on 22 December 2026 in an isolated test-Mac copy; not fixed. Priority P3.** When the readiness agent of a capability repair's own job reports a further prerequisite, the job is set aside as "Harness couldn't check whether this document is ready to work on" and a second readiness agent is started, instead of saying what the repair needs. [Detail](#lt-1458). |
+
 ### Second-session test-extension refusal, 22 December 2026
 
 | ID | Current status |
@@ -21551,3 +21557,39 @@ message says the certificates are kept, and the clean-up still counts as confirm
 ### Fix
 
 The receipt and message changed as above. What is removed or kept is unchanged.
+
+## LT-1458
+
+### LT-1458 — a repair job's readiness agent that reports a prerequisite is counted as not answering
+
+**Status: OPEN. Reproduced live once on 22 December 2026; not fixed. Priority P3 (the reason is kept on the repair record,
+but the job shows a misleading one and a second agent is spent).**
+Found while running section 3 of
+[the capability 9a4de061 live check](capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_livetest.md).
+
+### Observed behaviour
+
+Isolated `ct-test-mac` copy (tree `9bc891c29b1f7f40ee503ba02a421c9cbb7af3f9`), owner run `d58742d1`, job `ec1e21ff`, linked
+repair `79b0e382`. The job's plan told an agent to report a further prerequisite before doing anything else. The readiness
+(triage) agent `ct1mrzkih` called `plan_queue_report_capability_gap` and ended its turn (08:58:17 UTC). The repair record
+correctly read `waiting`, "This repair found a further prerequisite: Add unblock-e.txt to the live-test folder. No nested
+repair was started." A second readiness agent (Codex) then ran, and at 08:59:30 the job was parked `triage-failed`:
+"Harness couldn't check whether this document is ready to work on: it ended without answering (Claude), then it ended
+without answering (Codex). Resume starts work on it without the check." The owner's run-end summary carried that text.
+Resuming the job let a worker report the same prerequisite, which parked it correctly as `needs-setup` with "This repair
+needs something else first: ...".
+
+### Root cause (from source; the live run matches it)
+
+`PlanQueueCapabilityService.reportGap` returns early when the reporting job is itself a repair job: it saves the repair as
+`waiting` and answers "Record the prerequisite and stop." Unlike the path for an ordinary job, it neither calls
+`hooks.forgetTriage` nor moves a `discovered` item to `parked`. The item stays in the triage batch, the agent obeys the
+reply and ends without `plan_queue_report_triage`, and `PlanQueueTriage.onOutcome` counts that as an unanswered check
+(backoff, a second agent, then `triage-failed`).
+
+### Required behaviour and acceptance
+
+A `discovered` repair job whose readiness agent reports a technical gap leaves the triage batch and is parked `needs-setup`
+with the same prerequisite wording a worker's report gets; it does not count against the run or start a second readiness
+agent. Acceptance: a coordinator or capability spec where the reporter has the triage role on a repair's own `discovered`
+job ends with that state and detail.
