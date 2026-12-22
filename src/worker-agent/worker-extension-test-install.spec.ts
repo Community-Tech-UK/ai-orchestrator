@@ -163,6 +163,18 @@ describe('WorkerExtensionTestInstall', () => {
     target.dispose();
   });
 
+  it('tells only the lease owner to restore first; another session is told who can and until when', async () => {
+    const target = make();
+    const leaseEnd = new Date(clock + 60_000).toISOString();
+    await install(target, build('0.2.55'), 'owner-a', 60_000);
+    await expect(install(target, build('0.2.56'), 'owner-a')).rejects.toThrow('restore it first');
+    await expect(install(target, build('0.2.56'), 'owner-b')).rejects.toMatchObject({
+      code: 'lease_active',
+      message: `A test extension is already installed here by another session; only that session can restore it before its lease ends at ${leaseEnd}. Try again after that.`,
+    });
+    target.dispose();
+  });
+
   it('lets another session restore, and install again, once the lease has expired', async () => {
     const target = make();
     await install(target, build('0.2.55'), 'owner-a', 60_000);

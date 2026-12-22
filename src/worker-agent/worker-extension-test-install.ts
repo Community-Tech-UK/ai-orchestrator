@@ -121,7 +121,10 @@ export class WorkerExtensionTestInstall {
     const folder = this.deps.folder!;
     if (this.lease) {
       if (this.now() < this.lease.expiresAt) {
-        throw new ExtensionTestRefusal('lease_active', 'A test extension is already installed here; restore it first');
+        // Only the owner may restore a running lease, so only the owner is told to.
+        throw new ExtensionTestRefusal('lease_active', this.lease.ownerId === params.ownerId
+          ? 'A test extension is already installed here; restore it first'
+          : `A test extension is already installed here by another session; only that session can restore it before its lease ends at ${new Date(this.lease.expiresAt).toISOString()}. Try again after that.`);
       }
       await this.restoreFiles(true);
     }

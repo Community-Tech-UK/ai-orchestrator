@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Second-session test-extension refusal, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1449 | **FIXED IN THE CAPABILITY-80F33BD2 QUEUE WORKTREE 22 December 2026; covered by a test; the new wording has not been seen live; independent verification pending. Priority P3.** A second session refused an install on a leased test extension was told to restore it first, which it is not allowed to do. [Detail](#lt-1449). |
+
 ### Compression trial report, 21 December 2026
 
 | ID | Current status |
@@ -21483,3 +21489,35 @@ when its log write fails). Specs in `scripts/__tests__/rtk-trial-report.spec.ts`
 branch leaves a `false` verdict in place; calls with no hook record are left out of both failure groups. The real report
 answers `off`, which was applied.
 
+## LT-1449
+
+### LT-1449 — A second session is told to restore a test extension it cannot restore
+
+**Status: fixed in the capability-80f33bd2 queue worktree 22 December 2026; independent verification pending. Priority P3.**
+Found by check 1 of
+[the capability repair live check](capability-80f33bd2-8c25-43fd-bc5b-ce9f7e04dfb5_livetest.md).
+
+### Observed behaviour
+
+Live on `ct-test-mac`, 22 December 2026. While one session held the lease, a second session's
+`install_test_browser_extension` with a higher version answered `A test extension is already installed here; restore it
+first`. The same session's `restore_test_browser_extension` then answered `The test extension belongs to another session
+until its lease ends`. Both refusals were correct; the advice in the first was not. The folder was not changed.
+
+### Root cause
+
+`WorkerExtensionTestInstall.install` (`src/worker-agent/worker-extension-test-install.ts`) raised one `lease_active`
+message for any running lease and did not look at who held it. `restore` lets only the owner end a running lease.
+
+### Required behaviour and acceptance
+
+The lease owner is still told to restore first. Any other session is told the lease is another session's, that only that
+session can restore it before it ends, and when it ends.
+`src/worker-agent/worker-extension-test-install.spec.ts` (`tells only the lease owner to restore first`) covers both and
+failed before the fix.
+
+### Fix
+
+The `lease_active` refusal now depends on whether the caller owns the lease. The refusal code and the lease rules are
+unchanged. The message is made on the worker computer, so a browser computer shows it once its worker runs this code; it
+has not been seen live.
