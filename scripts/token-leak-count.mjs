@@ -27,12 +27,13 @@
  *   - "Material" is 3% of input tokens, the audit rules' noise floor.
  */
 
-import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecent, listTranscripts, parseTranscript, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
+import {
+  isRecent, listTranscripts, parseTranscript, transcriptLines, transcriptProjectsDirs,
+} from './lib/claude-transcripts.mjs';
 
 export const MODES = ['repeat-reads', 'skill-list', 'first-request', 'tool-output'];
 
@@ -119,8 +120,7 @@ export async function readTranscriptEvents(path, { sinceMs, untilMs }) {
   const seenMessageIds = new Set();
   const seenUses = new Set();
   const seenResults = new Set();
-  const reader = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of reader) {
+  for await (const line of transcriptLines(path)) {
     if (!line.trim()) continue;
     coverage.lines += 1;
     let entry;

@@ -24,12 +24,11 @@
  *   node scripts/rtk-trial-report.mjs --since 2026-10-20 [--until ...] [--json]
  */
 
-import { existsSync, readdirSync, readFileSync, createReadStream } from 'fs';
-import { createInterface } from 'node:readline';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { fileURLToPath } from 'node:url';
-import { listTranscripts, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
+import { listTranscripts, transcriptLines, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
 
 // ── args ────────────────────────────────────────────────────────────────────
 function arg(name, fallback) {
@@ -74,24 +73,29 @@ export function bootstrapMeanInterval(values, { iterations = 2_000, seed = 42, c
 
 /**
  * G1: rewritten Bash calls in the RTK group must fail at most 1.0 percentage
- * point more often than non-rewritten calls in the SAME sessions.
+ * point more often than non-rewritten calls in the SAME sessions. Rates cover
+ * calls with a hook record and a result. A call missing either withholds a
+ * pass, not a breach.
  */
 export function evaluateG1(m, rules = { maxDeltaPp: 1.0 }) {
   const unresolved = (m.rewrittenUnresolved ?? 0) + (m.otherUnresolved ?? 0);
-  if (unresolved > 0) {
+  const rewritten = m.rewrittenTotal - (m.rewrittenUnresolved ?? 0);
+  const other = m.otherTotal - (m.otherUnresolved ?? 0);
+  const rewrittenRate = rewritten > 0 ? (100 * m.rewrittenFail) / rewritten : 0;
+  const otherRate = other > 0 ? (100 * m.otherFail) / other : 0;
+  const deltaPp = rewrittenRate - otherRate;
+  // The epsilon keeps the boundary honest against float subtraction noise:
+  // 4.9% - 3.9% is 1.0pp at rule precision, not 1.0000000000000004.
+  const pass = rewritten === 0 || other === 0 ? null : deltaPp <= rules.maxDeltaPp + 1e-9;
+  if (unresolved > 0 && pass !== false) {
     return {
       name: 'G1 rewritten-call failures', pass: null,
       detail: `not measured: ${unresolved} on-arm Bash calls lack tool results`,
     };
   }
-  const rewrittenRate = m.rewrittenTotal > 0 ? (100 * m.rewrittenFail) / m.rewrittenTotal : 0;
-  const otherRate = m.otherTotal > 0 ? (100 * m.otherFail) / m.otherTotal : 0;
-  const deltaPp = rewrittenRate - otherRate;
   return {
     name: 'G1 rewritten-call failures',
-    // The epsilon keeps the boundary honest against float subtraction noise:
-    // 4.9% - 3.9% is 1.0pp at rule precision, not 1.0000000000000004.
-    pass: m.rewrittenTotal === 0 || m.otherTotal === 0 ? null : deltaPp <= rules.maxDeltaPp + 1e-9,
+    pass,
     detail: `rewritten ${rewrittenRate.toFixed(1)}% vs other ${otherRate.toFixed(1)}% (Δ ${deltaPp.toFixed(1)}pp; limit ${rules.maxDeltaPp}pp)`,
   };
 }
@@ -285,8 +289,7 @@ export async function readBashCalls(path) {
   const calls = [];
   let unparsableLines = 0;
   const seenToolIds = new Set();
-  const reader = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of reader) {
+  for await (const line of transcriptLines(path)) {
     if (!line.trim()) continue;
     let entry;
     try {
@@ -492,8 +495,11 @@ async function main() {
     stratum.costUsd += session.cost;
     stratum.costKnown &&= session.costKnown;
     strata.set(stratumKey, stratum);
-    const rewritten = calls.filter((c) => hookByCall.get(`${sessionId}:${c.id}`)?.decision === 'rewritten');
-    const other = calls.filter((c) => hookByCall.get(`${sessionId}:${c.id}`)?.decision !== 'rewritten');
+    // A call with no hook record is in neither group: it may have been rewritten
+    // (the hook rewrites even when its log write fails).
+    const recorded = calls.filter((c) => hookByCall.has(`${sessionId}:${c.id}`));
+    const rewritten = recorded.filter((c) => hookByCall.get(`${sessionId}:${c.id}`).decision === 'rewritten');
+    const other = recorded.filter((c) => hookByCall.get(`${sessionId}:${c.id}`).decision !== 'rewritten');
     stratum.rewrittenCalls += rewritten.length;
     stratum.rewrittenUnresolved += rewritten.filter(c => !c.resultObserved).length;
     stratum.rewrittenErrors += rewritten.filter((c) => c.failed).length;
@@ -512,7 +518,7 @@ async function main() {
       metrics.otherFail += other.filter((c) => c.failed).length;
       metrics.retryAfterRewrite += rewritten.filter((c) => c.retryAfterRewrite).length;
       metrics.onBashErrors += calls.filter((c) => c.failed).length;
-      metrics.missingHookDecisions += calls.filter((c) => !hookByCall.has(`${sessionId}:${c.id}`)).length;
+      metrics.missingHookDecisions += calls.length - recorded.length;
       metrics.onCostKnown &&= session.costKnown;
       if (session.costKnown) metrics.onCostValues.push(...session.costValues);
     } else {
@@ -566,7 +572,8 @@ async function main() {
   }
   if (metrics.missingHookDecisions > 0) {
     for (const verdict of verdicts) {
-      if (verdict.name.startsWith('G1') || verdict.name.startsWith('G5') || verdict.name.startsWith('Benefit')) {
+      // As with a torn transcript below: an observed breach stands.
+      if (verdict.pass !== false && /^(G1|G5|Benefit)\b/.test(verdict.name)) {
         verdict.pass = null;
         verdict.detail = `not measured: ${metrics.missingHookDecisions} on-arm Bash calls lack hook decisions`;
       }

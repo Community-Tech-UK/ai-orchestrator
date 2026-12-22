@@ -75,6 +75,13 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Compression trial report, 21 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1431 | **FIXED IN THE DEC-12 QUEUE WORKTREE 21 December 2026; re-run on James's real records; independent verification pending. Priority P2.** Claude transcript readers in `scripts/` split entries at U+2028 and U+2029, so whole entries were lost and the compression report answered with every test `NOT MEASURED`. [Detail](#lt-1431). |
+| LT-1432 | **FIXED IN THE DEC-12 QUEUE WORKTREE 21 December 2026; re-run on James's real records; independent verification pending. Priority P2.** One call with no result, or a few with no hook record, turned an observed failed test into `not measured`, which made the report answer `sessions-only` where the data said `off`. [Detail](#lt-1432). |
+
 ### GitHub device sign-in, 19 December 2026
 
 | ID | Current status |
@@ -21414,3 +21421,65 @@ separate. Other ACP providers that reach `handleInstanceAdapterError` this way (
 ### Fix
 
 Not started.
+
+## LT-1431
+
+### LT-1431 — Transcript readers split entries at U+2028 and U+2029
+
+**Status: fixed in the dec-12 queue worktree 21 December 2026. Priority P2.** Found by check 1 of
+[the dec-12 live checks](2026-12-06-dec-12-measure-first_plan_livetest.md).
+
+### Observed behaviour
+
+`npm run audit:rtk-trial -- --since 2026-11-22` reported 242 unparsable transcript lines, every test `NOT MEASURED` and
+`Setting to apply: off`. Across 4,951 main transcripts, splitting at newlines only left 0 unparsable lines; Node's `readline`
+left 415 broken pieces, all in the 25 files holding U+2028 or U+2029.
+
+### Root cause
+
+Node's `readline` treats U+2028 and U+2029 as line ends. Both are legal unescaped inside a JSON string. Five readers used it:
+`lib/claude-transcripts.mjs` (`parseTranscript`), `rtk-trial-report.mjs`, `token-leak-count.mjs`, `plan-read-count.mjs` and
+`repo-map-trial-report.mjs`.
+
+### Required behaviour and acceptance
+
+An entry holding either character is read whole. `scripts/__tests__/claude-transcripts-line-splitting.spec.ts` covers each
+reader and failed in all five cases before the fix.
+
+### Fix
+
+`transcriptLines` in `scripts/lib/claude-transcripts.mjs` splits at newlines only; all five readers use it. With only this
+fix the real report parsed every line and answered `sessions-only` (see LT-1432). Readers of other JSON-lines files that
+still use `readline` (scripts and `src/main`) were not reproduced and are not covered here.
+
+## LT-1432
+
+### LT-1432 — A gap in the trial data hid a failed test
+
+**Status: fixed in the dec-12 queue worktree 21 December 2026. Priority P2.** Found by check 1 of
+[the dec-12 live checks](2026-12-06-dec-12-measure-first_plan_livetest.md).
+
+### Observed behaviour
+
+With LT-1431 fixed, the report printed `NOT MEASURED` for G1, G5 and Benefit: 13 on-arm Bash calls had no hook record, and
+G1 was also voided on its own by 1 call with no result, out of 48,415. It then answered `sessions-only` on the shell-call count alone. The observed values
+were: rewritten calls failed 4.1% against 2.0% for the others (limit 1 point), and results were 6.9% shorter (30% needed).
+
+### Root cause
+
+`evaluateG1` returned `pass: null` as soon as any call lacked a result, before looking at the rates, and the missing-hook
+branch in `main` set G1, G5 and Benefit to `null` even when they had failed. The torn-transcript branch below it already kept
+an observed failure.
+
+### Required behaviour and acceptance
+
+A test that fails on the observed calls stays failed despite a gap; a gap still withholds a pass. A call with no hook
+record is not observed as rewritten or unrewritten, so the failure test counts it in neither group (the hook rewrites even
+when its log write fails). Specs in `scripts/__tests__/rtk-trial-report.spec.ts` cover each and failed before the fix.
+
+### Fix
+
+`evaluateG1` computes rates over calls with a result and returns `null` for a gap only when they do not fail; the missing-hook
+branch leaves a `false` verdict in place; calls with no hook record are left out of both failure groups. The real report
+answers `off`, which was applied.
+

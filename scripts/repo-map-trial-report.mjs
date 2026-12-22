@@ -18,12 +18,11 @@
  * The end day is the `trialEndsAt` the events carry. Read-only: nothing is written or changed.
  */
 
-import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listTranscripts, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
+import { listTranscripts, transcriptLines, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
 
 const DAY_MS = 86_400_000;
 export const MIN_SESSIONS_PER_ARM = 100;
@@ -67,8 +66,7 @@ export function readArmEvents(policyDir) {
 /** The `file_path` of each `Read` tool call in a Claude transcript, in order. */
 export async function readFilePaths(path) {
   const paths = [];
-  const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of lines) {
+  for await (const line of transcriptLines(path)) {
     if (!line.includes('"Read"')) continue;
     let row;
     try {

@@ -11,12 +11,10 @@
  *   npm run audit:plan-reads -- --since YYYY-MM-DD [--userdata <dir>] [--projects <dir>]
  */
 
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecent, listTranscripts, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
+import { isRecent, listTranscripts, transcriptLines, transcriptProjectsDirs } from './lib/claude-transcripts.mjs';
 
 /** The words a step worker's first instruction holds (`plan-queue-prompts.ts`); no other session has them. */
 const STEP_JOB_WORDS = 'so it runs as one job per step';
@@ -53,8 +51,7 @@ export async function countPlanReads(path) {
   const out = { isStepJob: false, whole: 0, byRange: 0, refused: 0, chars: 0, edited: false };
   const seenToolIds = new Set();
   const reads = new Map();
-  const reader = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of reader) {
+  for await (const line of transcriptLines(path)) {
     if (!line.trim()) continue;
     let entry;
     try {

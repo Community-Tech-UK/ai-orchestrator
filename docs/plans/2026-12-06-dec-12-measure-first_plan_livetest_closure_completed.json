@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan_livetest.md",
+      "sha256": "591256fb7bbc8d78c036c3ed11202ba0a19da25c9bd9bed9a7191fea290aa391",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan_livetest_completed.md",
+      "sha256": "591256fb7bbc8d78c036c3ed11202ba0a19da25c9bd9bed9a7191fea290aa391"
+    }
+  ]
+}

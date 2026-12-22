@@ -28,7 +28,6 @@
  */
 
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -177,6 +176,26 @@ export function listTranscripts(projectsDir) {
 
 // ── Transcript parsing ──────────────────────────────────────────────────────
 
+/**
+ * The lines of a transcript, split at newlines only. Node's `readline` also
+ * splits at U+2028 and U+2029, which are legal unescaped inside a JSON string,
+ * so it breaks an entry holding one into pieces that do not parse.
+ */
+export async function* transcriptLines(path) {
+  let pending = [];
+  for await (const chunk of createReadStream(path, { encoding: 'utf8' })) {
+    let start = 0;
+    for (let end = chunk.indexOf('\n'); end !== -1; end = chunk.indexOf('\n', start)) {
+      pending.push(chunk.slice(start, end));
+      yield pending.join('');
+      pending = [];
+      start = end + 1;
+    }
+    if (start < chunk.length) pending.push(chunk.slice(start));
+  }
+  if (pending.length > 0) yield pending.join('');
+}
+
 function asRecord(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
@@ -210,8 +229,7 @@ export async function parseTranscript(path) {
   let sawSdkCli = false;
   let sawToolPermissionsMarker = false;
 
-  const reader = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of reader) {
+  for await (const line of transcriptLines(path)) {
     if (!line.trim()) continue;
     let entry;
     try {

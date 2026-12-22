@@ -60,6 +60,7 @@ export declare function median(values: number[]): number | null;
 export declare function p90(values: number[]): number | null;
 export declare function mean(values: number[]): number | null;
 
+export declare function transcriptLines(path: string): AsyncGenerator<string, void, undefined>;
 export declare function listTranscripts(projectsDir: string): Array<{ path: string; kind: 'main' | 'subagent'; sessionId: string }>;
 export declare function parseTranscript(path: string): Promise<ParsedTranscript & { unknownUsageRecords: number }>;
 export declare function measuredSummaryFloors(parsed: ParsedTranscript): number[];

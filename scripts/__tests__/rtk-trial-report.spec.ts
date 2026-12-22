@@ -108,6 +108,19 @@ describe('guardrail verdicts', () => {
     expect(breach.pass).toBe(false);
   });
 
+  it('G1 keeps an observed breach when some calls have no result, but never certifies a pass', () => {
+    const counts = { rewrittenTotal: 101, otherTotal: 100, otherFail: 1, rewrittenUnresolved: 1, otherUnresolved: 0 };
+    expect(evaluateG1(baseMetrics({ ...counts, rewrittenFail: 10 })).pass).toBe(false);
+    expect(evaluateG1(baseMetrics({ ...counts, rewrittenFail: 1 })).pass).toBeNull();
+  });
+
+  it('G1 compares calls with a result only', () => {
+    // 2 of 100 observed rewritten calls is 1.0pp over; counting the 100 without a result would hide it.
+    expect(evaluateG1(baseMetrics({
+      rewrittenTotal: 200, rewrittenUnresolved: 100, rewrittenFail: 3, otherTotal: 100, otherFail: 1,
+    })).pass).toBe(false);
+  });
+
   it('G1 allows the exactly-1.0pp rule edge and fails only past it', () => {
     // 49 of 1000 rewritten vs 39 of 1000 other is exactly 1.0pp at rule
     // precision; binary subtraction reports 1.0000000000000004.
@@ -342,6 +355,7 @@ describe('actual CLI requires observed tool results for the failure guardrail', 
   it.each([
     ['missing-rewritten', null], ['missing-other', null], ['success', true],
     ['empty', true], ['failed', false], ['nonzero', false], ['missing-hook', null],
+    ['failed-missing-hook', null],
   ] as const)('%s keeps unknown outcomes separate from observed success', (mode, expected) => {
     const userData = path.join(root, 'userdata');
     const costDir = path.join(userData, 'cost-attribution');
@@ -363,9 +377,9 @@ describe('actual CLI requires observed tool results for the failure guardrail', 
         entries.push({ timestamp, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
         const missing = arm === 'on' && ((mode === 'missing-rewritten' && index === 0) || (mode === 'missing-other' && index === 1));
         if (!missing) entries.push({ timestamp, message: { content: [{ type: 'tool_result', tool_use_id: id,
-          is_error: mode === 'failed' && arm === 'on' && index === 0,
+          is_error: mode.startsWith('failed') && arm === 'on' && index === 0,
           content: mode === 'empty' ? '' : mode === 'nonzero' && arm === 'on' && index === 0 ? 'Exit code: 2' : 'inert output' }] } });
-        if (arm === 'on' && !(mode === 'missing-hook' && index === 1)) hooks.push({ ts: timestamp,
+        if (arm === 'on' && !(mode.endsWith('missing-hook') && index === 1)) hooks.push({ ts: timestamp,
           session_id: sessionId, tool_use_id: id, mode: 'rewrite-only', decision: index === 0 ? 'rewritten' : 'unchanged' });
       }
       writeFileSync(path.join(projects, `${sessionId}.jsonl`), entries.map(entry => JSON.stringify(entry)).join('\n'));
@@ -380,6 +394,38 @@ describe('actual CLI requires observed tool results for the failure guardrail', 
     expect(report.perSession.onCallsPerSession).toBe(2);
     expect(report.bash.onUnresolvedCalls).toBe(mode.startsWith('missing-') && mode !== 'missing-hook' ? 1 : 0);
     if (mode === 'missing-rewritten') expect(report.bash.rewrittenErrorRate).toBeNull();
+  });
+
+  it.each([
+    // The rewritten call always fails. The third call has no hook record.
+    { unchangedFails: true, unrecordedFails: false, g1: null, recommendation: 'pending' },
+    { unchangedFails: false, unrecordedFails: true, g1: false, recommendation: 'off' },
+  ])('compares only calls with a hook record (unchanged call fails: $unchangedFails)', (scenario) => {
+    const timestamp = '2026-09-01T10:00:00Z';
+    const failures = [true, scenario.unchangedFails, scenario.unrecordedFails];
+    const userData = path.join(root, 'userdata');
+    const costDir = path.join(userData, 'cost-attribution');
+    const hookDir = path.join(userData, 'rtk', 'hook-decisions');
+    const projects = path.join(root, 'projects', 'project');
+    for (const directory of [costDir, hookDir, projects]) mkdirSync(directory, { recursive: true });
+    const rows = ['on', 'off'].map(arm => ({ ts: Date.parse(timestamp), sessionId: arm, provider: 'claude',
+      source: 'instance-turn', instanceId: arm, rtkTrialEligible: true, rtkTrialKey: arm,
+      rtkTrialSurface: 'interactive', rtkArm: arm, usage: { cost: 0.01, inputTokens: 10 } }));
+    for (const arm of ['on', 'off']) {
+      writeFileSync(path.join(projects, `${arm}.jsonl`), failures.flatMap((fails, index) => [
+        { timestamp, message: { content: [{ type: 'tool_use', id: `t${index}`, name: 'Bash', input: { command: `git log -${index}` } }] } },
+        { timestamp, message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, is_error: arm === 'on' && fails, content: 'inert' }] } },
+      ]).map(entry => JSON.stringify(entry)).join('\n'));
+    }
+    writeFileSync(path.join(costDir, 'cost.jsonl'), rows.map(row => JSON.stringify(row)).join('\n'));
+    writeFileSync(path.join(hookDir, 'decisions.jsonl'), ['rewritten', 'passthrough'].map((decision, index) =>
+      JSON.stringify({ ts: timestamp, session_id: 'on', tool_use_id: `t${index}`, mode: 'rewrite-only', decision })).join('\n'));
+    // A one-day window keeps the sample immature, so only a failed guardrail can answer `off`.
+    const report = JSON.parse(execFileSync(process.execPath, [path.join(process.cwd(), 'scripts/rtk-trial-report.mjs'),
+      '--since', '2026-09-01', '--until', '2026-09-02', '--userdata', userData, '--json'], { encoding: 'utf8',
+      env: { ...process.env, AIO_COST_ATTRIBUTION_DIR: costDir, AIO_RTK_TRIAL_PROJECTS_DIR: path.dirname(projects) } }));
+    expect(report.verdicts.find((row: { name: string }) => row.name.startsWith('G1')).pass).toBe(scenario.g1);
+    expect(report.recommendation).toBe(scenario.recommendation);
   });
 
   it('an explicit empty success owns its result even if a duplicate result follows', async () => {
@@ -404,6 +450,7 @@ describe('actual CLI includes observed empty results in matched-command benefit'
   it.each([
     ['mixed-zero-baseline', false], ['all-empty-on', true], ['missing-on', null],
     ['zero-baseline', null], ['same-size', false], ['threshold', true],
+    ['same-size-missing-hook', false],
   ] as const)('%s preserves the actual result population', (mode, expected) => {
     const userData = path.join(root, 'userdata');
     const costDir = path.join(userData, 'cost-attribution');
@@ -429,8 +476,8 @@ describe('actual CLI includes observed empty results in matched-command benefit'
           : arm === 'on' && mode === 'threshold' ? 70 : 100;
         if (!(mode === 'missing-on' && arm === 'on' && index === 0)) entries.push({ timestamp,
           message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: false, content: 'x'.repeat(length) }] } });
-        if (arm === 'on') hooks.push({ ts: timestamp, session_id: sessionId, tool_use_id: id,
-          mode: 'rewrite-only', decision: index === 0 ? 'rewritten' : 'unchanged' });
+        if (arm === 'on' && !(mode === 'same-size-missing-hook' && index === 1)) hooks.push({ ts: timestamp,
+          session_id: sessionId, tool_use_id: id, mode: 'rewrite-only', decision: index === 0 ? 'rewritten' : 'unchanged' });
       }
       writeFileSync(path.join(projects, `${sessionId}.jsonl`), entries.map(entry => JSON.stringify(entry)).join('\n'));
     }
