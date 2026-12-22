@@ -724,6 +724,25 @@ the second, so you can tell them apart). Give each profile a second shared tab b
 window's last shared tab. `stop` does not know about this browser: end its process group first, because `stop` deletes
 its folder.
 
+### The phone app, in a simulator on the test Mac
+
+James, 8 November 2026: no physical iPhones or iPads, test on the simulator. Proved on 22 December 2026 (pairing, Loops,
+Resume).
+
+1. Start the copy with `--mac --remote-only`. In its checkout (`dev-app.js shell`), with `/opt/homebrew/bin` on `PATH` and
+   `LANG=en_US.UTF-8`, run in `apps/mobile`: `npm ci`, `npm run build`, `npx cap sync ios`; delete the
+   `CapacitorMlkitBarcodeScanning` line from **that checkout's** `ios/App/Podfile` (no Apple-silicon simulator slice),
+   `pod install` in `ios/App`, then `xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator
+   -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -derivedDataPath <your folder> build`.
+2. Make your own simulator (`xcrun simctl create`), wait about two minutes after its first boot, install the `.app`.
+3. In the copy set `mobileGatewayEnabled` true, `mobileGatewayBindInterface` `tailscale` and a free `mobileGatewayPort`.
+   `mobileGatewayIssuePairing()` gives the code: pass `{v:1,host,port,pairingToken}` over stdin into a `MAESTRO_CODE`
+   environment variable (never a command line), and have Maestro use "Paste connection code".
+4. The thin-client WebSocket is on by default (port 4880; if another copy holds it, set `thinClientWsPort` and restart).
+   Its token is `ipcAuthToken` from `electronAPI.appReady()`. The page itself could not open the socket, so connect from a
+   Node script on the copy's computer and keep the token in memory.
+5. Clean up: the simulator, build folder, Maestro output, and `apps/mobile`'s `node_modules` and `Pods` in the checkout.
+
 ### Signed test package — for packaged behaviour without the real profile
 
 Use the same remote runner with `start --packaged --port <owned-port> --data /tmp/aio-lt-<owned-name>`.

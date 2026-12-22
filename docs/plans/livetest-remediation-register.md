@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### Phone app Loops list header has no side margin, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1467 | **OPEN. Reproduced live on 22 December 2026 (iPhone 17 simulator, iOS 27.3); not fixed. Priority P3 (looks wrong; nothing stops working).** The Back button on the phone app's Loops list sits against the left edge of the screen. See [LT-1467](#lt-1467). |
+
 ### New session refused its first Harness tool calls, 22 December 2026
 
 | ID | Current status |
@@ -21740,3 +21746,28 @@ A session's connectors starting must not cause its own Harness tool calls to be 
 limited. Acceptance: a test that puts a startup burst of that mix through the tool server and then has an ordinary tool
 call accepted, failing before the fix; and, live, a one-off job whose first action is a Harness tool call gets that
 tool's own answer.
+
+<a id="lt-1467"></a>
+
+## LT-1467
+
+**Status: OPEN. Reproduced live on 22 December 2026; not fixed. Priority P3 (cosmetic).**
+Found while running check 3 of
+[the agent-reachable loop resume live test](../superpowers/plans/2026-09-19-agent-reachable-loop-resume_livetest.md).
+
+### Observed behaviour
+
+The phone app built from this checkout, on an iPhone 17 simulator (iOS 27.3), Loops screen with two runs: the header's
+Back button starts at the very left edge of the screen. The run cards below it, and the Back button on a single loop's
+page, keep the usual side margin.
+
+### Root cause
+
+In `apps/mobile/src/app/features/loops/loops.component.ts` the `.screen` rule sets no `padding-inline`; only the list and
+the feedback line take `--mobile-gutter` themselves, so the header gets none. `loop-detail.component.ts` puts
+`padding-inline: var(--mobile-gutter)` on its `.screen`. Other phone screens were not checked for the same omission.
+
+### Required behaviour and acceptance
+
+The Loops list header keeps the same side margin as the rest of the screen. Acceptance: on an iPhone simulator the Back
+button on the Loops list lines up with the Back button on a loop's page, and the run cards do not move.

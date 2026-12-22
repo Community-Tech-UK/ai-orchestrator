@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-09-19-agent-reachable-loop-resume_livetest.md",
+      "sha256": "9740ab8e73f1e73a4cc16734d07c933123dffe147922427935f0e0b139508b7e",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-09-19-agent-reachable-loop-resume_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-09-19-agent-reachable-loop-resume_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-09-19-agent-reachable-loop-resume_livetest_completed.md",
+      "sha256": "a6571adde186c75bbcdee153aa83734742182c60650fb4a506e7d1249a3c1624"
+    }
+  ]
+}
