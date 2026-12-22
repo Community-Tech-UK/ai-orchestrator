@@ -302,12 +302,12 @@ describe('browser.reload and effect verification', () => {
     expect(sendCommand.mock.calls.filter(([request]) => request.command === 'click')).toHaveLength(1);
   });
 
-  it('reports the submit click as sent, not failed, when the page is locked after a password fill', async () => {
-    // 17 Nov 2026, windows-pc: fill_credential, then click with expectUrlChange.
-    // The extension refuses every read on the locked tab but runs clicks. On
-    // 18 Nov an "unverified" failure here made an agent ask for a recovery.
+  it.each(['masked', 'refused'])('reports the submit as sent when the pre-click snapshot is %s after a password fill', async (mode) => {
     const sendCommand = vi.fn(async (request: { command: string }) => {
       if (request.command === 'click') return { completed: true };
+      if (mode === 'masked') {
+        return { tabId: 42, windowId: 7, url: existingTab.origin + '/', inspectionState: 'secret_tainted' };
+      }
       throw new Error('browser_secret_observation_blocked_for_tainted_origin: command not run.');
     });
     const { service } = makeService({ existingTab, grants: [inputGrant()], extensionCommandStore: { sendCommand } });
@@ -317,11 +317,26 @@ describe('browser.reload and effect verification', () => {
     expect(result).toMatchObject({ decision: 'allowed', outcome: 'succeeded', reason: 'browser_click_sent_page_protected' });
     expect(sendCommand.mock.calls.map(([request]) => request.command)).toEqual(['snapshot', 'click']);
 
-    // A requested read-back is skipped too: the locked page refuses it as well.
+    // A protected baseline also skips explicit read-back.
     sendCommand.mockClear();
     const verified = await service.click({ ...context, selector: 'form button[type="submit"]', expectUrlChange: true, verify: { selector: '#email', value: 'x' } });
     expect(verified).toMatchObject({ outcome: 'succeeded', reason: 'browser_click_sent_page_protected' });
-    expect(sendCommand.mock.calls.filter(([request]) => request.command === 'click')).toHaveLength(1);
+    expect(sendCommand.mock.calls.map(([request]) => request.command)).toEqual(['snapshot', 'click']);
+  });
+
+  it('still reports a failed dispatch after a masked snapshot', async () => {
+    const sendCommand = vi.fn(async (request: { command: string }) => {
+      if (request.command === 'click') throw new Error('browser_extension_command_not_delivered');
+      return { tabId: 42, windowId: 7, url: existingTab.origin + '/', inspectionState: 'secret_tainted' };
+    });
+    const { service } = makeService({ existingTab, grants: [inputGrant()], extensionCommandStore: { sendCommand } });
+
+    const result = await service.click({ ...context, selector: '#save', expectUrlChange: true });
+
+    expect(result).toMatchObject({
+      outcome: 'failed', reason: expect.stringMatching(/^browser_extension_command_not_delivered\b/),
+    });
+    expect(sendCommand.mock.calls.map(([request]) => request.command)).toEqual(['snapshot', 'click']);
   });
 
   it.each([
@@ -357,10 +372,10 @@ describe('browser.reload and effect verification', () => {
     }
   });
 
-  it('refuses the click when the before-reading finds the tab outside the allowed sites', async () => {
+  it.each(['readable', 'secret_tainted'])('refuses the click when the %s snapshot is outside the allowed sites', async (inspectionState) => {
     const sendCommand = vi.fn(async (request: { command: string }) => {
       if (request.command === 'click') return { clicked: true };
-      return { tabId: 42, windowId: 7, url: 'https://other-site.example.test/', title: 'Other', text: '', inspectionState: 'readable' };
+      return { tabId: 42, windowId: 7, url: 'https://other-site.example.test/', title: 'Other', text: '', inspectionState };
     });
     const { service } = makeService({ existingTab, grants: [inputGrant()], extensionCommandStore: { sendCommand } });
 
@@ -368,6 +383,26 @@ describe('browser.reload and effect verification', () => {
 
     expect(result).toMatchObject({ outcome: 'failed', reason: 'browser_effect_observation_origin_not_allowed' });
     expect(sendCommand.mock.calls.map(([request]) => request.command)).not.toContain('click');
+  });
+
+  it('keeps an unavailable pre-click inspection unverified', async () => {
+    vi.useFakeTimers();
+    try {
+      const sendCommand = vi.fn(async (request: { command: string }) => {
+        if (request.command === 'click') return { completed: true };
+        return { tabId: 42, windowId: 7, url: existingTab.url, inspectionState: 'inspection_unavailable' };
+      });
+      const { service } = makeService({
+        existingTab, grants: [inputGrant()], extensionCommandStore: { sendCommand },
+        mutationEffectDelay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      const pending = service.click({ ...context, selector: '#save', expectUrlChange: true });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await pending).toMatchObject({ outcome: 'failed', reason: 'browser_effect_observation_unverified' });
+      expect(sendCommand.mock.calls.filter(([request]) => request.command === 'click')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cannot treat a secret-taint URL substitution as a verified URL change', async () => {

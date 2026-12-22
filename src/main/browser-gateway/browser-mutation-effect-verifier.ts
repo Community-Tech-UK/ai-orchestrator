@@ -7,6 +7,7 @@ import type {
   BrowserMutationEffectExpectation,
   BrowserMutationEffectState,
   BrowserMutationNoEffectEvidence,
+  BrowserTargetInspectionState,
 } from '@contracts/types/browser';
 import { isOriginAllowed } from './browser-origin-policy';
 import type { BrowserExistingTabAttachment } from './browser-extension-tab-store';
@@ -30,6 +31,7 @@ const EFFECT_UNVERIFIED_ERROR = 'browser_effect_observation_unverified';
 const SECRET_PROTECTION_BLOCK = 'browser_secret_observation_blocked_for_tainted_origin';
 
 interface BrowserMutationEffectObservation {
+  inspectionState?: BrowserTargetInspectionState;
   evidence: BrowserMutationEffectState;
   comparison: {
     url: BrowserMutationEffectDimension;
@@ -100,10 +102,11 @@ export class BrowserMutationEffectVerifier {
       const selectorAvailable = urlAvailable
         && !tab.textUnavailableReason
         && (selectorFingerprint !== undefined || selectorText !== undefined);
-      return observation(
+      const observed = observation(
         tab.url, tab.title ?? '', tab.text ?? '', selectorText, expectation, selectorFingerprint,
         { url: urlAvailable, selector: selectorAvailable },
       );
+      return { ...observed, inspectionState: tab.inspectionState };
     }
     let snapshot = await this.withDeadline(
       this.deps.driver.snapshot(request.profileId, request.targetId),
@@ -139,12 +142,8 @@ export class BrowserMutationEffectVerifier {
   }
 
   /**
-   * The "before" reading for a click. On a tab locked after a password fill the
-   * extension refuses every page read, but still runs the click itself, so the
-   * submit of the form Harness filled must not fail here (17 Nov 2026). Returns
-   * 'page_protected' for that lock (the click is reported as sent, see
-   * sentOnProtectedPage), and null when the reading fails otherwise, so the
-   * click runs and is reported as sent but unverified.
+   * After a saved-login fill the extension can mask the snapshot or refuse
+   * the read. Both allow a click, but neither can verify its effect.
    */
   async captureBeforeClick(
     request: BrowserGatewayTargetRequest,
@@ -153,7 +152,8 @@ export class BrowserMutationEffectVerifier {
     allowedOrigins: BrowserAllowedOrigin[],
   ): Promise<BrowserMutationEffectObservation | 'page_protected' | null> {
     try {
-      return await this.capture(request, attachment, expectation, allowedOrigins, this.deadline());
+      const before = await this.capture(request, attachment, expectation, allowedOrigins, this.deadline());
+      return before.inspectionState === 'secret_tainted' ? 'page_protected' : before;
     } catch (error) {
       if (attachment && error instanceof Error && error.message.startsWith(SECRET_PROTECTION_BLOCK)) return 'page_protected';
       // On a shared tab a failed reading changes nothing on the page: a locked
