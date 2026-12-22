@@ -143,13 +143,19 @@ export class DurableApprovalStore {
     return result.changes;
   }
 
+  /**
+   * Saves a pending approval. Ids can repeat (an ACP tool restarts its request
+   * numbers), so an id that already has a row is left as it is, whatever its
+   * status, and the stored row is returned.
+   */
   create(record: Omit<ApprovalRecord, 'status' | 'createdAt'>): ApprovalRecord {
     const now = Date.now();
-    this.db
+    const result = this.db
       .prepare(
         `INSERT INTO pending_approvals
            (approval_id, instance_id, action_kind, payload_json, expires_at, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+         VALUES (?, ?, ?, ?, ?, 'pending', ?)
+         ON CONFLICT(approval_id) DO NOTHING`,
       )
       .run(
         record.approvalId,
@@ -159,7 +165,7 @@ export class DurableApprovalStore {
         record.expiresAt,
         now,
       );
-    this.audit(record.approvalId, 'created');
+    if (result.changes > 0) this.audit(record.approvalId, 'created');
     return this.get(record.approvalId)!;
   }
 

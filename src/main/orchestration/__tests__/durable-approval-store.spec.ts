@@ -119,6 +119,57 @@ describe('DurableApprovalStore', () => {
     });
   });
 
+  describe('create() with an id that already has a row', () => {
+    const first = {
+      approvalId: 'repeat-1',
+      instanceId: 'inst-1',
+      actionKind: 'shell',
+      payload: { command: 'ls' },
+      expiresAt: Date.now() + 60_000,
+    };
+    const second = {
+      ...first,
+      actionKind: 'write',
+      payload: { path: 'b.txt' },
+      expiresAt: first.expiresAt + 60_000,
+    };
+
+    const rowCount = (approvalId: string): number =>
+      db.prepare('SELECT * FROM pending_approvals WHERE approval_id = ?').all(approvalId).length;
+    const auditEvents = (approvalId: string): string[] =>
+      db
+        .prepare('SELECT event FROM approval_audit_log WHERE approval_id = ? ORDER BY id')
+        .all<{ event: string }>(approvalId)
+        .map((row) => row.event);
+
+    it('keeps one pending row and one created audit row, and returns the first values', () => {
+      const saved = store.create(first);
+
+      expect(store.create(second)).toEqual(saved);
+      expect(rowCount('repeat-1')).toBe(1);
+      expect(auditEvents('repeat-1')).toEqual(['created']);
+    });
+
+    it('leaves a decided approval as it was and adds no audit row', () => {
+      store.create(first);
+      const decided = store.resolve('repeat-1', 'denied', 'user');
+
+      expect(store.create(second)).toEqual(decided);
+      expect(store.get('repeat-1')).toEqual(decided);
+      expect(auditEvents('repeat-1')).toEqual(['created', 'denied']);
+    });
+
+    it('still inserts a different id', () => {
+      store.create(first);
+
+      const other = store.create({ ...second, approvalId: 'repeat-2' });
+
+      expect(other.payload).toEqual({ path: 'b.txt' });
+      expect(rowCount('repeat-2')).toBe(1);
+      expect(auditEvents('repeat-2')).toEqual(['created']);
+    });
+  });
+
   describe('getInstance() singleton', () => {
     beforeEach(() => {
       DurableApprovalStore._resetForTesting();
