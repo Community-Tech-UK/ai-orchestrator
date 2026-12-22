@@ -639,6 +639,10 @@ describe('disposable-worker start and stop together', () => {
     expect(lines.join('')).toMatch(/would not issue a pairing token/);
     expect(existsSync(paths.home)).toBe(false);
     expect(existsSync(paths.ca)).toBe(true);
+    // The clean-up says what it kept: it must not report the certificates as gone while they are still there.
+    expect(JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1])).toMatchObject({ action: 'stop', homeGone: true, tlsGone: false, tlsKept: true });
+    expect(lines.join('')).toMatch(/certificates are kept for a retry/);
+    expect(lines.join('')).not.toMatch(/clean-up was not confirmed/);
   });
 
   it.skipIf(!openssl)('refuses to start when the copy is not on verified TLS, before issuing a token', async () => {

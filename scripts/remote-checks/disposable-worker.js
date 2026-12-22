@@ -371,15 +371,17 @@ async function stop({ options, paths, copy, write, deps = {}, keepTls = false })
   const revoke = owner?.nodeId ? await revokeNode(copy, options.port, owner.nodeId, deps.wait, deps.revokeLimitMs) : { revoked: false, reason: 'no node was recorded' };
   // A worker or browser that could not be proven ours or not stopped keeps its folder: removing the folder under it would hide it.
   const homeGone = ended.processGone && browser.browserGone ? removeOwned(paths.home) : false;
-  const tlsGone = keepTls ? true : removeOwned(paths.tlsDir);
+  const tlsGone = keepTls ? false : removeOwned(paths.tlsDir);
   const notes = [ended.reason, browser.note].filter(Boolean);
   const receipt = {
     action: 'stop', processGone: ended.processGone, browserGone: browser.browserGone, nodeRevoked: revoke.revoked, homeGone, tlsGone,
+    ...(keepTls ? { tlsKept: true } : {}),
     ...(notes.length ? { note: notes.join('; ') } : {}), ...(revoke.reason && !revoke.revoked ? { revokeNote: revoke.reason } : {}),
   };
   write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify(receipt)}\n`);
-  const clean = ended.processGone && browser.browserGone && homeGone && tlsGone && (revoke.revoked || !owner?.nodeId);
-  write(clean ? 'disposable-worker: the worker is stopped, its node revoked and its folders removed.\n'
+  const clean = ended.processGone && browser.browserGone && homeGone && (tlsGone || keepTls) && (revoke.revoked || !owner?.nodeId);
+  const removed = keepTls ? 'its folder removed; the certificates are kept for a retry' : 'its folders removed';
+  write(clean ? `disposable-worker: the worker is stopped, its node revoked and ${removed}.\n`
     : `disposable-worker: not everything was confirmed gone: ${JSON.stringify(receipt)}\n`);
   return clean ? 0 : 1;
 }

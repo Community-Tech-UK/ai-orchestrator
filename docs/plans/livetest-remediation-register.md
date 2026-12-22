@@ -79,6 +79,7 @@ remediation plan is not extended.
 
 | ID | Current status |
 | --- | --- |
+| LT-1453 | **FIXED IN THE CAPABILITY-96284332 QUEUE WORKTREE 22 December 2026; covered by a test and re-run live on the test Mac; independent verification pending. Priority P3.** After a failed `disposable-worker.js start`, the clean-up receipt said `tlsGone: true` and "its folders removed" although the certificate folder was deliberately kept for a retry. [LT-1453 detail](#lt-1453) |
 | LT-1449 | **FIXED IN THE CAPABILITY-80F33BD2 QUEUE WORKTREE 22 December 2026; covered by a test; the new wording has not been seen live; independent verification pending. Priority P3.** A second session refused an install on a leased test extension was told to restore it first, which it is not allowed to do. [Detail](#lt-1449). |
 
 ### Compression trial report, 21 December 2026
@@ -21521,3 +21522,32 @@ failed before the fix.
 The `lease_active` refusal now depends on whether the caller owns the lease. The refusal code and the lease rules are
 unchanged. The message is made on the worker computer, so a browser computer shows it once its worker runs this code; it
 has not been seen live.
+
+## LT-1453
+
+### LT-1453 — A failed disposable-worker start reports the certificates as removed when they are kept
+
+**Status: fixed in the capability-96284332 queue worktree 22 December 2026; independent verification pending. Priority P3.**
+Found by check 2 of
+[the capability repair live check](capability-96284332-45d1-4d46-945a-cec50de8f416_plan_livetest.md).
+
+### Observed behaviour
+
+Live on `ct-test-mac`, 22 December 2026. A start refused with `test_browser_must_not_be_stable_chrome` printed a clean-up
+receipt with `tlsGone: true` and "the worker is stopped, its node revoked and its folders removed". The `-tls` folder was
+still on disk (`ls` straight afterwards).
+
+### Root cause
+
+`stop` in `scripts/remote-checks/disposable-worker.js` is called with `keepTls: true` to undo a failed start, and set
+`tlsGone` to `true` in that case instead of saying the folder was kept.
+
+### Required behaviour and acceptance
+
+The receipt never says something is gone while it is still there. A kept folder reads `tlsGone: false, tlsKept: true`, the
+message says the certificates are kept, and the clean-up still counts as confirmed. `disposable-worker.spec.ts`
+(`undoes a start that fails, keeps the certificates for a retry and leaves no worker`) covers it and failed before the fix.
+
+### Fix
+
+The receipt and message changed as above. What is removed or kept is unchanged.
