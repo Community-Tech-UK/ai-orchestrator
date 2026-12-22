@@ -335,6 +335,50 @@ describe('extractVerificationCode', () => {
   });
 });
 
+describe('codes written with a space', () => {
+  it.each([
+    ['after a keyword', 'Your verification code is 123 456.', '123456'],
+    ['before a keyword', '123 456 - one-time code for your login.', '123456'],
+    ['in two groups of four', 'Your code: 1234 5678', '12345678'],
+    ['with a non-breaking space', 'Your code: 123\u00a0456', '123456'],
+    ['alone on a line', 'Enter this:\n\n    123 456\n\nThanks', '123456'],
+  ])('reads one %s, without the space', (_name, body, code) => {
+    expect(extractVerificationCode('', body)).toBe(code);
+  });
+
+  it.each([
+    ['a phone number after a keyword', 'Security: 020 794 6095'],
+    ['a phone number before a keyword', 'Call 020 794 609 security'],
+    ['a phone number on its own line', 'Call us:\n020 794 609\nThanks'],
+    ['a phone number with other separators', 'Account security: 800 555-1234'],
+    ['a figure in a sentence', 'We have 120 500 members and send no code by email.'],
+  ])('does not read %s as one', (_name, body) => {
+    expect(extractVerificationCode('', body)).toBeNull();
+  });
+
+  it.each([
+    ['a code on its own line', '', 'Enter this code to sign in:\n\n482913\n\nAcme, MG Road, Bengaluru, PIN: 560 001', '482913'],
+    ['a code in the body', 'Order 123 456 confirmation', 'Your code is 482913', '482913'],
+    ['a code of letters and digits', '', 'Order 123 456\nCode: A1B2C3D4', 'A1B2C3D4'],
+  ])('never picks another spaced number over %s', (_name, subject, body, code) => {
+    expect(extractVerificationCode(subject, body)).toBe(code);
+  });
+
+  // Wording from BinsOut's EmailChangeMailer; the code here is made up.
+  it.each([
+    [
+      'Your code to change your BinsOut email: 604213',
+      'Change your email address\n\nSomeone asked to change the email address on your BinsOut account to n•••@example.com. If that was you, enter this code in BinsOut:\n\n    604 213\n\nIt works for 15 minutes. We will then send a second code to the new address.\n\n',
+    ],
+    [
+      'Your code to use this address for BinsOut: 604213',
+      'Confirm your new email address\n\nEnter this code in BinsOut to make this the email address for your bin reminders:\n\n    604 213\n\nIt works for 15 minutes.\n\n',
+    ],
+  ])('reads the BinsOut email "%s"', (subject, body) => {
+    expect(extractVerificationCode(subject, body)).toBe('604213');
+  });
+});
+
 describe('Report MI (GCA) sign-in mail', () => {
   // Wording read from the real 2026-11-05 message; the code here is made up.
   it('extracts the code from "Your MFA code is: NNNNNN"', () => {

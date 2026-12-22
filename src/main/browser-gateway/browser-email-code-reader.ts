@@ -182,39 +182,57 @@ function domainOf(from: string): string | null {
 // prose — is not swept up as a code. Digit runs are always word-boundary
 // bounded, so a code embedded inside a longer contiguous phone number never
 // matches part of that number.
+//
+// Codes are also written in two halves with a space ('123 456', '1234 5678'),
+// and are returned without it. Such a number is as likely to be a postcode or a
+// reference, so it is looked for (by rules 1 and 3) only when the ladder finds
+// nothing in the subject or the body. The one exception is '1234 5678' beside a
+// keyword, where the ladder would otherwise return half of the code.
 
 const CODE_KEYWORDS = '(?:one-time|verification|security|confirmation|passcode|otp|pin|code)s?';
 /** Narrow "glue" between a keyword and a code: punctuation/whitespace plus at most one linking verb. */
 const GAP = '[\\s:]{0,3}(?:is|was|are)?[\\s:=-]{0,3}';
 
-const KEYWORD_THEN_DIGITS = new RegExp(`\\b${CODE_KEYWORDS}\\b${GAP}(\\d{4,8})\\b`, 'i');
-const DIGITS_THEN_KEYWORD = new RegExp(`\\b(\\d{4,8})\\b${GAP}${CODE_KEYWORDS}\\b`, 'i');
-const KEYWORD_THEN_ALNUM = new RegExp(`\\b${CODE_KEYWORDS}\\b${GAP}([A-Za-z0-9]{6,8})\\b`, 'i');
-const ALNUM_THEN_KEYWORD = new RegExp(`\\b([A-Za-z0-9]{6,8})\\b${GAP}${CODE_KEYWORDS}\\b`, 'i');
+/** Two halves with a space between, not joined to a further digit group as in a phone or card number. */
+const spacedHalves = (halves: string): string => `(?<!\\d[ \\u00a0.,-])(?:${halves})(?![ \\u00a0.,-]?\\d)`;
+const SPACED_EIGHT = '\\d{4}[ \\u00a0]\\d{4}';
+const DIGITS = `${spacedHalves(SPACED_EIGHT)}|\\d{4,8}`;
+const SPACED_DIGITS = spacedHalves(`\\d{3}[ \\u00a0]\\d{3}|${SPACED_EIGHT}`);
+
+const keywordThen = (code: string): RegExp => new RegExp(`\\b${CODE_KEYWORDS}\\b${GAP}(${code})\\b`, 'i');
+const thenKeyword = (code: string): RegExp => new RegExp(`\\b(${code})\\b${GAP}${CODE_KEYWORDS}\\b`, 'i');
+
+const KEYWORD_THEN_DIGITS = keywordThen(DIGITS);
+const DIGITS_THEN_KEYWORD = thenKeyword(DIGITS);
+const KEYWORD_THEN_ALNUM = keywordThen('[A-Za-z0-9]{6,8}');
+const ALNUM_THEN_KEYWORD = thenKeyword('[A-Za-z0-9]{6,8}');
+const KEYWORD_THEN_SPACED = keywordThen(SPACED_DIGITS);
+const SPACED_THEN_KEYWORD = thenKeyword(SPACED_DIGITS);
+const STANDALONE_SPACED = new RegExp(`^${SPACED_DIGITS}$`);
 
 /** Pure helper: extract a verification code from a subject/body pair, or null. */
 export function extractVerificationCode(subject: string, body: string): string | null {
-  for (const text of [subject, body]) {
-    const found = extractFromText(text);
-    if (found) {
-      return found;
-    }
-  }
-  return null;
+  const found =
+    extractFromText(subject) ?? extractFromText(body) ?? extractSpaced(subject) ?? extractSpaced(body);
+  return found?.replace(/\s/g, '') ?? null;
 }
 
 function extractFromText(text: string): string | null {
-  if (!text) {
-    return null;
-  }
   return (
     KEYWORD_THEN_DIGITS.exec(text)?.[1] ??
     DIGITS_THEN_KEYWORD.exec(text)?.[1] ??
     findMixedAlnum(KEYWORD_THEN_ALNUM.exec(text)) ??
     findMixedAlnum(ALNUM_THEN_KEYWORD.exec(text)) ??
     findStandaloneLine(text, /^\d{4,8}$/) ??
-    findStandaloneMixedAlnumLine(text) ??
-    null
+    findStandaloneMixedAlnumLine(text)
+  );
+}
+
+function extractSpaced(text: string): string | null {
+  return (
+    KEYWORD_THEN_SPACED.exec(text)?.[1] ??
+    SPACED_THEN_KEYWORD.exec(text)?.[1] ??
+    findStandaloneLine(text, STANDALONE_SPACED)
   );
 }
 
