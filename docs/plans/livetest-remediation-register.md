@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### New session refused its first Harness tool calls, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1463 | **OPEN. Reproduced live on 22 December 2026 in the installed app (three of three new one-off job sessions); not fixed. Priority P2.** A session's connectors use up its 30-calls-in-10-seconds allowance while they start, so its first Harness tool call is refused with "Orchestrator-tools RPC rate limit exceeded". See [LT-1463](#lt-1463). |
+
 ### Masked read withheld on a site that was released once, 22 December 2026
 
 | ID | Current status |
@@ -21693,3 +21699,44 @@ for a tab. Protection on unprotected tabs is unchanged: a released site's value 
 Acceptance: extension specs for a masked read after a release of the same site and of another site with the same value,
 failing before the fix, and the three steps above live. A change to the extension needs its version and hash entry, and a
 real browser computer needs the new extension loaded.
+
+## LT-1463
+
+**Status: OPEN. Reproduced live on 22 December 2026; not fixed. Priority P2 (a scheduled job acts within seconds of
+starting, so its first Harness call, including its own result report, can be refused).**
+Found while running the refusal check of
+[the capability e6639333 live check](capability-e6639333-0316-4308-a6a2-6a08d7e2477f_plan_livetest.md).
+
+### Observed behaviour
+
+Installed Harness on this Mac, one-off automations (`claude`, `haiku`), each session making no earlier Harness call:
+
+1. CLI spawned 10:57:30 UTC: `send_node_input` at 10:57:39 and `automation_result` at 10:57:41 both answered
+   `Orchestrator-tools RPC rate limit exceeded`.
+2. CLI spawned 11:50:33: five `send_node_input` calls from 11:50:42 to 11:50:46 all answered the same;
+   `automation_result` at 11:50:49 was accepted.
+3. CLI spawned 11:59:41: `send_node_input` at 11:59:50 answered the same; the identical call at 12:03:45 reached the tool
+   and returned its own refusal.
+
+A long-running session made the same tool's calls without this error.
+
+### Root cause
+
+`OrchestratorToolsRpcServer.handleRequest` applies `enforceRateLimit` (30 calls in 10 seconds per session) to every
+method before it branches, so connector relay calls (`connectors.*`) share the allowance with the session's own tools.
+A CLI starting a connector asks it for the lists it declares (tools, prompts, resources); those requests were not
+recorded on the three live sessions. `ConnectorForwarder.dispatch` makes
+two parent calls for each of those on a Microsoft 365 connector (`connectors.connection`, then `connectors.graph`). On a
+web connector it makes one, plus one for every web request (the token fetch asks again each time).
+
+Measured on 22 December 2026 with a temporary spec running the real `ConnectorForwarder` for one web connector (a
+loopback stand-in) and three Microsoft 365 connectors, the set these sessions loaded, each sent the three list requests:
+28 parent calls (web 10, each Microsoft 365 6). That leaves two calls in the window. What used the last two against the
+real services was not identified; the stand-in answers no event stream and never rejects a token.
+
+### Required behaviour and acceptance
+
+A session's connectors starting must not cause its own Harness tool calls to be refused, while a runaway caller is still
+limited. Acceptance: a test that puts a startup burst of that mix through the tool server and then has an ordinary tool
+call accepted, failing before the fix; and, live, a one-off job whose first action is a Harness tool call gets that
+tool's own answer.
