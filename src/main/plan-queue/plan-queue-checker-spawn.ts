@@ -16,6 +16,7 @@ import { parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, restoreVerifi
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import { moveCheck } from './plan-queue-usage-move';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import type { PlanQueueFlowHost, PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueUsageWaits } from './plan-queue-usage-wait';
@@ -118,6 +119,28 @@ export function moveOffReviewer(deps: Pick<CheckerSpawnDeps, 'host' | 'snapshots
     deps.host.requestPump();
   };
   return instanceId ? deps.lock(itemId, move) : move();
+}
+
+/**
+ * For a failed review that would set the job aside: when its provider refused the content, the review moves to another reviewer
+ * that has usage now, which starts with no failed reviews counted against it. Asked only then because a provider often accepts
+ * the same work on a second try, and a move keeps it off the job for good. False, with nothing changed, for any other ending
+ * and when no other reviewer can take over: the job is then set aside, as for any other failure.
+ */
+export async function moveOffRefusal({ host, forgetCheck }: Pick<CheckerSpawnDeps, 'host' | 'forgetCheck'>, item: PlanQueueItem,
+  provider: string | null, outcome: PlanQueueTurnOutcome): Promise<boolean> {
+  if (outcome.kind !== 'failed' || !provider || !isProviderRefusal(outcome.reason)) return false;
+  let to: string | null;
+  try { to = await moveCheck(host, host.getRun(item.runId), item, provider); } catch (error) {
+    logger.warn('Plan queue: could not look for another reviewer after a refused review', { itemId: item.id, provider, error: errorMessage(error) });
+    return false;
+  }
+  if (!to) return false;
+  logger.info('Plan queue review moved: its provider refused the content', { itemId: item.id, provider, to, reason: outcome.reason });
+  forgetCheck(item.id);
+  host.transition(host.getItem(item.id), 'awaiting-slot', { erroredRounds: 0, detail: `${providerName(provider)} refused to review this work. Another reviewer will check it.` });
+  host.requestPump();
+  return true;
 }
 
 /**

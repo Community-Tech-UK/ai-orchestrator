@@ -179,9 +179,9 @@ async function moveWorker(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueu
  * A check moves only to a reviewer in service with usage now: one taken out of service for failing to start is left out, even
  * when its daily trial is due (`selectInServiceVerifier`), or the move could promise it and the start then find nobody. The selector
  * falls back to one without usage, and a move there would be refused at its start while keeping the review off `from` for
- * good, even after `from`'s usage returns.
+ * good, even after `from`'s usage returns. A review its provider refused moves the same way (`moveOffRefusal`).
  */
-async function moveCheck(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueueItem, from: string): Promise<string | null> {
+export async function moveCheck(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueueItem, from: string): Promise<string | null> {
   const review = await selectInServiceVerifier(host, verifierSelectInput(host, run, item, [from]));
   if (!review.ok) return null;
   if (!await reviewerHasUsage(host.routing?.routeUsage ?? defaultPlanQueueRouteUsage(), run, item.worktreePath ?? run.workspaceCwd, review.choice)) return null;

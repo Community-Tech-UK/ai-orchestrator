@@ -1,4 +1,4 @@
-import { PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
+import { moveOffRefusal, PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
 import { requireOwnWorkFolder } from './plan-queue-spawn-guard';
 import { PlanQueueVerification } from './plan-queue-verification';
 import { PlanQueueGateRunner } from './plan-queue-gate-receipts';
@@ -694,6 +694,7 @@ export class PlanQueueItemFlow {
       const stored = verdict && !treeChanged ? (await this.verification.record(item, verdict)).verdict : null;
       await this.parkUnlocked(stored ? { ...item, round: item.round + 1, verdict: stored } : item, 'needs-setup', waitingFor); return;
     }
+    if (item.erroredRounds + 1 >= MAX_ERRORED_ROUNDS && await moveOffRefusal({ host: this.host, forgetCheck: id => this.verification.forgetCheck(id) }, item, reviewerProvider, outcome)) return;
     if (outcome.kind !== 'turn-complete' || !verdict || treeChanged) {
       const reason = treeChanged
         ? 'the verifier changed the worktree, so its verdict was discarded and its changes reverted'

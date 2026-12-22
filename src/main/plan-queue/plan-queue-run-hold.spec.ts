@@ -290,6 +290,94 @@ describe('paused runs never continue work or park it', () => {
     });
   });
 
+  describe('a job is not set aside for reviews its provider refused while another reviewer can check it', () => {
+    const refusal = 'This content was flagged for possible cybersecurity risk. - [codex_error_info: cyberPolicy]';
+    const refused = { kind: 'failed', reason: refusal } as const;
+    let usable: Set<string>;
+    /** The next review of the job, by whichever provider the queue would choose. */
+    const review = (id: string, provider: string) => {
+      vi.mocked(host.instances.getInstance).mockImplementation((asked: string) => ({ id: asked, status: 'idle' as const, outputBuffer: [], provider: asked === 'worker' ? 'claude' : provider }));
+      item = { ...item, state: 'verifying', verifierInstanceId: id };
+      roles.set(id, { role: 'verifier', runId: run.id, itemId: item.id });
+    };
+
+    beforeEach(() => {
+      usable = new Set(['antigravity']);
+      run = { ...run, status: 'running' };
+      host = { ...host, routing: { isProviderExcluded: () => false, routeUsage: async choice => ({ usable: usable.has(choice.provider), resumeAt: null }) } };
+      vi.mocked(host.selectVerifier).mockImplementation(async input => {
+        const provider = ['codex', 'antigravity'].find(name => !input.excludedProviders?.includes(name));
+        return provider ? { ok: true, choice: { provider } } : { ok: false, reason: 'no reviewer left' };
+      });
+      flow = new PlanQueueItemFlow(host);
+      review('checker', 'codex');
+    });
+
+    it('asks the same reviewer again after a first refusal, since a second try is often accepted', async () => {
+      await flow.onVerifierOutcome('checker', refused);
+      expect(item).toMatchObject({ state: 'awaiting-slot', erroredRounds: 1, detail: expect.stringContaining('cybersecurity risk') });
+      expect(item.usageMove).toBeUndefined();
+      expect(host.selectVerifier).not.toHaveBeenCalled();
+    });
+
+    it('moves the review at the failure that would set the job aside, and starts the next reviewer with a clean count', async () => {
+      item = { ...item, erroredRounds: 1 };
+      await flow.onVerifierOutcome('checker', refused);
+      expect(host.instances.terminateInstance).toHaveBeenCalledWith('checker', true);
+      expect(item).toMatchObject({ state: 'awaiting-slot', verifierInstanceId: null, erroredRounds: 0, round: 0,
+        usageMove: { avoidCheckers: ['codex'] }, detail: 'Codex refused to review this work. Another reviewer will check it.' });
+      expect(host.requestPump).toHaveBeenCalled();
+    });
+
+    it('sets the job aside once every reviewer has refused it', async () => {
+      item = { ...item, erroredRounds: 1 };
+      await flow.onVerifierOutcome('checker', refused);
+      for (const id of ['second', 'third']) { review(id, 'antigravity'); await flow.onVerifierOutcome(id, refused); }
+      expect(item).toMatchObject({ state: 'parked', parkReason: 'verifier-unreliable', usageMove: { avoidCheckers: ['codex'] } });
+    });
+
+    it('discards a verdict the refused review had already sent', async () => {
+      item = { ...item, erroredRounds: 1 };
+      flow.recordVerdict(item, 'checker', { ...fail, verdict: 'PASS', findings: [], documentComplete: true });
+      await flow.onVerifierOutcome('checker', refused);
+      expect(item).toMatchObject({ state: 'awaiting-slot', round: 0, usageMove: { avoidCheckers: ['codex'] } });
+      expect(item.verdict ?? null).toBeNull();
+    });
+
+    it('puts the work folder back before the next reviewer when the refused one had changed it', async () => {
+      item = { ...item, state: 'awaiting-slot', verifierInstanceId: null, erroredRounds: 1 };
+      run = { ...run, config: { ...run.config, verifierGates: [] } };
+      writeFileSync(join(directory, '.git'), 'gitdir: /checkout-metadata\n');
+      vi.spyOn(gitCommands, 'gitExec').mockResolvedValue('checkpoint');
+      const original = { head: 'before-checker', status: [] };
+      vi.mocked(queueGit.snapshotTree).mockResolvedValueOnce(original);
+      await flow.startVerification(item);
+      vi.mocked(queueGit.snapshotTree).mockResolvedValueOnce({ head: 'before-checker', status: ['?? left-by-reviewer.txt'] });
+      await flow.onVerifierOutcome('fresh', refused);
+      expect(queueGit.revertToSnapshot).toHaveBeenCalledWith(directory, original, run.workspaceCwd, item.branchName);
+      expect(item).toMatchObject({ state: 'awaiting-slot', erroredRounds: 0, usageMove: { avoidCheckers: ['codex'] } });
+    });
+
+    it.each([
+      ['no other reviewer can check the work', () => { vi.mocked(host.selectVerifier).mockResolvedValue({ ok: false, reason: 'no reviewer left' }); }],
+      ['the only other reviewer has no usage', () => { usable = new Set(); }],
+      ['looking for another reviewer fails', () => { vi.mocked(host.selectVerifier).mockRejectedValue(new Error('detection failed')); }],
+    ])('sets the job aside at the second failure when %s', async (_name, arrange) => {
+      arrange();
+      item = { ...item, erroredRounds: 1 };
+      await flow.onVerifierOutcome('checker', refused);
+      expect(item).toMatchObject({ state: 'parked', parkReason: 'verifier-unreliable', detail: expect.stringContaining('cybersecurity risk') });
+      expect(item.usageMove).toBeUndefined();
+    });
+
+    it('still sets the job aside when the second review failed for any other reason', async () => {
+      item = { ...item, erroredRounds: 1 };
+      await flow.onVerifierOutcome('checker', { kind: 'failed', reason: 'Codex turn stalled: no notifications received' });
+      expect(item).toMatchObject({ state: 'parked', parkReason: 'verifier-unreliable' });
+      expect(host.selectVerifier).not.toHaveBeenCalled();
+    });
+  });
+
   it('leaves a job alone when its check has already moved on', async () => {
     item = { ...item, state: 'working', verifierInstanceId: null };
     await moveOffReviewer(moveDeps(), item.id, 'copilot', 'not signed in', 'checker');
