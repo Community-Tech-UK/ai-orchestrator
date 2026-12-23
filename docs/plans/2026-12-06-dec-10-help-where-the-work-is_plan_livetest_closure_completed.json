@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-10-help-where-the-work-is_plan_livetest.md",
+      "sha256": "74fdc9aace9dd552f4d99bc0176b2b79b82e5e18c054270bff5f7aa7787293ad",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-10-help-where-the-work-is_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-10-help-where-the-work-is_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-10-help-where-the-work-is_plan_livetest_completed.md",
+      "sha256": "74fdc9aace9dd552f4d99bc0176b2b79b82e5e18c054270bff5f7aa7787293ad"
+    }
+  ]
+}
