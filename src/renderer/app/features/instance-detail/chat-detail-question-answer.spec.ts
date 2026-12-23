@@ -273,7 +273,7 @@ describe('chat detail typed composer and its question card', () => {
     await panel.componentInstance.onSend();
     await host.whenStable();
     expect(ipc.respondToInputRequired).not.toHaveBeenCalled();
-    expect(TestBed.inject(ChatStore).sendMessage).toHaveBeenCalledWith('yes', undefined);
+    expect(TestBed.inject(ChatStore).sendMessage).toHaveBeenCalledWith('chat-1', 'yes', undefined);
     expect((card.nativeElement as HTMLElement).textContent).toContain('Allow Read?');
   });
 });

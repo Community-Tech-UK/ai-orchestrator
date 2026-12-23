@@ -4,7 +4,7 @@ import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive'
 import { Router } from '@angular/router';
 import type { ContextEvidenceScope } from '@contracts/types/context-evidence';
 import type { ConversationMessageRecord } from '../../../../shared/types/conversation-ledger.types';
-import type { FileAttachment, InstanceStatus, OutputMessage } from '../../../../shared/types/instance.types';
+import type { InstanceStatus, OutputMessage } from '../../../../shared/types/instance.types';
 import { presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
 import { ChatOutputMessageMapper } from './chat-output-message.mapper';
 import type { OperatorRunGraph, OperatorRunRecord } from '../../../../shared/types/operator.types';
@@ -300,7 +300,7 @@ export class ChatDetailComponent {
 
   /**
    * Send the composed message through the chat store with any pending
-   * attachments/folders, then clear the per-chat draft state on success.
+   * attachments/folders, then drop those from the chat's draft on success.
    *
    * Folder paths are inlined as `[Folder: …]` references at the top of the
    * message (matches the instance-detail behavior) because chats don't have
@@ -312,35 +312,21 @@ export class ChatDetailComponent {
    * compression are consistent across surfaces.
    */
   private async sendChatMessage(message: string): Promise<void> {
+    const chatId = this.chat()?.id;
     const key = this.chatDraftKey();
-    const folders = key ? this.draftService.getPendingFolders(key) : [];
-    const files = key ? this.draftService.getPendingFiles(key) : [];
+    if (!chatId || !key) return;
+    const folders = this.draftService.getPendingFolders(key);
+    const files = this.draftService.getPendingFiles(key);
     const finalMessage = this.fileAttachment.prependPendingFolders(message, folders);
 
-    let attachments: FileAttachment[] | undefined;
-    if (files.length > 0) {
-      try {
-        attachments = (
-          await Promise.all(files.map((file) => this.instanceListStore.fileToAttachments(file)))
-        ).flat();
-      } catch (error) {
-        this.chatStore.setError(
-          error instanceof Error ? error.message : 'Failed to attach files',
-        );
-        return;
-      }
-    }
-
-    const errorBefore = this.chatStore.error();
-    await this.chatStore.sendMessage(finalMessage, attachments);
-    // Only clear pending state if the send actually succeeded. The store
-    // surfaces failures via `error()`; if a new error appeared, keep the
-    // user's attachments so they can retry without re-dropping every file.
-    const errorAfter = this.chatStore.error();
-    if (key && errorAfter === errorBefore) {
-      this.draftService.clearPendingFiles(key);
-      this.draftService.clearPendingFolders(key);
-    }
+    const sent = await this.chatStore.sendMessage(chatId, finalMessage, files.length > 0
+      ? async () => (await Promise.all(files.map((file) => this.instanceListStore.fileToAttachments(file)))).flat()
+      : undefined);
+    // A failed send keeps its attachments, so it can be retried without dropping every file again.
+    if (!sent) return;
+    // Anything added since Send belongs to the next message.
+    for (const file of files) this.draftService.removePendingFile(key, file);
+    for (const folder of folders) this.draftService.removePendingFolder(key, folder);
   }
 
   // ===== File drop / paste handlers (wired to <app-drop-zone>) =====

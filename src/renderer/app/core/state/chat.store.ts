@@ -6,6 +6,7 @@ import type {
 } from '../../../../shared/types/conversation-ledger.types';
 import type { FileAttachment } from '../../../../shared/types/instance.types';
 import type { ReasoningEffort } from '../../../../shared/types/provider.types';
+import { presentError } from '../../../../shared/present-error';
 import { ChatIpcService } from '../services/ipc/chat-ipc.service';
 
 export interface ChatOlderMessagesLoadResult {
@@ -223,19 +224,30 @@ export class ChatStore {
     this.handleDetailResponse(response, 'Failed to set autonomy');
   }
 
-  async sendMessage(text: string, attachments?: FileAttachment[]): Promise<void> {
-    const chatId = this._selectedChatId();
-    const trimmed = text.trim();
-    if (!chatId || !trimmed || this._sending()) {
-      return;
+  /**
+   * Send from the main composer, which stays disabled (`sending`) from the start of reading the attachments until the
+   * message has gone. The caller names the chat, because another may be open by then. Returns whether it was sent; if
+   * not, `error` says why, unless another send was still under way.
+   */
+  async sendMessage(
+    chatId: string,
+    text: string,
+    readAttachments?: () => Promise<FileAttachment[]>,
+  ): Promise<boolean> {
+    if (this._sending()) {
+      return false;
     }
     this._sending.set(true);
     this._error.set(null);
     try {
-      const result = await this.sendMessageTo(chatId, trimmed, attachments);
+      const result = await this.sendMessageTo(chatId, text, await readAttachments?.());
       if (!result.ok) {
         this._error.set(result.error);
       }
+      return result.ok;
+    } catch (error) {
+      this._error.set(presentError(error).rawDetail || 'Failed to attach files');
+      return false;
     } finally {
       this._sending.set(false);
     }
