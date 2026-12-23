@@ -20,12 +20,15 @@
  * `scriptedChecker` replaces the run's checker with a stand-in that reports the supplied verdict (see
  * `plan-queue-livetest-scripted-checker.ts`). The verdict is kept in this fixture's record, which is how the queue finds it:
  * `scriptedCheckerForRun` answers only for the run this record names, on the repository this module made.
+ *
+ * `maxRounds` sets the run's verification-round limit through the run config every start takes, so a live test can tell a
+ * stop made before the limit from one made at it.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
-import { PlanQueueRouteChoiceSchema, type PlanQueueControlPayload, type PlanQueueItemState, type PlanQueueRunStatus } from '@contracts/schemas/plan-queue';
+import { PlanQueueRouteChoiceSchema, PlanQueueRunConfigSchema, type PlanQueueControlPayload, type PlanQueueItemState, type PlanQueueRunStatus } from '@contracts/schemas/plan-queue';
 import { harnessLiveTestDataPath } from '../app/live-test-context';
 import { releaseScriptedCheckerFolder } from '../cli/adapters/live-test-scripted-checker';
 import { getLogger } from '../logging/logger';
@@ -73,6 +76,8 @@ export const PlanQueueLiveTestFixtureStartSchema = z.object({
    * is still used to choose and admit the checker; no model runs.
    */
   scriptedChecker: ScriptedCheckerVerdictSchema.optional(),
+  /** The run's verification-round limit, within the bounds every run has; the run kind's own default when left out. */
+  maxRounds: PlanQueueRunConfigSchema.shape.maxRounds.optional(),
 }).strict().refine(input => !input.routeCutOnce || input.workload === 'failing-test', {
   message: 'routeCutOnce only applies to the failing-test workload',
   path: ['routeCutOnce'],
@@ -91,6 +96,7 @@ const kindOf = (record: FixtureRecord): 'plans' | 'livetests' => record.kind ?? 
 export interface LiveTestFixtureRun {
   id: string;
   status: PlanQueueRunStatus;
+  config: { maxRounds: number };
   items: ReadonlyArray<{ id: string; state: PlanQueueItemState; discardedAt?: number | null }>;
 }
 
@@ -114,6 +120,8 @@ export interface LiveTestFixtureSummary {
   runId: string | null;
   /** null when the run is no longer in this copy's queue (stale record). */
   runStatus: PlanQueueRunStatus | null;
+  /** The round limit the queue holds for the run, not the one asked for; null when the run is no longer in the queue. */
+  maxRounds: number | null;
   parentInstanceId: string;
   workload: FixtureWorkload;
   kind: 'plans' | 'livetests';
@@ -206,11 +214,12 @@ export class PlanQueueLiveTestFixtures {
 
   private summarise(record: FixtureRecord): LiveTestFixtureSummary {
     const repo = this.repoOf(record.id);
+    const run = record.runId ? this.deps.coordinator.getRunDto(record.runId) : null;
     return {
       fixtureId: record.id, runId: record.runId, parentInstanceId: record.parentInstanceId, workload: record.workload,
       routeCut: this.routeCutOf(record),
       scriptedChecker: record.scriptedChecker ? { verdict: record.scriptedChecker.verdict, findings: record.scriptedChecker.findings.length } : null,
-      runStatus: record.runId ? this.deps.coordinator.getRunDto(record.runId)?.status ?? null : null,
+      runStatus: run?.status ?? null, maxRounds: run?.config.maxRounds ?? null,
       kind: kindOf(record), repoExists: existsSync(repo), repo, planPath: join(repo, PLAN_PATHS[kindOf(record)]),
     };
   }
@@ -243,7 +252,11 @@ export class PlanQueueLiveTestFixtures {
         started = await this.deps.coordinator.startRun({
           parentInstanceId: input.parentInstanceId, kind: input.kind, workspaceCwd: repo, glob: PLAN_PATHS[input.kind], routing: input.routing,
           // The repository exists only in this copy's profile, so no job may be sent to another computer.
-          config: { keepOnThisMac: true, ...(input.workload === 'failing-test' ? { verifierGates: [FIXTURE_GATE_COMMAND] } : {}) },
+          config: {
+            keepOnThisMac: true,
+            ...(input.workload === 'failing-test' ? { verifierGates: [FIXTURE_GATE_COMMAND] } : {}),
+            ...(input.maxRounds === undefined ? {} : { maxRounds: input.maxRounds }),
+          },
         });
       } catch (error) {
         // The run was refused or never began, so nothing but this folder and its record exists.

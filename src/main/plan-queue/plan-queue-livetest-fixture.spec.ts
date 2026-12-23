@@ -41,8 +41,9 @@ beforeEach(() => {
   ids = 0;
   afterCancel = null;
   coordinator = {
-    startRun: vi.fn(async (input: { workspaceCwd?: string }) => {
-      const run: LiveTestFixtureRun = { id: `run-${runs.size + 1}`, status: 'running', items: [{ id: `item-${runs.size + 1}`, state: 'queued' }] };
+    startRun: vi.fn(async (input: { workspaceCwd?: string; config?: { maxRounds?: number } }) => {
+      const run: LiveTestFixtureRun = { id: `run-${runs.size + 1}`, status: 'running', config: { maxRounds: input.config?.maxRounds ?? 3 },
+        items: [{ id: `item-${runs.size + 1}`, state: 'queued' }] };
       runs.set(run.id, run);
       expect(input.workspaceCwd).toBeTruthy();
       return { run, routingSetAside: [] as string[] };
@@ -172,8 +173,26 @@ describe('starting a test queue run', () => {
     expect(readFileSync(summary.planPath, 'utf8')).toContain('part-30.txt');
   });
 
+  it('forwards a round limit to the queue and reports the run\'s limit, still after the app restarts', async () => {
+    const summary = await make().start({ ...start, maxRounds: 4 });
+    expect(summary.maxRounds).toBe(4);
+    expect(coordinator.startRun.mock.calls[0][0].config).toEqual({ keepOnThisMac: true, maxRounds: 4 });
+    expect(make().list()).toEqual([expect.objectContaining({ maxRounds: 4 })]);
+  });
+
+  it('keeps the run\'s check command when a failing-test run also sets a round limit', async () => {
+    await make().start({ ...start, workload: 'failing-test', maxRounds: 2 });
+    expect(coordinator.startRun.mock.calls[0][0].config).toEqual({ keepOnThisMac: true, verifierGates: ['npm run test:quiet'], maxRounds: 2 });
+  });
+
+  it('leaves the limit to the queue when none is asked for, and reports what the queue holds', async () => {
+    const summary = await make().start(start);
+    expect(summary.maxRounds).toBe(3);
+    expect(coordinator.startRun.mock.calls[0][0].config).not.toHaveProperty('maxRounds');
+  });
+
   it('reports a saved routing list that took the place of the one asked for', async () => {
-    coordinator.startRun.mockResolvedValueOnce({ run: { id: 'run-x', status: 'running', items: [] }, routingSetAside: ['workers'] });
+    coordinator.startRun.mockResolvedValueOnce({ run: { id: 'run-x', status: 'running', config: { maxRounds: 3 }, items: [] }, routingSetAside: ['workers'] });
     expect(await make().start(start)).toMatchObject({ routingSetAside: ['workers'] });
   });
 
@@ -229,7 +248,7 @@ describe('removing a test queue run', () => {
   it('does not cancel a finished run again, and does not discard a job twice', async () => {
     const fixtures = make();
     await fixtures.start(start);
-    runs.set('run-1', { id: 'run-1', status: 'cancelled', items: [{ id: 'item-1', state: 'parked', discardedAt: 3 }] });
+    runs.set('run-1', { id: 'run-1', status: 'cancelled', config: { maxRounds: 3 }, items: [{ id: 'item-1', state: 'parked', discardedAt: 3 }] });
     expect(await fixtures.remove(uuid(1))).toEqual({ fixtureId: uuid(1), cancelledRun: false, discardedJobs: 0 });
     expect(controls).toEqual([]);
   });
@@ -261,7 +280,7 @@ describe('removing a test queue run', () => {
     await fixtures.start(start);
     runs.clear();
     rmSync(join(dataPath!, 'queue-fixtures', uuid(1)), { recursive: true });
-    expect(fixtures.list()).toEqual([expect.objectContaining({ runStatus: null, repoExists: false })]);
+    expect(fixtures.list()).toEqual([expect.objectContaining({ runStatus: null, maxRounds: null, repoExists: false })]);
     await fixtures.remove(uuid(1));
     expect(fixtures.list()).toEqual([]);
     expect(controls).toEqual([]);
@@ -360,6 +379,19 @@ describe('fixture payloads', () => {
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, routing: { workers: [{ provider: 'codex' }], verifiers: [] } }).success).toBe(false);
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workspaceCwd: '/Users/someone/real-project' }).success).toBe(false);
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workload: 'huge' }).success).toBe(false);
+  });
+
+  it('takes a round limit only as a whole number within the bounds every run has', () => {
+    for (const maxRounds of [1, 4, 10]) {
+      expect(PlanQueueLiveTestFixtureStartSchema.parse({ ...start, maxRounds }).maxRounds).toBe(maxRounds);
+    }
+    expect(PlanQueueLiveTestFixtureStartSchema.parse(start)).not.toHaveProperty('maxRounds');
+    for (const maxRounds of [0, 11, -1, 2.5, '4', null]) {
+      expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, maxRounds }).success).toBe(false);
+    }
+    // No other way in: not the agent tool's spelling, and not a run config of the caller's own.
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, max_rounds: 4 }).success).toBe(false);
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, config: { maxRounds: 4 } }).success).toBe(false);
   });
 
   it('takes a route cut only with the failing-test workload', () => {

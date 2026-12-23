@@ -14,7 +14,7 @@ let routeFile: string;
 let copies: number;
 
 const coordinator: LiveTestFixtureCoordinator = {
-  startRun: vi.fn(async () => ({ run: { id: 'run-1', status: 'running' as const, items: [] }, routingSetAside: [] as string[] })),
+  startRun: vi.fn(async () => ({ run: { id: 'run-1', status: 'running' as const, config: { maxRounds: 3 }, items: [] }, routingSetAside: [] as string[] })),
   getRunDto: () => null,
   control: async () => undefined,
 };
