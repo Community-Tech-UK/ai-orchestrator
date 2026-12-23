@@ -666,7 +666,7 @@ it('upgrades v25 with existing queue work to worker-session storage and repeats 
     expect(old.prepare('SELECT COUNT(*) AS n FROM loop_migrations WHERE version = ?')
       .get<{ n: number }>(LOOP_SCHEMA_VERSION)?.n).toBe(1);
     expect(old.prepare('SELECT name FROM loop_migrations WHERE version = ?')
-      .get<{ name: string }>(LOOP_SCHEMA_VERSION)?.name).toBe('068_plan_queue_item_land_anyway');
+      .get<{ name: string }>(LOOP_SCHEMA_VERSION)?.name).toBe('069_since_last_looked');
   } finally { old.close(); }
 });
 

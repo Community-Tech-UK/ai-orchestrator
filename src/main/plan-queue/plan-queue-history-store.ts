@@ -93,6 +93,12 @@ export interface PlanQueueTriageDecision {
 
 const DETAIL_HEAD_LIMIT = 500;
 
+/**
+ * The same two conditions as `lastParkedAt`. `from_state IS NOT to_state` is written exactly so: it is what lets the read
+ * use the index over state changes only (`since-last-looked-migration.ts`).
+ */
+const MOVED_SINCE_SQL = `to_state = ? AND at > ? AND from_state IS NOT to_state AND ${NOT_TIMING_SQL}`;
+
 export type DirectChangeFingerprintKind = 'found' | 'approved';
 
 /** One stretch of waiting for usage at starts (`usageStretches`). */
@@ -329,6 +335,19 @@ export class PlanQueueHistoryStore {
       WHERE item_id = ? AND to_state = 'parked' AND (from_state IS NULL OR from_state != 'parked') AND ${NOT_TIMING_SQL}
       ORDER BY at DESC, rowid DESC LIMIT 1`).get<{ at: number }>(itemId);
     return row?.at ?? null;
+  }
+
+  /** Moves into a state after `since`, newest first, for every item. A note on an item already there is not a move. */
+  movedSince(toState: 'landed' | 'parked', since: number, limit: number): { itemId: string; at: number }[] {
+    return this.db.prepare(`SELECT item_id AS itemId, at FROM plan_queue_item_events
+      WHERE ${MOVED_SINCE_SQL} ORDER BY at DESC, rowid DESC LIMIT ?`)
+      .all<{ itemId: string; at: number }>(toState, since, limit);
+  }
+
+  /** How many moves `movedSince` would list with no limit. */
+  countMovedSince(toState: 'landed' | 'parked', since: number): number {
+    return this.db.prepare(`SELECT COUNT(*) AS n FROM plan_queue_item_events WHERE ${MOVED_SINCE_SQL}`)
+      .get<{ n: number }>(toState, since)!.n;
   }
 
   /**

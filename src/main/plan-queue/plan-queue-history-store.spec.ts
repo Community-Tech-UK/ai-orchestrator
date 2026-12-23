@@ -162,6 +162,44 @@ describe('queue round history', () => {
     expect(history.lastParkedAt('other')).toBeNull();
   });
 
+  it('lists and counts the moves into a state after a time, newest first, and no same-state note', () => {
+    db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
+    const history = new PlanQueueStore(db).history;
+    const base = { runId: 'run', round: 0, tokens: 0, reason: null, detailHead: null };
+    history.recordEvent({ ...base, itemId: 'old', fromState: 'landing', toState: 'landed', at: 100 });
+    history.recordEvent({ ...base, itemId: 'first', fromState: 'landing', toState: 'landed', at: 200 });
+    history.recordEvent({ ...base, itemId: 'first', fromState: 'landed', toState: 'landed', reason: 'note', at: 900 });
+    history.recordEvent({ ...base, itemId: 'parked', fromState: 'working', toState: 'parked', at: 300 });
+    history.recordEvent({ ...base, itemId: 'second', fromState: null, toState: 'landed', at: 400 });
+    expect(history.movedSince('landed', 100, 10)).toEqual([{ itemId: 'second', at: 400 }, { itemId: 'first', at: 200 }]);
+    expect(history.movedSince('landed', 100, 1)).toEqual([{ itemId: 'second', at: 400 }]);
+    expect(history.countMovedSince('landed', 100)).toBe(2);
+    expect(history.movedSince('parked', 100, 10)).toEqual([{ itemId: 'parked', at: 300 }]);
+    expect(history.countMovedSince('parked', 300)).toBe(0);
+  });
+
+  it('keeps one-job reads on the per-job index beside the index of state changes', () => {
+    db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
+    const sql: string[] = [];
+    const recording: SqliteDriver = Object.assign(Object.create(db) as SqliteDriver, {
+      prepare: (text: string) => { sql.push(text); return db.prepare(text); },
+    });
+    const store = new PlanQueueStore(recording);
+    const plan = () => db.prepare(`EXPLAIN QUERY PLAN ${sql.at(-1)!}`).all<{ detail: string }>(...Array(sql.at(-1)!.split('?').length - 1).fill('x'))
+      .map(step => step.detail).join('\n');
+    store.history.countMovedSince('landed', 0);
+    expect(plan()).toContain('idx_queue_events_to_state_at');
+    for (const read of [
+      () => store.history.lastParkedAt('job'),
+      () => store.lastParkedAt('job'),
+      () => store.history.stageMarks(['job']),
+    ]) {
+      read();
+      expect(plan()).toContain('idx_queue_events_item');
+      expect(plan()).not.toContain('idx_queue_events_to_state_at');
+    }
+  });
+
   it('invalidates a group after any member leaves its round, even when it returns', () => {
     db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
     const history = new PlanQueueStore(db).history;
