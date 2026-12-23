@@ -27,7 +27,7 @@ import type { LandingDocument } from './plan-queue-squash';
 import { branchExists, commitsAhead } from './plan-queue-git';
 import type { PlanQueueHistoryStore } from './plan-queue-history-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
-import { closedIntegrationContent, otherUnlandedBranches } from './plan-queue-document-status';
+import { closedIntegrationContent, closedOnDate, otherUnlandedBranches } from './plan-queue-document-status';
 
 import { assertDocumentReview, linkedSpecPaths, readDocumentReview, type DocumentReview } from './plan-queue-document-review';
 
@@ -113,6 +113,8 @@ const closureSchema = z.object({
   outputs: z.array(z.object({ relativePath: z.string(), sha256: hashSchema })),
   // Optional for receipts written before candidate history was snapshotted.
   candidateHistorySha256: hashSchema.nullable().optional(),
+  // The date written into the closed copies, so a resumed closing rebuilds the same bytes. Optional for older receipts.
+  closedOn: z.string().optional(),
 });
 type Closure = z.infer<typeof closureSchema>;
 interface Snapshot { file: string; content: string | null; retire: boolean }
@@ -183,7 +185,7 @@ function parseClosure(content: string, documentPath: string): Closure {
  * shared active history are included in the new snapshot alongside the journal.
  */
 async function buildClosure(documentPath: string, candidate: CandidateHistory | null, reviewedSha256: DocumentReview | null,
-  landedCommit?: string): Promise<ClosureBundle> {
+  closedOn: string | null, landedCommit?: string): Promise<ClosureBundle> {
   if (documentPath === completedDocumentPath(documentPath)) throw new Error('Cannot close an already completed document');
   const spec = await findSpec(documentPath);
   const actives = spec ? [documentPath, spec] : [documentPath];
@@ -221,17 +223,18 @@ async function buildClosure(documentPath: string, candidate: CandidateHistory | 
     closedContent = repointLink(closedContent, path.basename(documentHistoryPath(documentPath)), historyName);
     if (!closedContent.includes(historyName)) closedContent += `\n> Closure history: \`${historyName}\`.\n`;
   }
-  documents.push({ relativePath: toRepoPath(completedDocumentPath(documentPath), dir), content: closedIntegrationContent(closedContent, landedCommit) });
+  documents.push({ relativePath: toRepoPath(completedDocumentPath(documentPath), dir), content: closedIntegrationContent(closedContent, closedOn, landedCommit) });
   if (records.length) documents.push({ relativePath: toRepoPath(history, dir), content: records.join('\n\n'),
     ...(candidate ? { historySource: { relativePath: candidate.relativePath,
       sha256: candidate.content === null ? null : digest(candidate.content) } } : {}) });
   if (spec) {
     const link = linkFor(spec, true, documentPath);
     documents.push({ relativePath: toRepoPath(completedDocumentPath(spec), dir),
-      content: closedIntegrationContent(repointLink(snapshots[1].content!, link.from, link.to), landedCommit) });
+      content: closedIntegrationContent(repointLink(snapshots[1].content!, link.from, link.to), closedOn, landedCommit) });
   }
   const closure: Closure = { version: 1, sources, ...(candidate ? { candidateHistorySha256 } : {}),
-    outputs: documents.map(doc => ({ relativePath: doc.relativePath, sha256: digest(doc.content) })) };
+    outputs: documents.map(doc => ({ relativePath: doc.relativePath, sha256: digest(doc.content) })),
+    ...(closedOn ? { closedOn } : {}) };
   assertReviewedClosure(closure, documentPath, reviewedSha256);
   return { closure, documents, snapshots };
 }
@@ -304,7 +307,7 @@ export async function prepareClosedDocuments(documentPath: string, repoRoot: str
   const relativeHistory = toRepoPath(documentHistoryPath(documentPath), repoRoot);
   const candidate = worktreePath && !relativeHistory.startsWith('../') && !path.isAbsolute(relativeHistory)
     ? { relativePath: relativeHistory, content: await committedContent(path.join(worktreePath, relativeHistory), worktreePath, 'HEAD') } : null;
-  const bundle = await buildClosure(documentPath, candidate, reviewedSha256);
+  const bundle = await buildClosure(documentPath, candidate, reviewedSha256, closedOnDate(new Date()));
   await assertFree(bundle, documentPath);
   const inRepo = await Promise.all(bundle.snapshots.filter(source => source.retire).map(source => committable(source.file, repoRoot)));
   if (!inRepo.every(Boolean) && !inRepo.every(value => !value)) {
@@ -413,7 +416,7 @@ export async function renameDocumentsInPlace(documentPath: string, reviewedSha25
   let closure: Closure;
   let bundle: ClosureBundle | undefined;
   if (receipt === null) {
-    bundle = await buildClosure(documentPath, null, reviewedSha256, landedCommit);
+    bundle = await buildClosure(documentPath, null, reviewedSha256, closedOnDate(new Date()), landedCommit);
     await assertFree(bundle, documentPath);
     await assertSources(bundle.closure, documentPath);
     closure = bundle.closure;
@@ -424,7 +427,7 @@ export async function renameDocumentsInPlace(documentPath: string, reviewedSha25
     if (await hasActiveSources(closure, documentPath)) await assertSources(closure, documentPath, true);
     // If inputs still exist, reconstruct a partially published closure exactly.
     if (await exists(documentPath)) {
-      bundle = await buildClosure(documentPath, null, reviewedSha256, landedCommit);
+      bundle = await buildClosure(documentPath, null, reviewedSha256, closure.closedOn ?? null, landedCommit);
       if (receiptContent(bundle.closure) !== receiptContent(closure)) throw new Error('Closure inputs changed; refusing to overwrite completed documents');
     }
   }

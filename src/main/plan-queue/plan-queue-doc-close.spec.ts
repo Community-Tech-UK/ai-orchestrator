@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { link } from 'fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitWriteQueue } from '../workspace/git/git-write-queue';
 import {
   appendParkedNote,
@@ -15,6 +17,14 @@ import {
   retireActiveDocuments,
 } from './plan-queue-doc-close';
 import { useGitRepoTemplate } from '../workspace/git/git-repo-template.test-helpers';
+
+// Passes through to the real calls; `interruptClosing` makes one publication fail, to stop a closing part way.
+vi.mock('fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  return { ...actual, link: vi.fn(actual.link) };
+});
+
+const CLOSED_ON = /Closed on \d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\./;
 
 let repo: string;
 
@@ -102,6 +112,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   rmSync(repo, { recursive: true, force: true });
   GitWriteQueue._resetForTesting();
 });
@@ -252,6 +263,46 @@ describe('renameDocumentsInPlace', () => {
     expect(readFileSync(published, 'utf8')).toBe(history.content);
     expect(existsSync(plan)).toBe(false);
     expect(readFileSync(join(repo, 'docs/plans/resume_spec_completed.md'), 'utf8')).toBe('see resume_plan_completed.md\n');
+  });
+
+  /** Closes in place on 12 December, failing after the receipt is saved and before any closed copy is published. */
+  async function interruptClosing(plan: string): Promise<string> {
+    const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 12, 23, 0)));
+    vi.mocked(link).mockImplementationOnce(actual.link).mockRejectedValueOnce(new Error('interrupted'));
+    await expect(renameDocumentsInPlace(plan, null, 'abc1234')).rejects.toThrow('interrupted');
+    expect(existsSync(plan.replace(/\.md$/, '_completed.md'))).toBe(false);
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 13, 9, 0)));
+    return plan.replace(/\.md$/, '_closure_completed.json');
+  }
+
+  it('keeps the first day\'s date when an interrupted closing is resumed on a later day', async () => {
+    const plan = write('docs/plans/late_plan.md', '# Plan\n\n## Status\n\nOn main: no (queue/this-branch)\n');
+    const receipt = await interruptClosing(plan);
+    expect(JSON.parse(readFileSync(receipt, 'utf8')).closedOn).toBe('12 December 2026');
+
+    await renameDocumentsInPlace(plan, null, 'abc1234');
+
+    expect(readFileSync(join(repo, 'docs/plans/late_plan_completed.md'), 'utf8'))
+      .toContain('On main: yes (abc1234). Closed on 12 December 2026.');
+    expect(existsSync(plan)).toBe(false);
+  });
+
+  it('resumes a closing whose receipt was saved without a date, writing none', async () => {
+    const plan = write('docs/plans/old_plan.md', '# Plan\n\n## Status\n\nOn main: no (queue/this-branch)\n');
+    const receipt = await interruptClosing(plan);
+    // The receipt an earlier build saved: no date, and the hash of a closed copy with none.
+    const { closedOn, outputs, ...older } = JSON.parse(readFileSync(receipt, 'utf8'));
+    expect(closedOn).toBeDefined();
+    const undated = '# Plan\n\n## Status\n\nOn main: yes (abc1234)\n';
+    writeFileSync(receipt, `${JSON.stringify({ ...older,
+      outputs: [{ ...outputs[0], sha256: createHash('sha256').update(undated).digest('hex') }] }, null, 2)}\n`);
+
+    await renameDocumentsInPlace(plan, null, 'abc1234');
+
+    expect(readFileSync(join(repo, 'docs/plans/old_plan_completed.md'), 'utf8')).toBe(undated);
+    expect(existsSync(plan)).toBe(false);
   });
 });
 
@@ -444,6 +495,7 @@ describe('saying whether closed work is on main', () => {
     if (prepared.mode !== 'commit') throw new Error('Expected landing documents');
     const closed = prepared.documents.find(d => d.relativePath.endsWith('status_plan_completed.md'))!;
     expect(closed.content).toContain('On main: yes (this landing commit)');
+    expect(closed.content).toMatch(CLOSED_ON);
     expect(closed.content).not.toContain('On main: no');
     expect(closed.content).toContain('Next: nothing.');
     expect(prepared.documents.find(d => d.relativePath.endsWith('status_spec_completed.md'))!.content).toContain('On main: yes (this landing commit)');
@@ -459,7 +511,9 @@ describe('saying whether closed work is on main', () => {
     const plan = write('docs/plans/place_plan.md', '# Plan\n\n## Status\n\nOn main: no (queue/this-branch)\n');
     await renameDocumentsInPlace(plan, null, 'abc1234');
     await renameDocumentsInPlace(plan, null, 'abc1234');
-    expect(readFileSync(join(repo, 'docs/plans/place_plan_completed.md'), 'utf8')).toContain('On main: yes (abc1234)');
+    const closedInPlace = readFileSync(join(repo, 'docs/plans/place_plan_completed.md'), 'utf8');
+    expect(closedInPlace).toContain('On main: yes (abc1234)');
+    expect(closedInPlace).toMatch(CLOSED_ON);
     expect(existsSync(plan)).toBe(false);
   });
 });

@@ -98,9 +98,18 @@ export function landedIntegrationStatus(content: string, branch: string, commit:
   return step == null || finishesPlan ? `yes (${commit})` : `Step ${step} landed (${commit}); the other steps may still be open`;
 }
 
-/** A committed document cannot embed its own hash; its Git version identifies that landing. */
-export function closedIntegrationContent(content: string, commit = 'this landing commit'): string {
-  return locateStatus(content) ? replaceOnMainLine(content, `yes (${commit})`) : content;
+/**
+ * A committed document cannot embed its own hash; its Git version identifies that landing.
+ * `closedOn` is null only when resuming a closing whose receipt was saved without a date.
+ */
+export function closedIntegrationContent(content: string, closedOn: string | null, commit = 'this landing commit'): string {
+  if (!locateStatus(content)) return content;
+  return replaceOnMainLine(content, closedOn ? `yes (${commit}). Closed on ${closedOn}.` : `yes (${commit})`);
+}
+
+/** The day a document was closed, as its "On main" line says it: `12 December 2026`, in UTC. */
+export function closedOnDate(now: Date): string {
+  return now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 export async function updatePlanIntegrationStatus(documentPath: string, branch: string, commit: string, step?: number | null, finishesPlan = false): Promise<void> {

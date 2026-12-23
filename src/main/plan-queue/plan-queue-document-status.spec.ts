@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedIntegrationContent, closingWouldHideUnlandedWork, landedIntegrationStatus, otherUnlandedBranches, replaceOnMainLine } from './plan-queue-document-status';
+import { closedIntegrationContent, closedOnDate, closingWouldHideUnlandedWork, landedIntegrationStatus, otherUnlandedBranches, replaceOnMainLine } from './plan-queue-document-status';
 
 const planWith = (status: string) => `# Plan\n## Status\nOn main: ${status}\nNext: review.\n`;
 const quoted = (branch: string) => {
@@ -87,12 +87,22 @@ describe('document integration status', () => {
     expect(closingWouldHideUnlandedWork(source, 'queue/item')).toBe(true);
     const updated = replaceOnMainLine(source, 'yes (abc123)');
     expect(updated).toBe(`# Plan\n\n${heading}\n\nOn main: yes (abc123)\nNext: Step 8\n\n## Step 8\nKeep this.\n`);
-    expect(closedIntegrationContent(source, 'abc123')).toBe(updated);
+    expect(closedIntegrationContent(source, '12 December 2026', 'abc123'))
+      .toBe(updated.replace('yes (abc123)', 'yes (abc123). Closed on 12 December 2026.'));
     expect(updated.match(/^## Status/gim)).toHaveLength(1);
+  });
+  it('says when a plan was closed, naming this landing commit when there is no hash to give', () => {
+    const source = planWith('no (queue/item)');
+    expect(closedIntegrationContent(source, '12 December 2026'))
+      .toContain('\nOn main: yes (this landing commit). Closed on 12 December 2026.\n');
+    // A closing whose receipt has no date is rebuilt exactly as it was first written.
+    expect(closedIntegrationContent(source, null, 'abc123')).toContain('\nOn main: yes (abc123)\n');
+    expect(closedOnDate(new Date(Date.UTC(2026, 11, 1)))).toBe('1 December 2026');
+    expect(closedOnDate(new Date(Date.UTC(2026, 11, 1, 23, 59, 59)))).toBe('1 December 2026');
   });
   it('does not treat another heading that starts with Status as the Status block', () => {
     expect(otherUnlandedBranches('# Plan\n\n## Statusboard\nOn main: no (queue/x)\n', 'queue/item')).toEqual([]);
-    expect(closedIntegrationContent('# Plan\n\n## Statusboard\nText\n')).toBe('# Plan\n\n## Statusboard\nText\n');
+    expect(closedIntegrationContent('# Plan\n\n## Statusboard\nText\n', '12 December 2026')).toBe('# Plan\n\n## Statusboard\nText\n');
   });
 
   describe('locating the Status section', () => {
@@ -117,14 +127,15 @@ describe('document integration status', () => {
     it('does not treat a Status heading that exists only inside a fence as a Status block', () => {
       const source = '# Plan\n\n```md\n## Status\nOn main: no (queue/fake)\n```\n';
       expect(otherUnlandedBranches(source, 'queue/item')).toEqual([]);
-      expect(closedIntegrationContent(source)).toBe(source);
+      expect(closedIntegrationContent(source, '12 December 2026')).toBe(source);
       expect(replaceOnMainLine(source, 'yes (abc)')).toBe('# Plan\n\n## Status\n\nOn main: yes (abc)\n\n```md\n## Status\nOn main: no (queue/fake)\n```\n');
     });
 
     it('updates a Status heading on the last line with no trailing newline', () => {
       expect(replaceOnMainLine('# Plan\n\n## Status', 'yes (abc123)')).toBe('# Plan\n\n## Status\n\nOn main: yes (abc123)');
       expect(replaceOnMainLine('# Plan\n\n## Status (now)', 'yes (abc123)')).toBe('# Plan\n\n## Status (now)\n\nOn main: yes (abc123)');
-      expect(closedIntegrationContent('# Plan\n\n## Status', 'abc')).toBe('# Plan\n\n## Status\n\nOn main: yes (abc)');
+      expect(closedIntegrationContent('# Plan\n\n## Status', '12 December 2026', 'abc'))
+        .toBe('# Plan\n\n## Status\n\nOn main: yes (abc). Closed on 12 December 2026.');
     });
 
     it('adds a missing Status block after front matter and the title, never inside the front matter', () => {
@@ -138,7 +149,7 @@ describe('document integration status', () => {
       const source = '# Plan\n\n## Status \u2014 7 Nov\n\nOn main: no (queue/other)\nNext: x\n\n## Step 1\n';
       expect(otherUnlandedBranches(source, 'queue/item')).toEqual(['queue/other']);
       expect(replaceOnMainLine(source, 'yes (abc)')).toBe('# Plan\n\n## Status \u2014 7 Nov\n\nOn main: yes (abc)\nNext: x\n\n## Step 1\n');
-      expect(closedIntegrationContent('# Plan\n\n## Status \u2014 now\nText\n', 'abc').match(/^## Status/gm)).toHaveLength(1);
+      expect(closedIntegrationContent('# Plan\n\n## Status \u2014 now\nText\n', '12 December 2026', 'abc').match(/^## Status/gm)).toHaveLength(1);
     });
 
     it('keeps the final newline when Status is the last section and holds only the On main line', () => {
