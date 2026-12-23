@@ -156,13 +156,21 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   and unpacks it into the copy's own `live-test-overrides/opencode-fixture/` with a launcher that keeps OpenCode's config,
   data, state and cache folders inside it). From then on the copy offers only that OpenCode (no restart needed; the machine's
   installs, desktop app and profile are never used). `... opencode-fixture.js start [--hold-ms 330000] [--request-timeout-ms
-  <ms>]` starts a loopback model on 127.0.0.1:18795 and prints a receipt naming the working folder, which holds the
-  `opencode.json` (only provider `ltlocal`, model `ltlocal/scripted`). Make the session with `createInstance({provider:
+  <ms>]` starts a loopback model on 127.0.0.1:18795 and prints a receipt naming the (empty) working folder; the provider config
+  (only provider `ltlocal`, models `ltlocal/scripted` and `ltlocal/scripted-b`) is OpenCode's global one inside the fixture. Make the session with `createInstance({provider:
   'opencode', model: 'ltlocal/scripted', workingDirectory: <the receipt's folder>})` and send a message containing
   `LT:silent`: the first request that carries tools gets the stream's headers and then nothing for `--hold-ms`; the retry
   is answered at once. `status` prints counts only (including how long the held stream lasted before OpenCode closed it);
   `stop` ends the server but keeps the install (end the session, `stop`, then `start` again for a second case: `start` is
-  refused while a server runs); `remove` ends the server and deletes the fixture folder (run it in the clean-up). 17 Dec 2026, on 2.5.1: with OpenCode's
+  refused while a server runs); `remove` ends the server (and any OpenCode background service the fixture's launcher started) and deletes the fixture folder (run it in the clean-up).
+  For OpenCode **2.0.18** (below the app's own minimum of 2.0.30, so only for observations made over ACP) use `install --opencode-version 2.0.18`,
+  `start`, then `acp-check`: it drives the installed client over ACP, checks both `ltlocal/scripted` and `ltlocal/scripted-b` are offered, runs
+  a turn on each, sends `/compact` and one more turn, and prints stop reasons, update kinds, compaction marker statuses, answer lengths
+  and the number of updates that were not compaction markers (no text); exit 1 unless `/compact` ended `end_turn` having sent nothing but
+  compaction markers (no answer chunk, not even an empty one), none `failed`, and the next turn answered with a request
+  that carried the scripted summary (`summaryCarried`). That last part is the proof: 2.0.18 ends a failed compaction exactly like a
+  successful one, `end_turn` with no update. The launcher replaces OpenCode's built-in model catalogue with an empty one, because 2.0.18's
+  `acp` otherwise offered only its built-in models, taken before it had read the config (every start on Linux, about 1 in 12 on a Mac). 17 Dec 2026, on 2.5.1: with OpenCode's
   default timeout it waits the whole 330 s hold, and a stream the server then ends is retried as `provider.invalid-output`
   ("stream ended without finish_reason"); with `--request-timeout-ms 8000` it retries after 8 s as `provider.transport`
   ("Timed out waiting for the response to complete"), and `status` shows the held stream closed by the client at 8000 ms.
