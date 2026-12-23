@@ -3,6 +3,7 @@ import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueItemState } from '@contracts/s
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
+import { CHECK_TIMEOUT_REASON } from './plan-queue-check-timeouts';
 import { computeQueueHealth } from './plan-queue-health';
 import { newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
@@ -128,6 +129,45 @@ describe('Queue health', () => {
     expect(store.queueHealth().attemptsLanded).toEqual({ count: 0, of: 1, share: 0 });
   });
 
+  describe('checks that ran out of time and the Set aside list', () => {
+    const timeout = (store: ReturnType<typeof fixture>['store'], itemId: string, at: number) => store.history.recordEvent({
+      itemId, runId: 'run', fromState: 'verifying', toState: 'verifying', reason: CHECK_TIMEOUT_REASON, detailHead: null, round: 0, tokens: 0, at });
+
+    it('counts timed-out checks out of every check that reached a verdict or ran out of time', () => {
+      const { store, verdict, run } = fixture();
+      run('a', NOW - 3 * DAY, 'parked');
+      for (const at of [1, 2, 3, 4]) verdict('a', 'FAIL', NOW - 3 * DAY + at * MIN);
+      timeout(store, 'a', NOW - 3 * DAY + 5 * MIN); timeout(store, 'a', NOW - 3 * DAY + 6 * MIN);
+      expect(store.queueHealth().timedOutChecks).toEqual({ count: 2, of: 6, share: 2 / 6 });
+    });
+
+    it('is a whole share when every check ran out of time, and nothing measured when no check ran', () => {
+      const { store, run } = fixture();
+      expect(store.queueHealth().timedOutChecks).toEqual({ count: 0, of: 0, share: null });
+      run('a', NOW - 3 * DAY, 'parked');
+      timeout(store, 'a', NOW - 3 * DAY + MIN); timeout(store, 'a', NOW - 3 * DAY + 2 * MIN);
+      expect(store.queueHealth().timedOutChecks).toEqual({ count: 2, of: 2, share: 1 });
+    });
+
+    it('leaves out a timeout on a job that began before the window', () => {
+      const { store, run } = fixture();
+      run('old', NOW - 20 * DAY, 'parked');
+      timeout(store, 'old', NOW - 2 * DAY);
+      run('recent', NOW - DAY, 'parked'); // moves the store's clock to the present, as the case above does
+      expect(store.queueHealth().timedOutChecks).toEqual({ count: 0, of: 0, share: null });
+    });
+
+    it('counts jobs parked and not discarded, however long ago they began', () => {
+      const { store, move, run } = fixture();
+      run('kept', NOW - 40 * DAY, 'parked');
+      run('gone', NOW - 3 * DAY, 'parked');
+      run('landed', NOW - 2 * DAY, 'landed');
+      move('open', 'queued', NOW - DAY);
+      db.prepare('UPDATE plan_queue_items SET discarded_at = ? WHERE id = ?').run(NOW - DAY, 'gone');
+      expect(store.queueHealth().setAsideNow).toBe(1);
+    });
+  });
+
   it('reports nothing measured, not zero, when nothing has finished', () => {
     const { store } = fixture();
     const health = store.queueHealth();
@@ -140,10 +180,12 @@ describe('Queue health', () => {
     expect(health.landingTime.medianMs).toBeNull();
     expect(health.waiting.share).toBeNull();
     expect(health.setAsideRounds).toEqual({ items: 0, rounds: 0 });
+    expect(health.timedOutChecks.share).toBeNull();
+    expect(health.setAsideNow).toBe(0);
   });
 
   it('skips unreadable timing rows instead of failing the summary', () => {
-    const health = computeQueueHealth({ now: NOW, windowDays: 14, items: [], verdicts: [], states: [],
+    const health = computeQueueHealth({ now: NOW, windowDays: 14, timedOutChecks: 0, setAsideNow: 0, items: [], verdicts: [], states: [],
       timings: [{ itemId: 'x', at: 1, reason: TIMING_REASONS.slotWait, detail: '{"kind":"worker","waitedMs":' },
         { itemId: 'x', at: 2, reason: TIMING_REASONS.slotWait, detail: null },
         { itemId: 'x', at: 3, reason: TIMING_REASONS.slotWait, detail: '{"kind":"check","waitedMs":60000,"freeToStartMs":5000}' }] });
@@ -157,14 +199,14 @@ describe('Queue health', () => {
       { itemId: 'x', at: 20, reason: TIMING_REASONS.sessionEnd, detail: JSON.stringify({ role: 'checker', instanceId: 'a' }) },
       { itemId: 'x', at: 30, reason: TIMING_REASONS.sessionEnd, detail: JSON.stringify({ role: 'checker', instanceId: 'lost' }) },
     ];
-    expect(computeQueueHealth({ now: NOW, windowDays: 14, items: [], verdicts: [], states: [], timings: rows }).checkTime).toEqual({ count: 0, medianMs: null });
+    expect(computeQueueHealth({ now: NOW, windowDays: 14, timedOutChecks: 0, setAsideNow: 0, items: [], verdicts: [], states: [], timings: rows }).checkTime).toEqual({ count: 0, medianMs: null });
   });
 
   it('lists tests that failed for more than one document, counting each document once', () => {
     const items = [['a', '/repo/one_plan.md'], ['b', '/repo/one_plan.md'], ['c', '/repo/two_plan.md'], ['d', '/repo/three_plan.md']]
       .map(([id, sourceRef]) => ({ id, sourceRef, state: 'parked' }));
     const row = (itemId: string, ...gates: object[]) => ({ itemId, verdict: 'FAIL', gates: JSON.stringify(gates), round: 1, findings: '[]' });
-    const health = computeQueueHealth({ now: NOW, windowDays: 14, items, states: [], timings: [], verdicts: [
+    const health = computeQueueHealth({ now: NOW, windowDays: 14, timedOutChecks: 0, setAsideNow: 0, items, states: [], timings: [], verdicts: [
       row('a', { failingTests: ['shared test', 'same document only'] }),
       row('a', { failingTests: ['shared test'] }),
       row('b', { failingTests: ['same document only'] }),
@@ -179,7 +221,7 @@ describe('Queue health', () => {
   it('counts a finding once, in the round it first appeared, and only from round 3 on', () => {
     const finding = (id: string, severity: string) => ({ id, severity, summary: id });
     const row = (itemId: string, round: number, ...findings: object[]) => ({ itemId, verdict: 'FAIL', gates: '[]', round, findings: JSON.stringify(findings) });
-    const health = computeQueueHealth({ now: NOW, windowDays: 14, states: [], timings: [], items: [{ id: 'a', sourceRef: '/repo/a_plan.md', state: 'parked' }, { id: 'b', sourceRef: '/repo/b_plan.md', state: 'parked' }], verdicts: [
+    const health = computeQueueHealth({ now: NOW, windowDays: 14, timedOutChecks: 0, setAsideNow: 0, states: [], timings: [], items: [{ id: 'a', sourceRef: '/repo/a_plan.md', state: 'parked' }, { id: 'b', sourceRef: '/repo/b_plan.md', state: 'parked' }], verdicts: [
       row('a', 1, finding('early', 'high')),
       row('a', 3, finding('early', 'high'), finding('late', 'medium')),
       row('a', 4, finding('late', 'medium'), finding('later', 'low')),

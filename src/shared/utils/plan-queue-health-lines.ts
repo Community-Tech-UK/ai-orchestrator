@@ -72,11 +72,13 @@ export function describeQueueHealth(health: PlanQueueHealth): { heading: string;
       { label: 'Passed the first check', value: shareValue(health.firstCheckPassed, 'checked attempts') },
       { label: 'Wait from a free slot to the next start', value: typical(health.freeSlotToStart, 'starts') },
       { label: 'Time a check takes', value: typical(health.checkTime, 'checks') },
+      { label: 'Checks that ran out of time', value: health.timedOutChecks.of === 0 ? NOT_YET : shareValue(health.timedOutChecks, 'checks') },
       { label: 'Time to land', value: landingValue(health.landingTime) },
       { label: 'Time spent waiting rather than working', value: waiting.share === null ? NOT_YET
         : `${percent(waiting.share)} (${describeHealthDuration(waiting.waitingMs)} waiting for a free slot or for usage, ${describeHealthDuration(waiting.workingMs)} working)` },
       { label: 'Rounds spent on items that were set aside', value: setAsideRounds.items === 0 ? 'None'
         : `${setAsideRounds.rounds} ${setAsideRounds.rounds === 1 ? 'round' : 'rounds'} on ${setAsideRounds.items} ${setAsideRounds.items === 1 ? 'item' : 'items'}` },
+      { label: 'Jobs on the Set aside list now', value: health.setAsideNow === 0 ? 'None' : String(health.setAsideNow) },
       { label: 'Tests failing in more than one job', value: repeatFailingTests.length === 0 ? 'None'
         : repeatFailingTests.map(({ test, jobs }) => `${test} (${jobs} jobs)`).join('; ') },
       { label: 'New findings from round 3 on', value: late.length ? late.join(', ') : 'None' },

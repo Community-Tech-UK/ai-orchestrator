@@ -411,12 +411,16 @@ export const PlanQueueHealthSchema = z.object({
   firstCheckPassed: HealthShareSchema,
   freeSlotToStart: HealthTimeSchema,
   checkTime: HealthTimeSchema,
+  /** Checks that ran out of time, out of every check that reached a verdict or ran out of time. */
+  timedOutChecks: HealthShareSchema,
   landingTime: HealthTimeSchema.extend({
     syncMs: z.number().nonnegative().nullable(), mergeCheckMs: z.number().nonnegative().nullable(),
     commitCheckMs: z.number().nonnegative().nullable(), publishMs: z.number().nonnegative().nullable(),
   }),
   waiting: z.object({ waitingMs: z.number().nonnegative(), workingMs: z.number().nonnegative(), share: z.number().min(0).max(1).nullable() }),
   setAsideRounds: z.object({ items: z.number().int().nonnegative(), rounds: z.number().int().nonnegative() }),
+  /** Jobs on the Set aside list now (not limited to the window). */
+  setAsideNow: z.number().int().nonnegative(),
   /** Tests that failed in more than one document, most documents first. */
   repeatFailingTests: z.array(z.object({ test: z.string().min(1).max(300), jobs: z.number().int().min(2) })).max(5),
   /** Findings first raised in round 3 or later, by severity. */

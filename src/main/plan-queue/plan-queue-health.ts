@@ -12,6 +12,7 @@
  */
 import type { SqliteDriver } from '../db/sqlite-driver';
 import type { PlanQueueHealth } from '@contracts/schemas/plan-queue';
+import { CHECK_TIMEOUT_REASON } from './plan-queue-check-timeouts';
 import { IS_TIMING_SQL, NOT_TIMING_SQL, notTimingSql, TIMING_REASONS } from './plan-queue-timings';
 
 export const HEALTH_WINDOW_DAYS = 14;
@@ -35,6 +36,10 @@ export interface HealthInput {
   states: readonly HealthStateRow[];
   /** Timing events inside the window, oldest first. */
   timings: readonly HealthTimingRow[];
+  /** `check-timeout` events of those items: checks that ran out of time and so saved no verdict. */
+  timedOutChecks: number;
+  /** Jobs on the Set aside list now: parked and not discarded, whatever the window. */
+  setAsideNow: number;
 }
 
 const WORKED_ITEMS_SQL = `SELECT i.id FROM plan_queue_items i
@@ -51,7 +56,10 @@ export function readQueueHealth(db: SqliteDriver, now: number, windowDays = HEAL
     WHERE item_id IN (${WORKED_ITEMS_SQL}) AND ${NOT_TIMING_SQL} ORDER BY item_id, at, rowid`).all<HealthStateRow>(since);
   const timings = db.prepare(`SELECT item_id AS itemId, at, reason, detail_head AS detail FROM plan_queue_item_events
     WHERE ${IS_TIMING_SQL} AND at >= ? ORDER BY at, rowid`).all<HealthTimingRow>(since);
-  return computeQueueHealth({ now, windowDays, items, verdicts, states, timings });
+  const timedOutChecks = db.prepare(`SELECT COUNT(*) AS n FROM plan_queue_item_events WHERE reason = ? AND item_id IN (${WORKED_ITEMS_SQL})`)
+    .get<{ n: number }>(CHECK_TIMEOUT_REASON, since)!.n;
+  const setAsideNow = db.prepare(`SELECT COUNT(*) AS n FROM plan_queue_items WHERE state = 'parked' AND discarded_at IS NULL`).get<{ n: number }>()!.n;
+  return computeQueueHealth({ now, windowDays, items, verdicts, states, timings, timedOutChecks, setAsideNow });
 }
 
 function share(count: number, of: number) { return { count, of, share: of ? count / of : null }; }
@@ -155,10 +163,13 @@ export function computeQueueHealth(input: HealthInput): PlanQueueHealth {
     firstCheckPassed: share(checked.filter(item => verdictsByItem.get(item.id)![0] === 'PASS').length, checked.length),
     freeSlotToStart: { count: numbers(slotWaits, 'freeToStartMs').length, medianMs: median(numbers(slotWaits, 'freeToStartMs')) },
     checkTime: { count: checkMs.length, medianMs: median(checkMs) },
+    // A check that runs out of time saves no verdict, so every check is those with a verdict plus those that timed out.
+    timedOutChecks: share(input.timedOutChecks, input.verdicts.length + input.timedOutChecks),
     landingTime: { count: landings.length, medianMs: phase('totalMs'), syncMs: phase('syncMs'), mergeCheckMs: phase('mergeCheckMs'),
       commitCheckMs: phase('commitCheckMs'), publishMs: phase('publishMs') },
     waiting: { waitingMs, workingMs, share: waitingMs + workingMs ? waitingMs / (waitingMs + workingMs) : null },
     setAsideRounds: { items: setAside.length, rounds: sum(setAside.map(item => verdictsByItem.get(item.id)?.length ?? 0)) },
+    setAsideNow: input.setAsideNow,
     repeatFailingTests: repeatFailingTests(input),
     lateFindings: lateFindings(input.verdicts),
   };

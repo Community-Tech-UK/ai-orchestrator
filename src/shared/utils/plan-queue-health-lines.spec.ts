@@ -13,6 +13,7 @@ const health: PlanQueueHealth = {
   checkTime: { count: 9, medianMs: 25 * MIN },
   landingTime: { count: 5, medianMs: 9 * MIN, syncMs: 10_000, mergeCheckMs: null, commitCheckMs: 8 * MIN, publishMs: 2_000 },
   waiting: { waitingMs: 30 * MIN, workingMs: 90 * MIN, share: 0.25 },
+  timedOutChecks: { count: 2, of: 6, share: 2 / 6 }, setAsideNow: 7,
   setAsideRounds: { items: 12, rounds: 41 }, repeatFailingTests: [], lateFindings: { critical: 0, high: 0, medium: 0, low: 0 },
 };
 
@@ -27,9 +28,11 @@ describe('Queue health wording', () => {
       'Passed the first check': '40% (4 of 10 checked attempts)',
       'Wait from a free slot to the next start': '40 seconds typically (12 starts)',
       'Time a check takes': '25 min typically (9 checks)',
+      'Checks that ran out of time': '33% (2 of 6 checks)',
       'Time to land': '9 min typically (5 landings): bringing in the base branch 10 seconds, the pre-commit check 8 min, adding it to the base branch 2 seconds',
       'Time spent waiting rather than working': '25% (30 min waiting for a free slot or for usage, 1 h 30 min working)',
       'Rounds spent on items that were set aside': '41 rounds on 12 items',
+      'Jobs on the Set aside list now': '7',
       'Tests failing in more than one job': 'None',
       'New findings from round 3 on': 'None',
     });
@@ -81,13 +84,16 @@ describe('Queue health wording', () => {
     const empty: PlanQueueHealth = { ...health,
       attemptsLanded: { count: 0, of: 0, share: null }, freeSlotToStart: { count: 0, medianMs: null },
       landingTime: { count: 0, medianMs: null, syncMs: null, mergeCheckMs: null, commitCheckMs: null, publishMs: null },
-      waiting: { waitingMs: 0, workingMs: 0, share: null }, setAsideRounds: { items: 0, rounds: 0 } };
+      waiting: { waitingMs: 0, workingMs: 0, share: null }, setAsideRounds: { items: 0, rounds: 0 },
+      timedOutChecks: { count: 0, of: 0, share: null }, setAsideNow: 0 };
     const values = Object.fromEntries(describeQueueHealth(empty).lines.map(line => [line.label, line.value]));
     expect(values['Attempts that land']).toBe('Nothing measured yet');
     expect(values['Wait from a free slot to the next start']).toBe('Nothing measured yet');
     expect(values['Time to land']).toBe('Nothing measured yet');
     expect(values['Time spent waiting rather than working']).toBe('Nothing measured yet');
     expect(values['Rounds spent on items that were set aside']).toBe('None');
+    expect(values['Checks that ran out of time']).toBe('Nothing measured yet');
+    expect(values['Jobs on the Set aside list now']).toBe('None');
   });
 
   it('names tests that keep failing across jobs', () => {
