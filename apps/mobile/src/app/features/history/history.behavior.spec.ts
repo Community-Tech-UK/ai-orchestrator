@@ -18,7 +18,7 @@ const message: MobileMessageDto = { id: 'message-a', timestamp: 1, type: 'assist
 function setup() {
   const activeHost = signal({ id: 'host-a', name: 'Example host' });
   const historyMessages = vi.fn().mockResolvedValue([message]);
-  const gateway = { dataHostId: () => activeHost().id, online: signal(true), historySessions: signal([session]), history: vi.fn().mockResolvedValue([session]), historyMessages, historyMessagePage: historyMessages };
+  const gateway = { snapshot: signal(null), dataHostId: () => activeHost().id, online: signal(true), historySessions: signal([session]), history: vi.fn().mockResolvedValue([session]), historyMessages, historyMessagePage: historyMessages };
   const router = { navigate: vi.fn(), getCurrentNavigation: () => ({ extras: { state: { mobileBrowseOrigin: { hostId: 'host-a', route: '/projects' } } } }) };
   TestBed.configureTestingModule({ providers: [{ provide: HostStore, useValue: { activeHost } }, { provide: GatewayClient, useValue: gateway }, { provide: Router, useValue: router }] });
   return { activeHost, gateway, router };

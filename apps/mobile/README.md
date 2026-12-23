@@ -24,6 +24,8 @@ phone wire types cannot drift independently.
 - The desktop app's mobile gateway enabled (**Settings → Mobile → Start gateway**).
 - For push: an App ID with the **Push Notifications** capability and an **APNs Auth Key
   (`.p8`)**, configured in the desktop **Settings → Mobile → Push notifications** card.
+  A build installed from Xcode or `ios:device` is signed for development, so leave **Production APNs endpoint** unticked:
+  Apple refuses its device tokens on the production service.
 
 ## Clone setup
 

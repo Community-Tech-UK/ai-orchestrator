@@ -8,6 +8,7 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -26,7 +27,8 @@ import { NeedsYouStore } from '../inbox/needs-you.store';
 import { PullRefreshDirective } from '../../shared/pull-refresh.directive';
 import { UsageComponent } from '../usage/usage.component';
 import { isOwnerPhone } from '../../core/owner';
-import { MobileHeaderComponent } from '../../shared/mobile-header.component';
+import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
+import { SessionHelpersComponent } from './session-helpers.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import {
   MobileSessionRowComponent,
@@ -68,7 +70,7 @@ import {
     '(window:keydown)': 'onScrollKey($event)',
   },
   imports: [
-    MobileHeaderComponent,
+    MobileSheetComponent, SessionHelpersComponent,
     MobileIconComponent,
     MobileSessionRowComponent,
     UsageComponent,
@@ -76,49 +78,28 @@ import {
   ],
   template: `
     <section class="projects-screen" appPullRefresh (refresh)="pullRefresh()">
-      <app-mobile-header
-        title="Harness"
-        [subtitle]="hostSubtitle()"
-        [statusColor]="connectionColor()"
-      >
-        <button
-          mobileHeaderLeading
-          class="mobile-icon-button"
-          type="button"
-          (click)="toHosts()"
-          aria-label="Hosts"
-        >
-          <app-mobile-icon name="menu" />
+      <header class="projects-header">
+        <h1 class="projects-title">{{ mode() === 'project' ? 'Projects' : 'Sessions' }}</h1>
+        <button type="button" class="computer" (click)="toHosts()" [attr.aria-label]="'Computers, ' + hostSubtitle()">
+          <span>{{ hostSubtitle() }}</span><app-mobile-icon name="chevron-down" />
         </button>
-        <button
-          mobileHeaderTrailing
-          class="mobile-icon-button"
-          type="button"
-          (click)="menuOpen.set(!menuOpen())"
-          aria-label="More options"
-          [attr.aria-expanded]="menuOpen()"
-        >
+        <button #more class="mobile-icon-button" type="button" (click)="menuOpen.set(true)"
+          aria-label="More options" aria-haspopup="dialog" [attr.aria-expanded]="menuOpen()">
           <app-mobile-icon name="more" />
         </button>
-      </app-mobile-header>
-
+      </header>
       @if (menuOpen()) {
-        <button
-          class="projects-menu__scrim"
-          type="button"
-          aria-label="Close options"
-          (click)="menuOpen.set(false)"
-        ></button>
-        <aside class="projects-menu" aria-label="Project options">
+        <app-mobile-sheet label="More options" [returnFocusTo]="more" (dismiss)="menuOpen.set(false)">
+        <div class="projects-menu">
           <span class="projects-menu__caption">Organize</span>
-          <button type="button" (click)="setMode('project')">
+          <button type="button" [attr.aria-pressed]="mode() === 'project'" (click)="setMode('project')">
             <span class="projects-menu__icon">
               @if (mode() === 'project') { <app-mobile-icon name="check" /> }
             </span>
             <app-mobile-icon name="folder" />
             <span>By project</span>
           </button>
-          <button type="button" (click)="setMode('chronological')">
+          <button type="button" [attr.aria-pressed]="mode() === 'chronological'" (click)="setMode('chronological')">
             <span class="projects-menu__icon">
               @if (mode() === 'chronological') { <app-mobile-icon name="check" /> }
             </span>
@@ -126,19 +107,10 @@ import {
             <span>Chronological</span>
           </button>
 
-          <span class="projects-menu__separator"></span>
-          <span class="projects-menu__caption">Manage</span>
-          <button type="button" class="projects-menu__attention" (click)="openPage('/inbox')">
-            <span class="projects-menu__icon"></span>
-            <app-mobile-icon name="warning" />
-            <span>Needs you@if (needsYouCount() > 0) { · {{ needsYouCount() }} }</span>
-          </button>
           @if (isOwner()) {
-            <button type="button" (click)="togglePause()" [disabled]="!online() || pausePending()">
-              <span class="projects-menu__icon"></span>
-              <app-mobile-icon [name]="paused() ? 'play' : 'pause'" />
-              <span>{{ pausePending() ? 'Updating…' : paused() ? 'Resume agents' : 'Pause agents' }}</span>
-            </button>
+            <span class="projects-menu__separator"></span>
+            <span class="projects-menu__caption">Manage</span>
+            <app-usage />
             <button type="button" (click)="openPage('/history')">
               <span class="projects-menu__icon"></span>
               <app-mobile-icon name="history" />
@@ -164,24 +136,32 @@ import {
               <app-mobile-icon name="warning" />
               <span>Reviews</span>
             </button>
-          }
-          <button type="button" (click)="toHosts()">
-            <span class="projects-menu__icon"></span>
-            <app-mobile-icon name="host" />
-            <span>Hosts</span>
-          </button>
-        </aside>
-      }
-
-      @if (isOwner()) { <app-usage class="projects-usage" /> }
-
-      <div class="projects-heading">
-        <div class="projects-heading__row">
-          <h1 class="projects-title">{{ mode() === 'project' ? 'Projects' : 'Sessions' }}</h1>
-          @if (mode() === 'project' && !searchQuery().trim() && visibleGroups().length > 0) {
-            <button type="button" class="projects-collapse-all" (click)="toggleAllProjects()">{{ anyProjectExpanded() ? 'Collapse all' : 'Expand all' }}</button>
+            <span class="projects-menu__separator"></span>
+            <span class="projects-menu__caption">Pausing on {{ hostName() }} holds new messages until agents resume.</span>
+            <button type="button" (click)="togglePause()" [disabled]="!online() || pausePending()">
+              <span></span><app-mobile-icon [name]="paused() ? 'play' : 'pause'" />
+              <span>{{ pausePending() ? 'Updating…' : paused() ? 'Resume agents' : 'Pause agents' }}</span>
+            </button>
+            @if (!online()) { <span class="projects-menu__caption">Reconnect to change this.</span> }
           }
         </div>
+        </app-mobile-sheet>
+      }
+
+      @if (isOwner()) { <app-usage [warningsOnly]="true" /> }
+      <div class="inbox-line">
+        <button type="button" class="projects-needs-you" (click)="openPage('/inbox')"
+          [attr.aria-label]="'Inbox, ' + inbox().total + ' items, ' + inbox().waiting + ' waiting, ' + inbox().finished + ' finished'">
+          Inbox
+          @if (inbox().waiting) { <strong>{{ inbox().waiting }} waiting</strong> }
+          @if (inbox().finished) { <span>{{ inbox().finished }} finished</span> }
+          @if (!inbox().total) { <span>0</span> }
+        </button>
+        @if (mode() === 'project' && !filtering() && visibleGroups().length > 0) {
+          <button type="button" class="projects-collapse-all" (click)="toggleAllProjects()">{{ anyProjectExpanded() ? 'Collapse all' : 'Expand all' }}</button>
+        }
+      </div>
+      <div class="projects-heading">
         <div class="projects-state-filter" role="group" aria-label="Filter sessions by state">
           <button
             type="button"
@@ -189,33 +169,22 @@ import {
             [class.projects-state-filter__button--active]="stateFilter() === 'all'"
             [attr.aria-pressed]="stateFilter() === 'all'"
             (click)="setStateFilter('all')"
-          >
-            All
-          </button>
+          >All</button>
           <button
             type="button"
             class="projects-state-filter__button"
             [class.projects-state-filter__button--active]="stateFilter() === 'active'"
             [attr.aria-pressed]="stateFilter() === 'active'"
             (click)="setStateFilter('active')"
-          >
-            Active
-          </button>
+          >Live</button>
           <button type="button" class="projects-state-filter__button"
             [class.projects-state-filter__button--active]="stateFilter() === 'attention'"
             [attr.aria-pressed]="stateFilter() === 'attention'" (click)="setStateFilter('attention')">
-            Needs attention
+            Waiting or failed
           </button>
         </div>
       </div>
 
-      @if (needsYouCount() > 0) {
-        <button type="button" class="projects-needs-you" (click)="openPage('/inbox')">
-          <app-mobile-icon name="warning" />
-          <span>Needs you · {{ needsYouCount() }}</span>
-          <app-mobile-icon class="needs-you-caret" name="chevron-down" />
-        </button>
-      }
       @if (pausePending()) { <p class="projects-feedback" role="status">Waiting for the host to {{ paused() ? 'resume' : 'pause' }} agents…</p> }
       @if (pauseError()) {
         <div class="projects-feedback" role="alert">{{ pauseError() }}
@@ -239,7 +208,7 @@ import {
           <app-mobile-icon name="host" />
           <h2>Connection unavailable</h2>
           <p>{{ connectionHelp() }}</p>
-          <button class="mobile-primary-button" type="button" (click)="toHosts()">Manage hosts</button>
+          <button class="mobile-primary-button" type="button" (click)="toHosts()">Manage computers</button>
         </div>
       } @else {
         @if (!online()) {
@@ -287,15 +256,19 @@ import {
                   </button>
                 </div>
 
-                @if (isExpanded(group.project.key) || searchQuery().trim()) {
+                @if (isExpanded(group.project.key)) {
                   <div class="project-sessions">
-                    @for (session of previewSessions(group); track session.id) {
+                    @for (session of previewSessions(group); track session.key) {
                       <app-mobile-session-row
                         [row]="session"
                         [nested]="true"
-                        [showSubtitle]="distinctProviders(group)"
-                        (activate)="openSession(group.project.key, session)"
+                        [showSubtitle]="mixedModels().has(group.project.key)"
+                        (activate)="openSession(session.projectKey, session)"
                       />
+                      @if (session.helpers.length) {
+                        <app-session-helpers [root]="session" [filterKey]="filterKey()" [showSubtitle]="mixedModels().has(group.project.key)"
+                          (open)="openSession($event.projectKey, $event)" />
+                      }
                     } @empty {
                       <p class="project-empty">No sessions yet</p>
                     }
@@ -309,6 +282,9 @@ import {
               <div class="mobile-empty-state projects-empty">
                 <app-mobile-icon name="folder" />
                 <h2>{{ projectsEmptyStateTitle(stateFilter(), searchQuery(), mode()) }}</h2>
+                @if (filtering()) {
+                  <button type="button" class="mobile-primary-button" (click)="setStateFilter('all'); searchQuery.set('')">Show all</button>
+                }
                 <p>
                   @if (stateFilter() === 'active') {
                     Switch to All to see past and inactive sessions.
@@ -323,12 +299,15 @@ import {
           </div>
         } @else {
           <div class="chronological-list" (pointerdown)="beginRowPress()" (pointerup)="scheduleRowPressRelease()" (pointercancel)="releaseRowPress()">
-            @for (session of chronologicalRows(); track session.id) {
-              <app-mobile-session-row [row]="session" (activate)="openChronologicalSession(session)" />
+            @for (session of chronologicalRows(); track session.key) {
+              <app-mobile-session-row [row]="session" (activate)="openSession(session.projectKey, session)" />
             } @empty {
               <div class="mobile-empty-state projects-empty">
                 <app-mobile-icon name="history" />
                 <h2>{{ projectsEmptyStateTitle(stateFilter(), searchQuery(), mode()) }}</h2>
+                @if (filtering()) {
+                  <button type="button" class="mobile-primary-button" (click)="setStateFilter('all'); searchQuery.set('')">Show all</button>
+                }
                 @if (stateFilter() === 'active') {
                   <p>Switch to All to see past and inactive sessions.</p>
                 }
@@ -344,7 +323,7 @@ import {
           <input
             type="search"
             aria-label="Search sessions"
-            placeholder="Search Sessions"
+            placeholder="Search"
             [value]="searchQuery()"
             (input)="updateSearch($event)"
           />
@@ -384,7 +363,10 @@ export class ProjectsComponent implements OnInit {
   protected readonly stateFilter = signal<SessionStateFilter>(this.saved.filter);
   protected readonly menuOpen = signal(false);
   protected readonly searchQuery = signal(this.saved.query);
-  protected readonly recentDirs = signal<MobileRecentDirDto[]>([]);
+  /** Null until the host has answered: they carry the project order, so the list waits for them. */
+  protected readonly recentDirs = signal<MobileRecentDirDto[] | null>(this.saved.recentDirs ?? null);
+  /** The folders could not be loaded, so the list shows without their order. */
+  private readonly foldersUnavailable = signal(false);
   protected readonly expandedProjectKeys = signal<Set<string>>(new Set(this.saved.expandedKeys ?? []));
   protected readonly renderedGroups = signal<ProjectListGroup[]>([]);
   protected readonly rowPressActive = signal(false);
@@ -397,18 +379,21 @@ export class ProjectsComponent implements OnInit {
   private requestGeneration = 0;
   private pauseGeneration = 0;
   private initialDisclosureApplied = this.saved.expandedKeys !== null;
+  private knownProjects = new Set(this.saved.knownProjects ?? this.saved.expandedKeys);
   private rowPressReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly now = signal(Date.now());
   private readonly freshnessTimer = setInterval(() => this.now.set(Date.now()), 1000);
 
-  private readonly sourceGroups = computed(() =>
-    this.gateway.dataHostId() !== (this.hostStore.activeHost()?.id ?? null) ? [] : buildProjectGroups(
+  private readonly sourceGroups = computed(() => {
+    const recentDirs = this.recentDirs() ?? (this.foldersUnavailable() ? [] : null);
+    if (!recentDirs || this.gateway.dataHostId() !== (this.hostStore.activeHost()?.id ?? null)) return [];
+    return buildProjectGroups(
       this.gateway.snapshot()?.instances ?? [],
       this.gateway.historySessions(),
-      this.recentDirs(),
+      recentDirs,
       new Set(this.pins.keysFor(this.hostId())),
-    ),
-  );
+    );
+  });
   protected readonly visibleGroups = computed(() => orderPinnedGroups(
     filterProjectGroups(this.renderedGroups(), this.searchQuery(), this.stateFilter()),
     this.pins.keysFor(this.hostId()),
@@ -423,11 +408,20 @@ export class ProjectsComponent implements OnInit {
   protected readonly anyProjectExpanded = computed(() =>
     anyExpandedProjectKey(this.expandedProjectKeys(), this.visibleGroups().map((group) => group.project.key)),
   );
-  protected readonly chronologicalRows = computed(() =>
-    flattenChronologicalSessions(this.visibleGroups()),
-  );
-  private heldNeedsYouCount = 0;
-  protected readonly needsYouCount = computed(() => this.rowPressActive() ? this.heldNeedsYouCount : this.needsYou.items().length);
+  protected readonly chronologicalRows = computed(() => flattenChronologicalSessions(this.visibleGroups()));
+  protected readonly filtering = computed(() => !!this.searchQuery().trim() || this.stateFilter() !== 'all');
+  protected readonly filterKey = computed(() => this.filtering() ? JSON.stringify([this.hostId(), this.stateFilter(), this.searchQuery()]) : '');
+  private readonly collapsedMatches = linkedSignal(() => {
+    this.filterKey();
+    return new Set<string>();
+  });
+  private readonly counts = computed(() => {
+    const items = this.needsYou.items();
+    const waiting = items.filter(item => item.kind !== 'completion').length;
+    return { total: items.length, waiting, finished: items.length - waiting };
+  });
+  private heldInbox = this.counts();
+  protected readonly inbox = computed(() => this.rowPressActive() ? this.heldInbox : this.counts());
   protected readonly paused = computed(() => this.gateway.pause().isPaused);
   protected readonly hostName = computed(
     () => this.gateway.snapshot()?.hostName ?? this.hostStore.activeHost()?.name ?? 'Host',
@@ -438,9 +432,6 @@ export class ProjectsComponent implements OnInit {
   protected readonly connectionHelp = computed(() => connectionHelpText(this.state()));
   protected readonly offlineBanner = computed(() =>
     offlineBannerText(this.state(), this.gateway.lastServerFrameAt(), this.now()),
-  );
-  protected readonly connectionColor = computed(() =>
-    this.online() ? 'var(--accent-online)' : 'var(--text-secondary)',
   );
   protected readonly projectComposeAriaLabel = projectComposeAriaLabel;
   protected readonly projectSummary = projectSummary;
@@ -469,9 +460,11 @@ export class ProjectsComponent implements OnInit {
         this.expandedProjectKeys.set(new Set(saved.expandedKeys ?? []));
         this.showAllKeys.set(new Set(saved.showAllKeys));
         this.initialDisclosureApplied = saved.expandedKeys !== null;
+        this.knownProjects = new Set(saved.knownProjects ?? saved.expandedKeys);
         this.scrollTop = saved.scrollTop;
         this.restoreScrollPending.set(true);
-        this.recentDirs.set([]);
+        this.recentDirs.set(saved.recentDirs ?? null);
+        this.foldersUnavailable.set(false);
         this.renderedGroups.set([]);
         this.pendingGroups.set(null);
         this.rowPressActive.set(false);
@@ -496,6 +489,7 @@ export class ProjectsComponent implements OnInit {
       if (this.scrollTop > maxScroll + 1 && loadsPending) return;
       this.restoreScrollPending.set(false);
       window.scrollTo({ top: this.scrollTop, behavior: 'instant' });
+      this.browse.restoreFocus('/projects');
     });
 
     effect(() => {
@@ -508,16 +502,19 @@ export class ProjectsComponent implements OnInit {
       );
       if (next.rendered !== this.renderedGroups()) this.renderedGroups.set(next.rendered);
       if (next.pending !== this.pendingGroups()) this.pendingGroups.set(next.pending);
-      if (!this.initialDisclosureApplied && incoming.length > 0) {
+      // Live rows and history arrive independently. Open a newly populated
+      // project once, without undoing an explicit collapse on later snapshots.
+      const populated = initialExpandedProjectKeys(next.rendered);
+      const added = [...populated].filter(key => !this.knownProjects.has(key));
+      if (added.length) {
         this.initialDisclosureApplied = true;
-        this.expandedProjectKeys.set(initialExpandedProjectKeys(incoming));
+        for (const key of added) this.knownProjects.add(key);
+        this.expandedProjectKeys.update(keys => new Set([...keys, ...added]));
       }
     });
   }
 
-  async ngOnInit(): Promise<void> {
-    await this.loadDirectories();
-  }
+  ngOnInit(): Promise<void> { return this.loadDirectories(); }
 
   protected async loadDirectories(): Promise<void> {
     const generation = ++this.requestGeneration;
@@ -528,7 +525,10 @@ export class ProjectsComponent implements OnInit {
       const directories = await this.gateway.recentDirs();
       if (generation === this.requestGeneration && hostId === this.hostStore.activeHost()?.id) this.recentDirs.set(directories);
     } catch {
-      if (generation === this.requestGeneration) this.directoryError.set(true);
+      if (generation === this.requestGeneration) {
+        this.directoryError.set(true);
+        this.foldersUnavailable.set(true);
+      }
     } finally {
       if (generation === this.requestGeneration) this.directoryLoading.set(false);
     }
@@ -553,17 +553,19 @@ export class ProjectsComponent implements OnInit {
   private saveBrowse(): void {
     this.browse.save('/projects', {
       query: this.searchQuery(), filter: this.stateFilter(), mode: this.mode(),
+      knownProjects: [...this.knownProjects],
       expandedKeys: this.initialDisclosureApplied ? [...this.expandedProjectKeys()] : null,
       showAllKeys: [...this.showAllKeys()], scrollTop: this.scrollTop,
+      recentDirs: this.recentDirs() ?? undefined,
     }, this.currentHostId);
   }
 
-  protected distinctProviders(group: ProjectListGroup): boolean {
-    return new Set(group.sessions.map((session) => session.subtitle)).size > 1;
-  }
+  protected readonly mixedModels = computed(() => new Set(this.visibleGroups()
+    .filter(group => new Set(group.sessions.flatMap(row => [row, ...row.helpers]).map(row => row.subtitle)).size > 1)
+    .map(group => group.project.key)));
 
   protected previewSessions(group: ProjectListGroup) {
-    return projectSessionPreview(group, this.searchQuery(), this.showAllKeys().has(group.project.key));
+    return projectSessionPreview(group, this.searchQuery(), this.filtering() || this.showAllKeys().has(group.project.key));
   }
 
   protected showAll(key: string): void {
@@ -573,10 +575,16 @@ export class ProjectsComponent implements OnInit {
   protected retryHistory(): void { void this.gateway.loadHistory(); }
 
   protected isExpanded(key: string): boolean {
-    return this.expandedProjectKeys().has(key);
+    return this.filtering() ? !this.collapsedMatches().has(key) : this.expandedProjectKeys().has(key);
   }
 
   protected toggleProject(key: string): void {
+    if (this.filtering()) {
+      this.collapsedMatches.update(keys => toggleExpandedProjectKey(keys, key));
+      return;
+    }
+    this.initialDisclosureApplied = true;
+    this.knownProjects.add(key);
     this.expandedProjectKeys.set(toggleExpandedProjectKey(this.expandedProjectKeys(), key));
   }
 
@@ -584,6 +592,7 @@ export class ProjectsComponent implements OnInit {
   protected toggleAllProjects(): void {
     this.initialDisclosureApplied = true;
     const keys = this.visibleGroups().map((group) => group.project.key);
+    for (const key of keys) this.knownProjects.add(key);
     this.expandedProjectKeys.set(toggleAllExpandedProjectKeys(this.expandedProjectKeys(), keys));
   }
 
@@ -592,7 +601,7 @@ export class ProjectsComponent implements OnInit {
       clearTimeout(this.rowPressReleaseTimer);
       this.rowPressReleaseTimer = null;
     }
-    this.heldNeedsYouCount = this.needsYou.items().length;
+    this.heldInbox = this.counts();
     this.rowPressActive.set(true);
   }
 
@@ -639,7 +648,9 @@ export class ProjectsComponent implements OnInit {
       await this.gateway.setPause(target);
       if (generation === this.pauseGeneration) this.menuOpen.set(false);
     } catch {
-      if (generation === this.pauseGeneration) this.pauseError.set(`Could not ${target ? 'pause' : 'resume'} agents. Check the host connection and try again.`);
+      if (generation !== this.pauseGeneration) return;
+      this.menuOpen.set(false);
+      this.pauseError.set(`Could not ${target ? 'pause' : 'resume'} agents. Check the host connection and try again.`);
     } finally {
       if (generation === this.pauseGeneration) this.pausePending.set(false);
     }
@@ -658,14 +669,8 @@ export class ProjectsComponent implements OnInit {
   protected openSession(projectKey: string, session: MobileSessionRowView): void {
     this.releaseRowPress();
     this.saveBrowse();
+    this.browse.rememberFocus('/projects', (session.live ? 'live:' : 'history:') + session.id);
     void this.router.navigate(sessionTargetRoute(projectKey, session), { state: this.browse.navigationState('/projects') });
-  }
-
-  protected openChronologicalSession(session: MobileSessionRowView): void {
-    const project = this.renderedGroups().find((group) =>
-      group.sessions.some((candidate) => candidate.id === session.id && candidate.live === session.live),
-    );
-    if (project) this.openSession(project.project.key, session);
   }
 
   protected newSessionInProject(path: string, event: Event): void {

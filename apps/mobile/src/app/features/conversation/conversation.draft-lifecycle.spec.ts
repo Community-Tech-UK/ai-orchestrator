@@ -36,7 +36,6 @@ function setup() {
   const create = () => {
     const fixture = TestBed.createComponent(ConversationComposerComponent);
     fixture.componentRef.setInput('instanceId', 'session-a');
-    fixture.componentRef.setInput('activityLabel', 'idle');
     fixture.detectChanges();
     const component = fixture.componentInstance as unknown as { draft: ReturnType<typeof signal<string>> };
     return { fixture, component };

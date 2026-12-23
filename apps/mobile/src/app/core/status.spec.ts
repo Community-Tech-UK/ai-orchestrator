@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  awaitsYou,
   displayStatusColor,
   displayStatusLabel,
   isActiveSessionStatus,
@@ -81,7 +82,41 @@ describe('loop-aware session status display', () => {
   });
 });
 
+describe('what the host says a session waits for', () => {
+  const question = { needsYou: true, label: 'Needs your answer', tone: 'attention', line: 'Asked you: Shall I?' };
+  const parked = { needsYou: false, label: 'Asleep', tone: 'asleep', line: 'Paused until your Claude allowance resets' };
+
+  it.each(['idle', 'hibernated'])('puts an open question ahead of %s and of a running loop', (status) => {
+    for (const isLooping of [false, true]) {
+      const session = { status, isLooping, waiting: question };
+      expect([displayStatusLabel(session), displayStatusColor(session), awaitsYou(session)]).toEqual(['Needs your answer', '#f59e0b', true]);
+    }
+  });
+
+  it('does not count a loop paused for you as running', () => {
+    expect(isWorkingOrLooping({ status: 'idle', isLooping: true, waiting: question })).toBe(false);
+    expect(isWorkingOrLooping({ status: 'busy', isLooping: true, waiting: question })).toBe(true);
+    expect(isWorkingOrLooping({ status: 'idle', isLooping: true, waiting: parked })).toBe(true);
+  });
+
+  it('shows a wait that needs nobody, but keeps a running loop ahead of it', () => {
+    expect(displayStatusLabel({ status: 'idle', waiting: parked })).toBe('Asleep');
+    expect(awaitsYou({ status: 'idle', waiting: parked })).toBe(false);
+    expect(displayStatusLabel({ status: 'idle', isLooping: true, waiting: parked })).toBe('Loop running');
+  });
+
+  it("keeps a live prompt's own words, and survives a tone it does not know", () => {
+    expect(displayStatusLabel({ status: 'waiting_for_permission', waiting: question })).toBe('Needs your OK');
+    expect(displayStatusColor({ status: 'idle', waiting: { ...parked, tone: 'new-tone' } })).toBe('#10b981');
+  });
+});
+
 describe('lock-screen key for a session that is waiting on you', () => {
+  it('sends a loop paused for you as waiting, not as looping', () => {
+    const waiting = { needsYou: true, label: 'Loop paused', tone: 'attention', line: 'Stuck: needs your decision' };
+    expect(liveActivityStatusLabel({ status: 'idle', isLooping: true, waiting })).toBe('waiting');
+  });
+
   it('sends a question as waiting, not as needs approval', () => {
     const session = { status: 'waiting_for_input' };
 

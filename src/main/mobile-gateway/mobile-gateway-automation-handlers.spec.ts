@@ -69,6 +69,12 @@ function setup(fireOutcome: AutomationFireOutcome = { status: 'started', run: ru
 }
 
 describe('MobileGatewayAutomationHandlers', () => {
+  it('distinguishes an inactive job from a disabled one', async () => {
+    const { handlers, list } = setup();
+    list.mockResolvedValue([automation({ active: false }), automation({ id: 'other', enabled: false })]);
+    expect(await handlers.list()).toMatchObject([{ enabled: true, active: false }, { enabled: false, active: true }]);
+  });
+
   it('caps the mobile list at 100 and requests latest runs in exactly one bulk call', async () => {
     const { handlers, list, listRuns, listLatestRuns } = setup();
     const items = Array.from({ length: 250 }, (_, index) => automation({ id: `job-${index}` }));
@@ -92,7 +98,7 @@ describe('MobileGatewayAutomationHandlers', () => {
     expect(result).toEqual([{
       id: 'daily-review', name: 'Daily review',
       schedule: { type: 'cron', expression: '0 8 * * *', timezone: 'Europe/London' },
-      enabled: true, nextRunAt: 20_000, maxRunMinutes: 90,
+      enabled: true, active: true, nextRunAt: 20_000, maxRunMinutes: 90,
       lastRun: { status: 'failed', at: 10_200, result: null, maxRunMinutes: null, paused: false, deadlineAt: null, failureReason: null },
       provider: 'codex', model: 'gpt-5.4',
     }]);

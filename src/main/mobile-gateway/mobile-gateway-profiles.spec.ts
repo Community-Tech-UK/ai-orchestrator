@@ -414,6 +414,23 @@ describe('MobileGatewayServer with a second person', () => {
       expect(res.status).toBe(403);
       expect(source.resumeAfterDeferredPermission).not.toHaveBeenCalled();
     });
+
+    it("sends the owner's alert button for a browser approval to its own card, not to the session", async () => {
+      const owner = await pair();
+      (server as unknown as { promptStore: { syncBrowser(prompts: unknown[]): void } }).promptStore.syncBrowser([
+        {
+          id: 'browser-1', instanceId: 'owner-session', requestId: 'browser-1', kind: 'browser',
+          title: 'Allow', message: 'Allow', createdAt: 1,
+        },
+      ]);
+
+      const res = await call(owner.token, '/api/instances/owner-session/respond', 'POST', {
+        requestId: 'browser-1', decisionAction: 'allow',
+      });
+
+      expect(res.status).toBe(409);
+      expect(source.resumeAfterDeferredPermission).not.toHaveBeenCalled();
+    });
   });
 
   it('streams prompts only to the person whose session asked', async () => {

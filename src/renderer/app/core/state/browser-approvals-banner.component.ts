@@ -53,7 +53,7 @@ import {
   buildBannerGrant,
   browserApprovalFailureText,
   secretRecoverySites,
-} from './browser-approvals-banner.rules';
+} from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
 
 @Component({
   selector: 'app-browser-approvals-banner',

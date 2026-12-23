@@ -1,13 +1,14 @@
 import { Injectable, effect, inject } from '@angular/core';
+import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { GatewayClient } from './gateway-client.service';
 import { HostStore } from './host-store';
 import {
+  awaitsYou,
   displayStatusLabel,
   displayStatusTone,
   isLiveActivityCandidate,
   liveActivityStatusLabel,
-  needsAttention,
 } from './status';
 import type { MobileInstanceDto } from './models';
 
@@ -40,6 +41,8 @@ interface ActivityState {
   displayLabel: string;
   displayTone: string;
   detail: string;
+  /** Mid-turn or at a live prompt. The Mac ends the activity itself when a session leaves this state. */
+  midTurn: boolean;
 }
 
 /**
@@ -61,6 +64,8 @@ export class LiveActivityService {
   private enabled = false;
   private current: ActivityState | null = null;
   private busy = false;
+  /** The app was in the background, where it cannot see the Mac ending the activity. */
+  private mayHaveEnded = false;
 
   constructor() {
     // Created here (constructor = injection context); inert until init()
@@ -79,6 +84,9 @@ export class LiveActivityService {
       await LiveActivity.addListener('activityPushToken', ({ instanceId, token }) => {
         void this.registerToken(instanceId, token);
       });
+      await App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) this.mayHaveEnded = true;
+      });
       this.enabled = true;
       void this.reconcile(this.gateway.snapshot()?.instances ?? []);
     } catch {
@@ -92,7 +100,7 @@ export class LiveActivityService {
       .filter(isLiveActivityCandidate)
       .sort((a, b) => {
         // Needs-you beats working; then most recent activity.
-        const attention = Number(needsAttention(b.status)) - Number(needsAttention(a.status));
+        const attention = Number(awaitsYou(b)) - Number(awaitsYou(a));
         if (attention !== 0) return attention;
         return b.lastActivity - a.lastActivity;
       });
@@ -121,9 +129,13 @@ export class LiveActivityService {
         displayLabel: displayStatusLabel(hero),
         displayTone: displayStatusTone(hero),
         detail: hero.projectName || '',
+        midTurn: hero.attentionLevel === 'working' || hero.attentionLevel === 'blocked',
       };
-      if (!this.current || this.current.instanceId !== next.instanceId) {
-        this.current = next;
+      const previous = this.current;
+      this.current = next;
+      const ended = this.mayHaveEnded || (previous?.midTurn === true && !next.midTurn);
+      if (!previous || previous.instanceId !== next.instanceId || ended) {
+        this.mayHaveEnded = false;
         await LiveActivity.start({
           instanceId: hero.id,
           sessionName: hero.displayName,
@@ -134,12 +146,11 @@ export class LiveActivityService {
           detail: next.detail,
         });
       } else if (
-        this.current.status !== next.status
-        || this.current.displayLabel !== next.displayLabel
-        || this.current.displayTone !== next.displayTone
-        || this.current.detail !== next.detail
+        previous.status !== next.status
+        || previous.displayLabel !== next.displayLabel
+        || previous.displayTone !== next.displayTone
+        || previous.detail !== next.detail
       ) {
-        this.current = next;
         await LiveActivity.update({ status: next.status, displayLabel: next.displayLabel, displayTone: next.displayTone, detail: next.detail });
       }
     } catch {

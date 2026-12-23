@@ -112,6 +112,29 @@ describe('AutomationsComponent', () => {
     expect(root.querySelector('dialog')).toBeNull();
   });
 
+  it('distinguishes a paused run from a running one and hides unavailable actions', async () => {
+    const refresh = vi.fn();
+    const items = [
+      { ...ITEM, id: 'paused', lastRun: { status: 'running', paused: true, at: 10 } },
+      { ...ITEM, id: 'running', lastRun: { status: 'running', at: 10 } },
+      { ...ITEM, id: 'disabled', enabled: false },
+      { ...ITEM, id: 'inactive', active: false },
+    ];
+    TestBed.configureTestingModule({ providers: [
+      { provide: AutomationStore, useValue: {
+        refresh, automations: signal(items), status: signal('loaded'), online: signal(true), hostName: signal('Studio'),
+        cancelRun: vi.fn(), feedbackFor: vi.fn(),
+      } },
+    ] });
+    const fixture = TestBed.createComponent(AutomationsComponent); fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect([...root.querySelectorAll('article header span')].map(span => span.textContent))
+      .toEqual(['Paused', 'Running', 'Disabled', 'Inactive']);
+    expect(root.querySelector('article button')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.automation-refresh')!.click();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it('requires confirmation before run-now and renders status without create/edit affordances', async () => {
     const runNow = vi.fn().mockResolvedValue(true);
     const cancelRun = vi.fn();

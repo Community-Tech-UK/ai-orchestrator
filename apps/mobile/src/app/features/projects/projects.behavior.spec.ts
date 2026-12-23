@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HostStore } from '../../core/host-store';
 import { MobileBrowseStateStore } from '../../core/mobile-browse-state.store';
-import type { MobileHistorySessionDto, MobileSnapshot } from '../../core/models';
+import type { MobileHistorySessionDto, MobileRecentDirDto, MobileSnapshot } from '../../core/models';
 import { ProjectsComponent } from './projects.component';
 import { NeedsYouStore } from '../inbox/needs-you.store';
 
@@ -17,7 +17,8 @@ const snapshot: MobileSnapshot = {
   instances: [{ id: 'session-a', displayName: 'A long session title that should remain readable on a narrow phone', status: 'busy', provider: 'codex', workingDirectory: '/work/example', projectName: 'example', createdAt: 1, lastActivity: 1, pendingApprovalCount: 0, hasUnreadCompletion: false }],
 };
 
-function setup(savedScrollTop = 0) {
+/** `recentDirs` is what an earlier visit left behind; null is a first visit, which waits for the host. */
+function setup(savedScrollTop = 0, recentDirs: MobileRecentDirDto[] | null = []) {
   const activeHost = signal({ id: 'host-a', name: 'Example host' });
   const gateway = { historyState: signal({ status: 'loaded', error: null }), loadHistory: vi.fn(), dataHostId: () => activeHost().id, snapshot: signal(snapshot), state: signal('connected'), online: signal(true), historySessions: signal<MobileHistorySessionDto[]>([]), pause: signal(snapshot.pause), recentDirs: vi.fn().mockResolvedValue([]), setPause: vi.fn().mockResolvedValue(undefined) };
   const needsYou = { items: signal([{ key: 'host-a:request-a' }]) };
@@ -28,7 +29,7 @@ function setup(savedScrollTop = 0) {
   ] });
   TestBed.overrideComponent(ProjectsComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA], styleUrls: [], styles: [] } });
   const browse = TestBed.inject(MobileBrowseStateStore);
-  browse.save('/projects', { ...browse.read('/projects'), scrollTop: savedScrollTop });
+  browse.save('/projects', { ...browse.read('/projects'), scrollTop: savedScrollTop, recentDirs: recentDirs ?? undefined });
   const fixture = TestBed.createComponent(ProjectsComponent);
   return { fixture, activeHost, gateway, needsYou, navigate, browse: TestBed.inject(MobileBrowseStateStore) };
 }
@@ -60,9 +61,12 @@ describe('Projects browse behavior', () => {
     const { fixture, activeHost, browse } = setup();
     fixture.detectChanges(); await fixture.whenStable();
     const input: HTMLInputElement = fixture.nativeElement.querySelector('input[type=search]');
-    input.value = 'long session'; input.dispatchEvent(new Event('input'));
     fixture.nativeElement.querySelector('.project-disclosure').click();
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.project-disclosure').getAttribute('aria-expanded')).toBe('false');
+    input.value = 'long session'; input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.project-disclosure').getAttribute('aria-expanded')).toBe('true');
     activeHost.set({ id: 'host-b', name: 'Other host' });
     fixture.detectChanges(); await fixture.whenStable();
     expect(input.value).toBe('');
@@ -70,6 +74,8 @@ describe('Projects browse behavior', () => {
     activeHost.set({ id: 'host-a', name: 'Example host' });
     fixture.detectChanges(); await fixture.whenStable();
     expect(input.value).toBe('long session');
+    expect(fixture.nativeElement.querySelector('.project-disclosure').getAttribute('aria-expanded')).toBe('true');
+    input.value = ''; input.dispatchEvent(new Event('input')); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.project-disclosure').getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -86,6 +92,21 @@ describe('Projects browse behavior', () => {
     returned.detectChanges(); await returned.whenStable();
     expect(returned.nativeElement.querySelector('input[type=search]').value).toBe('long session');
     expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 740, behavior: 'instant' });
+  });
+
+  it('opens a late parent in a new project without resetting another project', async () => {
+    const { fixture, gateway } = setup();
+    const child = { ...snapshot.instances[0], parentId: 'late' };
+    gateway.snapshot.set({ ...snapshot, instances: [child] });
+    fixture.detectChanges(); await fixture.whenStable();
+    fixture.nativeElement.querySelector('.project-disclosure').click();
+    fixture.detectChanges();
+    gateway.snapshot.set({ ...snapshot, instances: [child,
+      { ...child, id: 'late', parentId: undefined, projectName: 'parent', workingDirectory: '/parent' }] });
+    fixture.detectChanges(); await fixture.whenStable();
+    const buttons: HTMLButtonElement[] = [...fixture.nativeElement.querySelectorAll('.project-disclosure')];
+    expect(buttons.map(button => button.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+    expect(fixture.nativeElement.querySelectorAll('app-session-helpers')).toHaveLength(1);
   });
 
   it('collapses every project, then expands them all, from one button that hides while searching', async () => {
@@ -117,6 +138,36 @@ describe('Projects browse behavior', () => {
     const search: HTMLInputElement = searching.nativeElement.querySelector('input[type=search]');
     search.value = 'other'; search.dispatchEvent(new Event('input')); searching.detectChanges();
     expect(searching.nativeElement.querySelector('.projects-collapse-all')).toBeNull();
+  });
+
+  it('lists projects only once their order is known, and in that order at once on returning', async () => {
+    const { fixture, gateway } = setup(0, null);
+    const names = (from: typeof fixture) => [...from.nativeElement.querySelectorAll('.project-name')].map((el) => (el as HTMLElement).textContent);
+    gateway.snapshot.set({ ...snapshot, instances: [
+      ...snapshot.instances, { ...snapshot.instances[0], id: 'session-b', workingDirectory: '/work/other', projectName: 'other' },
+    ] });
+    let answer!: (value: unknown[]) => void;
+    gateway.recentDirs.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    fixture.detectChanges();
+    expect(names(fixture)).toEqual([]);
+    expect(fixture.nativeElement.textContent).toContain('Loading projects and sessions');
+    answer([{ path: '/work/other', displayName: 'other', lastAccessed: 1, isPinned: false, projectOrder: 0 }]);
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(names(fixture)).toEqual(['other', 'example']);
+
+    fixture.destroy();
+    const returned = TestBed.createComponent(ProjectsComponent);
+    returned.detectChanges(); await Promise.resolve(); returned.detectChanges();
+    expect(names(returned)).toEqual(['other', 'example']);
+  });
+
+  it('still lists projects when the folder list cannot be loaded, without remembering that as the order', async () => {
+    const { fixture, gateway, browse } = setup(0, null);
+    gateway.recentDirs.mockRejectedValue(new Error('offline'));
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.project-name').textContent).toBe('example');
+    fixture.destroy();
+    expect(browse.read('/projects').recentDirs).toBeUndefined();
   });
 
   it('holds row updates through pointer-down and reports rejected Pause with Retry', async () => {
@@ -249,8 +300,9 @@ describe('Projects menu on another person\'s phone', () => {
     const root = await openMenu(false);
     const labels = menuLabels(root);
 
-    expect(labels.some((label) => label?.startsWith('Needs you'))).toBe(true);
-    expect(labels).toContain('Hosts');
+    expect(labels).toEqual(['By project', 'Chronological']);
+    expect(root.querySelector('.computer')).not.toBeNull();
+    expect(root.querySelector('.projects-needs-you')?.textContent).toContain('Inbox');
     for (const owned of ['History', 'Automations', 'Loops', 'Plan queue', 'Reviews']) expect(labels).not.toContain(owned);
     expect(labels.some((label) => label === 'Pause agents' || label === 'Resume agents')).toBe(false);
     expect(root.querySelector('app-usage')).toBeNull();

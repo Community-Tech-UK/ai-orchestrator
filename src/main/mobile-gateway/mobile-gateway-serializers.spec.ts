@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_INSTANCE_STATUSES, attentionLevelForInstanceStatus } from '../../shared/attention/attention-level';
 import type { Instance } from '../../shared/types/instance.types';
-import { WAITING_STATUSES, WORKING_STATUSES, buildProjects, serializeInstance } from './mobile-gateway-serializers';
+import { WAITING_STATUSES, WORKING_STATUSES, buildProjects, serializeInstance, serializeInstanceHistorySession } from './mobile-gateway-serializers';
 
 function inst(partial: Partial<Instance>): Instance {
   return {
@@ -162,5 +162,32 @@ describe('serializeInstance contextPercentage for aggregate-only providers (LT-0
     );
 
     expect(dto.contextPercentage).toBe(25);
+  });
+});
+
+describe('phone session context', () => {
+  const saved = { id: 'saved', originalInstanceId: 'old', parentId: 'parent', historyThreadId: 'thread',
+    displayName: 'Helper', workingDirectory: '/project', createdAt: 1, endedAt: 2 };
+
+  it('uses the running setting even with a change queued and preserves thread identity on resume', () => {
+    const live = serializeInstance(inst({ id: 'new', historyThreadId: 'thread', yoloMode: false, desiredRuntime: { provider: 'claude', yoloMode: true } }));
+    expect(live.autoApprove).toBe(false);
+    expect(serializeInstance(inst({ yoloMode: true })).autoApprove).toBe(true);
+    expect(serializeInstance(inst({})).autoApprove).toBeUndefined();
+    expect(serializeInstanceHistorySession(saved, new Set())).toMatchObject({
+      id: 'saved', originalInstanceId: 'old', parentId: 'parent', historyThreadId: live.historyThreadId,
+    });
+  });
+
+  it('leaves archived, hidden and other people’s history unlinked', () => {
+    const member = serializeInstance(inst({ metadata: { mobileProfileId: 'member' }, historyThreadId: 'private', yoloMode: true }));
+    expect(member.historyThreadId).toBeUndefined();
+    expect(member.autoApprove).toBeUndefined();
+    for (const extra of [{ archivedAt: 3 }, { hideFromProjectRail: true }, { mobileProfileId: 'member' }]) {
+      const dto = serializeInstanceHistorySession({ ...saved, ...extra }, new Set());
+      expect(dto.parentId).toBeUndefined();
+      expect(dto.originalInstanceId).toBeUndefined();
+      expect(dto.historyThreadId).toBeUndefined();
+    }
   });
 });

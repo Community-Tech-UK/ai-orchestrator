@@ -162,6 +162,7 @@ export class MobileGatewayAutomationHandlers {
         name: automation.name,
         schedule: automation.schedule,
         enabled: automation.enabled,
+        active: automation.active,
         nextRunAt: automation.nextFireAt,
         maxRunMinutes: withRunLimits(automation.action, automation.schedule).maxRunMinutes!,
         lastRun: lastRunProjection(lastRun),

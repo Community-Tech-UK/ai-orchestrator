@@ -11,7 +11,7 @@ import { HostStore } from './core/host-store';
 import { LiveActivityService } from './core/live-activity.service';
 import { PushService } from './core/push.service';
 import { ResumeService } from './core/resume.service';
-import type { MobilePromptDto, MobileSnapshot, PairedHost } from './core/models';
+import type { MobileHistorySessionDto, MobilePromptDto, MobileSnapshot, PairedHost } from './core/models';
 import { NeedsYouStore } from './features/inbox/needs-you.store';
 
 const PROMPT: MobilePromptDto = { id: 'prompt-a', instanceId: 'session-a', requestId: 'request-a', kind: 'permission', toolName: 'Edit', title: 'Review edit', message: 'Update the file', createdAt: 1 };
@@ -35,13 +35,14 @@ function setup() {
     openEndedSessionHistory: vi.fn(), openEndedSessionProjects: vi.fn(),
   };
   const needsYou = { init: vi.fn() };
+  const historySessions = signal<MobileHistorySessionDto[]>([]);
   const snapshot = signal<MobileSnapshot>({
     hostName: HOST.name, serverTime: 1, projects: [], prompts: [PROMPT],
     pause: { isPaused: false, reasons: [], pausedAt: null, lastChange: 0 },
     instances: [{ id: 'session-a', displayName: 'Review mobile', status: 'waiting', provider: 'codex', workingDirectory: '/preview/mobile', projectName: 'Mobile', createdAt: 1, lastActivity: 1, pendingApprovalCount: 1, hasUnreadCompletion: false }],
   });
   TestBed.configureTestingModule({ providers: [
-    { provide: GatewayClient, useValue: { prompts, snapshot, dataHostId, respond } },
+    { provide: GatewayClient, useValue: { prompts, snapshot, historySessions, dataHostId, respond } },
     { provide: HostStore, useValue: { activeHost, load: vi.fn().mockResolvedValue(undefined) } },
     { provide: HapticsService, useValue: { success: vi.fn() } },
     { provide: Router, useValue: { navigate } },
@@ -57,7 +58,7 @@ function setup() {
   const store = TestBed.inject(ApprovalPresentationStore);
   fixture.detectChanges();
   return {
-    fixture, store, prompts, activeHost, dataHostId, respond, navigate, push,
+    fixture, store, prompts, snapshot, historySessions, activeHost, dataHostId, respond, navigate, push,
     endedSession, unknownHost, hostUnavailable, needsYou,
   };
 }
@@ -113,6 +114,33 @@ describe('AppComponent approval wiring', () => {
     const { fixture } = setup();
     expect(fixture.debugElement.query((node) => node.name === 'app-approval-sheet').properties['context'])
       .toEqual({ host: 'Preview host', project: 'Mobile', session: 'Review mobile' });
+  });
+
+  it('shows a visible parent when a restored helper is linked by its saved thread', () => {
+    const { fixture, snapshot, historySessions } = setup();
+    const [child] = snapshot().instances;
+    snapshot.update(value => ({ ...value, instances: [
+      { ...child, historyThreadId: 'restored' }, { ...child, id: 'parent', displayName: 'Parent session' },
+    ] }));
+    historySessions.set([{ id: 'inst:past', name: 'Past helper', workingDirectory: '/preview/mobile', projectName: 'Mobile',
+      createdAt: 1, lastActiveAt: 1, provider: 'codex', model: null, archived: true, live: false,
+      historyThreadId: 'restored', originalInstanceId: 'past', parentId: 'parent' }]);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(node => node.name === 'app-approval-sheet').properties['context'].parent).toBe('Parent session');
+  });
+
+  it('names only a visible parent and updates when that session leaves', () => {
+    const { fixture, snapshot } = setup();
+    const [child] = snapshot().instances;
+    snapshot.update(value => ({ ...value, instances: [
+      { ...child, parentId: 'parent' }, { ...child, id: 'parent', displayName: 'Main session' },
+    ] }));
+    const context = () => fixture.debugElement.query(node => node.name === 'app-approval-sheet').properties['context'];
+    fixture.detectChanges();
+    expect(context().parent).toBe('Main session');
+    snapshot.update(value => ({ ...value, instances: value.instances.slice(0, 1) }));
+    fixture.detectChanges();
+    expect(context().parent).toBeUndefined();
   });
 
   it('binds a scoped rejection and retained draft to the sheet', async () => {

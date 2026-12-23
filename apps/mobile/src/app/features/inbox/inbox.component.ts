@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
+import { MobileBrowseStateStore } from '../../core/mobile-browse-state.store';
 import { Router } from '@angular/router';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
@@ -11,7 +12,7 @@ import { NeedsYouStore, type NeedsYouItem } from './needs-you.store';
   imports: [MobileHeaderComponent, MobileIconComponent],
   template: `
     <section class="inbox-screen">
-      <app-mobile-header title="Needs you" [subtitle]="subtitle()">
+      <app-mobile-header title="Inbox" [subtitle]="subtitle()">
         <button mobileHeaderLeading class="mobile-icon-button" type="button" (click)="back()" aria-label="Back to projects">
           <app-mobile-icon name="chevron-left" />
         </button>
@@ -29,7 +30,7 @@ import { NeedsYouStore, type NeedsYouItem } from './needs-you.store';
           <p>Questions from your sessions, and sessions you started that have finished, appear here.</p>
         </div>
       } @else {
-        <h1 class="sr-only">Needs you</h1>
+        <h1 class="sr-only">Inbox</h1>
         @for (section of sections(); track section.kind) {
           <div class="inbox-section-heading">
             <h2 class="inbox-title">{{ section.title }}</h2>
@@ -45,14 +46,14 @@ import { NeedsYouStore, type NeedsYouItem } from './needs-you.store';
           <ul class="inbox-list">
             @for (item of section.items; track item.key) {
               <li>
-                <button class="inbox-row mobile-pressable" type="button" (click)="open(item)"
-                  [attr.aria-label]="item.title + ' on ' + item.hostName">
+                <button class="inbox-row mobile-pressable" [attr.data-browse-key]="item.key" type="button" (click)="open(item)">
                   <span class="inbox-row__icon" [class.inbox-row__icon--completion]="item.kind === 'completion'">
-                    <app-mobile-icon [name]="item.kind === 'prompt' ? 'warning' : 'check'" />
+                    <app-mobile-icon [name]="item.kind === 'completion' ? 'check' : 'warning'" />
                   </span>
                   <span class="inbox-row__copy">
                     <strong>{{ item.title }}</strong>
                     <span>{{ item.message }}</span>
+                    @if (item.context) { <small>{{ item.context }}</small> }
                     <small>{{ item.hostName }}</small>
                   </span>
                   <app-mobile-icon name="chevron-down" />
@@ -76,7 +77,7 @@ import { NeedsYouStore, type NeedsYouItem } from './needs-you.store';
     .inbox-row__icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--accent-warning) 18%, transparent); color: var(--accent-warning); }
     .inbox-row__icon--completion { background: color-mix(in srgb, var(--accent-online) 18%, transparent); color: var(--accent-online); }
     .inbox-row__copy { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
-    .inbox-row__copy strong, .inbox-row__copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .inbox-row__copy { overflow-wrap: anywhere; }
     .inbox-row__copy span, .inbox-row__copy small { color: var(--text-secondary); font-size: var(--font-size-sm); }
     .inbox-row > app-mobile-icon { color: var(--text-secondary); transform: rotate(-90deg); }
     .inbox-empty > app-mobile-icon { color: var(--accent-online); font-size: 2.75rem; }
@@ -93,12 +94,14 @@ export class InboxComponent {
   });
   /** Questions block work, so they come first; finished sessions only wait to be read. */
   protected readonly sections = computed(() => [
-    { kind: 'prompt' as const, title: 'Waiting for your answer', items: this.inbox.items().filter((item) => item.kind === 'prompt') },
+    { kind: 'prompt' as const, title: 'Waiting for your answer', items: this.inbox.items().filter((item) => item.kind !== 'completion') },
     { kind: 'completion' as const, title: 'Finished', items: this.inbox.items().filter((item) => item.kind === 'completion') },
   ].filter((section) => section.items.length > 0));
   protected readonly clearing = computed(() => this.inbox.clearStatus() === 'clearing');
 
   constructor() {
+    const browse = inject(MobileBrowseStateStore);
+    afterNextRender(() => browse.restoreFocus('/inbox'));
     // A failure is about the last attempt; it should not greet the next visit.
     inject(DestroyRef).onDestroy(() => this.inbox.forgetClearFailure());
   }

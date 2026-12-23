@@ -2,10 +2,10 @@
 .usage-strip { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--control-size); padding: var(--space-2) var(--space-3); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); text-align: start; font-size: var(--font-size-sm); }
 .usage-strip > app-mobile-icon { flex-shrink: 0; color: var(--text-secondary); transform: rotate(-90deg); }
 .usage-strip__entries { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-.usage-strip__entry { display: inline-flex; align-items: baseline; gap: var(--space-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-strip__entry { display: inline-flex; align-items: baseline; gap: var(--space-1); flex-wrap: wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .usage-strip__name { font-weight: 600; }
 .usage-strip__separator, .usage-strip__empty, .usage-strip__note { color: var(--text-secondary); }
-.usage-strip__value--stale { opacity: 0.6; }
+.usage-strip__value--stale { color: var(--text-secondary); }
 [data-band='high'] { color: var(--accent-attention); }
 [data-band='critical'] { color: var(--accent-error); }
 .usage-host, .usage-freshness, .usage-window small { color: var(--text-secondary); font-size: var(--font-size-sm); }

@@ -634,6 +634,17 @@ describe('paused runs never continue work or park it', () => {
     expect(item).toMatchObject({ state: 'queued', workerInstanceId: null, parkReason: null, heldAt: expect.any(Number) });
   });
 
+  it('finishes an interrupted set-up before saving the folder and starting its worker', async () => {
+    run.status = 'running'; item = { ...item, state: 'preparing', workerInstanceId: null, verifierInstanceId: null };
+    writeFileSync(join(directory, '.git'), 'gitdir: elsewhere\n');
+    const finishPreparation = vi.fn(async () => undefined);
+    Object.assign(host.worktrees, { finishPreparation });
+    await flow.resumeAfterRestart(item);
+    expect(finishPreparation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: item.id }), directory);
+    expect(finishPreparation).toHaveBeenCalledBefore(vi.mocked(host.worktrees.checkpoint));
+    expect(host.instances.createInstance).toHaveBeenCalledOnce();
+  });
+
   it.each([null, 'worker'])('sets aside an unsafe interrupted check and stops retained worker %s', async workerInstanceId => {
     run.status = 'running'; item = { ...item, workerInstanceId };
     host.history.recordEvent = vi.fn();

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { PREVIEW_SCENARIOS } from './fixture-state.mjs';
 import { spawn } from 'node:child_process';
 import { createPreviewHost } from './server.mjs';
 
@@ -29,7 +30,7 @@ console.log('\nHarness mobile preview');
 console.log(`Open: ${preview.baseUrl}/?scenario=${preview.scenario()}`);
 console.log('Paste this connection code in Add host:');
 console.log(preview.pairingCode);
-console.log('Scenarios: default, streaming, gap, disconnect, 401, empty-inbox, offline, stale-probe, transcript-1000\n');
+console.log(`Scenarios: ${PREVIEW_SCENARIOS.join(', ')}\n`);
 
 let stopping = false;
 async function stop(exitCode = 0) {

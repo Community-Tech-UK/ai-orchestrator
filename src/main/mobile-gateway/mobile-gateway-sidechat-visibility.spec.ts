@@ -57,7 +57,7 @@ describe('phone visibility of a ChatService sidechat runtime', () => {
       getInstances, getInstance: (id: string) => h.runtimes.getInstance(id),
       getPrompts: () => prompts.values(),
       getPauseState: () => ({ isPaused: false, reasons: [], pausedAt: null, lastChange: 0 }),
-      getActiveLoops: () => [], hasUnreadCompletion: () => false, getQueuedMessages: () => undefined,
+      getActiveLoops: () => [], getSessionFlag: () => undefined, hasUnreadCompletion: () => false, getQueuedMessages: () => undefined,
       profileOfClient: (client: WebSocket) => client === ownerClient ? 'owner' : 'member',
       profileOfInstance: (id: string) => id === other.id ? 'owner' : 'member',
     };

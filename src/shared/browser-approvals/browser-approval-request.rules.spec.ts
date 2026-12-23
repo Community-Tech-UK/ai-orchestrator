@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserApprovalRequest, BrowserGrantProposal } from '@contracts/types/browser';
 
-import { PERMISSION_SCOPE_WORDS } from '../../../../shared/permissions/permission-scope-presentation';
+import { PERMISSION_SCOPE_WORDS } from '../permissions/permission-scope-presentation';
 import {
   browserApprovalFailureText,
   presentBrowserApproval,

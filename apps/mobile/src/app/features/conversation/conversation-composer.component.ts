@@ -37,7 +37,7 @@ function errorText(error: unknown): string {
   selector: 'app-conversation-composer',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, ComposerQueueComponent, MobileIconComponent, MobileSheetComponent],
-  host: { '[style.padding-bottom.px]': 'keyboardInset()' },
+  host: { '[style.margin-bottom.px]': 'keyboardInset()' },
   templateUrl: './conversation-composer.component.html',
   styleUrls: ['./conversation-composer.component.scss'],
 })
@@ -51,8 +51,7 @@ export class ConversationComposerComponent {
   private readonly hosts = inject(HostStore);
 
   readonly instanceId = input.required<string>();
-  readonly activityLabel = input.required<string>();
-  readonly working = input(false);
+  readonly canInterrupt = input(false);
   readonly stopping = input(false);
   readonly status = input('');
   protected readonly canSteer = computed(() =>
@@ -67,7 +66,8 @@ export class ConversationComposerComponent {
   protected readonly canAttach = this.images.available;
   protected readonly canDictate = this.voice.available;
   protected readonly listening = this.voice.listening;
-  protected readonly sending = signal(false);
+  protected readonly pendingAction = signal<'Sending' | 'Steering' | 'Queuing' | null>(null);
+  protected readonly sending = computed(() => !!this.pendingAction());
   protected readonly interrupting = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly noticeIsError = signal(false);
@@ -96,6 +96,7 @@ export class ConversationComposerComponent {
       const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
       this.keyboardInset.set(inset);
     };
+    applyInset();
     viewport?.addEventListener('resize', applyInset);
     viewport?.addEventListener('scroll', applyInset);
     inject(DestroyRef).onDestroy(() => {
@@ -241,7 +242,7 @@ export class ConversationComposerComponent {
     if (steer && !this.canSteer()) return;
     const key = this.contextKey();
     const current = this.operationScope();
-    this.sending.set(true);
+    this.pendingAction.set(steer ? 'Steering' : this.canSteer() ? 'Queuing' : 'Sending');
     let text = '';
     let attachments: MobileAttachmentDto[] = [];
     try {
@@ -270,7 +271,7 @@ export class ConversationComposerComponent {
         this.showNotice(`${steer ? 'Steer' : 'Send'} not confirmed: ${errorText(error)}`, true);
       }
     } finally {
-      if (current()) this.sending.set(false);
+      if (current()) this.pendingAction.set(null);
     }
   }
 
@@ -308,9 +309,10 @@ export class ConversationComposerComponent {
     this.attachments.set(this.drafts.attachments(key));
     this.attachBusy.set(false);
     this.legacyDraftAvailable.set(false);
-    this.sending.set(false);
+    this.pendingAction.set(null);
     this.interrupting.set(false);
     this.queuePending.set(null);
+    this.forceCancelOpen.set(false);
     this.clearNotice();
     const ready = this.drafts.load(key).then((text) => {
       if (this.destroyed || generation !== this.draftGeneration) return;

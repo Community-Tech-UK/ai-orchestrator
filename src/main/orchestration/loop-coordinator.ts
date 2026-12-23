@@ -1442,7 +1442,7 @@ export class LoopCoordinator extends EventEmitter {
     state.endReason = undefined; state.endEvidence = withoutAttemptReviewEndEvidence(state.endEvidence); // LT-1381: no stale "a step failed"
     if (state.lastCompletionOutcome === 'unverifiable') state.lastCompletionOutcome = undefined;
     // A3 (#29): no longer waiting on input once the operator resumes.
-    state.pausedForInput = false;
+    state.pausedForInput = false; state.pauseSignalId = undefined;
     resetFinishBudget(state);
     // D6 (#7) part 3: a paused or parked loop observes nothing for what can be
     // hours — the same exposure as a checkpoint restore, which already clears

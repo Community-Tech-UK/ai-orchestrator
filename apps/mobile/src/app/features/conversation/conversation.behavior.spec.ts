@@ -28,7 +28,6 @@ function setup(load: (key: string) => Promise<string> = async () => '', voiceOve
   ] });
   const fixture = TestBed.createComponent(ConversationComposerComponent);
   fixture.componentRef.setInput('instanceId', 'preview-session');
-  fixture.componentRef.setInput('activityLabel', 'running');
   fixture.detectChanges();
   const component = fixture.componentInstance as unknown as {
     draft: ReturnType<typeof signal<string>>;

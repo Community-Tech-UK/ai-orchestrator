@@ -17,8 +17,8 @@ import {
   extractCertHostname,
   type GatewayInstanceSource,
   type GatewayPauseSource,
-  type GatewayRecentDirsSource,
 } from './mobile-gateway-server';
+import type { GatewayRecentDirsSource } from './mobile-gateway-recent-dirs';
 import { MobileDeviceRegistry, type MobileDevicePersistence } from './mobile-device-registry';
 import { MobileApnsSender } from './mobile-apns-sender';
 import { _resetIdempotencyStoreForTesting } from '../transport/idempotency-store';
@@ -124,10 +124,14 @@ class FakeLoopSource extends EventEmitter {
 }
 
 const fakeRecentDirs: GatewayRecentDirsSource = {
-  getDirectories: async () => [
-    { path: '/repo/alpha', displayName: 'alpha', lastAccessed: 5, isPinned: true },
-    { path: '/repo/beta', displayName: 'beta', lastAccessed: 4, isPinned: false },
-  ],
+  getDirectories: async (options) => {
+    const recent = [
+      { path: '/repo/alpha', displayName: 'alpha', lastAccessed: 500, isPinned: false },
+      ...Array.from({ length: 80 }, (_, i) => ({ path: `/repo/${i}`, displayName: `${i}`, lastAccessed: 400 - i, isPinned: false })),
+      { path: '/repo/beta', displayName: 'beta', lastAccessed: 4, isPinned: false, nodeId: 'node-1' },
+    ];
+    return options?.sortBy === 'manual' ? recent.reverse() : recent;
+  },
 };
 
 function memPersistence(): MobileDevicePersistence {
@@ -1924,11 +1928,14 @@ describe('MobileGatewayServer', () => {
     expect(source.renameInstance).toHaveBeenCalledWith('a', 'Renamed');
   });
 
-  it('lists host recent directories', async () => {
+  it('lists host recent directories, each with its place in the desktop project list', async () => {
     const token = await pairToken();
     const res = await authed(token, '/api/recent-dirs');
-    const dirs = (await res.json()) as { path: string }[];
-    expect(dirs.map((d) => d.path)).toEqual(['/repo/alpha', '/repo/beta']);
+    const dirs = (await res.json()) as { path: string; projectOrder: number }[];
+    expect(dirs).toHaveLength(82);
+    expect(dirs[0]).toMatchObject({ path: '/repo/alpha', projectOrder: 81, onOtherComputer: false });
+    // Opened longest ago, yet first on the desktop.
+    expect(dirs[81]).toMatchObject({ path: '/repo/beta', projectOrder: 0, onOtherComputer: true });
   });
 
   // ---- Model catalog + mid-session model change ----

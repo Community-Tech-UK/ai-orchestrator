@@ -10,7 +10,7 @@ import type {
   BrowserTarget,
 } from '@contracts/types/browser';
 import type { RemoteNodeRosterEntry } from '../../../../shared/types/worker-node.types';
-import { buildBannerGrant } from '../../core/state/browser-approvals-banner.rules';
+import { buildBannerGrant } from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
 
 export type BrowserPageView = 'browser' | 'permissions' | 'diagnostics' | 'unattended';
 export type BrowserHealthTone = 'neutral' | 'ready' | 'warning' | 'error';

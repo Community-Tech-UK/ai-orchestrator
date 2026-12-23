@@ -57,6 +57,8 @@ export class PlanQueueCheckoutOwnershipError extends Error {
  * the worktree.
  */
 const PROVISIONED_PATHS_FILE = 'plan-queue-provisioned';
+/** Beside it while a folder whose set-up was cut short still needs its packages. */
+const PACKAGES_PENDING_FILE = 'plan-queue-packages-pending';
 
 /** The slice of WorktreeManager this service needs; injected for tests. */
 export interface PlanQueueWorktreeCreator {
@@ -172,7 +174,7 @@ export class PlanQueueWorktreeService {
         this.deps.saveItem(prepared);
       },
     });
-    await recordProvisionedPaths(requireWorktree(prepared));
+    await writeProvisionedPaths(requireWorktree(prepared), await untrackedPaths(requireWorktree(prepared)));
     return prepared;
   }
 
@@ -208,16 +210,8 @@ export class PlanQueueWorktreeService {
       await getGitWriteQueue().enqueue('plan-queue-reattach', () =>
         gitExec(['worktree', 'add', worktreePath, branchName], repoRoot, WORKTREE_CHECKOUT_TIMEOUT_MS),
       );
-      if (!this.deps.skipInstall) {
-        await provisionWorktreeDependencies(repoRoot, worktreePath).catch((error: unknown) => {
-          logger.warn('Plan queue: dependency provisioning failed for a reattached worktree', {
-            itemId: item.id,
-            message: error instanceof Error ? error.message : String(error),
-          });
-        });
-      }
-      await recordProvisionedPaths(worktreePath);
     }
+    await this.finishPreparation(withPath, repoRoot);
     const head = await gitExec(['rev-parse', 'HEAD'], worktreePath);
     const reattached = {
       ...withPath,
@@ -227,6 +221,29 @@ export class PlanQueueWorktreeService {
     };
     this.deps.saveItem(reattached);
     return reattached;
+  }
+
+  /**
+   * Give the item's folder its packages, unless an earlier start already did. Harness can quit while a folder waits
+   * its turn for them or part-way through the copy.
+   */
+  async finishPreparation(item: PlanQueueItem, repoRoot: string): Promise<void> {
+    const worktreePath = requireWorktree(item);
+    await recordInterruptedSetUp(item, worktreePath);
+    const pending = await privateFile(worktreePath, PACKAGES_PENDING_FILE);
+    if (!await retainedQueuePathExists(pending)) return;
+    const before = await untrackedPaths(worktreePath);
+    if (!this.deps.skipInstall) {
+      await provisionWorktreeDependencies(repoRoot, worktreePath, { unfinished: true }).catch((error: unknown) => {
+        logger.warn('Plan queue: dependency provisioning failed for a reattached worktree', {
+          itemId: item.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
+    const added = (await untrackedPaths(worktreePath)).filter((p) => p === 'node_modules' || !before.includes(p));
+    await writeProvisionedPaths(worktreePath, [...await readProvisionedPaths(worktreePath), ...added]);
+    await fs.rm(pending);
   }
 
   /**
@@ -249,6 +266,7 @@ export class PlanQueueWorktreeService {
       // `??`: the write queue reruns a job after a Git lock error, and a rerun finds nothing left to recover.
       rescueRef = (await recoverLeftoverUnqueued(worktreePath, branchName, item.id, this.deps.repoRootForItem(item))) ?? rescueRef;
       await assertItemCheckout(worktreePath, branchName, this.deps.repoRootForItem(item));
+      if (item.state === 'preparing') await recordInterruptedSetUp(item, worktreePath);
       await workSourceFor(item.sourceKind).trimAtCheckpoint(item, this.deps.history);
       // A resolved merge is completed by this commit (that is the worker
       // contract); an unresolved one must never be, or the conflict markers
@@ -427,24 +445,45 @@ export class PlanQueueWorktreeService {
  * main — env files included. Whatever is untracked straight after provisioning
  * is therefore recorded once and excluded from every checkpoint.
  */
-async function recordProvisionedPaths(worktreePath: string): Promise<void> {
+async function writeProvisionedPaths(worktreePath: string, paths: readonly string[]): Promise<void> {
+  const file = await privateFile(worktreePath, PROVISIONED_PATHS_FILE);
+  await fs.writeFile(`${file}.tmp`, JSON.stringify([...new Set(paths)]), 'utf-8');
+  await fs.rename(`${file}.tmp`, file);
+}
+
+/**
+ * A folder with no record is one Harness quit on during its set-up. Record what the set-up had put there, so that no
+ * checkpoint takes it for the job's work, and that the packages are still to come.
+ */
+async function recordInterruptedSetUp(item: PlanQueueItem, worktreePath: string): Promise<void> {
+  if (await retainedQueuePathExists(await privateFile(worktreePath, PROVISIONED_PATHS_FILE))) return;
+  await fs.writeFile(await privateFile(worktreePath, PACKAGES_PENDING_FILE), '');
+  // Before the first checkpoint only the set-up has put files here. After it, any but the packages may be the job's work.
+  const untracked = await untrackedPaths(worktreePath);
+  await writeProvisionedPaths(worktreePath, item.checkpointCommit ? untracked.filter((p) => p === 'node_modules') : untracked);
+}
+
+/** Untracked paths, leaving out any the branch holds: Git lists those too until a checkout still running is finished. */
+async function untrackedPaths(worktreePath: string): Promise<string[]> {
   const listed = await gitExec(
     ['ls-files', '--others', '--exclude-standard', '--directory', '-z'],
     worktreePath,
   );
   const paths = listed.split('\0').map((p) => p.replace(/\/$/, '')).filter(Boolean);
-  await fs.writeFile(await provisionedPathsFile(worktreePath), JSON.stringify(paths), 'utf-8');
+  if (!paths.length) return [];
+  const onBranch = new Set((await gitExec(['ls-tree', '--name-only', '-z', 'HEAD', '--', ...paths], worktreePath)).split('\0'));
+  return paths.filter((p) => !onBranch.has(p));
 }
 
-async function provisionedPathsFile(worktreePath: string): Promise<string> {
+async function privateFile(worktreePath: string, name: string): Promise<string> {
   const gitDir = await gitExec(['rev-parse', '--absolute-git-dir'], worktreePath);
-  return path.join(gitDir, PROVISIONED_PATHS_FILE);
+  return path.join(gitDir, name);
 }
 
 /** Paths WorktreeManager provisioned into this worktree (never the agent's work). */
 export async function readProvisionedPaths(worktreePath: string): Promise<string[]> {
   try {
-    const raw = await fs.readFile(await provisionedPathsFile(worktreePath), 'utf-8');
+    const raw = await fs.readFile(await privateFile(worktreePath, PROVISIONED_PATHS_FILE), 'utf-8');
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : [];
   } catch {

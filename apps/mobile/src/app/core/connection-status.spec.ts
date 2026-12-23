@@ -73,13 +73,13 @@ describe('connection status presentation', () => {
 
   it('names the expired pairing on the new-session host picker and composer', () => {
     expect(hostAvailabilityText('unauthorized')).toContain('Pairing expired');
-    expect(hostAvailabilityText('connected')).toBe('Connected host');
-    expect(hostAvailabilityText('disconnected')).toBe('Host unavailable');
+    expect(hostAvailabilityText('connected')).toBe('Connected computer');
+    expect(hostAvailabilityText('disconnected')).toBe('Computer unavailable');
 
     const blocked = composerBlockedText('unauthorized');
     expect(blocked).toContain('no longer paired');
     expect(blocked).toContain('Settings, Mobile');
-    expect(composerBlockedText('disconnected')).toBe('Reconnect to a host to start a session.');
+    expect(composerBlockedText('disconnected')).toBe('Reconnect to a computer to start a session.');
   });
 
   /**

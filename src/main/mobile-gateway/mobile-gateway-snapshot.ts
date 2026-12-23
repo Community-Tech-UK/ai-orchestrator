@@ -15,6 +15,8 @@ import { isActiveLoopRuntimeState } from "../orchestration/loop-runtime-status";
 import { isOwnerOnlyPrompt } from "./mobile-gateway-prompt-store";
 import { buildProjects, serializeInstance } from "./mobile-gateway-serializers";
 import { isHiddenFromMobile } from "./mobile-gateway-session-visibility";
+import type { WatcherFlag } from "../session-watcher/session-watcher";
+import { mobileSessionWaiting, type WaitingLoopView } from "./mobile-gateway-session-waiting";
 import { isHiddenAutomationSession } from "../../shared/utils/hidden-automation-sessions";
 
 const SNAPSHOT_COALESCE_MS = 100;
@@ -29,7 +31,9 @@ export interface MobileGatewaySnapshotDeps {
   getInstance(instanceId: string): Instance | undefined;
   getPrompts(): MobilePromptDto[];
   getPauseState(): MobilePauseDto;
-  getActiveLoops(): Pick<LoopState, "chatId" | "status" | "endedAt">[];
+  getActiveLoops(): (Pick<LoopState, "chatId" | "endedAt"> & WaitingLoopView)[];
+  /** The question this session's last reply left for the user, if the session watcher found one. */
+  getSessionFlag(instanceId: string): WatcherFlag | undefined;
   hasUnreadCompletion(instanceId: string): boolean;
   getQueuedMessages(instanceId: string): MobileQueuedMessageDto[] | undefined;
   /** The person a connected phone belongs to; undefined sends that phone nothing. */
@@ -66,13 +70,17 @@ export class MobileGatewaySnapshotService {
       );
     }
 
-    const activeLoopChatIds = this.activeLoopChatIds();
+    const activeLoops = this.activeLoops();
+    const activeLoopChatIds = new Set(activeLoops.keys());
     const instances = this.deps
       .getInstances()
       .filter((instance) => this.deps.profileOfInstance(instance.id) === profileId
         && this.isListedInstance(instance, promptCounts.has(instance.id)))
-      .map((instance) => this.serializeInstance(instance, activeLoopChatIds))
-      .map((dto) => this.withTransientState(dto, promptCounts));
+      .map((instance) => {
+        const waiting = mobileSessionWaiting(instance, this.deps.getSessionFlag(instance.id), activeLoops.get(instance.id));
+        const dto = this.withTransientState(this.serializeInstance(instance, activeLoopChatIds), promptCounts);
+        return waiting ? { ...dto, waiting } : dto;
+      });
 
     return {
       isOwner: profileId === MOBILE_OWNER_PROFILE_ID,
@@ -87,7 +95,7 @@ export class MobileGatewaySnapshotService {
 
   serializeInstance(
     instance: Instance,
-    activeLoopChatIds = this.activeLoopChatIds(),
+    activeLoopChatIds: ReadonlySet<string> = new Set(this.activeLoops().keys()),
   ): MobileInstanceDto {
     return serializeInstance(instance, {
       isLooping: activeLoopChatIds.has(instance.id),
@@ -234,11 +242,11 @@ export class MobileGatewaySnapshotService {
     };
   }
 
-  private activeLoopChatIds(): Set<string> {
-    const ids = new Set<string>();
+  private activeLoops(): Map<string, WaitingLoopView> {
+    const loops = new Map<string, WaitingLoopView>();
     for (const loop of this.deps.getActiveLoops()) {
-      if (loop.chatId && isActiveLoopRuntimeState(loop)) ids.add(loop.chatId);
+      if (loop.chatId && isActiveLoopRuntimeState(loop)) loops.set(loop.chatId, loop);
     }
-    return ids;
+    return loops;
   }
 }

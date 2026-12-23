@@ -12,20 +12,29 @@ import { LoopStore } from './loop.store';
   imports: [MobileHeaderComponent, MobileIconComponent],
   template: `
     <section class="screen">
-      <app-mobile-header [title]="'Loop'" [subtitle]="runStatusLabel()">
+      <app-mobile-header [title]="title()" [subtitle]="runStatusLabel()">
         <button mobileHeaderLeading class="mobile-icon-button" type="button" (click)="back()" aria-label="Back to loops">
           <app-mobile-icon name="chevron-left" />
         </button>
       </app-mobile-header>
       @if (loops.detail(); as detail) {
         <p class="summary">{{ detail.run.iteration }}@if (detail.run.maxIterations) { of {{ detail.run.maxIterations }} }
-          · {{ detail.run.currentStage }} · {{ detail.run.workspaceCwd }}</p>
-        <div class="actions">
-          <button type="button" [disabled]="busy()" (click)="control('pause')">Pause</button>
-          <button type="button" [disabled]="busy()" (click)="control('resume')">Resume</button>
-          <button type="button" class="danger" [disabled]="busy()" (click)="confirming.set(id())">Stop</button>
-        </div>
-        @if (confirming() === id()) {
+          · {{ detail.run.currentStage === 'PLAN' ? 'Planning' : detail.run.currentStage === 'REVIEW' ? 'Reviewing' : 'Implementing' }}</p>
+        @if (detail.run.workspaceCwd) { <p>{{ detail.run.workspaceCwd }}</p> }
+        @if (!loops.online()) { <p role="status">Reconnect to control this loop.</p> }
+        @let running = detail.run.status === 'running';
+        @let resumable = detail.run.status === 'paused' || (detail.run.status === 'provider-limit' && detail.run.endedAt === null);
+        @if (running || resumable) {
+          <div class="actions">
+            @if (running) {
+              <button type="button" [disabled]="busy()" (click)="control('pause')">Pause</button>
+            } @else {
+              <button type="button" [disabled]="busy()" (click)="control('resume')">Resume</button>
+            }
+            <button type="button" class="danger" [disabled]="busy()" (click)="confirming.set(id())">Stop</button>
+          </div>
+        }
+        @if ((running || resumable) && confirming() === id()) {
           <div class="confirmation" role="group" aria-label="Confirm stopping loop">
             <p>Stop this loop? Its work so far is kept.</p>
             <div class="actions">
@@ -43,6 +52,7 @@ import { LoopStore } from './loop.store';
         </ul>
       } @else if (loops.error(); as message) {
         <p role="alert">{{ message }}</p>
+        <button type="button" (click)="loops.open(id())">Retry</button>
       } @else {
         <p role="status">Loading loop…</p>
       }
@@ -51,8 +61,8 @@ import { LoopStore } from './loop.store';
   styles: [`
     :host { position: fixed; inset: 0; display: flex; background: var(--bg); color: var(--text);
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    .screen { display: flex; flex-direction: column; gap: var(--space-3); padding-inline: var(--mobile-gutter); flex: 1; min-height: 0; overflow: auto; }
-    .actions { display: flex; gap: var(--space-2); }
+    .screen { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--space-3); padding-inline: var(--mobile-gutter); flex: 1; min-height: 0; overflow: auto; }
+    .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     button { min-height: var(--control-size); border: 0; border-radius: var(--radius-md); background: var(--surface); color: inherit; padding-inline: var(--space-3); }
     .danger { color: var(--accent-error); }
     ul { padding-left: 1.1rem; }
@@ -70,12 +80,17 @@ export class LoopDetailComponent {
     effect(() => { void this.loops.open(this.id()); });
   }
 
+  protected title(): string {
+    const run = this.loops.detail()?.run;
+    return run ? this.loops.title(run) : 'Loop';
+  }
+
   protected runStatusLabel(): string {
     const detail = this.loops.detail();
     return detail ? loopStatusLabel(detail.run.status) : '';
   }
 
-  protected busy(): boolean { return this.loops.pendingId() === this.id(); }
+  protected busy(): boolean { return !this.loops.online() || this.loops.pendingId() !== null; }
   protected back(): void { void this.router.navigate(['/loops']); }
   protected confirmStop(): void {
     if (this.confirming() !== this.id() || this.busy()) return;

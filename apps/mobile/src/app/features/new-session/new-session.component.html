@@ -19,7 +19,7 @@
     <button class="context-row mobile-pressable" type="button" (click)="openHosts()" [disabled]="busy()">
       <app-mobile-icon name="host" />
       <span class="context-row__copy">
-        <span>{{ hostName() }}</span>
+        <span>Computer · {{ hostName() }}</span>
         <small>{{ hostAvailability() }}</small>
       </span>
       <app-mobile-icon class="context-row__chevron" name="chevron-down" />
@@ -35,7 +35,7 @@
       >
         <app-mobile-icon name="folder" />
         <span class="context-row__copy">
-          <span>{{ selectedDirLabel() }}</span>
+          <span>Folder · {{ selectedDirLabel() }}</span>
           <small>{{ selectedDir() || 'Choose where this session should run' }}</small>
         </span>
         <app-mobile-icon class="context-row__chevron" name="chevron-down" />
@@ -95,7 +95,7 @@
 
     @if (legacyDraft()) {
       <div class="composer-hint" role="status">
-        An older draft is available. Its host was not recorded.
+        An older draft is available. Its computer was not recorded.
         <button class="sheet-secondary" type="button" (click)="recoverLegacyDraft()" [disabled]="busy()">Recover older draft</button>
       </div>
     }
@@ -134,7 +134,7 @@
         aria-label="Session settings"
         aria-haspopup="dialog"
       >
-        <strong>{{ providerDisplay() }}</strong><span>{{ compactPlanSummary() }}</span>
+        <strong>Edit · {{ providerDisplay() }}</strong><span>{{ compactPlanSummary() }}</span>
       </button>
 
       @if (canDictate) {
@@ -162,14 +162,14 @@
   </form>
 
   @if (directorySheetOpen()) {
-    <app-mobile-sheet label="Working directory" [returnFocusTo]="directoryReturnFocus()" (dismiss)="directorySheetOpen.set(false)">
+    <app-mobile-sheet label="Folder" [returnFocusTo]="directoryReturnFocus()" (dismiss)="directorySheetOpen.set(false)">
       <header class="sheet-heading">
         <span class="sheet-eyebrow">Run on {{ hostName() }}</span>
-        <p>Choose a recent folder from the selected host.</p>
+        <p>Choose a recent folder from the selected computer.</p>
       </header>
 
       @if (loadingDirs()) {
-        <p class="sheet-state">Loading recent directories…</p>
+        <p class="sheet-state">Loading recent folders…</p>
       } @else if (dirsError()) {
         <div class="sheet-state">
           <p>{{ dirsError() }}</p>
@@ -192,7 +192,7 @@
             </button>
           } @empty {
             @if (!selectedDir() && !loadingDirs() && !dirsError()) {
-              <p class="sheet-state">No recent directories. Open a folder on the host, then try again.</p>
+              <p class="sheet-state">No recent folders. Open a folder on the computer, then try again.</p>
             }
           }
         </div>
@@ -205,7 +205,7 @@
         <div class="sheet-heading__copy">
           @if (isOwner()) {
             <span class="sheet-eyebrow">Harness resolves the final setup</span>
-            <p>Auto uses the host's preferred provider, model, and reasoning level.</p>
+            <p>Auto uses the computer’s preferred provider, model, and reasoning level. Your last choice is used next time.</p>
           } @else {
             <span class="sheet-eyebrow">Choose Claude or Codex</span>
             <p>It runs on the computer set up for you.</p>
@@ -226,7 +226,7 @@
         @for (item of providers(); track item) {
           <button class="sheet-row" type="button" (click)="selectProvider(item)" [attr.aria-pressed]="provider() === item">
             <app-mobile-icon name="provider" />
-            <span><strong>{{ displayProvider(item) }}</strong><small>{{ item === 'auto' ? 'Use host settings' : 'Run with ' + displayProvider(item) }}</small></span>
+            <span><strong>{{ displayProvider(item) }}</strong><small>{{ item === 'auto' ? 'Use computer settings' : 'Run with ' + displayProvider(item) }}</small></span>
             @if (provider() === item) { <app-mobile-icon name="check" /> }
           </button>
         }
@@ -247,7 +247,7 @@
         </div>
       }
 
-      @if (provider() !== 'auto') {
+      @if (modelProvider()) {
         <button class="sheet-row sheet-row--model" type="button" (click)="openModelSheet()">
           <app-mobile-icon name="settings" />
           <span><strong>Model</strong><small>{{ selectedModelLabel() }}</small></span>
@@ -305,7 +305,7 @@
   @if (modelSheetOpen()) {
     <app-model-sheet
       [returnFocusTo]="settingsReturnFocus()"
-      [provider]="provider()"
+      [provider]="modelProvider() ?? ''"
       [models]="modelsForProvider()"
       [selected]="model()"
       [reasoningOptions]="reasoningOptions()"

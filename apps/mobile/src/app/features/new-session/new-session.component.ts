@@ -45,7 +45,9 @@ import {
 } from './new-session.presentation';
 
 import { migrateRetiredProviderSelection } from '../../../../../../src/shared/utils/retired-gemini-provider';
+import { LastSessionChoiceService } from './last-session-choice.service';
 import { trustedNewSessionDirectory } from './new-session.navigation';
+import { sessionFolders } from './session-folders';
 import { UsageStore } from '../usage/usage.store';
 import { isOwnerPhone } from '../../core/owner';
 
@@ -74,6 +76,7 @@ export class NewSessionComponent implements OnInit {
   private readonly images = inject(ImageAttachmentService);
   private readonly drafts = inject(DraftStore);
   private readonly draftRecovery = inject(ConversationDraftRecoveryService);
+  private readonly lastChoice = inject(LastSessionChoiceService);
   private initialDraft: NewSessionDraft | undefined;
   private composerAutofocused = false;
   private detachDraftRecovery: (() => void) | undefined;
@@ -145,13 +148,13 @@ export class NewSessionComponent implements OnInit {
   );
   protected readonly selectedDirLabel = computed(() => {
     const path = this.selectedDir();
-    if (!path) return 'Choose working directory';
+    if (!path) return 'Choose a folder';
     return this.dirs().find((directory) => directory.path === path)?.displayName
       ?? path.split(/[\\/]/).filter(Boolean).at(-1)
       ?? path;
   });
   protected readonly hostName = computed(
-    () => this.gateway.snapshot()?.hostName ?? this.hostStore.activeHost()?.name ?? 'Choose a host',
+    () => this.gateway.snapshot()?.hostName ?? this.hostStore.activeHost()?.name ?? 'Choose a computer',
   );
   protected readonly providerDisplay = computed(() => providerDisplayName(this.provider()));
   protected readonly quotaWarning = computed(() => {
@@ -192,12 +195,18 @@ export class NewSessionComponent implements OnInit {
     const id = this.accountProfileId();
     return id ? this.accountPlan()?.options.find((option) => option.id === id)?.label : undefined;
   });
-  protected readonly modelsForProvider = computed(() => this.modelCatalog()?.[this.provider()] ?? []);
-  protected readonly reasoningOptions = computed(() => reasoningOptionsForProvider(this.provider()));
+  /** Whose models are offered: on Auto, the provider the host resolved. Null until it has. */
+  protected readonly modelProvider = computed(() => {
+    if (this.provider() !== 'auto') return this.provider();
+    const resolved = this.plan()?.provider;
+    return PROVIDERS.find((item) => item === resolved) ?? null;
+  });
+  protected readonly modelsForProvider = computed(() => this.modelCatalog()?.[this.modelProvider() ?? ''] ?? []);
+  protected readonly reasoningOptions = computed(() => reasoningOptionsForProvider(this.modelProvider() ?? ''));
   protected readonly selectedModelLabel = computed(() => {
     const id = this.model();
-    if (!id) return 'Default';
-    return this.modelsForProvider().find((item) => item.id === id)?.name ?? id;
+    if (!id) return ['Default', this.plan()?.modelLabel].filter(Boolean).join(' · ');
+    return this.modelsForProvider().find((item) => item.id === id)?.name ?? this.plan()?.modelLabel ?? id;
   });
   protected readonly canCreate = computed(() =>
     canStartSession({
@@ -215,8 +224,9 @@ export class NewSessionComponent implements OnInit {
     });
 
     // Another person's phone has no Auto: the host cannot resolve it for them, so start on Claude.
+    // Waits for the saved choice, which would otherwise look already changed and be ignored.
     effect(() => {
-      if (!this.isOwner() && this.provider() === 'auto') this.selectProvider('claude');
+      if (this.draftReady() && !this.isOwner() && this.provider() === 'auto') this.selectProvider('claude');
     });
 
     effect(() => {
@@ -286,20 +296,25 @@ export class NewSessionComponent implements OnInit {
   }
 
   private async restoreDraft(initial: NewSessionDraft, preset: string, initialAttachments: MobileAttachmentDto[]): Promise<void> {
-    const [draft, legacy] = await Promise.all([this.drafts.loadNewSession(this.draftHostId), this.drafts.load('new-session')]);
+    const [draft, legacy, lastChoice] = await Promise.all([
+      this.drafts.loadNewSession(this.draftHostId), this.drafts.load('new-session'), this.lastChoice.load(this.draftHostId),
+    ]);
     if (!this.isCurrentHost() || this.submitted) return;
     if (draft) {
-      // A draft saved with the removed Gemini CLI picks up as Antigravity.
-      const picked = migrateRetiredProviderSelection(draft);
       this.firstPrompt.update((text) => joinDraftText(text, draft.text));
       if (!preset && this.selectedDir() === initial.directory) this.selectedDir.set(draft.directory);
+    }
+    const choice = draft ?? lastChoice;
+    if (choice) {
+      // A choice saved with the removed Gemini CLI picks up as Antigravity.
+      const picked = migrateRetiredProviderSelection(choice);
       if (this.provider() === initial.provider && this.model() === initial.model && this.reasoningEffort() === initial.reasoningEffort
         && this.accountProfileId() === initial.accountProfileId
         && PROVIDERS.includes(picked.provider as (typeof PROVIDERS)[number])) {
         this.provider.set(picked.provider as (typeof PROVIDERS)[number]);
         this.model.set(picked.model);
-        this.reasoningEffort.set(draft.reasoningEffort);
-        this.accountProfileId.set(draft.accountProfileId);
+        this.reasoningEffort.set(choice.reasoningEffort);
+        this.accountProfileId.set(draft?.accountProfileId);
       }
     }
     // Recovery can reach storage between the first image read and this async load.
@@ -325,7 +340,7 @@ export class NewSessionComponent implements OnInit {
     this.dirsError.set(null);
     try {
       const directories = await this.gateway.recentDirs();
-      if (request === this.directoriesRequest && this.isCurrentHost()) this.dirs.set(directories);
+      if (request === this.directoriesRequest && this.isCurrentHost()) this.dirs.set(sessionFolders(directories));
     } catch (err) {
       if (request === this.directoriesRequest) this.dirsError.set(this.errorMessage(err));
     } finally {
@@ -373,6 +388,8 @@ export class NewSessionComponent implements OnInit {
   protected openSettings(event: Event): void {
     this.settingsReturnFocus.set(event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
     this.settingsSheetOpen.set(true);
+    // The remembered model is only an id until the list with its name has loaded.
+    if (this.model()) void this.loadModels();
   }
 
   protected completeSettings(): void {
@@ -385,9 +402,13 @@ export class NewSessionComponent implements OnInit {
   }
 
   protected async openModelSheet(): Promise<void> {
-    if (this.provider() === 'auto') return;
+    if (!this.modelProvider()) return;
     this.settingsSheetOpen.set(false);
     this.modelSheetOpen.set(true);
+    await this.loadModels();
+  }
+
+  private async loadModels(): Promise<void> {
     if (this.modelCatalog() || this.modelsLoading()) return;
     this.modelsLoading.set(true);
     this.modelsError.set(null);
@@ -401,12 +422,22 @@ export class NewSessionComponent implements OnInit {
     }
   }
 
+  /** A model or reasoning level belongs to one provider, so picking one leaves Auto. */
+  private leaveAuto(): void {
+    const provider = this.modelProvider();
+    if (this.provider() !== 'auto' || !provider) return;
+    this.provider.set(provider);
+    this.reasoningEffort.set(defaultReasoningEffortForProvider(provider));
+  }
+
   protected chooseModel(model: string | undefined): void {
+    if (model) this.leaveAuto();
     this.model.set(model);
     this.haptics.tap();
   }
 
   protected chooseReasoningEffort(reasoningEffort: MobileReasoningEffort | undefined): void {
+    this.leaveAuto();
     this.reasoningEffort.set(reasoningEffort);
     this.haptics.tap();
   }
@@ -518,6 +549,9 @@ export class NewSessionComponent implements OnInit {
         }),
       );
       this.submitted = true;
+      await this.lastChoice.save(this.draftHostId, {
+        provider: this.provider(), model: this.model(), reasoningEffort: this.reasoningEffort(),
+      });
       await this.drafts.completeNewSession(this.draftHostId, this.draftOwner);
       this.haptics.success();
       if (this.isCurrentHost()) void this.router.navigate(newSessionSuccessRoute(instance.workingDirectory, instance.id));

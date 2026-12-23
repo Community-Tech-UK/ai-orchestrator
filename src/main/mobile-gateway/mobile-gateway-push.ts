@@ -91,8 +91,9 @@ export function sendMobilePromptPush(deps: MobileGatewayPushDeps, prompt: Mobile
     sendPersonalizedAlerts(deps, profileId, (hostDeviceId) => ({
         title,
         body,
-        // A protected change has no Approve/Deny buttons on the alert: it is read on the card first.
-        category: prompt.kind === 'protected' ? 'AIO_PROTECTED_APPROVAL' : 'AIO_APPROVAL',
+        // Browser and protected-change approvals have no Approve/Deny buttons on the alert: they are read on the card
+        // first, and each is answered on its own route, which the alert's buttons don't use.
+        category: isOwnerOnlyPrompt(prompt) ? 'AIO_PROTECTED_APPROVAL' : 'AIO_APPROVAL',
         threadId: prompt.instanceId,
         data: {
           instanceId: prompt.instanceId,

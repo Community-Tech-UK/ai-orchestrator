@@ -5,7 +5,11 @@ export interface MobileSessionRowView {
   id: string;
   title: string;
   subtitle?: string;
+  parentName?: string;
+  otherProject?: string;
   statusLabel: string;
+  /** What the session waits for, in one sentence, when the host says. */
+  waitingLine?: string;
   /** Exact shared status colour for live sessions; absent for historical rows. */
   color?: string;
   tone: 'working' | 'attention' | 'error' | 'loop' | 'idle' | 'history';
@@ -15,7 +19,8 @@ export interface MobileSessionRowView {
 }
 
 export function mobileSessionRowAriaLabel(row: MobileSessionRowView): string {
-  return `Open ${row.title}, ${row.statusLabel}${row.unread ? ', unread completion' : ''}`;
+  const context = [row.parentName && 'From ' + row.parentName, row.otherProject].filter(Boolean);
+  return `Open ${row.title}${context.length ? ', ' + context.join(', ') : ''}, ${row.statusLabel}${row.waitingLine ? ', ' + row.waitingLine : ''}${row.unread ? ', unread completion' : ''}`;
 }
 
 @Component({
@@ -30,6 +35,7 @@ export function mobileSessionRowAriaLabel(row: MobileSessionRowView): string {
       [class]="'session-row session-row--' + row().tone"
       [class.session-row--nested]="nested()"
       [attr.aria-label]="ariaLabel()"
+      [attr.data-browse-key]="(row().live ? 'live:' : 'history:') + row().id"
       (click)="activate.emit(row().id)"
     >
       <span class="session-row__copy">
@@ -40,10 +46,17 @@ export function mobileSessionRowAriaLabel(row: MobileSessionRowView): string {
           }
         </span>
         <span class="session-row__subtitle">{{ row().statusLabel }} · {{ activity() }}</span>
+        @if (row().waitingLine; as line) {
+          <span class="session-row__waiting">{{ line }}</span>
+        }
+        @if (row().parentName) {
+          <span class="session-context">From {{ row().parentName }}@if (row().otherProject) { · {{ row().otherProject }} }</span>
+        }
         @if (showSubtitle() && row().subtitle) {
           <span class="session-row__subtitle">{{ row().subtitle }}</span>
         }
       </span>
+      @if (row().tone !== 'idle' && row().tone !== 'history') {
       <span class="session-row__state" [style.color]="row().color" [attr.aria-label]="row().statusLabel">
         @switch (row().tone) {
           @case ('working') {
@@ -58,11 +71,9 @@ export function mobileSessionRowAriaLabel(row: MobileSessionRowView): string {
           @case ('loop') {
             <span class="session-row__loop" aria-hidden="true"></span>
           }
-          @default {
-            <span class="session-row__label">{{ row().statusLabel }}</span>
-          }
         }
       </span>
+      }
     </button>
   `,
   styles: [
@@ -86,7 +97,7 @@ export function mobileSessionRowAriaLabel(row: MobileSessionRowView): string {
         touch-action: manipulation;
       }
 
-      .session-row--nested { padding-inline-start: var(--space-9, 36px); }
+      .session-row--nested { padding-inline-start: var(--space-3, 12px); }
 
       .session-row:active {
         background: rgba(255, 255, 255, 0.055);
@@ -114,14 +125,31 @@ export function mobileSessionRowAriaLabel(row: MobileSessionRowView): string {
 
       .session-row__heading { display: flex; align-items: flex-start; gap: var(--space-2, 8px); }
 
-      .session-row__subtitle,
-      .session-row__label {
+      .session-context {
+        font-size: var(--font-size-sm);
+        color: var(--text-secondary);
+        overflow-wrap: anywhere;
+      }
+
+      .session-row__subtitle {
         overflow: hidden;
         color: var(--text-secondary);
         font-size: var(--font-size-sm, 13px);
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+
+      .session-row__waiting {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm, 13px);
+        overflow-wrap: anywhere;
+      }
+
+      .session-row--attention .session-row__waiting { color: var(--accent-attention); }
 
       .session-row__state {
         display: grid;

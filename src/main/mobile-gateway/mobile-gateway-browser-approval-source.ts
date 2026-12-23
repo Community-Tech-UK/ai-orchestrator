@@ -1,51 +1,46 @@
-import type { BrowserGatewayResult, BrowserPermissionGrant, BrowserApprovalRequest } from '@contracts/types/browser';
+import * as os from 'node:os';
+import type { BrowserGatewayResult } from '@contracts/types/browser';
+import {
+  browserApprovalFailureText,
+  credentialAccessErrorText,
+} from '../../shared/browser-approvals/browser-approvals-banner.rules';
 import { getBrowserGatewayService } from '../browser-gateway/browser-gateway-service';
-import type { GatewayBrowserApprovalSource } from './mobile-gateway-browser-approval-handlers';
+import type { InstanceManager } from '../instance/instance-manager';
+import { approveBrowserRequest, denyBrowserRequest } from '../ipc/handlers/browser-gateway-handlers';
+import { getRemoteNodeRosterService } from '../remote-node/remote-node-roster-service';
+import { presentPhoneBrowserApproval, type GatewayBrowserApprovalSource } from './mobile-gateway-browser-approval-handlers';
+import { MobileRouteError } from './mobile-gateway-http-utils';
 
-const PHONE_GRANT_MODES = new Set(['per_action', 'session']);
+const formatTime = (timestamp: number): string =>
+  new Date(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-function applied(result: BrowserGatewayResult<BrowserPermissionGrant | BrowserApprovalRequest | null>): boolean {
-  return result.decision === 'allowed' && result.outcome === 'succeeded';
+function requireApplied(result: BrowserGatewayResult<unknown>, failureText: (reason: string) => string): void {
+  if (result.decision === 'allowed' && result.outcome === 'succeeded') return;
+  throw new MobileRouteError(failureText(result.reason ?? ''), 409);
 }
 
+/** The real Browser Gateway, answered through the same calls as the desktop's Allow and Deny buttons. */
 export function createLiveBrowserApprovalSource(
-  resume: (decision: 'approved' | 'denied', requestId: string, result: unknown) => void,
+  instanceManager: () => InstanceManager | undefined,
 ): GatewayBrowserApprovalSource {
   const service = getBrowserGatewayService();
   return {
     async listPending() {
       const result = await service.listApprovalRequests({ status: 'pending' });
       if (result.decision !== 'allowed' || !result.data) return [];
-      return result.data.map((request) => ({
-        id: request.id,
-        requestId: request.requestId,
-        instanceId: request.instanceId,
-        toolName: request.toolName,
-        action: request.action,
-        actionClass: request.actionClass,
-        origin: request.origin,
-        url: request.url,
-        createdAt: request.createdAt,
-        status: request.status,
+      return result.data.map((request) => presentPhoneBrowserApproval(request, {
+        node: (nodeId) => getRemoteNodeRosterService().get(nodeId),
+        localName: os.hostname().replace(/\.local$/, ''),
+        formatTime,
       }));
     },
-    async approve(requestId) {
-      const listed = await service.listApprovalRequests({ status: 'pending' });
-      const request = listed.decision === 'allowed'
-        ? listed.data?.find((item) => item.requestId === requestId)
-        : undefined;
-      if (!request) throw new Error('Browser approval not found');
-      if (!PHONE_GRANT_MODES.has(request.proposedGrant.mode)) {
-        throw new Error('Open this step on your Mac. The phone cannot approve it.');
-      }
-      const result = await service.approveRequest({ requestId, grant: request.proposedGrant });
-      resume('approved', requestId, result);
-      if (!applied(result)) throw new Error(result.reason || 'Browser approval was not applied');
+    async approve(payload) {
+      const result = await approveBrowserRequest(service, payload, instanceManager());
+      requireApplied(result, payload.credentialAccess ? credentialAccessErrorText : browserApprovalFailureText);
     },
     async deny(requestId, reason) {
-      const result = await service.denyRequest({ requestId, ...(reason ? { reason } : {}) });
-      resume('denied', requestId, result);
-      if (!applied(result)) throw new Error(result.reason || 'Browser denial was not applied');
+      const result = await denyBrowserRequest(service, { requestId, ...(reason ? { reason } : {}) }, instanceManager());
+      requireApplied(result, browserApprovalFailureText);
     },
   };
 }

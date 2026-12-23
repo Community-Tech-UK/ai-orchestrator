@@ -10,7 +10,7 @@
       class="mobile-icon-button"
       type="button"
       (click)="back()"
-      [attr.aria-label]="returnRoute() === '/history' ? 'Back to history' : 'Back to projects'"
+      [attr.aria-label]="browse.backLabel(returnRoute())"
     >
       <app-mobile-icon name="chevron-left" />
     </button>
@@ -25,6 +25,11 @@
       <app-mobile-icon name="more" />
     </button>
   </app-mobile-header>
+  <app-session-family [instanceId]="instanceId()" />
+  <button class="session-summary" type="button" (click)="detailsOpen.set(true)" aria-haspopup="dialog">
+    Auto-approve {{ autoApproval() }} · {{ instance()?.model || 'Default model' }} ·
+    Context {{ instance()?.contextPercentage === undefined ? 'unknown' : instance()?.contextPercentage + '%' }}
+  </button>
 
   @if (menuOpen()) {
     <app-mobile-sheet label="Session actions" (dismiss)="menuOpen.set(false)">
@@ -32,10 +37,11 @@
         <button type="button" (click)="menuOpen.set(false); detailsOpen.set(true)">Session details</button>
         <button (click)="rename()" [disabled]="!online()">Rename</button>
         <button type="button" (click)="menuOpen.set(false); searchOpen.set(true)">Search</button>
-        <button (click)="openModelSheet()" [disabled]="!online() || !instance()">Change model…</button>
-        <button (click)="interrupt()" [disabled]="!online()">
-          {{ stopping() ? 'Force-cancel (stop again)' : 'Stop (interrupt)' }}
-        </button>
+        @if (canInterrupt() || stopping()) {
+          <button (click)="interrupt()" [disabled]="!online()">
+            {{ stopping() ? 'Force-cancel (stop again)' : 'Stop (interrupt)' }}
+          </button>
+        }
         <button class="danger" (click)="terminate()" [disabled]="!online()">Close</button>
       </div>
     </app-mobile-sheet>
@@ -50,7 +56,8 @@
 
   @if (requests().length) {
     <button class="request-entry" type="button" (click)="approvals.open(requests()[0].id)">
-      <app-mobile-icon name="warning" /> Needs you · {{ requests().length }}
+      <app-mobile-icon name="warning" /> {{ requests()[0].title }}
+      @if (requests().length > 1) { (+{{ requests().length - 1 }}) }
     </button>
   }
   @if (!online()) {
@@ -58,7 +65,7 @@
       {{ connectionHeadline() }}. @if (messages().length) { Showing cached messages. }
       @if (pairingExpired()) { <button type="button" (click)="pairAgain()">Pair again</button> }
       @else { <button type="button" (click)="reconnect()">Reconnect</button> }
-      <button type="button" (click)="changeHost()">Change host</button>
+      <button type="button" (click)="changeHost()">Change computer</button>
     </div>
   }
 
@@ -74,15 +81,14 @@
     (searchEarlier)="loadEarlier()"
     [state]="transcriptState()"
     [emptyText]="emptyTranscript()"
-    [working]="working()"
+    [working]="showProgress()"
     (retryTranscript)="retryTranscript()"
   />
 
   <app-conversation-composer
     [instanceId]="instanceId()"
-    [activityLabel]="activityLabel()"
     [status]="instance()?.status ?? ''"
-    [working]="working()"
+    [canInterrupt]="canInterrupt()"
     [stopping]="stopping()"
   />
 
@@ -125,13 +131,17 @@
     <app-mobile-sheet label="Session details" (dismiss)="detailsOpen.set(false)">
       <dl class="session-details">
         <dt>Session</dt><dd>{{ instance()?.displayName || 'Session unavailable' }}</dd>
-        <dt>Host</dt><dd>{{ hostName() }} · {{ connectionHeadline() }}</dd>
+        <dt>Computer</dt><dd>{{ hostName() }} · {{ connectionHeadline() }}</dd>
         <dt>Project</dt><dd>{{ instance()?.projectName || 'No workspace' }}</dd>
         <dt>Folder</dt><dd>{{ instance()?.workingDirectory || 'No workspace' }}</dd>
         <dt>Provider and model</dt><dd>{{ instance()?.provider || 'Unknown' }} · {{ instance()?.model || 'Default' }}</dd>
         <dt>Context used</dt><dd>{{ instance()?.contextPercentage === undefined ? 'Not reported' : instance()?.contextPercentage + '%' }}</dd>
+        <dt>Auto-approve</dt><dd>{{ autoApproval() }}</dd>
         <dt>Status</dt><dd>{{ activityLabel() }}</dd>
+        <dt>Keyboard help</dt><dd>Return adds a line. ⌘/Ctrl + Return sends.</dd>
       </dl>
+      <button class="mobile-secondary-button" type="button" [disabled]="!online() || !instance()"
+        (click)="detailsOpen.set(false); openModelSheet()">Change model…</button>
     </app-mobile-sheet>
   }
 </section>

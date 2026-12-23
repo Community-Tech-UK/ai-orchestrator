@@ -1,0 +1,143 @@
+// Run with npm run test:layout after building the phone app. Uses the local fixture only.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import puppeteer from 'puppeteer-core';
+import { createPreviewHost } from './server.mjs';
+import { contrast } from '../check-appearance-contrast.mjs';
+
+async function checkContrast(page, selector, minimum = 4.5) {
+  const [fg, bg] = await page.$eval(selector, node => {
+    const hex = value => '#' + value.match(/\d+/g).slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+    let surface = node;
+    while (getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
+    return [hex(getComputedStyle(node).color), hex(getComputedStyle(surface).backgroundColor)];
+  });
+  assert.ok(contrast(fg, bg) >= minimum, selector + ' on ' + bg + ' uses ' + fg);
+}
+
+test('mobile project tree, keyboard and touch navigation, and rendered contrast', async t => {
+  const browser = await puppeteer.launch({ channel: 'chrome', headless: true, pipe: true, args: ['--disable-gpu'] });
+  t.after(() => browser.close());
+  const files = createServer(async (request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    const file = /^\/[\w.-]+\.(js|css)$/.test(path) ? path : '/index.html';
+    const type = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+    response.setHeader('Content-Type', type);
+    try {
+      response.end(await readFile('www/browser' + file));
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => files.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => files.close(resolve)));
+  const upstreamOrigin = 'http://127.0.0.1:' + files.address().port;
+  const host = await createPreviewHost({ scenario: 'family', port: 0, upstreamOrigin });
+  t.after(() => host.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.setViewport({ width: 375, height: 812, hasTouch: true });
+  const { token, hostName } = await fetch(host.baseUrl + '/pair', { method: 'POST', body: host.pairingCode }).then(r => r.json());
+  await page.evaluateOnNewDocument(computer => {
+    localStorage.setItem('CapacitorStorage.aio.hosts', JSON.stringify([computer]));
+  }, { id: 'preview', host: '127.0.0.1', port: host.port, name: hostName, addedAt: Date.now(), token });
+  const later = 'dialog[open] .mobile-sheet__close';
+  const more = '[aria-label="More options"]';
+  const last = '.projects-menu > button:last-of-type';
+  const tap = async selector => { await page.waitForSelector(selector, { visible: true }); await page.tap(selector); };
+  await page.goto(host.baseUrl + '/projects');
+  await page.waitForSelector(later);
+  assert.match(await page.$eval('dialog[open]', n => n.innerText), /File contents weren.t supplied/);
+  await tap(later);
+  await page.waitForSelector('.helpers .session-row');
+  const titles = await page.$$eval('.session-row__title', nodes => nodes.map(node => ({
+    name: node.innerText, top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom,
+  })));
+  const dock = await page.$eval('.mobile-bottom-dock', n => n.getBoundingClientRect().top);
+  assert.ok(titles[0].name === 'Improve mobile preview' && titles[0].top < 812 / 3, JSON.stringify(titles));
+  for (const name of ['Review accessibility', 'Run regression suite']) {
+    const matches = titles.filter(title => title.name === name);
+    assert.equal(matches.length, 1);
+    assert.ok(matches[0].bottom < dock);
+  }
+  await page.waitForSelector('[aria-label="Inbox, 2 items, 1 waiting, 1 finished"]');
+  await tap('.disclosure');
+  await tap('.urgent');
+  await tap('app-session-family button');
+  await page.waitForFunction(() => document.querySelector('app-session-family')?.textContent.includes('Helpers'));
+  await tap('[aria-label^="Back"]');
+  await page.waitForFunction(() => document.querySelector('app-session-family')?.textContent.includes('From Improve'));
+  await tap('[aria-label^="Back"]');
+  await page.waitForSelector('.urgent:focus');
+  await tap('.projects-needs-you');
+  await tap('li:has(.inbox-row__icon--completion) button');
+  await tap('[aria-label="Back to inbox"]');
+  await tap('[aria-label="Back to projects"]');
+  await page.waitForSelector('.urgent');
+  await page.type('input[type=search]', 'regression');
+  await page.waitForSelector('.helpers .session-row');
+  assert.equal((await page.$$('.helpers .session-row')).length, 1);
+  for (const [width, height, theme] of [[320, 568, 'light'], [812, 375, 'dark'], [390, 844, 'system']]) {
+    await page.setViewport({ width, height, hasTouch: true });
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }]);
+    await page.evaluate(value => {
+      document.documentElement.dataset.appearance = value;
+      document.documentElement.style.fontSize = '130%';
+    }, theme);
+    await page.evaluate(async () => { await Promise.allSettled(document.getAnimations().filter(animation =>
+      animation instanceof CSSTransition).map(animation => animation.finished)); });
+    await checkContrast(page, '.projects-search input');
+    await checkContrast(page, '.project-disclosure > app-mobile-icon', 3);
+    await checkContrast(page, '.project-compose', 3);
+    await tap(more);
+    await page.waitForSelector('dialog[open] .projects-menu');
+    await checkContrast(page, last);
+    assert.ok(await page.$$eval('.projects-menu button', nodes => nodes.every(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.width >= 44 && rect.height >= 44;
+    })));
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Tab');
+    await page.keyboard.up('Shift');
+    await page.waitForSelector(last + ':focus');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(more + ':focus');
+    await tap(more);
+    await page.waitForSelector('dialog[open] ' + last);
+    if (theme === 'dark') {
+      await page.focus(last);
+      await page.keyboard.press('Enter');
+    } else await tap(last);
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await tap(more);
+    await page.waitForFunction((selector, expected) => document.querySelector(selector)?.innerText.includes(expected),
+      {}, last, theme === 'dark' ? 'Pause agents' : 'Resume agents');
+    await page.keyboard.press('Escape');
+  }
+
+  await page.waitForSelector(more + ':focus');
+  await page.type('input[type=search]', 'zznomatch');
+  await page.waitForSelector('.projects-empty');
+  await tap('.projects-empty button');
+  await page.waitForSelector('.urgent');
+  const scenario = async name => {
+    const response = await fetch(host.baseUrl + '/__preview/scenario?scenario=' + name);
+    assert.equal((await response.json()).scenario, name);
+  };
+  await scenario('transcript-1000');
+  await tap('.session-row[aria-label^="Open Improve mobile preview"]');
+  await page.waitForFunction(() => document.body.innerText.includes('Preview transcript message 1000'));
+  await tap('[aria-label="Back to projects"]');
+  await scenario('disconnect');
+  await page.reload();
+  await page.waitForSelector('.projects-offline');
+  await scenario('empty-inbox');
+  await page.waitForSelector('.projects-new:enabled');
+  await page.waitForSelector('[aria-label="Inbox, 0 items, 0 waiting, 0 finished"]');
+  await scenario('401');
+  await page.reload();
+  await page.waitForFunction(() => document.body.innerText.includes('Pair this phone again'));
+  assert.ok(await page.$('.projects-new:disabled'));
+});

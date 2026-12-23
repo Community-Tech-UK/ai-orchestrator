@@ -120,3 +120,30 @@ describe('loop page when the loop cannot be loaded', () => {
     expect(element.textContent).not.toContain('Loading loop');
   });
 });
+
+describe('loop controls', () => {
+  it('keeps a cached loop readable and disables its controls offline', async () => {
+    const gateway = setup();
+    const fixture = TestBed.createComponent(LoopDetailComponent);
+    fixture.componentRef.setInput('id', 'loop');
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    gateway.online.set(false); fixture.detectChanges();
+    const buttons = fixture.nativeElement.querySelectorAll('.actions button') as NodeListOf<HTMLButtonElement>;
+    expect([...buttons].map(button => button.disabled)).toEqual([true, true]);
+    gateway.online.set(true); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    expect([...buttons].map(button => button.disabled)).toEqual([false, false]);
+  });
+
+  it.each([
+    ['running', null, ['Pause', 'Stop']], ['paused', null, ['Resume', 'Stop']],
+    ['provider-limit', null, ['Resume', 'Stop']], ['provider-limit', 1, []], ['completed', 1, []],
+  ] as const)('applies the controls for %s with end time %s', async (status, endedAt, expected) => {
+    const gateway = setup();
+    gateway.loop.mockResolvedValue({ ...detail, run: { ...run, status, endedAt } });
+    const fixture = TestBed.createComponent(LoopDetailComponent);
+    fixture.componentRef.setInput('id', 'loop');
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll('.actions button');
+    expect([...buttons].map(button => button.textContent)).toEqual(expected);
+  });
+});

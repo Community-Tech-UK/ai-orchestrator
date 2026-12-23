@@ -23,9 +23,36 @@ function render(prompt: MobilePromptDto, pending = false) {
 }
 
 describe('ApprovalSheetComponent', () => {
-  it.each([['Bash', 'Needs your OK: Bash'], [undefined, 'Needs your OK']])('uses the shared approval vocabulary with tool %s', (toolName, title) => {
-    const { element } = render({ ...PROMPT, toolName });
-    expect(element.querySelector('h3')?.textContent).toBe(title);
+  it.each(['file_path', 'path'])('leads with the question and missing Write contents for %s', (field) => {
+    const { element } = render({ ...PROMPT, title: 'Allow a file change?', toolName: 'Write', toolInput: { [field]: '/work/example.ts' } });
+    expect(element.querySelector('h3')?.textContent).toBe('Allow a file change?');
+    expect(element.querySelector('.target')?.textContent).toBe('/work/example.ts');
+    expect(element.textContent).toContain('File contents weren’t supplied');
+    expect(element.querySelector('details')?.textContent).toContain('/work/example.ts');
+    expect(element.querySelector('.diff')).toBeNull();
+  });
+
+  it('shows an edit inline and keeps additional parameters available', () => {
+    const { element } = render({ ...PROMPT, toolName: 'Edit', toolInput: {
+      path: 'preview.ts', old_string: 'before', new_string: 'after', replace_all: true,
+    } });
+    expect(element.querySelector('.d-del')?.textContent).toContain('before');
+    expect(element.querySelector('.d-add')?.textContent).toContain('after');
+    expect(element.querySelector('details')?.textContent).toContain('replace_all');
+  });
+
+  it('preserves all of a long command and its working folder', () => {
+    const command = 'echo ' + 'sample '.repeat(512) + 'end';
+    const { element } = render({ ...PROMPT, toolName: 'Bash', toolInput: { command, cwd: '/project' } });
+    expect(element.querySelector('h3')?.textContent).toBe('Allow this command?');
+    expect(element.querySelector('.cmd')?.textContent).toBe(command);
+    expect(element.querySelector('details')?.textContent).toContain('/project');
+  });
+
+  it('keeps legacy computer-only decisions off the phone', () => {
+    const { element } = render({ ...PROMPT, kind: 'browser', actionClass: 'credential' });
+    expect(element.querySelector('.allow, .deny')).toBeNull();
+    expect(element.querySelector('h3')?.textContent).toContain('Decide on');
   });
   it.each([
     PROMPT,
@@ -95,5 +122,39 @@ describe('ApprovalSheetComponent', () => {
     expect(element.querySelector('.scope')).toBeNull();
     element.querySelector<HTMLButtonElement>('.deny')?.click();
     expect(decide).toHaveBeenCalledWith({ action: 'deny', scope: 'session' });
+  });
+
+  it('answers a sign-in request from the phone with the words the Mac sent', () => {
+    const { fixture, element } = render({
+      ...PROMPT, kind: 'browser', title: 'Wait while you sign in yourself on www.example.test (Windows PC)',
+      message: 'Reason: Check the balance.\nApproving only tells the agent to carry on.',
+      allowLabel: 'Done, carry on', denyLabel: 'Deny',
+    });
+    const decide = vi.fn();
+    fixture.componentInstance.decision.subscribe(decide);
+    expect(element.textContent).not.toContain('Open on your Mac');
+    expect(element.querySelector('.msg')?.textContent).toContain('Reason: Check the balance.');
+    const allow = element.querySelector<HTMLButtonElement>('.allow');
+    expect(allow?.textContent).toBe('Done, carry on');
+    allow?.click();
+    expect(decide).toHaveBeenCalledWith({ action: 'allow', scope: 'session' });
+  });
+
+  it('can only deny a browser request the phone may not allow', () => {
+    const { fixture, element } = render({
+      ...PROMPT, kind: 'browser', title: 'Click Pay now', message: "You can't allow this one from here.",
+      actionClass: 'payment', allowLabel: null, denyLabel: 'Deny',
+    });
+    const decide = vi.fn();
+    fixture.componentInstance.decision.subscribe(decide);
+    expect(element.querySelector('.allow')).toBeNull();
+    element.querySelector<HTMLButtonElement>('.deny')?.click();
+    expect(decide).toHaveBeenCalledWith({ action: 'deny', scope: 'session' });
+  });
+
+  it('keeps plain Allow and Deny for a Mac that does not send the button words yet', () => {
+    const { element } = render({ ...PROMPT, kind: 'browser', title: 'Click', message: 'click' });
+    expect(element.querySelector('.allow')?.textContent).toBe('Allow');
+    expect(element.querySelector('.deny')?.textContent).toBe('Deny');
   });
 });

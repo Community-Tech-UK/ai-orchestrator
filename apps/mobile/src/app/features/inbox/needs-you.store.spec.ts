@@ -257,6 +257,17 @@ describe('NeedsYouStore cross-host probes', () => {
     expect(store.items()).toEqual([]);
   });
 
+  it('lists a finished session that asked a question once, as a question that marking read leaves alone', async () => {
+    const active = snapshot(HOST_A.name, 'asked', true);
+    const waiting = { needsYou: true, label: 'Needs your answer', tone: 'attention', line: 'Asked you: Shall I push it?', since: 7 };
+    const { store } = setup({ activeSnapshot: { ...active, instances: [{ ...active.instances[0], waiting }] } });
+    await runImmediateProbe();
+    const mine = store.items().filter((item) => item.instanceId === 'asked');
+    expect(mine).toEqual([expect.objectContaining({ kind: 'question', message: 'Asked you: Shall I push it?', createdAt: 7 })]);
+    await store.clearFinished();
+    expect(store.items().filter((item) => item.instanceId === 'asked')).toHaveLength(1);
+  });
+
   it('routes duplicate host names by stable ID and leaves completion unread until the host clears it', async () => {
     const active = snapshot(HOST_A.name, 'done', true);
     const { store, setActive, navigate, activeSnapshot } = setup({ activeSnapshot: active });
@@ -272,7 +283,9 @@ describe('NeedsYouStore cross-host probes', () => {
     expect(remote?.hostName).toBe('Studio');
     await store.open(remote!);
     expect(setActive).toHaveBeenCalledWith(HOST_B.id);
-    expect(navigate).toHaveBeenLastCalledWith(['/projects', '/work/remote', 'sessions', 'remote']);
+    expect(navigate).toHaveBeenLastCalledWith(['/projects', '/work/remote', 'sessions', 'remote'], {
+      state: { mobileBrowseOrigin: { hostId: HOST_B.id, route: '/inbox' } },
+    });
   });
 
   it('marks finished sessions read on every host and drops them without waiting for the next probe', async () => {

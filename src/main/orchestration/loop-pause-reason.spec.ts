@@ -21,6 +21,14 @@ describe('recordLoopPause', () => {
     expect(state.endReason).toBe('Review repeated the same finding');
   });
 
+  it('keeps the signal the pause was raised with, or marks it unknown', () => {
+    const state: { endReason?: string; pauseSignalId?: string } = {};
+    recordLoopPause({ loopRunId: 'loop', signal: { id: 'STEP_FAILED', message: 'A step failed' } }, () => state);
+    expect(state.pauseSignalId).toBe('STEP_FAILED');
+    recordLoopPause({ loopRunId: 'loop', nonConvergence: { message: 'Going round in circles' } }, () => state);
+    expect(state.pauseSignalId).toBe('UNKNOWN');
+  });
+
   it('does not invent a reason or look up state without an identifier', () => {
     const findState = vi.fn();
     expect(recordLoopPause(undefined, findState)).toBeUndefined();

@@ -1,6 +1,6 @@
 import type { GlobalPauseEntry } from '@contracts/schemas/global-pause';
 import type { AutomationRun } from '../../shared/types/automation.types';
-import type { Instance, InstanceStatus } from '../../shared/types/instance.types';
+import type { Instance, InstanceStatus, OutputMessage } from '../../shared/types/instance.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { GlobalPauseService } from './global-pause-service';
@@ -25,6 +25,11 @@ import { getPromptHistoryService } from '../prompt-history/prompt-history-servic
 import { hasConfiguredInitialPrompt } from '../instance/lifecycle/initial-prompt-dispatch';
 import { hasPendingInitialPrompt, retryPendingInitialPrompt } from '../instance/lifecycle/initial-prompt-recovery';
 import { withOperationDeadline } from '../runtime/operation-deadline';
+import { isSurfacedToUserError } from '../cli/adapters/surfaced-error';
+import { settleOnDispatch } from '../runtime/settle-on-dispatch';
+import { getLogger } from '../logging/logger';
+
+const logger = getLogger('GlobalPauseRuntime');
 
 const BUSY = new Set<InstanceStatus>(['initializing', 'busy', 'processing', 'thinking_deeply', 'waiting_for_input', 'waiting_for_permission', 'interrupting', 'respawning']);
 const CLOSED = new Set<InstanceStatus>(['terminated', 'superseded', 'failed']);
@@ -61,6 +66,32 @@ function isHelperOf(instance: Instance, parentId: string, instances: Instance[])
     parent = ancestor ? helperParent(ancestor) : null;
   }
   return false;
+}
+
+/**
+ * Sends a continuation and returns once it reaches the provider, so one long turn cannot keep Resume open and the queue
+ * runs behind it stopped. A refusal after that point is still recorded against the entry. Once the session has accepted
+ * the message or begun to answer it, a failure belongs to the turn and not to Resume.
+ */
+function sendContinuation(manager: InstanceManager, entry: GlobalPauseEntry, instanceId: string, message: string,
+  options: { signal: AbortSignal; beforeProviderDispatch: () => void }): Promise<void> {
+  let accepted = false;
+  let earlier = new Set<string>();
+  // Kept from the start: the session may already be gone when its turn fails.
+  const session = manager.getInstance(instanceId);
+  const output = (): OutputMessage[] => session?.outputBuffer ?? [];
+  // Few providers report acceptance before the turn ends, so an answer, or a failure the session itself has explained, counts as well.
+  const answered = (): boolean => output().some((item) => ['assistant', 'tool_use', 'tool_result'].includes(item.type) && !earlier.has(item.id));
+  return settleOnDispatch((dispatched) => manager.sendInput(instanceId, message, undefined, {
+    internalSource: 'global-pause-resume', signal: options.signal,
+    beforeProviderDispatch: () => { options.beforeProviderDispatch(); earlier = new Set(output().map((item) => item.id)); dispatched(); },
+    onProviderInputDelivered: () => { accepted = true; },
+  }), (error) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    const resumed = accepted || isSurfacedToUserError(error) || answered();
+    logger.warn('A resumed turn failed after its continuation was sent', { instanceId, kind: entry.kind, resumed, reason });
+    if (!resumed) GlobalPauseService.peek()?.continuationFailed(entry.id, reason);
+  });
 }
 
 export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseRuntime {
@@ -345,9 +376,9 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
           pickedUp();
           const continuation = globalPauseResumePrompt(entry.noteText, entry.noteKind === 'agent' && (restored.status === 'live' || restored.restoreMode === 'native-resume'), pause?.resumeNoteFor(entry));
           const threadContext = threadRuns.map(run => globalPauseAutomationResumePrompt(run.configSnapshot?.action.prompt, run.configSnapshot?.action.attachments?.map(attachment => attachment.name))).join('\n\n');
-          await manager.sendInput(restored.instanceId,
-            threadContext ? `${continuation}\n\n${threadContext}` : continuation, undefined,
-            { internalSource: 'global-pause-resume', signal: controller.signal, beforeProviderDispatch: () => {
+          await sendContinuation(manager, entry, restored.instanceId,
+            threadContext ? `${continuation}\n\n${threadContext}` : continuation,
+            { signal: controller.signal, beforeProviderDispatch: () => {
               // Detach first: marking the entry resumed is a state change that would read as James taking over.
               pause?.off('state-changed', pickedUp); pause?.markContinuationDelivered(entry.id);
             } });
@@ -431,9 +462,9 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
             getAutomationRunner().resumeRunForGlobalPause(entry.targetId, restored.instanceId);
             const beforeProviderDispatch = (): void => { changed(); controller.signal.throwIfAborted(); };
             await withOperationDeadline({ name: 'global-pause-automation-continuation', owner: run.id,
-              deadlineMs: 180_000, signal: controller.signal, operation: () => manager.sendInput(restored.instanceId!,
+              deadlineMs: 180_000, signal: controller.signal, operation: () => sendContinuation(manager, entry, restored.instanceId!,
                 globalPauseAutomationResumePrompt(run.configSnapshot?.action.prompt, run.configSnapshot?.action.attachments?.map(attachment => attachment.name)),
-                undefined, { internalSource: 'global-pause-resume', signal: controller.signal, beforeProviderDispatch }) });
+                { signal: controller.signal, beforeProviderDispatch }) });
           } catch (error) { if (!ownershipLost) throw error; }
           finally { pause?.off('state-changed', changed); }
           break;

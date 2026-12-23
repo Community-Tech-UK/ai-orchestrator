@@ -8,7 +8,6 @@ import { diffLines, type DiffRow } from '../../shared/line-diff';
 export type { ApprovalDecision, ApprovalScope } from '../../core/approval-presentation.store';
 
 interface FileDiffView {
-  filePath: string;
   rows: DiffRow[];
   added: number;
   removed: number;
@@ -28,9 +27,15 @@ interface FileDiffView {
   imports: [MobileSheetComponent],
   template: `
     <app-mobile-sheet label="Needs you" closeLabel="Later" (dismiss)="dismiss.emit()">
+      @if (prompt().kind === 'permission') {
+        <h3 class="title">{{ question() }}</h3>
+        @if (target()) { <strong class="target">{{ target() }}</strong> }
+        @if (missingContent()) { <p class="msg">File contents weren’t supplied.</p> }
+      }
       <dl class="context">
-        <div><dt>Host</dt><dd>{{ context().host }}</dd></div>
+        <div><dt>Computer</dt><dd>{{ context().host }}</dd></div>
         <div><dt>Project</dt><dd>{{ context().project }}</dd></div>
+        @if (context().parent) { <div><dt>From</dt><dd>{{ context().parent }}</dd></div> }
         <div><dt>Session</dt><dd>{{ context().session }}</dd></div>
       </dl>
       <button type="button" class="secondary-link" (click)="open.emit()">Open session</button>
@@ -44,16 +49,18 @@ interface FileDiffView {
         </label>
       }
 
-      @if (browserBlocked()) {
-        <h3 class="title">Open on your Mac</h3>
-        <p class="msg">{{ prompt().message || 'This browser step has to be approved on the Mac that owns the browser.' }}</p>
+      @if (computerOnly()) {
+        <h3 class="title">Decide on {{ context().host }}</h3>
+        <p class="msg">{{ prompt().title }}</p>
+        <p class="msg lines">{{ prompt().message }}</p>
       } @else if (prompt().kind === 'browser') {
-        <h3 class="title">{{ prompt().title || 'Approve browser action?' }}</h3>
-        @if (prompt().site) { <p class="msg">{{ prompt().site }}</p> }
-        @if (prompt().message) { <p class="msg">{{ prompt().message }}</p> }
+        <h3 class="title">{{ prompt().title }}</h3>
+        <p class="msg lines">{{ prompt().message }}</p>
         <div class="actions">
-          <button type="button" class="deny" [disabled]="pending()" (click)="decide('deny')">Deny</button>
-          <button type="button" class="allow" [disabled]="pending()" (click)="decide('allow')">Allow</button>
+          <button type="button" class="deny" [disabled]="pending()" (click)="decide('deny')">{{ prompt().denyLabel ?? 'Deny' }}</button>
+          @if (prompt().allowLabel !== null) {
+            <button type="button" class="allow" [disabled]="pending()" (click)="decide('allow')">{{ prompt().allowLabel ?? 'Allow' }}</button>
+          }
         </div>
       } @else if (prompt().kind === 'protected') {
         <h3 class="title">{{ prompt().title }}</h3>
@@ -69,16 +76,18 @@ interface FileDiffView {
           <button type="button" class="allow" [disabled]="pending()" (click)="decide('allow')">Allow</button>
         </div>
       } @else if (prompt().kind === 'permission') {
-        <h3 class="title">{{ prompt().toolName ? 'Needs your OK: ' + prompt().toolName : 'Needs your OK' }}</h3>
+        @if (prompt().message && prompt().message !== question()) {
+          <p class="msg lines">{{ prompt().message }}</p>
+        }
         @if (fileDiff(); as d) {
           <div class="diff-head">
-            <span class="diff-path">{{ d.filePath }}</span>
+            <span>{{ d.truncated ? 'Shortened preview' : 'Change preview' }}</span>
             <span class="diff-stat">
               @if (d.added) { <span class="plus">+{{ d.added }}</span> }
               @if (d.removed) { <span class="minus">−{{ d.removed }}</span> }
             </span>
           </div>
-          <div class="diff">
+          <div class="diff" tabindex="0" aria-label="Change preview">
             @for (row of d.rows; track $index) {
               <div class="diff-row" [class]="'d-' + row.kind">{{ rowPrefix(row) }}{{ row.text }}</div>
             }
@@ -87,14 +96,13 @@ interface FileDiffView {
             }
           </div>
         } @else if (commandText()) {
-          <pre class="cmd">{{ commandText() }}</pre>
-        } @else if (prompt().message) {
-          <p class="msg">{{ prompt().message }}</p>
+          <pre class="cmd" tabindex="0">{{ commandText() }}</pre>
         }
 
         @if (fullChange().length) {
           <details class="full-change">
-            <summary>Full available change</summary>
+            <summary>{{ fileDiff() ? 'Full available change' : 'All action details' }}</summary>
+            <p>{{ prompt().title }} · {{ prompt().toolName }}</p>
             @for (section of fullChange(); track $index) {
               <h4>{{ section.label }}</h4>
               <pre class="full-content" tabindex="0" [attr.aria-label]="section.label">{{ section.content }}</pre>
@@ -187,7 +195,7 @@ interface FileDiffView {
     `
       :host { display: block; }
       .context { margin: 0 0 8px; display: grid; gap: 4px; }
-      .context div { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; }
+      .context div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 8px; }
       .context dt { color: var(--text-secondary); font-size: 13px; }
       .context dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
       .request-picker { display: grid; gap: 6px; margin: 0 0 16px; font-size: 13px; }
@@ -211,11 +219,8 @@ interface FileDiffView {
         display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
         margin: 0 0 6px;
       }
-      .diff-path {
-        font-family: var(--font-family-mono); font-size: 12px;
-        color: var(--text-secondary, #8e8e93);
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
-      }
+      .title, .msg, .full-change, .target { overflow-wrap: anywhere; }
+      .target { display: block; margin-bottom: 12px; }
       .diff-stat { font-size: 12px; font-weight: 700; flex: none; display: flex; gap: 6px; }
       .diff-stat .plus { color: var(--accent-online, #34c759); }
       .diff-stat .minus { color: var(--accent-error, #ff453a); }
@@ -228,11 +233,12 @@ interface FileDiffView {
         font-family: var(--font-family-mono); font-size: 12px; line-height: 1.5;
         padding: 0 12px; white-space: pre; min-width: max-content;
       }
-      .d-add { background: rgba(52, 199, 89, 0.16); color: #7ee2a0; }
-      .d-del { background: rgba(255, 69, 58, 0.16); color: #ff9d96; }
+      .d-add { background: rgba(52, 199, 89, 0.16); color: var(--text); }
+      .d-del { background: rgba(255, 69, 58, 0.16); color: var(--text); }
       .d-ctx { color: var(--text-secondary, #8e8e93); }
       .d-skip { white-space: normal; min-width: 0; color: var(--text-secondary, #8e8e93); font-style: italic; padding: 2px 12px; }
       .msg { color: var(--text-secondary, #8e8e93); margin: 0 0 16px; }
+      .msg.lines { white-space: pre-line; overflow-wrap: anywhere; }
       .secondary-link {
         border: none; background: transparent; color: var(--accent-online, #34c759);
         min-height: 44px; padding: 8px 0; margin: 0 0 8px; font-size: 14px; font-weight: 600; text-align: left;
@@ -253,13 +259,13 @@ interface FileDiffView {
         background: var(--bg, #000); color: var(--text, #fff); resize: vertical;
         font: inherit;
       }
-      .scope { display: flex; gap: 4px; background: var(--bg, #000); border-radius: var(--radius-md); padding: 4px; margin-bottom: 16px; }
+      .scope { display: flex; flex-wrap: wrap; gap: 4px; background: var(--bg, #000); border-radius: var(--radius-md); padding: 4px; margin-bottom: 16px; }
       .seg {
         flex: 1; border: none; background: transparent; color: var(--text-secondary, #8e8e93);
         min-height: var(--control-size); padding: 8px; border-radius: var(--radius-sm); text-transform: capitalize; font-size: 14px;
       }
       .seg.active { background: var(--surface-2, #2c2c2e); color: var(--text, #fff); }
-      .actions { display: flex; gap: 12px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 12px; }
       .actions button { flex: 1; min-height: 52px; border: none; border-radius: var(--radius-md); padding: 12px 16px; font-size: 17px; font-weight: 600; }
       .actions button:disabled { opacity: 0.5; }
       .deny { background: var(--surface-2, #2c2c2e); color: var(--accent-error, #ff453a); }
@@ -270,15 +276,6 @@ interface FileDiffView {
 })
 export class ApprovalSheetComponent {
   readonly prompt = input.required<MobilePromptDto>();
-  protected readonly browserBlocked = computed(() => {
-    const prompt = this.prompt();
-    return prompt.kind === 'browser' && (
-      prompt.actionClass === 'credential'
-      || prompt.actionClass === 'payment'
-      || prompt.actionClass === 'financial_identity'
-      || prompt.actionClass === 'sensitive_identity'
-    );
-  });
   /**
    * Why the last decision didn't go through. The sheet covers most of the screen,
    * so without this a rejected token left the prompt sitting there with no
@@ -288,7 +285,7 @@ export class ApprovalSheetComponent {
   readonly pending = input(false);
   readonly draft = input<ApprovalDraft>({ scope: 'once', answers: {} });
   readonly requests = input<MobilePromptDto[]>([]);
-  readonly context = input({ host: 'Unknown host', project: 'No workspace', session: 'Session unavailable' });
+  readonly context = input<{ host: string; project: string; session: string; parent?: string }>({ host: 'Unknown computer', project: 'No workspace', session: 'Session unavailable' });
   readonly scopeChange = output<ApprovalScope>();
   readonly answerChange = output<{ index: number; value: string }>();
   readonly requestSelected = output<string>();
@@ -296,13 +293,35 @@ export class ApprovalSheetComponent {
   readonly dismiss = output<void>();
   readonly open = output<void>();
 
+  // Before the host supplied button labels, sensitive browser actions were desktop-only.
+  protected readonly computerOnly = computed(() => {
+    const { kind, actionClass, allowLabel } = this.prompt();
+    return kind === 'browser' && allowLabel === undefined
+      && ['credential', 'payment', 'financial_identity', 'sensitive_identity'].includes(actionClass ?? '');
+  });
+
   protected readonly scopes: ApprovalScope[] = ['once', 'session', 'always'];
   protected readonly scopeLabels = { once: 'Once', session: 'This session', always: 'Always' };
   protected readonly scopeExplanations = {
     once: 'Use this decision for this request without adding a saved rule.',
     session: 'Reuse this decision for matching actions in this session.',
-    always: 'Save this decision for matching actions on this host, including future sessions.',
+    always: 'Save this decision for matching actions on this computer, including future sessions.',
   };
+  protected readonly target = computed(() => {
+    const input = this.prompt().toolInput;
+    const path = input?.['file_path'] ?? input?.['path'];
+    return typeof path === 'string' ? path : '';
+  });
+  protected readonly missingContent = computed(() =>
+    this.prompt().toolName?.toLowerCase() === 'write' && typeof this.prompt().toolInput?.['content'] !== 'string');
+  protected readonly question = computed(() => {
+    const { title, message, toolName } = this.prompt();
+    if (title.trim().endsWith('?')) return title;
+    if (message.trim().endsWith('?') && message !== 'Allow ' + toolName + '?') return message;
+    if (toolName && ['edit', 'write', 'multiedit'].includes(toolName.toLowerCase())) return 'Allow a file change?';
+    if (toolName?.toLowerCase() === 'bash') return 'Allow this command?';
+    return title || (toolName ? 'Allow ' + toolName + '?' : 'Needs your OK');
+  });
   protected readonly fullChange = computed(() => availableChangeSections(this.prompt()));
 
   /**
@@ -314,15 +333,13 @@ export class ApprovalSheetComponent {
     const p = this.prompt();
     if (p.kind !== 'permission' || !p.toolInput) return null;
     const args = p.toolInput;
-    const filePath = typeof args['file_path'] === 'string' ? args['file_path'] : '';
-    if (!filePath) return null;
     const tool = (p.toolName ?? '').toLowerCase();
 
     if (tool === 'edit' && typeof args['old_string'] === 'string' && typeof args['new_string'] === 'string') {
-      return { filePath, ...diffLines(args['old_string'], args['new_string']) };
+      return { ...diffLines(args['old_string'], args['new_string']) };
     }
     if (tool === 'write' && typeof args['content'] === 'string') {
-      return { filePath, ...diffLines('', args['content']) };
+      return { ...diffLines('', args['content']) };
     }
     if (tool === 'multiedit' && Array.isArray(args['edits'])) {
       const rows: DiffRow[] = [];
@@ -340,7 +357,7 @@ export class ApprovalSheetComponent {
         removed += d.removed;
         truncated ||= d.truncated;
       }
-      return rows.length ? { filePath, rows, added, removed, truncated } : null;
+      return rows.length ? { rows, added, removed, truncated } : null;
     }
     return null;
   });
@@ -362,7 +379,7 @@ export class ApprovalSheetComponent {
     const args = this.prompt().toolInput;
     if (!args) return '';
     if (typeof args['command'] === 'string') return args['command'];
-    if (typeof args['file_path'] === 'string') return String(args['file_path']);
+    if (this.target()) return '';
     try {
       return JSON.stringify(args, null, 2);
     } catch {

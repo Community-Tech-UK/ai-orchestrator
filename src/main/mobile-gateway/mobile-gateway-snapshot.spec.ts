@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import type { Instance } from '../../shared/types/instance.types';
+import type { WatcherFlag } from '../session-watcher/session-watcher';
 import { MobileGatewaySnapshotService } from './mobile-gateway-snapshot';
 
 function instance(index: number): Instance {
@@ -30,7 +31,7 @@ describe('MobileGatewaySnapshotService measurement', () => {
       getInstance: () => undefined,
       getPrompts: () => [],
       getPauseState: () => ({ isPaused: false, reasons: [], pausedAt: null, lastChange: 0 }),
-      getActiveLoops: () => [], hasUnreadCompletion: () => false,
+      getActiveLoops: () => [], getSessionFlag: () => undefined, hasUnreadCompletion: () => false,
       getQueuedMessages: () => undefined, debug,
       profileOfClient: () => 'owner', profileOfInstance: () => 'owner',
     });
@@ -63,7 +64,7 @@ describe('MobileGatewaySnapshotService per-person delivery', () => {
       getInstances: () => [], getPrompts: () => [],
       getInstance: id => ({ ...instance(1), id }),
       getPauseState: () => ({ isPaused: false, reasons: [], pausedAt: null, lastChange: 0 }),
-      getActiveLoops: () => [], hasUnreadCompletion: () => false, getQueuedMessages: () => undefined,
+      getActiveLoops: () => [], getSessionFlag: () => undefined, hasUnreadCompletion: () => false, getQueuedMessages: () => undefined,
       profileOfClient: (client) => (client === owner ? 'owner' : 'member'),
       profileOfInstance: (instanceId) => sessions[instanceId] ?? 'owner',
     });
@@ -131,5 +132,28 @@ describe('MobileGatewaySnapshotService per-person delivery', () => {
     expect(ids(memberSend, 'instance-output')[0]).toContain('member-session');
     expect(ids(memberSend, 'instance-state')).toEqual([JSON.stringify([{ id: 'member-session' }])]);
     expect(ids(ownerSend, 'instance-state')).toEqual([JSON.stringify([{ id: 'owner-session' }])]);
+  });
+});
+
+describe('MobileGatewaySnapshotService sessions waiting for the user', () => {
+  it('sends the question with its session and counts it on the project', () => {
+    const flag = { instanceId: 'instance-0', question: 'Shall I push it?', since: 5 } as WatcherFlag;
+    const service = new MobileGatewaySnapshotService({
+      clients: new Set(), isRunning: () => true,
+      getInstances: () => [instance(0), instance(2)], getInstance: () => undefined, getPrompts: () => [],
+      getPauseState: () => ({ isPaused: false, reasons: [], pausedAt: null, lastChange: 0 }),
+      getActiveLoops: () => [], getSessionFlag: (id) => (id === 'instance-0' ? flag : undefined),
+      hasUnreadCompletion: () => true, getQueuedMessages: () => undefined,
+      profileOfClient: () => 'owner', profileOfInstance: () => 'owner',
+    });
+
+    const snapshot = service.buildSnapshot('owner');
+
+    expect(snapshot.instances.map((item) => item.waiting)).toEqual([
+      expect.objectContaining({ needsYou: true, line: 'Asked you: Shall I push it?', since: 5 }), undefined,
+    ]);
+    expect(snapshot.instances[0]!.hasUnreadCompletion).toBe(true);
+    expect(snapshot.projects.find((project) => project.key.endsWith('project-0'))!.needsAttentionCount).toBe(1);
+    expect(snapshot.projects.find((project) => project.key.endsWith('project-2'))!.needsAttentionCount).toBe(0);
   });
 });

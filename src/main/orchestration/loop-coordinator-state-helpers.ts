@@ -569,12 +569,12 @@ export function pauseHasOwnNotice(payload: unknown): boolean {
 /** Record the supplied pause explanation before listeners snapshot the state. */
 export function recordLoopPause(
   payload: unknown,
-  findState: (loopRunId: string) => Pick<LoopState, 'endReason'> | undefined,
+  findState: (loopRunId: string) => Pick<LoopState, 'endReason' | 'pauseSignalId'> | undefined,
 ): { loopRunId: string; reason: string | undefined } | undefined {
   const pause = payload as LoopPausePayload | undefined;
   if (!pause?.loopRunId) return undefined;
   const reason = pause.signal?.message ?? pause.reason ?? pause.nonConvergence?.message;
   const state = findState(pause.loopRunId);
-  if (state) state.endReason = reason;
+  if (state) { state.endReason = reason; state.pauseSignalId = pause.signal?.id ?? 'UNKNOWN'; }
   return { loopRunId: pause.loopRunId, reason };
 }

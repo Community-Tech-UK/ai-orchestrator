@@ -1,6 +1,7 @@
 import type { LoopRunSummaryPayload } from '@contracts/schemas/loop';
 import { presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
 import { loopStatusLabel } from '../loop/loop-formatters.util';
+import { LOOP_PAUSE_LABELS } from '../../../../shared/attention/loop-pause';
 import type { LoopStatus } from '../../../../shared/types/loop.types';
 import type { InstanceStatus } from '../../core/state/instance/instance.types';
 import type { Automation, AutomationRun } from '../../../../shared/types/automation.types';
@@ -279,9 +280,6 @@ function instanceToCandidate(inst: WorkboardInstanceInput): Candidate {
     backingInstanceId: inst.id,
   };
 }
-
-/** Plain words for each reason a loop pauses for a person. */
-export const LOOP_PAUSE_LABELS = { 'sign-off': 'Needs your sign-off', blocked: 'Blocked: the agent asked for help', 'step-failed': 'Paused: a step failed', stuck: 'Stuck: needs your decision' } as const;
 
 function loopToCandidate(loop: LoopRunSummaryPayload, pauses: WorkboardProjectionInput['pausedForYou']): Candidate {
   const reason = loop.status === 'paused' ? pauses?.get(loop.id) : undefined;

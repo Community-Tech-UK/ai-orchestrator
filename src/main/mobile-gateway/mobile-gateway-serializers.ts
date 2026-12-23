@@ -1,3 +1,4 @@
+import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { isOccupancyPressureReading } from '../../shared/utils/context-occupancy';
 import { crossPlatformBasename } from '../../shared/utils/cross-platform-path';
 import { isPlanQueueWorktreePath, sessionFolder } from '../../shared/utils/worktree-project-path';
@@ -74,6 +75,8 @@ export interface GatewayInstanceHistoryEntry {
   endedAt: number;
   /** The live session's id; a child's `parentId` names it. */
   originalInstanceId?: string;
+  historyThreadId?: string;
+  mobileProfileId?: string;
   parentId?: string | null;
   isHiddenAutomation?: boolean;
   hideFromProjectRail?: boolean;
@@ -117,6 +120,10 @@ export function serializeInstance(
     createdAt: instance.createdAt,
     lastActivity: instance.lastActivity,
     parentId: instance.parentId ?? undefined,
+    ...(memberProfileIdOf(instance.metadata) ? {} : {
+      historyThreadId: instance.historyThreadId,
+      autoApprove: instance.yoloMode,
+    }),
     // Status heuristic; the snapshot overrides this with the real prompt count.
     pendingApprovalCount: WAITING_STATUSES.has(instance.status) ? 1 : 0,
     hasUnreadCompletion: false,
@@ -177,7 +184,7 @@ export function buildProjects(instances: MobileInstanceDto[]): MobileProjectDto[
     proj.pendingApprovalCount += inst.pendingApprovalCount;
     // WS-C2: `blocked` or `failed` — the same "needs you" bucket Workboard's
     // needs-you lane uses, minus `review` (no instance-level equivalent).
-    if (inst.attentionLevel === 'blocked' || inst.attentionLevel === 'failed') {
+    if (inst.attentionLevel === 'blocked' || inst.attentionLevel === 'failed' || inst.waiting?.needsYou) {
       proj.needsAttentionCount += 1;
     }
     proj.lastActivity = Math.max(proj.lastActivity, inst.lastActivity);
@@ -247,8 +254,16 @@ export function serializeInstanceHistorySession(
     entry.aiTitle?.trim() ||
     entry.firstUserMessage?.trim() ||
     'Session';
+  const hidden = isHiddenFromProjects(entry, hiddenAutomationHistoryIds);
   return {
     id: entry.id,
+    ...(entry.mobileProfileId || hidden
+      ? {}
+      : {
+          originalInstanceId: entry.originalInstanceId,
+          historyThreadId: entry.historyThreadId,
+          parentId: entry.parentId ?? undefined,
+        }),
     name,
     provider: entry.provider ?? null,
     model: entry.currentModel ?? null,
@@ -260,7 +275,7 @@ export function serializeInstanceHistorySession(
     lastActiveAt: entry.endedAt,
     archived: true,
     live: false,
-    ...(isHiddenFromProjects(entry, hiddenAutomationHistoryIds) ? { hiddenFromProjects: true } : {}),
+    ...(hidden ? { hiddenFromProjects: true } : {}),
     ...(entry.importSource === 'native-claude' ? { importedFromClaudeCode: true } : {}),
   };
 }

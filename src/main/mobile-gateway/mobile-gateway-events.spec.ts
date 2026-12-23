@@ -34,6 +34,9 @@ describe('MobileGatewayEvents output cursors', () => {
     source.getOrchestrationHandler = vi.fn(() => new EventEmitter() as never);
     const sendLiveActivityPush = vi.fn();
     const clearLiveActivityTokens = vi.fn();
+    const scheduleSnapshotBroadcast = vi.fn();
+    const stopFollowing = vi.fn();
+    const followSessionFlags = vi.fn((onChange: () => void) => { void onChange; return stopFollowing; });
     const events = new MobileGatewayEvents({
       getInstanceSource: () => source,
       getPauseSource: () => ({
@@ -48,7 +51,7 @@ describe('MobileGatewayEvents output cursors', () => {
         handleUserAction: vi.fn(), clearForInstance: vi.fn(),
       } as never,
       streamCursor: new MobileGatewayStreamCursor(), hasClients: () => false,
-      broadcast: vi.fn(), scheduleSnapshotBroadcast: vi.fn(), isInstanceBeingViewed: () => false,
+      broadcast: vi.fn(), scheduleSnapshotBroadcast, followSessionFlags, isInstanceBeingViewed: () => false,
       clearInstanceQueue: vi.fn(), clearSendInFlight: vi.fn(), drainQueue: vi.fn(),
       drainAllQueues: vi.fn(), sendCompletionPush: vi.fn(), notifyDesktopViewed: vi.fn(), sendLiveActivityPush,
       clearLiveActivityTokens, forgetInstanceProfile: vi.fn(), warn: vi.fn(),
@@ -60,7 +63,13 @@ describe('MobileGatewayEvents output cursors', () => {
     expect(sendLiveActivityPush).toHaveBeenCalledOnce();
     expect(sendLiveActivityPush).toHaveBeenCalledWith('session', 'idle', 'end');
     expect(clearLiveActivityTokens).toHaveBeenCalledWith('session');
+
+    scheduleSnapshotBroadcast.mockClear();
+    followSessionFlags.mock.calls[0]![0]();
+    expect(scheduleSnapshotBroadcast).toHaveBeenCalledOnce();
+
     events.detach();
+    expect(stopFollowing).toHaveBeenCalledOnce();
   });
 
   it('does not advance streamSeq for non-output provider events', () => {
@@ -86,7 +95,7 @@ describe('MobileGatewayEvents output cursors', () => {
       streamCursor: new MobileGatewayStreamCursor(),
       hasClients: () => true,
       broadcast: (event) => broadcasts.push(event),
-      scheduleSnapshotBroadcast: vi.fn(), isInstanceBeingViewed: () => false,
+      scheduleSnapshotBroadcast: vi.fn(), followSessionFlags: () => () => undefined, isInstanceBeingViewed: () => false,
       clearInstanceQueue: vi.fn(), clearSendInFlight: vi.fn(), drainQueue: vi.fn(),
       drainAllQueues: vi.fn(), sendCompletionPush: vi.fn(), notifyDesktopViewed: vi.fn(), sendLiveActivityPush: vi.fn(),
       clearLiveActivityTokens: vi.fn(), forgetInstanceProfile: vi.fn(), warn: vi.fn(),

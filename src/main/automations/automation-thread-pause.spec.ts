@@ -104,8 +104,8 @@ it.each([
   GlobalPauseService._resetForTesting();WorkAdmission._resetForTesting();resetAutomationEventsForTesting();db.close();
 });
 
-/** A wake-up into a busy chat, stopped at the point where its message is being handed over. */
-async function deliveringWakeup(){
+/** A wake-up into a busy chat, stopped at the point where its message is being handed over, or just before it is. */
+async function deliveringWakeup({heldBeforeDispatch=false}={}){
   GlobalPauseService._resetForTesting(); WorkAdmission._resetForTesting(); resetAutomationEventsForTesting();
   const db=rlmTemplate.open();
   const store=new AutomationStore(db,{prepare:async()=>[],replacePrepared:()=>undefined,listForAutomation:async()=>[]} as never);
@@ -114,6 +114,10 @@ async function deliveringWakeup(){
   let entered!:()=>void;const sending=new Promise<void>(resolve=>{entered=resolve;});let finishTurn!:()=>void;
   const manager=Object.assign(new EventEmitter(),{
     sendInput:vi.fn(async(_id:string,prompt:string,_attachments:unknown,options:InstanceSendInputOptions={})=>{
+      if(heldBeforeDispatch){
+        heldBeforeDispatch=false;
+        await new Promise<void>((_resolve,reject)=>{options.signal?.addEventListener('abort',()=>reject(options.signal?.reason),{once:true});entered();});
+      }
       options.beforeProviderDispatch?.();messages.push(prompt);
       if(messages.length>1)return;
       // As with Codex, the first send lasts as long as its turn.
@@ -136,6 +140,30 @@ async function deliveringWakeup(){
     },
     close:()=>{GlobalPauseService._resetForTesting();WorkAdmission._resetForTesting();resetAutomationEventsForTesting();db.close();}};
 }
+
+it('finishes Resume once a held wakeup has been sent to its chat, not when its turn ends',async()=>{
+  const wakeup=await deliveringWakeup({heldBeforeDispatch:true});
+  wakeup.runtime.sessions=()=>[];wakeup.runtime.engines=async()=>[{kind:'automation-run',id:wakeup.run.id,displayName:'Wake'}];
+  await wakeup.service.pauseForRestart({withNotes:false});await wakeup.firing;
+  expect(wakeup.store.getRun(wakeup.run.id)).toMatchObject({status:'running',instanceId:null});
+  await wakeup.service.resume();
+  expect(wakeup.messages).toEqual(['Original wakeup']);
+  expect(wakeup.service.getState()).toMatchObject({phase:'none',summary:'Resumed 1 pieces of work.'});
+  expect(wakeup.store.getRun(wakeup.run.id)?.status).toBe('running');
+  wakeup.finishTurn();
+  await vi.waitFor(()=>expect(wakeup.store.getRun(wakeup.run.id)?.status).toBe('succeeded'));
+  wakeup.close();
+});
+
+it('does not wait for the turn of a wakeup that was already starting when Resume reached it',async()=>{
+  const wakeup=await deliveringWakeup();
+  await wakeup.runner.resumePendingRunForGlobalPause(wakeup.run.id);
+  expect(wakeup.store.getRun(wakeup.run.id)?.status).toBe('running');
+  wakeup.finishTurn();await wakeup.firing;
+  expect(wakeup.messages).toEqual(['Original wakeup']);
+  expect(wakeup.store.getRun(wakeup.run.id)?.status).toBe('succeeded');
+  wakeup.close();
+});
 
 it('continues a wakeup whose delivery a failed pause cut off, once',async()=>{
   const wakeup=await deliveringWakeup();

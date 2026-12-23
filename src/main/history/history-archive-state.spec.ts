@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationData, HistoryIndex } from '../../shared/types/history.types';
-import { archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
+import { archivedAtOnClose, archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
 const invalidate = vi.hoisted(() => vi.fn());
 vi.mock('../session/session-recovery-candidate-service', () => ({ getSessionRecoveryCandidateServiceIfInitialized: () => ({ invalidate }) }));
 describe('history archive state', () => {
@@ -85,5 +85,10 @@ describe('history archive state', () => {
     expect(await archiveHistoryEntry(f.deps, 'entry')).toBe(true);
     expect(await unarchiveHistoryEntry(f.deps, 'entry')).toBe(false);
     expect(f.index.entries[0].archivedAt).toBeGreaterThan(0);
+  });
+  it('keeps a closed session listed inside a live-test copy, where the check looks at it', () => {
+    expect(archivedAtOnClose('/tmp/aio-lt-run1/workspace', '/tmp/aio-lt-run1/conversation-history')).toBeUndefined();
+    expect(archivedAtOnClose('/tmp/aio-lt-run1/workspace', '/private/tmp/aio-lt-run1/conversation-history')).toBeUndefined();
+    expect(archivedAtOnClose('/tmp/aio-lt-run1', '/Users/me/Library/harness/conversation-history')).toEqual(expect.any(Number));
   });
 });

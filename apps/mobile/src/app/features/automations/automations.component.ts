@@ -1,3 +1,4 @@
+import { MobileListFeedbackComponent } from '../../shared/mobile-list-feedback.component';
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
@@ -5,17 +6,18 @@ import type { MobileAutomationDto, MobileAutomationScheduleDto } from '../../cor
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
-import { AutomationStore } from './automation.store';
+import { AutomationStore, canStartAutomation } from './automation.store';
 
 @Component({
   standalone: true,
   selector: 'app-automations',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, MobileHeaderComponent, MobileIconComponent, MobileSheetComponent],
+  imports: [MobileListFeedbackComponent, DatePipe, MobileHeaderComponent, MobileIconComponent, MobileSheetComponent],
   templateUrl: './automations.component.html',
   styleUrl: './automations.component.scss',
 })
 export class AutomationsComponent {
+  protected readonly canStart = canStartAutomation;
   protected readonly automation = inject(AutomationStore);
   private readonly router = inject(Router);
   protected readonly confirming = signal<MobileAutomationDto | null>(null);
@@ -32,7 +34,7 @@ export class AutomationsComponent {
       // A failed or pending list is not evidence that an automation was removed.
       if (!this.automation.hasCurrentList()) return;
       const current = this.automation.automations().find(candidate => candidate.id === item.id);
-      if (!current?.enabled) {
+      if (!current || !canStartAutomation(current)) {
         untracked(() => this.dismissRun());
       } else if (current !== item) {
         // A reconnect refresh deserializes new objects for the same host/id.
@@ -64,6 +66,8 @@ export class AutomationsComponent {
 
   protected statusLabel(status: NonNullable<MobileAutomationDto['lastRun']>['status'] | undefined): string {
     if (!status) return 'Never run';
+    if (status === 'needs-attention') return 'Needs attention';
+    if (status === 'pending') return 'Queued';
     return status[0].toUpperCase() + status.slice(1);
   }
 

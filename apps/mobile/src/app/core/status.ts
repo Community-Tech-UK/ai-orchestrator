@@ -1,5 +1,7 @@
 /** Phone status words and colours come from the desktop's shared presenter. */
+import type { MobileInstanceDto } from './models';
 import {
+  INSTANCE_STATUS_TONE_COLORS,
   isInstanceStatus,
   liveActivityStatusKey,
   presentInstanceStatus,
@@ -48,6 +50,7 @@ const ACTIVE_SESSION_STATUSES = new Set<string>([
 interface SessionStatusView {
   status?: string;
   isLooping?: boolean;
+  waiting?: MobileInstanceDto['waiting'];
 }
 
 /**
@@ -94,32 +97,45 @@ export function isWorking(status: string): boolean {
   }
 }
 
-/** The words for a session, which put a question or an approval ahead of a running loop. */
-export function displayStatusLabel(session: SessionStatusView | null | undefined): string {
+/** A question or approval is open: the status says so, or the host says what the session waits for. */
+export function awaitsYou(session: SessionStatusView | null | undefined): boolean {
+  return needsAttention(session?.status ?? 'idle') || session?.waiting?.needsYou === true;
+}
+
+/**
+ * The words, colour and tone for a session. A question or an approval comes first, then a running loop, then
+ * whatever else the host says the session waits for (a usage limit, a lost sign-in, background work).
+ */
+function displayStatus(session: SessionStatusView | null | undefined): { label: string; tone: string; color: string } {
   const status = session?.status ?? 'idle';
-  if (needsAttention(status)) return statusLabel(status);
-  if (session?.isLooping === true) return LOOP_RUNNING_LABEL;
-  return statusLabel(status);
+  const own = presentation(status);
+  const waiting = session?.waiting;
+  if (needsAttention(status)) return own;
+  if (session?.isLooping === true && !waiting?.needsYou) return { label: LOOP_RUNNING_LABEL, tone: 'loop', color: LOOP_STATUS_COLOR };
+  if (!waiting) return own;
+  const colors: Readonly<Record<string, string>> = INSTANCE_STATUS_TONE_COLORS;
+  return { label: waiting.label, tone: waiting.tone, color: colors[waiting.tone] ?? own.color };
+}
+
+export function displayStatusLabel(session: SessionStatusView | null | undefined): string {
+  return displayStatus(session).label;
 }
 
 export function displayStatusTone(session: SessionStatusView | null | undefined): string {
-  if (session?.isLooping === true && !needsAttention(session.status ?? 'idle')) return 'loop';
-  return statusTone(session?.status ?? 'idle');
+  return displayStatus(session).tone;
 }
 
 export function displayStatusColor(session: SessionStatusView | null | undefined): string {
-  const status = session?.status ?? 'idle';
-  if (needsAttention(status)) return statusColor(status);
-  if (session?.isLooping === true) return LOOP_STATUS_COLOR;
-  return statusColor(status);
+  return displayStatus(session).color;
 }
 
 export function isWorkingOrLooping(session: SessionStatusView | null | undefined): boolean {
-  return session?.isLooping === true || isWorking(session?.status ?? 'idle');
+  const loopRunning = session?.isLooping === true && !session.waiting?.needsYou;
+  return loopRunning || isWorking(session?.status ?? 'idle');
 }
 
 export function isLiveActivityCandidate(session: SessionStatusView): boolean {
-  return needsAttention(session.status ?? 'idle') || isWorkingOrLooping(session);
+  return awaitsYou(session) || isWorkingOrLooping(session);
 }
 
 /**
@@ -135,6 +151,7 @@ export function liveActivityStatusLabel(session: SessionStatusView): string {
   const status = session.status ?? 'idle';
   if (status === 'waiting_for_input') return 'waiting';
   if (status === 'waiting_for_permission') return 'needs approval';
+  if (session.waiting?.needsYou) return 'waiting';
   if (session.isLooping === true) return 'looping';
   return liveActivityStatusKey(isInstanceStatus(status) ? status : 'busy');
 }

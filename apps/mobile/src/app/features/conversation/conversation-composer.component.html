@@ -17,7 +17,7 @@
 <form class="composer" (submit)="send($event)">
   @if (legacyDraftAvailable()) {
     <div class="mobile-load-state">
-      An older draft for this session has no saved host. Recover it here only if it belongs on {{ hostName() }}.
+      An older draft for this session has no saved computer. Recover it here only if it belongs on {{ hostName() }}.
       <button type="button" (click)="recoverLegacyDraft()">Recover older draft</button>
     </div>
   }
@@ -41,11 +41,10 @@
     [ngModelOptions]="{ standalone: true }"
     placeholder="Message…"
     aria-label="Message to the agent"
-    aria-describedby="composer-shortcut"
+    aria-keyshortcuts="Meta+Enter Control+Enter"
     (keydown.enter)="onEnter($event)"
     (paste)="onPaste($event)"
   ></textarea>
-  <p class="composer-shortcut" id="composer-shortcut">Return adds a line. ⌘/Ctrl + Return sends.</p>
   @if (canSteer()) {
     <button type="button" class="composer-steer" aria-label="Steer current turn"
       [disabled]="!online() || !canSend() || sending()" (click)="send($event, true)">
@@ -64,14 +63,14 @@
       }
     </div>
     <span class="composer-status" role="status">
-      {{ sending() ? 'Sending…' : interrupting() || stopping() ? 'Stopping…' : online() ? activityLabel() : headline() }}
+      {{ pendingAction() ? pendingAction() + '…' : interrupting() || stopping() ? 'Stopping…' : !online() ? headline() : '' }}
     </span>
     @if (canDictate) {
       <button type="button" class="composer-tool" [class.composer-tool--listening]="listening()" (click)="toggleDictation()" [attr.aria-label]="listening() ? 'Stop dictation' : 'Dictate'">
         <app-mobile-icon name="microphone" />
       </button>
     }
-    @if (working()) {
+    @if (canInterrupt() || stopping()) {
       <button type="button" class="composer-tool composer-tool--stop" (click)="interrupt()" [disabled]="!online() || interrupting() || stopping()" [attr.aria-label]="stopping() ? 'Stopping' : 'Stop the agent'">
         <app-mobile-icon name="stop" />
       </button>
@@ -82,8 +81,8 @@
         <button type="button" (click)="confirmForceCancel()">Force-cancel</button>
       </app-mobile-sheet>
     }
-    <button type="submit" class="send" [disabled]="!online() || !canSend() || sending()" [attr.aria-label]="sending() ? 'Sending message' : 'Send message'">
-      <app-mobile-icon name="arrow-up" />
+    <button type="submit" class="send" [disabled]="!online() || !canSend() || sending()" [attr.aria-label]="pendingAction() ? pendingAction() + ' message' : canSteer() ? 'Queue message' : 'Send message'">
+      @if (canSteer()) { Queue } @else { <app-mobile-icon name="arrow-up" /> }
     </button>
   </div>
 </form>

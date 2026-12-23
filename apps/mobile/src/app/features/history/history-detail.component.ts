@@ -7,6 +7,7 @@ import { TranscriptStore } from '../../core/transcript-store';
 import type { MobileHistorySessionDto } from '../../core/models';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
+import { SessionFamilyComponent } from '../conversation/session-family.component';
 import { TranscriptViewComponent } from '../conversation/transcript-view.component';
 import { newSessionPresetState } from '../new-session/new-session.navigation';
 
@@ -15,16 +16,17 @@ import { newSessionPresetState } from '../new-session/new-session.navigation';
   standalone: true,
   selector: 'app-history-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MobileHeaderComponent, MobileIconComponent, TranscriptViewComponent],
+  imports: [MobileHeaderComponent, MobileIconComponent, SessionFamilyComponent, TranscriptViewComponent],
   template: `
     <section class="screen">
       <app-mobile-header class="history-header" [title]="session()?.name || 'Past session'" [subtitle]="online() ? 'Read-only' : 'Read-only · Offline'">
         <button mobileHeaderLeading class="mobile-icon-button" type="button" (click)="back()"
-          [attr.aria-label]="returnRoute() === '/projects' ? 'Back to projects' : 'Back to history'">
+          [attr.aria-label]="browse.backLabel(returnRoute())">
           <app-mobile-icon name="chevron-left" />
         </button>
         <span mobileHeaderTrailing aria-hidden="true"></span>
       </app-mobile-header>
+      <app-session-family [instanceId]="chatId()" [saved]="true" />
       @if (identityLoading()) { <p class="identity-feedback" role="status">Loading session details…</p> }
       @if (identityError()) {
         <div class="identity-feedback" role="alert">{{ identityError() }}
@@ -81,7 +83,7 @@ export class HistoryDetailComponent {
   private readonly gateway = inject(GatewayClient);
   private readonly router = inject(Router);
   private readonly hosts = inject(HostStore);
-  private readonly browse = inject(MobileBrowseStateStore);
+  protected readonly browse = inject(MobileBrowseStateStore);
   private readonly transcripts = new TranscriptStore();
   private readonly origin = this.router.getCurrentNavigation()?.extras.state ?? window.history.state;
   private loadGeneration = 0;
@@ -190,5 +192,5 @@ export class HistoryDetailComponent {
     });
   }
 
-  protected back(): void { void this.router.navigate([this.returnRoute()]); }
+  protected back(): void { this.browse.goBack(this.origin, '/history'); }
 }

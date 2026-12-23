@@ -1,5 +1,6 @@
-import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { Injectable, computed, linkedSignal, effect, inject, signal, untracked } from '@angular/core';
 import { GatewayClient } from '../../core/gateway-client.service';
+import { isOwnerPhone } from '../../core/owner';
 import { HostStore } from '../../core/host-store';
 import type { MobilePlanQueueDirectChangeChoice, MobilePlanQueueItemDto, MobilePlanQueueRunDto } from '../../core/models';
 
@@ -7,16 +8,20 @@ import type { MobilePlanQueueDirectChangeChoice, MobilePlanQueueItemDto, MobileP
 export class PlanQueueStore {
   private readonly gateway = inject(GatewayClient);
   private readonly hosts = inject(HostStore);
+  readonly online = this.gateway.online;
+  readonly hostName = computed(() => this.hosts.activeHost()?.name ?? '');
+  private readonly ownerId = computed(() => isOwnerPhone(this.gateway.snapshot?.()) ? this.hosts.activeHost()?.id : undefined);
   private generation = 0;
-  readonly runs = signal<MobilePlanQueueRunDto[]>([]);
-  readonly diffstat = signal('');
+  readonly runs = linkedSignal<MobilePlanQueueRunDto[]>(() => { this.ownerId(); return []; });
+  readonly diffstat = linkedSignal(() => { this.ownerId(); return ''; });
   readonly status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  readonly error = signal<string | null>(null);
+  readonly error = linkedSignal<string | null>(() => { this.ownerId(); return null; });
   readonly pending = signal(false);
+  readonly controlsDisabled = computed(() => !this.online() || this.status() !== 'ready' || this.pending());
 
   constructor() {
     effect(() => {
-      this.hosts.activeHost();
+      this.ownerId();
       this.gateway.online();
       this.gateway.planQueueEvent?.();
       // refresh() reads runs() and writes it after the fetch; tracked, that read would refetch forever (LT-1297).
@@ -34,20 +39,20 @@ export class PlanQueueStore {
 
   async refresh(): Promise<void> {
     const generation = ++this.generation;
-    const hostId = this.hosts.activeHost()?.id;
+    const hostId = this.ownerId();
     if (typeof this.gateway.planQueue !== 'function' || !hostId || !this.gateway.online()) {
-      this.status.set(this.runs().length ? 'ready' : 'idle');
+      this.status.set('idle');
       return;
     }
     if (!this.runs().length) this.status.set('loading');
     try {
       const body = await this.gateway.planQueue();
-      if (generation !== this.generation || hostId !== this.hosts.activeHost()?.id) return;
+      if (generation !== this.generation || hostId !== this.ownerId()) return;
       this.runs.set(body.runs);
       this.status.set('ready');
       this.error.set(null);
     } catch (error) {
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || hostId !== this.ownerId()) return;
       this.status.set('error');
       this.error.set(error instanceof Error ? error.message : 'Plan queue could not be loaded');
     }
@@ -65,25 +70,34 @@ export class PlanQueueStore {
     return this.act(async () => { await this.gateway.controlPlanQueue(runId, action); });
   }
 
+  private diffGeneration = 0;
+
   async loadDiffstat(itemId: string): Promise<void> {
+    const generation = ++this.diffGeneration;
+    const hostId = this.ownerId();
+    if (!hostId) return;
+    const current = () => generation === this.diffGeneration && hostId === this.ownerId();
     this.diffstat.set('');
     try {
       const body = await this.gateway.planQueueDiffstat(itemId);
-      this.diffstat.set(body.diffstat);
+      if (current()) this.diffstat.set(body.diffstat);
     } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Diffstat could not be loaded');
+      if (current()) this.error.set(error instanceof Error ? error.message : 'Diffstat could not be loaded');
     }
   }
 
   private async act(run: () => Promise<void>): Promise<boolean> {
+    const hostId = this.ownerId();
+    if (!hostId || this.controlsDisabled()) return false;
     this.pending.set(true);
     this.error.set(null);
     try {
       await run();
+      if (hostId !== this.ownerId()) return false;
       await this.refresh();
       return true;
     } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Plan queue action failed');
+      if (hostId === this.ownerId()) this.error.set(error instanceof Error ? error.message : 'Plan queue action failed');
       return false;
     } finally {
       this.pending.set(false);

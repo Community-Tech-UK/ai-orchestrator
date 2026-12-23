@@ -13,12 +13,16 @@ interface ServiceDependencies {
   now?: () => number;
 }
 
+interface ResumeRecord { batchId: string; entryIds: Set<string> }
+
 /** Independent from VPN pause: user-authored messages remain usable throughout. */
 export class GlobalPauseService extends EventEmitter {
   private static instance: GlobalPauseService | null = null;
   private batch: PauseBatch | null = null;
   private summary: string | null = null;
   private lastFailures: GlobalPauseEntry[] = [];
+  /** What the last Resume set out to bring back, so a session that refuses its continuation later still corrects the summary. */
+  private lastResume: ResumeRecord | null = null;
   private resumeInterrupted = false;
   private operation: Promise<void> | null = null;
   private skip = false;
@@ -146,6 +150,21 @@ export class GlobalPauseService extends EventEmitter {
     if (this.entries().find((entry) => entry.id === entryId)?.state === 'void') return;
     this.deps.store.setEntry(entryId, { state: 'resumed', noteText: null }, this.now()); this.publish();
   }
+  /**
+   * The provider refused a continuation after Resume had moved on, possibly after the whole Resume finished. During a
+   * quit it is the quit that broke the send, so the entry stays as it was.
+   */
+  continuationFailed(entryId: string, reason: string): void {
+    const resume = this.lastResume;
+    // A restart pause opened since then owns what is on screen; its own Resume reports on this session.
+    const superseded = this.batch !== null && this.batch.id !== resume?.batchId && this.batch.phase !== 'holding';
+    if (this.shuttingDown || !resume || superseded) return;
+    const entry = this.deps.store.entries(resume.batchId).find((candidate) => candidate.id === entryId);
+    if (!entry || entry.state === 'void') return;
+    this.deps.store.setEntry(entryId, { state: 'failed', voidReason: reason, noteText: null }, this.now());
+    if (this.batch?.id !== resume.batchId) { this.lastFailures = this.failures(resume.batchId); this.summary = this.resumeSummary(resume); }
+    this.publish();
+  }
   skipNotes(): void { this.skip = true; for (const controller of this.collectors.values()) controller.abort(); }
 
   private async collect(withNotes: boolean): Promise<void> {
@@ -270,9 +289,12 @@ export class GlobalPauseService extends EventEmitter {
     this.operation = operation; return operation;
   }
   private async resumeEntries(): Promise<void> {
+    if (!this.batch) return;
     this.resumeInterrupted = false; this.changePhase('resuming');
     const pending = this.entries().filter((entry) => entry.state !== 'void' && entry.state !== 'resumed' && entry.state !== 'failed');
-    let resumed = 0, failed = 0, cursor = 0;
+    const resume: ResumeRecord = { batchId: this.batch.id, entryIds: new Set(pending.map((entry) => entry.id)) };
+    this.lastResume = resume;
+    let cursor = 0;
     const resumeEntry = async (entry: GlobalPauseEntry): Promise<void> => {
       if (this.shuttingDown || this.entries().find((candidate) => candidate.id === entry.id)?.state === 'void') return;
       try {
@@ -280,13 +302,14 @@ export class GlobalPauseService extends EventEmitter {
         if (entry.kind === 'session' && this.resumeNoteKey(entry)) this.neverStopped.delete(entry.id);
         if (entry.kind !== 'session') await this.deps.runtime.resumeEngine(entry);
         else if (!this.leftRunning(entry.id) || entry.voidReason === 'initial-prompt-queued') await this.deps.runtime.resumeSession(entry);
-        if (this.entries().find((candidate) => candidate.id === entry.id)?.state !== 'void') {
-          this.deps.store.setEntry(entry.id, { state: 'resumed', noteText: null }, this.now()); resumed++;
+        // 'failed' here means the provider refused the continuation while this was settling.
+        if (!['void', 'failed'].includes(this.entries().find((candidate) => candidate.id === entry.id)?.state ?? '')) {
+          this.deps.store.setEntry(entry.id, { state: 'resumed', noteText: null }, this.now());
         }
       } catch (error) {
         if (this.shuttingDown) return;
         if (this.entries().find((candidate) => candidate.id === entry.id)?.state !== 'void') {
-          this.deps.store.setEntry(entry.id, { state: 'failed', voidReason: error instanceof Error ? error.message : String(error) }, this.now()); failed++;
+          this.deps.store.setEntry(entry.id, { state: 'failed', voidReason: error instanceof Error ? error.message : String(error) }, this.now());
         }
       }
       this.publish();
@@ -300,7 +323,13 @@ export class GlobalPauseService extends EventEmitter {
       for (const entry of pending.filter((candidate) => candidate.kind === kind)) await resumeEntry(entry);
     }
     if (this.shuttingDown) { this.publish(); return; }
-    this.finish('resumed', `Resumed ${resumed} pieces of work${failed ? `; ${failed} could not resume. Reopen those sessions from History by hand.` : '.'}`);
+    this.finish('resumed', this.resumeSummary(resume));
+  }
+  private resumeSummary({ batchId, entryIds }: ResumeRecord): string {
+    const entries = this.deps.store.entries(batchId).filter((entry) => entryIds.has(entry.id));
+    const count = (state: GlobalPauseEntry['state']): number => entries.filter((entry) => entry.state === state).length;
+    const failed = count('failed');
+    return `Resumed ${count('resumed')} pieces of work${failed ? `; ${failed} could not resume. Reopen those sessions from History by hand.` : '.'}`;
   }
 
   discard(): GlobalPauseState {
@@ -350,6 +379,9 @@ export class GlobalPauseService extends EventEmitter {
         unavailableReason: 'Harness restarted before the continuation note was finished.' });
   }
   private entries(): GlobalPauseEntry[] { return this.batch ? this.deps.store.entries(this.batch.id) : []; }
+  private failures(batchId: string): GlobalPauseEntry[] {
+    return this.deps.store.entries(batchId).filter((entry) => entry.state === 'failed').slice(0, 50).map((entry) => ({ ...entry, noteText: null }));
+  }
   private entryHeld(entry: GlobalPauseEntry): boolean {
     return this.batch !== null && this.batch.phase !== 'holding' && entry.kind === 'session' && !['void', 'resumed', 'failed'].includes(entry.state);
   }
@@ -360,7 +392,7 @@ export class GlobalPauseService extends EventEmitter {
     this.setAdmissionPhase(phase); this.publish();
   }
   private finish(phase: 'resumed' | 'discarded' | 'expired', summary: string): void {
-    this.lastFailures = this.entries().filter((entry) => entry.state === 'failed').slice(0, 50).map((entry) => ({ ...entry, noteText: null }));
+    this.lastFailures = this.batch ? this.failures(this.batch.id) : [];
     if (this.batch) this.deps.store.finishBatch(this.batch.id, phase, this.now());
     this.batch = null; this.summary = summary; this.resumeInterrupted = false; this.collectionFailed = false; this.neverStopped.clear(); this.setAdmissionPhase('none'); this.publish();
   }

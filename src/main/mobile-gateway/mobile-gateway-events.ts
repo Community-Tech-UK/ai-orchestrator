@@ -14,6 +14,7 @@ import type { MobileGatewayPromptStore } from "./mobile-gateway-prompt-store";
 import type { MobileGatewayStreamCursor } from "./mobile-gateway-stream-cursor";
 import { isOperatorSession } from "./mobile-gateway-session-visibility";
 import { isActiveLoopRuntimeState } from "../orchestration/loop-runtime-status";
+import type { WaitingLoopView } from "./mobile-gateway-session-waiting";
 import { routeFinishedNotice } from "../session-watcher/watcher-notices";
 import type { MobileBroadcastEvent } from "./mobile-gateway-snapshot";
 
@@ -33,7 +34,7 @@ export interface GatewayPauseSource extends EmitterLike {
 }
 
 export interface GatewayLoopSource extends EmitterLike {
-  getActiveLoops(): Pick<LoopState, "chatId" | "status" | "endedAt">[];
+  getActiveLoops(): (Pick<LoopState, "chatId" | "endedAt"> & WaitingLoopView)[];
 }
 
 export interface MobileGatewayEventDeps {
@@ -46,6 +47,8 @@ export interface MobileGatewayEventDeps {
   hasClients(): boolean;
   broadcast(event: MobileBroadcastEvent): void;
   scheduleSnapshotBroadcast(): void;
+  /** Calls back whenever a session starts or stops waiting for the user's answer. Returns the function that stops it. */
+  followSessionFlags(onChange: () => void): () => void;
   isInstanceBeingViewed(instanceId: string): boolean;
   clearInstanceQueue(instanceId: string): void;
   clearSendInFlight(instanceId: string): void;
@@ -72,6 +75,7 @@ export class MobileGatewayEvents {
   private orchestration: EmitterLike | null = null;
   private attachedPause: GatewayPauseSource | null = null;
   private attachedLoop: GatewayLoopSource | null = null;
+  private stopFollowingFlags: (() => void) | null = null;
 
   private readonly onInstanceCreated = () =>
     this.deps.scheduleSnapshotBroadcast();
@@ -141,6 +145,8 @@ export class MobileGatewayEvents {
     } catch (error) {
       this.deps.warn("Could not attach loop listener", this.errorData(error));
     }
+
+    this.stopFollowingFlags = this.deps.followSessionFlags(() => this.deps.scheduleSnapshotBroadcast());
   }
 
   detach(): void {
@@ -173,6 +179,8 @@ export class MobileGatewayEvents {
       this.onLoopStateChanged,
     );
     this.attachedLoop = null;
+    this.stopFollowingFlags?.();
+    this.stopFollowingFlags = null;
   }
 
   hasUnreadCompletion(instanceId: string): boolean {

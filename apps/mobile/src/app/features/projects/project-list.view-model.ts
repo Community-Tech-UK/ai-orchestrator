@@ -5,8 +5,10 @@ import type {
   MobileRecentDirDto,
 } from '../../core/models';
 import {
+  awaitsYou,
   displayStatusLabel,
   displayStatusColor,
+  displayStatusTone,
   isActiveSessionStatus,
   isWorkingOrLooping,
   needsAttention,
@@ -33,6 +35,17 @@ export function projectsEmptyStateTitle(
 
 export interface ProjectSessionRow extends MobileSessionRowView {
   active: boolean;
+  key: string;
+  projectKey: string;
+  projectName: string;
+  parentKey?: string;
+  helpers: ProjectSessionRow[];
+  contextOnly?: boolean;
+  working: boolean;
+  pending: number;
+  needsAttention: boolean;
+  /** The session itself broke. A lost sign-in shows as a problem too, but nothing failed. */
+  failed: boolean;
 }
 
 export interface ProjectListGroup {
@@ -52,7 +65,6 @@ export interface ProjectGroupRenderState {
 
 interface ProjectAccumulator {
   project: MobileProjectDto;
-  sessionKeys: Set<string>;
   /** Every session so far was imported from a Claude Code transcript. */
   onlyImported: boolean;
 }
@@ -64,8 +76,11 @@ interface ProjectAccumulator {
  * folder with no sessions, or a project whose only sessions were imported from
  * Claude Code transcripts, is listed only when it is pinned, on the host or on
  * this phone (`phonePins`, project keys).
+ *
+ * The order is the desktop rail's, then by name for a project the host gives no
+ * position. Activity never moves a project, so rows stay put while sessions run.
  */
-export function mergeProjects(
+function projectFolders(
   liveInstances: MobileInstanceDto[],
   history: MobileHistorySessionDto[],
   recentDirs: MobileRecentDirDto[],
@@ -77,22 +92,13 @@ export function mergeProjects(
   for (const instance of liveInstances) {
     const key = projectKeyFor(instance.workingDirectory);
     const entry = ensureProject(byKey, key, instance.workingDirectory, instance.projectName, instance.lastActivity);
-    entry.sessionKeys.add(`live:${instance.id}`);
     entry.onlyImported = false;
-    entry.project.lastActivity = Math.max(entry.project.lastActivity, instance.lastActivity);
-    if (isWorkingOrLooping(instance)) entry.project.busyCount += 1;
-    entry.project.pendingApprovalCount += instance.pendingApprovalCount;
-    if (instance.attentionLevel === 'blocked' || instance.attentionLevel === 'failed') {
-      entry.project.needsAttentionCount += 1;
-    }
   }
 
   for (const session of projectHistory(history, liveIds)) {
     const key = projectKeyFor(session.workingDirectory);
     const entry = ensureProject(byKey, key, session.workingDirectory, session.projectName, session.lastActiveAt);
-    entry.sessionKeys.add(`history:${session.id}`);
     if (session.importedFromClaudeCode !== true) entry.onlyImported = false;
-    entry.project.lastActivity = Math.max(entry.project.lastActivity, session.lastActiveAt);
   }
 
   const hostPins = new Set(recentDirs.filter((directory) => directory.isPinned).map((directory) => directory.path));
@@ -104,14 +110,16 @@ export function mergeProjects(
 
   const projects = [...byKey.values()]
     .filter(({ project, onlyImported }) => !onlyImported || pinned(project.key))
-    .map(({ project, sessionKeys }) => ({
-      ...project,
-      sessionCount: sessionKeys.size,
-    }));
+    .map(entry => entry.project);
 
+  const hostOrder = new Map(recentDirs.map((directory) => [directory.path, directory.projectOrder]));
   return projects.sort((left, right) => {
-    const rankDifference = projectRank(right) - projectRank(left);
-    return rankDifference || right.lastActivity - left.lastActivity;
+    if ((left.key === NO_WORKSPACE_KEY) !== (right.key === NO_WORKSPACE_KEY)) return left.key === NO_WORKSPACE_KEY ? 1 : -1;
+    const leftOrder = hostOrder.get(left.key) ?? Number.MAX_SAFE_INTEGER;
+    const rightOrder = hostOrder.get(right.key) ?? Number.MAX_SAFE_INTEGER;
+    return leftOrder - rightOrder
+      || left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
+      || left.key.localeCompare(right.key);
   });
 }
 
@@ -121,64 +129,124 @@ export function buildProjectGroups(
   recentDirs: MobileRecentDirDto[],
   phonePins: ReadonlySet<string>,
 ): ProjectListGroup[] {
-  const projects = mergeProjects(liveInstances, history, recentDirs, phonePins);
-  const liveIds = new Set(liveInstances.map((instance) => instance.id));
-  const visibleHistory = projectHistory(history, liveIds);
+  const groups = projectFolders(liveInstances, history, recentDirs, phonePins).map(project => ({
+    project,
+    sessions: new Array<ProjectSessionRow>(),
+  }));
+  const byProject = new Map(groups.map(group => [group.project.key, group]));
+  const rows = sessionFamilies(liveInstances, history, new Set(byProject.keys()));
+  for (const root of rows) {
+    const group = byProject.get(root.projectKey)!;
+    if (!group.sessions.length) group.project.lastActivity = 0;
+    group.sessions.push(root);
+    for (const row of [root, ...root.helpers]) {
+      group.project.sessionCount++;
+      group.project.lastActivity = Math.max(group.project.lastActivity, row.lastActivity);
+      group.project.busyCount += Number(row.working);
+      group.project.pendingApprovalCount += row.pending;
+      group.project.needsAttentionCount += Number(row.needsAttention);
+    }
+  }
+  return groups;
+}
 
-  return projects.map((project) => {
-    const liveRows = liveInstances
-      .filter((instance) => projectKeyFor(instance.workingDirectory) === project.key)
-      .map((instance) => ({ row: liveSessionRow(instance), lastActivity: instance.lastActivity }));
-    const historyRows = visibleHistory
-      .filter((session) => projectKeyFor(session.workingDirectory) === project.key)
-      .map((session) => ({ row: historySessionRow(session), lastActivity: session.lastActiveAt }));
-
-    const sessions = [...liveRows, ...historyRows]
-      .sort((left, right) => {
-        if (left.row.live !== right.row.live) return left.row.live ? -1 : 1;
-        return right.lastActivity - left.lastActivity;
-      })
-      .map(({ row }) => row);
-
-    return { project, sessions };
+/** Resolve only identities present on this computer. Ambiguous references stay separate. */
+export function sessionFamilies(live: MobileInstanceDto[], history: MobileHistorySessionDto[], folders?: ReadonlySet<string>) {
+  const allowed = (item: { workingDirectory: string }) => !folders || folders.has(projectKeyFor(item.workingDirectory));
+  const visible = live.filter(allowed).sort((a, b) => b.createdAt - a.createdAt);
+  const saved = projectHistory(history, new Set(visible.map(row => row.id)))
+    .filter(allowed).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  const rows = [...visible.map(liveSessionRow), ...saved.map(historySessionRow)];
+  const byId = new Map<string, ProjectSessionRow | null>();
+  const byThread = new Map<string, ProjectSessionRow | null>();
+  const parents = new Map<ProjectSessionRow, string>();
+  function register(map: typeof byId, id: string | undefined, row: ProjectSessionRow) {
+    if (id) map.set(id, map.has(id) && map.get(id) !== row ? null : row);
+  }
+  visible.forEach((item, i) => {
+    register(byId, item.id, rows[i]);
+    register(byThread, item.historyThreadId, rows[i]);
+    if (item.parentId) parents.set(rows[i], item.parentId);
   });
+  const resumedCopies = new Set<ProjectSessionRow>();
+  saved.forEach((item, i) => {
+    const row = rows[visible.length + i];
+    const resumed = item.historyThreadId && byThread.get(item.historyThreadId);
+    register(byId, item.originalInstanceId, resumed || row);
+    if (resumed) {
+      resumedCopies.add(row);
+      // A restored child can have a new live id and no live parent reference.
+      if (item.parentId && !parents.has(resumed)) parents.set(resumed, item.parentId);
+    } else if (item.parentId) parents.set(row, item.parentId);
+  });
+  const children = new Map<ProjectSessionRow, ProjectSessionRow[]>();
+  const roots: ProjectSessionRow[] = [];
+  const distinct = rows.filter(row => !resumedCopies.has(row));
+  for (const row of distinct) {
+    const parent = byId.get(parents.get(row) ?? '');
+    if (!parent || parent === row) { roots.push(row); continue; }
+    const siblings = children.get(parent) ?? [];
+    siblings.push(row);
+    children.set(parent, siblings);
+  }
+  const seen = new Set<ProjectSessionRow>();
+  const result: ProjectSessionRow[] = [];
+  // Visit real roots first. Break a malformed cycle at its first unvisited member.
+  for (const root of [...roots, ...distinct]) {
+    if (seen.has(root)) continue;
+    result.push(root);
+    const stack: { row: ProjectSessionRow; parent?: ProjectSessionRow }[] = [{ row: root }];
+    while (stack.length) {
+      const { row, parent } = stack.pop()!;
+      if (seen.has(row)) continue;
+      seen.add(row);
+      if (parent) {
+        row.parentName = parent.title;
+        row.parentKey = parent.key;
+        if (row.projectKey !== root.projectKey) row.otherProject = row.projectName;
+        root.helpers.push(row);
+      }
+      const next = children.get(row) ?? [];
+      for (let i = next.length - 1; i >= 0; i--) stack.push({ row: next[i], parent: row });
+    }
+  }
+  return result;
 }
 
 export function filterProjectGroups(
-  groups: ProjectListGroup[],
-  query: string,
-  stateFilter: SessionStateFilter = 'all',
+  groups: ProjectListGroup[], query: string, stateFilter: SessionStateFilter = 'all',
 ): ProjectListGroup[] {
-  const normalized = query.trim().toLocaleLowerCase();
-
-  const matches: ProjectListGroup[] = [];
+  const text = query.trim().toLocaleLowerCase();
+  if (!text && stateFilter === 'all') return groups;
+  const matches = (value: string) => value.toLocaleLowerCase().includes(text);
+  const filtered: ProjectListGroup[] = [];
   for (const group of groups) {
-    const stateSessions = stateFilter === 'active'
-      ? group.sessions.filter((session) => session.active)
-      : stateFilter === 'attention'
-        ? group.sessions.filter((session) => session.tone === 'attention' || session.tone === 'error')
-        : group.sessions;
-    if (stateFilter !== 'all' && stateSessions.length === 0) continue;
-    if (!normalized) {
-      matches.push(
-        stateSessions === group.sessions ? group : { ...group, sessions: stateSessions },
-      );
-      continue;
+    const whole = matches(group.project.name) || matches(group.project.path);
+    const sessions: ProjectSessionRow[] = [];
+    for (const root of group.sessions) {
+      const keep = new Set<string>();
+      const direct = new Set<string>();
+      const rows = [root, ...root.helpers];
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i];
+        const state = stateFilter === 'all' || (stateFilter === 'active' ? row.active : requiresAction(row));
+        if (state && (whole || [row.title, row.subtitle ?? '', row.statusLabel, row.projectName, row.projectKey].some(matches))) {
+          direct.add(row.key);
+          keep.add(row.key);
+        }
+        if (keep.has(row.key) && row.parentKey) keep.add(row.parentKey);
+      }
+      if (!keep.has(root.key)) continue;
+      const helpers = root.helpers.filter(row => keep.has(row.key)).map(row => ({ ...row, contextOnly: !direct.has(row.key) }));
+      sessions.push({ ...root, helpers, contextOnly: !direct.has(root.key) });
     }
-
-    const projectMatches = [group.project.name, group.project.path].some((value) =>
-      value.toLocaleLowerCase().includes(normalized),
-    );
-    const sessions = projectMatches
-      ? stateSessions
-      : stateSessions.filter((session) =>
-          [session.title, session.subtitle ?? '', session.statusLabel].some((value) =>
-            value.toLocaleLowerCase().includes(normalized),
-          ),
-        );
-    if (projectMatches || sessions.length > 0) matches.push({ ...group, sessions });
+    if (sessions.length || (whole && stateFilter === 'all')) filtered.push({ ...group, sessions });
   }
-  return matches;
+  return filtered;
+}
+
+export function requiresAction(row: ProjectSessionRow) {
+  return row.tone === 'attention' || row.failed;
 }
 
 export function sessionTargetRoute(
@@ -243,9 +311,10 @@ export function releasePendingProjectGroups(
   return pending ?? rendered;
 }
 
-export function flattenChronologicalSessions(groups: ProjectListGroup[]): MobileSessionRowView[] {
+export function flattenChronologicalSessions(groups: ProjectListGroup[]): ProjectSessionRow[] {
   return groups
-    .flatMap((group) => group.sessions)
+    .flatMap(group => group.sessions.flatMap(root => [root, ...root.helpers]))
+    .filter(row => !row.contextOnly)
     .sort((left, right) => right.lastActivity - left.lastActivity);
 }
 
@@ -281,23 +350,25 @@ function ensureProject(
     needsAttentionCount: 0,
     lastActivity,
   };
-  const created = { project, sessionKeys: new Set<string>(), onlyImported: true };
+  const created = { project, onlyImported: true };
   projects.set(key, created);
   return created;
 }
 
 function liveSessionRow(instance: MobileInstanceDto): ProjectSessionRow {
-  const status = instance.pendingApprovalCount > 0 && !needsAttention(instance.status)
-    ? statusLabel('waiting_for_permission')
-    : displayStatusLabel(instance);
+  const approvalOnly = instance.pendingApprovalCount > 0 && !needsAttention(instance.status);
   return {
-    id: instance.id,
+    id: instance.id, key: 'live:' + instance.id, helpers: [],
+    projectKey: projectKeyFor(instance.workingDirectory), projectName: instance.projectName,
+    working: isWorkingOrLooping(instance) || inBackground(instance), pending: instance.pendingApprovalCount,
+    needsAttention: instance.attentionLevel === 'blocked' || instance.attentionLevel === 'failed' || awaitsYou(instance),
     title: instance.displayName,
     subtitle: sessionSubtitle(instance.provider, instance.model),
-    statusLabel: status,
-    color: displayStatusColor(instance.pendingApprovalCount > 0 && !needsAttention(instance.status)
-      ? { status: 'waiting_for_permission' } : instance),
+    statusLabel: approvalOnly ? statusLabel('waiting_for_permission') : displayStatusLabel(instance),
+    waitingLine: approvalOnly || needsAttention(instance.status) ? undefined : instance.waiting?.line,
+    color: displayStatusColor(approvalOnly ? { status: 'waiting_for_permission' } : instance),
     tone: sessionTone(instance),
+    failed: hasFailed(instance) && sessionTone(instance) === 'error',
     unread: instance.hasUnreadCompletion,
     live: true,
     lastActivity: instance.lastActivity,
@@ -307,11 +378,14 @@ function liveSessionRow(instance: MobileInstanceDto): ProjectSessionRow {
 
 function historySessionRow(session: MobileHistorySessionDto): ProjectSessionRow {
   return {
-    id: session.id,
+    id: session.id, key: 'history:' + session.id, helpers: [],
+    projectKey: projectKeyFor(session.workingDirectory), projectName: session.projectName,
+    working: false, pending: 0, needsAttention: false,
     title: session.name,
     subtitle: sessionSubtitle(session.provider ?? 'session', session.model ?? undefined),
     statusLabel: session.archived ? 'archived' : 'past',
     tone: 'history',
+    failed: false,
     unread: false,
     live: false,
     lastActivity: session.lastActiveAt,
@@ -320,11 +394,20 @@ function historySessionRow(session: MobileHistorySessionDto): ProjectSessionRow 
 }
 
 function sessionTone(instance: MobileInstanceDto): MobileSessionRowView['tone'] {
-  if (instance.pendingApprovalCount > 0 || needsAttention(instance.status)) return 'attention';
-  if (['error', 'failed', 'degraded'].includes(instance.status)) return 'error';
+  if (instance.pendingApprovalCount > 0 || awaitsYou(instance)) return 'attention';
+  if (hasFailed(instance) || displayStatusTone(instance) === 'warning') return 'error';
   if (instance.isLooping === true) return 'loop';
-  if (isWorkingOrLooping(instance)) return 'working';
+  if (isWorkingOrLooping(instance) || inBackground(instance)) return 'working';
   return 'idle';
+}
+
+function hasFailed(instance: MobileInstanceDto): boolean {
+  return ['error', 'failed', 'degraded'].includes(instance.status);
+}
+
+/** Between turns while the agent's own background work is still running; the desktop draws the same ring. */
+function inBackground(instance: MobileInstanceDto): boolean {
+  return displayStatusTone(instance) === 'background';
 }
 
 function sessionSubtitle(provider: string, model?: string): string {
@@ -338,22 +421,19 @@ function projectName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
-function projectRank(project: MobileProjectDto): number {
-  if (project.busyCount > 0 || project.pendingApprovalCount > 0) return 2;
-  if (project.sessionCount > 0) return 1;
-  return 0;
-}
-
 export const PROJECT_SESSION_PREVIEW = 5;
 
+/** The first few sessions, plus any later live one that is running, needs a look or finished unseen. */
 export function projectSessionPreview(group: ProjectListGroup, query: string, showAll: boolean): ProjectSessionRow[] {
-  return query.trim() || showAll ? group.sessions : group.sessions.slice(0, PROJECT_SESSION_PREVIEW);
+  return query.trim() || showAll ? group.sessions
+    : group.sessions.filter((row, index) => index < PROJECT_SESSION_PREVIEW || [row, ...row.helpers].some(item => item.live && (item.tone !== 'idle' || item.unread)));
 }
 
 export function projectSummary(group: ProjectListGroup): string {
-  const running = group.project.busyCount;
-  const attention = group.sessions.filter((row) => row.tone === 'attention').length;
-  const failed = group.sessions.filter((row) => row.tone === 'error').length;
+  const members = group.sessions.flatMap(row => [row, ...row.helpers]);
+  const running = members.filter(row => row.working).length;
+  const attention = members.filter((row) => row.tone === 'attention').length;
+  const failed = members.filter((row) => row.failed).length;
   return [running ? `${running} running` : '', attention ? `${attention} needs you` : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · ');
 }
 

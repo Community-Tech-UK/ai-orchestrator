@@ -8,7 +8,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Preferences } from '@capacitor/preferences';
 import { DraftStore } from '../../core/draft-store';
 import { GatewayClient } from '../../core/gateway-client.service';
@@ -62,7 +62,7 @@ describe('NewSessionComponent structure', () => {
   });
 
   it('progressively discloses directory, settings, and attachment sheets', () => {
-    expect(source).toContain('label="Working directory"');
+    expect(source).toContain('label="Folder"');
     expect(source).toContain('label="Session settings"');
     expect(source).toContain('label="Add attachment"');
     expect(source).toContain('directorySheetOpen');
@@ -212,6 +212,8 @@ async function setupSession(options: { quota?: () => MobileQuotaStateDto; recent
   fixture.detectChanges();
   options.beforeReady?.(fixture.nativeElement as HTMLElement);
   await fixture.whenStable(); fixture.detectChanges();
+  // The saved draft and last choice load together; let both land.
+  await fixture.whenStable(); fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
   const type = (text: string) => { const area = root.querySelector('textarea')!; area.value = text; area.dispatchEvent(new Event('input')); fixture.detectChanges(); };
@@ -266,7 +268,7 @@ describe('New Session folder and submission behavior', () => {
     const { root, fixture, settle } = await setupSession({ recentDirs });
     const opener = buttonContaining(root, '/work/a');
     opener.focus(); opener.click(); opener.blur(); fixture.detectChanges();
-    const sheet = root.querySelector('app-mobile-sheet[label="Working directory"]') as unknown as { returnFocusTo: HTMLElement };
+    const sheet = root.querySelector('app-mobile-sheet[label="Folder"]') as unknown as { returnFocusTo: HTMLElement };
     expect(sheet.returnFocusTo).toBe(opener);
     expect(opener.disabled).toBe(false);
     finish([]); await settle();
@@ -276,7 +278,7 @@ describe('New Session folder and submission behavior', () => {
     const { root, fixture, settle } = await setupSession();
     await (fixture.componentInstance as unknown as { openDirectorySheet(): Promise<void> }).openDirectorySheet();
     await settle();
-    const sheet = root.querySelector('app-mobile-sheet[label="Working directory"]') as unknown as { returnFocusTo: HTMLElement | null };
+    const sheet = root.querySelector('app-mobile-sheet[label="Folder"]') as unknown as { returnFocusTo: HTMLElement | null };
     expect(sheet.returnFocusTo).toBeNull();
   });
 
@@ -289,6 +291,16 @@ describe('New Session folder and submission behavior', () => {
     buttonContaining(root, 'Retry').click(); await settle();
     expect(root.textContent).toContain('Project B');
     expect(gateway.recentDirs).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers project folders, not the temporary ones the computer also saved', async () => {
+    const saved = (path: string, displayName: string) => ({ path, displayName, lastAccessed: 0, isPinned: false });
+    const { root, settle } = await setupSession({ recentDirs: vi.fn().mockResolvedValue([
+      saved('/home/.orchestrator/queue-worktrees/queue/item-1', 'item-1'), saved('/work/b', 'Project B'),
+    ]) });
+    buttonContaining(root, '/work/a').click(); await settle();
+    const rows = [...root.querySelectorAll('app-mobile-sheet[label="Folder"] .sheet-row small')].map((el) => el.textContent);
+    expect(rows).toEqual(['/work/a', '/work/b']);
   });
 
   it('keeps model and reasoning changes in one open visit', async () => {
@@ -608,7 +620,7 @@ describe('New Session on another person\'s phone', () => {
     const { root, gateway, settle, type } = await setupSession({ member: true, navigationState: {} });
 
     expect(root.textContent).not.toContain('Choose where this session should run');
-    expect(root.querySelector('app-mobile-sheet[label="Working directory"]')).toBeNull();
+    expect(root.querySelector('app-mobile-sheet[label="Folder"]')).toBeNull();
     expect(gateway.recentDirs).not.toHaveBeenCalled();
     expect(gateway.sessionPlan).not.toHaveBeenCalled();
 
@@ -735,5 +747,81 @@ describe('New Session account choice', () => {
     expect(root.textContent).not.toContain('account');
     root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle();
     expect(gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining({ accountProfileId: undefined }));
+  });
+});
+
+describe('New Session model choice', () => {
+  const claudePlan: MobileSessionPlan = {
+    provider: 'claude', providerLabel: 'Claude', model: 'claude-fable-5-2', modelLabel: 'Fable 5.2', reasoningEffort: 'high', reasoningEffortLabel: 'High',
+  };
+  const planFor = () => vi.fn(async (_provider: string, model?: string) =>
+    model ? { ...claudePlan, model, modelLabel: 'Opus 5.6' } : claudePlan);
+  /** Preferences that really keep what was saved. */
+  const storage = (initial: Record<string, string> = {}) => {
+    const values = new Map(Object.entries(initial));
+    vi.mocked(Preferences.get).mockImplementation(async ({ key }) => ({ value: values.get(key) ?? null }));
+    vi.mocked(Preferences.set).mockImplementation(async ({ key, value }) => { values.set(key, value); });
+    return values;
+  };
+  afterEach(() => { vi.mocked(Preferences.get).mockReset(); vi.mocked(Preferences.set).mockReset(); });
+  const submit = (root: HTMLElement) => root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+
+  it('offers the model on Auto, starts on the one picked and starts the next session on it too', async () => {
+    storage();
+    const { fixture, root, gateway, settle } = await setupSession({ sessionPlan: planFor() });
+    gateway.models.mockResolvedValue({ claude: [{ id: 'opus', name: 'Opus 5.6', pinned: true }] } as never);
+    root.querySelector<HTMLButtonElement>('[aria-label="Session settings"]')!.click(); await settle();
+    const modelRow = buttonContaining(root, 'Model');
+    expect(modelRow.textContent).toContain('Default · Fable 5.2');
+    modelRow.click(); await settle();
+    const sheet = root.querySelector('app-model-sheet')!;
+    expect(sheet).toMatchObject({ provider: 'claude', models: [{ id: 'opus' }] });
+    sheet.dispatchEvent(new CustomEvent('dismiss')); await settle();
+    (fixture.componentInstance as unknown as { chooseModel(id: string): void }).chooseModel('opus'); await settle();
+    submit(root); await settle();
+    const picked = { provider: 'claude', model: 'opus', reasoningEffort: 'high' };
+    expect(gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining(picked));
+
+    fixture.destroy(); TestBed.resetTestingModule();
+    const next = await setupSession({ sessionPlan: planFor() });
+    await next.settle();
+    expect(next.root.querySelector('[aria-label="Session settings"]')!.textContent).toContain('Opus 5.6');
+    next.root.querySelector<HTMLButtonElement>('[aria-label="Session settings"]')!.click(); await next.settle();
+    expect(buttonContaining(next.root, 'Model').textContent).toContain('Opus 5.6');
+    submit(next.root); await next.settle();
+    expect(next.gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining(picked));
+  });
+
+  it('stays on Auto when the model sheet is opened and closed without a pick', async () => {
+    storage();
+    const { fixture, root, gateway, settle } = await setupSession({ sessionPlan: planFor() });
+    const component = fixture.componentInstance as unknown as { openModelSheet(): Promise<void>; chooseModel(id: undefined): void };
+    await component.openModelSheet(); component.chooseModel(undefined); await settle();
+    submit(root); await settle();
+    expect(gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'auto', model: undefined }));
+  });
+
+  it('keeps the choice per host, and an unsent draft wins over it', async () => {
+    const choice = JSON.stringify({ text: '', directory: '', provider: 'claude', model: 'opus' });
+    storage({ 'mobile.last-session-choice.host-b': choice });
+    const other = await setupSession({ sessionPlan: planFor() });
+    submit(other.root); await other.settle();
+    expect(other.gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'auto' }));
+
+    other.fixture.destroy(); TestBed.resetTestingModule();
+    storage({ 'mobile.last-session-choice.host-a': choice });
+    const drafted = await setupSession({ draft: JSON.stringify({ text: 'Draft', directory: '/work/a', provider: 'codex', model: 'gpt' }) });
+    submit(drafted.root); await drafted.settle();
+    expect(drafted.gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', model: 'gpt' }));
+  });
+
+  it("restores the last choice on another person's phone instead of resetting it to Claude", async () => {
+    storage({ 'mobile.last-session-choice.host-a': JSON.stringify({ text: '', directory: '', provider: 'codex', model: 'gpt' }) });
+    const { root, gateway, settle } = await setupSession({ member: true });
+    gateway.models.mockResolvedValue({ codex: [{ id: 'gpt', name: 'GPT 6.3', pinned: true }] } as never);
+    root.querySelector<HTMLButtonElement>('[aria-label="Session settings"]')!.click(); await settle(); await settle();
+    expect(buttonContaining(root, 'Model').textContent).toContain('GPT 6.3');
+    submit(root); await settle();
+    expect(gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', model: 'gpt' }));
   });
 });

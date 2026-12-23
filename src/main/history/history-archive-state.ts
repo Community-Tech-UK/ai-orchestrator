@@ -12,6 +12,16 @@ export async function archiveHistoryEntry(deps: HistoryArchiveStateDeps, entryId
 export async function unarchiveHistoryEntry(deps: HistoryArchiveStateDeps, entryId: string): Promise<boolean> {
   return stateQueue(deps.index).run(entryId, () => setArchiveState(deps, entryId, false));
 }
+const LIVE_TEST_FOLDER = /^(?:\/private)?\/tmp\/aio-lt-/;
+/**
+ * When a closing session goes straight to the archive. Live checks that need the everyday app run their
+ * sessions in a throwaway /tmp/aio-lt-* folder, and agents cannot delete the saved conversation, so each one
+ * left a dead project in the session list. A live-test copy keeps its own profile under the same prefix:
+ * there the closed session is what the check looks at, so it stays listed.
+ */
+export function archivedAtOnClose(workingDirectory: string, userDataDir: string): number | undefined {
+  return LIVE_TEST_FOLDER.test(workingDirectory) && !LIVE_TEST_FOLDER.test(userDataDir) ? Date.now() : undefined;
+}
 const queues = new WeakMap<HistoryIndex, KeyedSerialTaskQueue>();
 function stateQueue(index: HistoryIndex): KeyedSerialTaskQueue {
   let queue = queues.get(index);

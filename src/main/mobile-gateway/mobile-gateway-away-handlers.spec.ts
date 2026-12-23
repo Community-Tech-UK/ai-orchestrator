@@ -5,14 +5,10 @@ import { MobileGatewayLoopHandlers, type GatewayLoopControl, type GatewayLoopRun
 import { MobileGatewayPlanQueueHandlers, type GatewayPlanQueueSource } from './mobile-gateway-plan-queue-handlers';
 import { parseDocReviewDecision, MobileGatewayDocReviewHandlers } from './mobile-gateway-doc-review-handlers';
 import { parseDocReviewItems } from './mobile-gateway-doc-review-items';
-import {
-  MobileGatewayBrowserApprovalHandlers,
-  projectBrowserPrompt,
-} from './mobile-gateway-browser-approval-handlers';
 import { MobileGatewayHistoryContinueHandlers } from './mobile-gateway-history-continue';
 import { tokenFromWsUpgrade } from './mobile-gateway-ws-handlers';
 import { allowedCorsOrigin, redactUrlToken } from './mobile-gateway-http-utils';
-import type { MobilePlanQueueItemDto, MobilePlanQueueRunDto, MobilePromptDto } from '../../shared/types/mobile-gateway.types';
+import type { MobilePlanQueueItemDto, MobilePlanQueueRunDto } from '../../shared/types/mobile-gateway.types';
 
 function jsonRequest(_body: unknown): IncomingMessage {
   return new EventEmitter() as IncomingMessage;
@@ -193,37 +189,6 @@ describe('mobile away-from-desk handlers', () => {
     ));
     expect(submitted).toEqual([decision]);
     expect(result.body).toEqual({ ok: true, status: 'approved' });
-  });
-
-  it('refuses phone approval of credential browser steps and approves a submit', async () => {
-    const prompts = new Map<string, MobilePromptDto>();
-    const sink = {
-      syncBrowser(next: MobilePromptDto[]) { prompts.clear(); for (const prompt of next) prompts.set(prompt.id, prompt); },
-      get: (id: string) => prompts.get(id),
-      clear: (id: string) => prompts.delete(id),
-    };
-    const approve = vi.fn(async () => undefined);
-    const handlers = new MobileGatewayBrowserApprovalHandlers({
-      getSource: () => ({
-        listPending: async () => [
-          { id: '1', requestId: 'login', instanceId: 'inst', toolName: 'fill', action: 'sign in', actionClass: 'credential', createdAt: 1, status: 'pending' },
-          { id: '2', requestId: 'save', instanceId: 'inst', toolName: 'click', action: 'submit form', actionClass: 'submit', origin: 'https://example.test', createdAt: 2, status: 'pending' },
-        ],
-        approve, deny: vi.fn(async () => undefined),
-      }),
-      prompts: sink,
-    });
-    await handlers.refresh();
-    expect(projectBrowserPrompt({ id: '1', requestId: 'login', instanceId: 'inst', toolName: 'fill', action: 'sign in', actionClass: 'credential', createdAt: 1, status: 'pending' })?.actionClass).toBe('credential');
-    await expect(withJson({ decisionAction: 'allow' }, (req) => handlers.handle(
-      req, response().res, ['api', 'browser-approvals', 'login', 'respond'], 'POST',
-    ))).rejects.toThrow(/Open this step on your Mac/);
-    const allowed = response();
-    await withJson({ decisionAction: 'allow' }, (req) => handlers.handle(
-      req, allowed.res, ['api', 'browser-approvals', 'save', 'respond'], 'POST',
-    ));
-    expect(approve).toHaveBeenCalledWith('save');
-    expect(allowed.body).toEqual({ ok: true });
   });
 
   it('continues history through restore and wakes a hibernated instance', async () => {

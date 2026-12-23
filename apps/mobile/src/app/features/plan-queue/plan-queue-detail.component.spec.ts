@@ -119,3 +119,63 @@ describe('plan queue job that would undo a direct change, on the phone', () => {
     expect(states).toEqual(['parked · needs your choice', 'parked']);
   });
 });
+
+describe('queue controls', () => {
+  it('does not accept a cached cancel while disconnected, and re-enables controls after refresh', async () => {
+    const client = gateway([]);
+    const element = await mount(PlanQueueComponent, client);
+    buttonsOf(element).find(button => button.textContent === 'Cancel')!.click();
+    mounted!.detectChanges();
+    client.online.set(false);
+    mounted!.detectChanges();
+    const cancel = buttonsOf(element).find(button => button.textContent === 'Cancel the run');
+    expect(cancel?.disabled ?? true).toBe(true);
+    expect(buttonsOf(element).find(button => button.textContent === 'Pause')!.disabled).toBe(true);
+    client.online.set(true);
+    mounted!.detectChanges(); await mounted!.whenStable(); mounted!.detectChanges();
+    expect(buttonsOf(element).find(button => button.textContent === 'Pause')!.disabled).toBe(false);
+  });
+
+  it('disables direct-change choices offline', async () => {
+    const client = gateway([item()]);
+    const element = await mount(PlanQueueDetailComponent, client, fixture => fixture.componentRef.setInput('id', 'item-1'));
+    client.online.set(false); mounted!.detectChanges();
+    expect(buttonsOf(element).map(button => button.disabled)).toEqual([true, true]);
+    buttonsOf(element)[0].click();
+    expect(client.choosePlanQueueDirectChange).not.toHaveBeenCalled();
+  });
+
+
+  it.each([
+    ['running', ['Pause', 'Cancel']], ['paused', ['Resume', 'Cancel']], ['cancelled', []], ['completed', []],
+  ] as const)('only offers valid actions when %s', async (status, expected) => {
+    const client = gateway([]);
+    client.planQueue.mockResolvedValue({ runs: [{ ...runWith([]), status }] });
+    const element = await mount(PlanQueueComponent, client);
+    expect(buttonsOf(element).map(button => button.textContent)).toEqual(expected);
+  });
+
+  it('keeps a computer-only question visible without offering its choices', async () => {
+    const question = { question: 'Accept ticket changes?', jamesOnly: true, options: [{ id: 'yes', label: 'Accept' }] };
+    const element = await mount(PlanQueueDetailComponent, gateway([item({ state: 'needs-answer', question })]),
+      fixture => fixture.componentRef.setInput('id', 'item-1'));
+    expect(element.textContent).toContain(question.question);
+    expect(element.textContent).toContain('Answer on the computer');
+    expect(buttonsOf(element)).toHaveLength(0);
+  });
+
+  it('retries a failed refresh and removes stale owner jobs for a restricted profile', async () => {
+    const snapshot = signal({ isOwner: true });
+    const client = Object.assign(gateway([item()]), { snapshot });
+    client.planQueue.mockRejectedValueOnce(new Error('Could not refresh'));
+    const element = await mount(PlanQueueComponent, client);
+    expect(element.querySelector('[role=alert]')?.textContent).toContain('Could not refresh');
+    buttonsOf(element).find(button => button.textContent === 'Retry')!.click();
+    await mounted!.whenStable(); mounted!.detectChanges();
+    expect(element.textContent).toContain(item().title);
+    snapshot.set({ isOwner: false });
+    mounted!.detectChanges();
+    expect(element.textContent).not.toContain(item().title);
+    expect(client.planQueue).toHaveBeenCalledTimes(2);
+  });
+});

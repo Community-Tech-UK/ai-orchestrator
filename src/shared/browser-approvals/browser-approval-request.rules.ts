@@ -1,5 +1,5 @@
 /**
- * Plain-language presentation of a pending browser approval.
+ * Plain-language presentation of a pending browser approval, for the session page's card and the phone.
  *
  * Every browser request uses the saved-login card's layout: one sentence saying
  * what will happen, then the reason, which website and which computer, with the
@@ -26,9 +26,9 @@ import type {
   BrowserElementContext,
   BrowserGrantProposal,
 } from '@contracts/types/browser';
-import { computerName, providerName } from '../../../../shared/display-names';
-import { PERMISSION_SCOPE_WORDS } from '../../../../shared/permissions/permission-scope-presentation';
-export { browserApprovalFailureText } from '../../core/state/browser-approvals-banner.rules';
+import { computerName, providerName } from '../display-names';
+import { PERMISSION_SCOPE_WORDS } from '../permissions/permission-scope-presentation';
+export { browserApprovalFailureText } from './browser-approvals-banner.rules';
 import {
   bannerConfirmationPhrase,
   bannerGrantModes,
@@ -39,7 +39,7 @@ import {
   credentialAccessWords,
   type BannerGrantMode,
   type CredentialAccessDuration,
-} from '../../core/state/browser-approvals-banner.rules';
+} from './browser-approvals-banner.rules';
 import { secretRecoveryCardText } from './browser-secret-recovery-approval.rules';
 
 export type BrowserAllowChoiceId = 'once' | 'session' | 'without-asking';
@@ -98,6 +98,8 @@ export interface BrowserApprovalContext {
   node?: (nodeId: string) => { name?: string | null; platform?: string | null } | undefined;
   /** `process.platform` of the computer Harness runs on, to say "this Mac" or "this PC". */
   localPlatform?: string;
+  /** What to call the computer Harness runs on when the reader isn't sitting at it (the phone). */
+  localName?: string;
   formatTime?: (timestamp: number) => string;
   /** The length the user has picked for a saved-login request. */
   credentialDuration?: CredentialAccessDuration;
@@ -418,7 +420,7 @@ function computerOf(
   const access = approval.credentialAccess;
   const id = access?.computerId ?? approval.computerId;
   if (!id) return null;
-  if (id === 'local') return { name: computerName('local', ctx.localPlatform) };
+  if (id === 'local') return { name: ctx.localName ?? computerName('local', ctx.localPlatform) };
   const node = ctx.node?.(id);
   if (access) return { name: node?.name?.trim() ? computerName(node) : access.computerName, nodeId: id };
   return { name: computerName(node ?? {}), nodeId: id };

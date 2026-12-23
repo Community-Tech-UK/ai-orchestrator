@@ -23,7 +23,7 @@ import {
   credentialAccessWords,
   isNewLoginRequest,
   secretRecoverySites,
-} from '../../core/state/browser-approvals-banner.rules';
+} from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
 import { RemoteNodeStore } from '../../core/state/remote-node.store';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { presentError } from '../../../../shared/present-error';
@@ -31,8 +31,8 @@ import {
   type BrowserAllowChoiceId,
   browserApprovalFailureText,
   presentBrowserApproval,
-} from './browser-approval-request.rules';
-import { secretRecoveryProgressText } from './browser-secret-recovery-approval.rules';
+} from '../../../../shared/browser-approvals/browser-approval-request.rules';
+import { secretRecoveryProgressText } from '../../../../shared/browser-approvals/browser-secret-recovery-approval.rules';
 
 type ApprovalPayload = Pick<BrowserApproveRequestPayload, 'grant' | 'reason' | 'credentialAccess' | 'deviceLogin' | 'secretRecovery'>;
 

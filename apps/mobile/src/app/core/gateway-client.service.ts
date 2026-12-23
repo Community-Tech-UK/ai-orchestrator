@@ -161,11 +161,12 @@ export class GatewayClient {
 
   private handleEvent(event: MobileServerEvent): void {
     switch (event.type) {
-      case 'snapshot':
-        this._snapshot.set(event.data);
+      case 'snapshot': {
+        this.updateSnapshot(event.data);
         this._prompts.set(event.data.prompts ?? []);
         this._pause.set(event.data.pause ?? EMPTY_PAUSE);
         break;
+      }
       case 'instance-output':
         this.applyOutput(event.data);
         break;
@@ -266,10 +267,19 @@ export class GatewayClient {
     return () => this.hostStore.activeHost()?.id === id && this.socket.generation === generation;
   }
 
+  private updateSnapshot(snapshot: MobileSnapshot): void {
+    const previous = this._snapshot();
+    this._snapshot.set(snapshot);
+    if (!previous || snapshot.isOwner === false) return;
+    // History is loaded separately. Pick up newly saved rows when live ones disappear.
+    const visible = new Set(snapshot.instances.map(row => row.id));
+    if (previous.instances.some(row => !visible.has(row.id))) void this.loadHistory();
+  }
+
   async refreshSnapshot(): Promise<void> {
     const current = this.requestScope();
     const snapshot = await this.request<MobileSnapshot>('GET', '/api/snapshot');
-    if (current()) this._snapshot.set(snapshot);
+    if (current()) this.updateSnapshot(snapshot);
   }
 
   async catchUpMessages(instanceId: string): Promise<void> {

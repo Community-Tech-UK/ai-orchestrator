@@ -82,4 +82,19 @@ describe('WatcherAttention', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(attention.list().map((item) => item.instanceId)).toEqual(['new']);
   });
+
+  it('tells every follower about a change, across watchers, until it stops following', () => {
+    const follower = vi.fn();
+    const stop = attention.follow(follower);
+    watcher.emit('flag', flag('a'));
+    watcher.emit('clear', 'a');
+    expect(follower).toHaveBeenCalledTimes(2);
+    const second = new EventEmitter();
+    attention.attach(second as unknown as SessionWatcher, vi.fn());
+    second.emit('flag', flag('b'));
+    expect(follower).toHaveBeenCalledTimes(3);
+    stop();
+    second.emit('clear', 'b');
+    expect(follower).toHaveBeenCalledTimes(3);
+  });
 });

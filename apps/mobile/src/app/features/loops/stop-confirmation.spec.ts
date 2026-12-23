@@ -15,7 +15,7 @@ function button(element: HTMLElement, label: string): HTMLButtonElement {
 describe('phone destructive controls', () => {
   it('shows Stop confirmation, Keep going cancels, and confirming sends once', () => {
     const control = vi.fn().mockResolvedValue(true);
-    const loops = { detail: signal({ run: { id: 'loop', status: 'running', iteration: 1 }, outstanding: [] }), error: signal(null), pendingId: signal(null), open: vi.fn(), control };
+    const loops = { online: signal(true), title: () => 'Job', detail: signal({ run: { id: 'loop', status: 'running', iteration: 1 }, outstanding: [] }), error: signal(null), pendingId: signal(null), open: vi.fn(), control };
     TestBed.configureTestingModule({ providers: [{ provide: LoopStore, useValue: loops }, { provide: Router, useValue: { navigate: vi.fn() } }] });
     const fixture = TestBed.createComponent(LoopDetailComponent); fixture.componentRef.setInput('id', 'loop'); fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
@@ -27,7 +27,7 @@ describe('phone destructive controls', () => {
   });
   it('binds Cancel confirmation to the selected run and prevents a second send', () => {
     const control = vi.fn().mockResolvedValue(true);
-    const queue = { runs: signal([{ id: 'run', kind: 'plans', status: 'running', items: [] }]), error: signal(null), status: signal('ready'), pending: signal(false), control };
+    const queue = { hostName: signal('Studio'), runs: signal([{ id: 'run', kind: 'plans', status: 'running', items: [] }]), error: signal(null), status: signal('ready'), controlsDisabled: signal(false), control };
     TestBed.configureTestingModule({ providers: [{ provide: PlanQueueStore, useValue: queue }, { provide: Router, useValue: { navigate: vi.fn() } }] });
     const fixture = TestBed.createComponent(PlanQueueComponent); fixture.detectChanges(); const element = fixture.nativeElement as HTMLElement;
     button(element, 'Cancel').click(); fixture.detectChanges();

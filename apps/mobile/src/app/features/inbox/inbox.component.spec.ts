@@ -69,6 +69,14 @@ describe('InboxComponent', () => {
     expect(root.querySelectorAll('.inbox-row')[0].textContent).toContain('Allow edit');
   });
 
+  it('puts a question a session ended on with the approvals, not with finished sessions', () => {
+    const { fixture } = render([{ ...items[1]!, kind: 'question', message: 'Asked you: Shall I push it?' }]);
+    const root = fixture.nativeElement as HTMLElement;
+    expect([...root.querySelectorAll('.inbox-title')].map((heading) => heading.textContent?.trim())).toEqual(['Waiting for your answer']);
+    expect(root.querySelector('.inbox-row')?.textContent).toContain('Asked you: Shall I push it?');
+    expect(root.querySelector('.inbox-row__icon--completion')).toBeNull();
+  });
+
   it('marks every finished session read from one button, and says so when that fails', () => {
     const { fixture, clearFinished } = render();
     const button = [...fixture.nativeElement.querySelectorAll('button')]
@@ -86,7 +94,7 @@ describe('InboxComponent', () => {
   it('keeps one page heading for screen readers above the sections', () => {
     const { fixture } = render();
     expect(fixture.nativeElement.querySelectorAll('h1')).toHaveLength(1);
-    expect(fixture.nativeElement.querySelector('h1')?.textContent).toBe('Needs you');
+    expect(fixture.nativeElement.querySelector('h1')?.textContent).toBe('Inbox');
   });
 
   it('offers no Mark all read button when only questions are waiting', () => {

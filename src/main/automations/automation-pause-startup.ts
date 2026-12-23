@@ -1,6 +1,10 @@
 import { AutomationStopAttempts } from './automation-stop-attempts';
 import { getWorkAdmission } from '../work-admission/work-admission';
+import { getLogger } from '../logging/logger';
+import { settleOnDispatch } from '../runtime/settle-on-dispatch';
 import { addAutomaticStartupCheck, AutomaticStartupCancelledError, isAutomaticStartupCancelled, runAutomaticStartup, type AutomaticStartup } from '../work-admission/automatic-startup';
+
+const logger = getLogger('AutomationPauseStartup');
 
 export class AutomationDeadlineCancelledError extends AutomaticStartupCancelledError {
   constructor() { super(); this.message = 'Scheduled job reached its run limit'; this.name = 'AutomationDeadlineCancelledError'; }
@@ -10,6 +14,9 @@ export class AutomationPauseStartup {
   private readonly cancelActive = new Map<string, () => void>();
   private readonly paused = new Set<string>();
   private readonly pending = new Map<string, Promise<void>>();
+  /** Runs still starting whose message to an existing chat has gone out; that start lasts as long as the turn. */
+  private readonly sent = new Set<string>();
+  private readonly sentListeners = new Map<string, () => void>();
   private readonly stoppingRuns = new Set<string>();
   private readonly stops: AutomationStopAttempts;
   constructor(reportStopFailure: (runId: string) => void = () => undefined) { this.stops = new AutomationStopAttempts(reportStopFailure); }
@@ -27,6 +34,24 @@ export class AutomationPauseStartup {
   isStarting(runId: string): boolean { return this.pending.has(runId); }
 
   resume(runId: string): void { this.paused.delete(runId); }
+
+  markSent(runId: string): void { this.sent.add(runId); this.sentListeners.get(runId)?.(); }
+
+  /**
+   * Resume moves on once a message to an existing chat has gone out; the run itself still ends with its turn. The
+   * dispatch may join a start already in progress, so the signal belongs to the run, not to the dispatch.
+   */
+  untilSent(runId: string, dispatch: () => Promise<void>): Promise<void> {
+    return settleOnDispatch(async sent => {
+      this.sentListeners.set(runId, sent);
+      try {
+        const started = dispatch();
+        if (this.sent.has(runId)) sent();
+        await started;
+      } finally { this.sentListeners.delete(runId); }
+    }, error => logger.error('Resumed scheduled job failed after its message was sent',
+      error instanceof Error ? error : undefined, { runId }));
+  }
 
   run(runId: string, operation: (startup: AutomaticStartup) => Promise<void>, paused: () => void, current: () => boolean): Promise<void> {
     if (this.paused.has(runId)) return Promise.resolve();
@@ -54,6 +79,7 @@ export class AutomationPauseStartup {
     }).finally(async () => {
       if (abort.signal.aborted) requestStop();
       this.cancelActive.delete(runId);
+      this.sent.delete(runId);
       if (this.pending.get(runId) === result) this.pending.delete(runId);
     });
     this.pending.set(runId, result);

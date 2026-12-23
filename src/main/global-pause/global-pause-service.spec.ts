@@ -479,4 +479,44 @@ describe('GlobalPauseService', () => {
     expect(service.getState()).toMatchObject({ phase: 'resuming' });
     expect(service.getState().entries[0]).toMatchObject({ state: 'ready', voidReason: null });
   });
+  it('reports a session that refuses its continuation after Resume has already finished', async () => {
+    await service.pauseForRestart({ withNotes: false });
+    const [entry] = service.getState().entries;
+    await service.resume();
+    expect(service.getState()).toMatchObject({ phase: 'none', summary: 'Resumed 1 pieces of work.' });
+    service.continuationFailed(entry.id, 'thread not found');
+    expect(service.getState().summary).toBe('Resumed 0 pieces of work; 1 could not resume. Reopen those sessions from History by hand.');
+    expect(service.getState().entries).toEqual([expect.objectContaining({ id: entry.id, state: 'failed', voidReason: 'thread not found', noteText: null })]);
+  });
+  it('keeps a refusal that arrives while the entry is still settling, and carries on with the rest', async () => {
+    runtime.engines = async () => [{ kind: 'queue-run', id: 'queue', displayName: 'Queue' }];
+    await service.pauseForRestart({ withNotes: false });
+    runtime.resumeSession = async (entry) => { service.markContinuationDelivered(entry.id); service.continuationFailed(entry.id, 'refused'); return entry.targetId; };
+    const resumeEngine = vi.spyOn(runtime, 'resumeEngine');
+    await service.resume();
+    expect(resumeEngine).toHaveBeenCalledTimes(1);
+    expect(service.getState().summary).toContain('Resumed 1 pieces of work; 1 could not resume.');
+    expect(service.getState().entries).toEqual([expect.objectContaining({ state: 'failed', voidReason: 'refused' })]);
+  });
+  it('leaves a later pause, and a quit, untouched by a late refusal', async () => {
+    await service.pauseForRestart({ withNotes: false });
+    const [entry] = service.getState().entries;
+    await service.resume();
+    await service.pauseForRestart({ withNotes: false });
+    service.continuationFailed(entry.id, 'refused');
+    expect(service.getState()).toMatchObject({ phase: 'ready', entries: [{ state: 'ready' }] });
+    const [second] = service.getState().entries;
+    await service.resume();
+    service.beginShutdown();
+    service.continuationFailed(second.id, 'write EPIPE');
+    expect(service.getState()).toMatchObject({ summary: 'Resumed 1 pieces of work.', entries: [] });
+  });
+  it('still corrects the summary when James has only held new work since', async () => {
+    await service.pauseForRestart({ withNotes: false });
+    const [entry] = service.getState().entries;
+    await service.resume();
+    service.hold();
+    service.continuationFailed(entry.id, 'refused');
+    expect(service.getState()).toMatchObject({ phase: 'holding', summary: expect.stringContaining('1 could not resume') });
+  });
 });

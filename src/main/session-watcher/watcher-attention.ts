@@ -10,6 +10,7 @@ export class WatcherAttention {
   private static instance: WatcherAttention | null = null;
   private readonly flags = new Map<string, WatcherFlag>();
   private listener: FlagsListener | null = null;
+  private readonly followers = new Set<() => void>();
   private detachWatcher: (() => void) | null = null;
 
   static getInstance(): WatcherAttention {
@@ -19,6 +20,7 @@ export class WatcherAttention {
 
   static _resetForTesting(): void {
     WatcherAttention.instance?.detach();
+    WatcherAttention.instance?.followers.clear();
     WatcherAttention.instance = null;
   }
 
@@ -40,6 +42,12 @@ export class WatcherAttention {
     this.flags.clear();
   }
 
+  /** Calls `onChange` after every change, whichever watcher is attached. Returns the function that stops it. */
+  follow(onChange: () => void): () => void {
+    this.followers.add(onChange);
+    return () => { this.followers.delete(onChange); };
+  }
+
   list(): WatcherFlag[] {
     return [...this.flags.values()].sort((a, b) => a.since - b.since || a.instanceId.localeCompare(b.instanceId));
   }
@@ -55,6 +63,7 @@ export class WatcherAttention {
 
   private changed(): void {
     this.listener?.(this.list());
+    for (const follower of this.followers) follower();
   }
 }
 

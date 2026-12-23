@@ -5,6 +5,7 @@
  */
 
 export type * from './mobile-gateway-approvals.types';
+export type * from './mobile-gateway-projects.types';
 
 export const MOBILE_ATTENTION_LEVELS = [
   'blocked',
@@ -55,9 +56,14 @@ export interface MobileInstanceDto {
   createdAt: number;
   lastActivity: number;
   parentId?: string;
+  historyThreadId?: string;
+  /** Current session setting, excluding any pending change. */
+  autoApprove?: boolean;
   pendingApprovalCount: number;
   hasUnreadCompletion: boolean;
   isLooping?: boolean;
+  /** What the session waits for when `status` alone does not say, in the desktop's words. Absent from older hosts. */
+  waiting?: { needsYou: boolean; label: string; tone: string; line: string; since?: number };
   contextPercentage?: number;
   queuedMessages?: MobileQueuedMessageDto[];
 }
@@ -166,11 +172,7 @@ export interface MobilePromptOptionDto {
   description?: string;
 }
 
-/**
- * Browser action risk classes mirrored from the Browser Gateway contract.
- * `credential` covers login/2FA/CAPTCHA steps: the phone shows "Open on your
- * Mac" and never offers approve/deny for them.
- */
+/** Browser action risk classes mirrored from the Browser Gateway contract. `credential` covers sign-in steps. */
 export type MobileBrowserActionClass =
   | 'read'
   | 'navigate'
@@ -200,8 +202,15 @@ export interface MobilePromptDto {
   createdAt: number;
   /** Present when `kind` is 'browser': the Browser Gateway approval request id. */
   browserRequestId?: string;
-  /** Present when `kind` is 'browser': the risk class of the requested action. */
+  /**
+   * Set on a 'browser' prompt only when the phone can't allow it. Phone apps installed before `allowLabel` existed
+   * hide Allow and Deny for credential, payment and identity classes, so an allowable one must not carry its class.
+   */
   actionClass?: MobileBrowserActionClass;
+  /** 'browser' prompts: the allow button's words, or null when the phone can only deny. Absent from older hosts. */
+  allowLabel?: string | null;
+  /** 'browser' prompts: the refuse button's words. Absent from older hosts. */
+  denyLabel?: string;
   /** Present when `kind` is 'browser': matched origin or target URL, for display. */
   site?: string;
   /**
@@ -282,6 +291,7 @@ export interface MobileAutomationDto {
   name: string;
   schedule: MobileAutomationScheduleDto;
   enabled: boolean;
+  active?: boolean;
   nextRunAt: number | null;
   /** Effective job limit; absent from hosts built before home-base monitoring. */
   maxRunMinutes?: number;
@@ -393,13 +403,6 @@ export interface MobileCancelledInputDto {
   attachments?: MobileAttachmentDto[];
 }
 
-export interface MobileRespondRequest {
-  requestId: string;
-  decisionAction: 'allow' | 'deny';
-  decisionScope?: 'once' | 'session' | 'always';
-  response?: string;
-}
-
 export interface MobileCreateInstanceRequest {
   workingDirectory: string;
   provider?: string;
@@ -419,13 +422,6 @@ export interface MobileApnsTokenRequest {
   apnsToken: string;
 }
 
-export interface MobileRecentDirDto {
-  path: string;
-  displayName: string;
-  lastAccessed: number;
-  isPinned: boolean;
-}
-
 export interface MobileHistorySessionDto {
   id: string;
   name: string;
@@ -438,6 +434,9 @@ export interface MobileHistorySessionDto {
   archived: boolean;
   live: boolean;
   instanceId?: string;
+  originalInstanceId?: string;
+  parentId?: string;
+  historyThreadId?: string;
   /**
    * Kept out of the Projects list, as the desktop project rail does: archived
    * sessions and chats, helper and hidden-automation sessions, and finished

@@ -247,6 +247,7 @@ export class PlanQueueItemFlow {
       const run = this.host.getRun(item.runId);
       try {
         if (item.worktreePath && await hasCheckout(item.worktreePath)) {
+          if (item.state === 'preparing') await this.host.worktrees.finishPreparation(item, run.workspaceCwd);
           // A merge the worker was still resolving stays in progress; it is
           // re-sent below, never committed with its markers.
           if (!(await unresolvedMergeFiles(item.worktreePath))?.length) {

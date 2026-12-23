@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
@@ -39,6 +39,14 @@ export function planLabel(plan: string): string {
 })
 export class UsageComponent {
   protected readonly usage = inject(UsageStore);
+  readonly warningsOnly = input(false);
+  protected readonly warning = computed(() => this.usage.providers().flatMap(provider => {
+    const accounts = provider.accounts.filter(account => !account.disabled);
+    const name = accountFamilyDisplayName(provider.provider);
+    if (provider.exhausted) return [name + ' limit reached'];
+    if (accounts.length && accounts.every(account => account.needsReauth)) return [name + ' needs sign-in'];
+    return [];
+  }).join(' · '));
   protected readonly open = signal(false);
   protected readonly providerName = accountFamilyDisplayName;
   protected readonly planLabel = planLabel;

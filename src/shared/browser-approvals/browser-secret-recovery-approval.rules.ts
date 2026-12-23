@@ -10,7 +10,7 @@ import type {
   BrowserSecretRecoveryMetadata,
   BrowserSecretRecoveryProgress,
 } from '@contracts/types/browser';
-import { secretRecoverySites } from '../../core/state/browser-approvals-banner.rules';
+import { secretRecoverySites } from './browser-approvals-banner.rules';
 
 export interface SecretRecoveryCardText {
   readonly headline: string;

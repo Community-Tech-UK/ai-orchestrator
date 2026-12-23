@@ -484,8 +484,8 @@ export class MobileGatewayInstanceRoutes {
       sendJsonResponse(res, 403, { error: "This is not available on your profile." });
       return;
     }
-    // A protected change is approved on its own route, where the request is checked against the permission queue.
-    if (prompt.kind === "protected") {
+    // Browser and protected-change approvals are answered on their own routes, which check the real request.
+    if (isOwnerOnlyPrompt(prompt)) {
       sendJsonResponse(res, 409, { error: "Approve this on its own card." });
       return;
     }

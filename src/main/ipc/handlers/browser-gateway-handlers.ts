@@ -32,7 +32,14 @@ import {
   BrowserWaitForRequestSchema,
 } from '@contracts/schemas/browser';
 import { validateIpcPayload } from '@contracts/schemas/common';
-import type { BrowserApprovalRequest, BrowserDeviceLoginMetadata, BrowserGatewayResult } from '@contracts/types/browser';
+import type {
+  BrowserApprovalRequest,
+  BrowserApproveRequestPayload,
+  BrowserDenyRequestPayload,
+  BrowserDeviceLoginMetadata,
+  BrowserGatewayResult,
+  BrowserPermissionGrant,
+} from '@contracts/types/browser';
 import type { IpcResponse } from '../validated-handler';
 import { getBrowserGatewayService } from '../../browser-gateway/browser-gateway-service';
 import type { InstanceManager } from '../../instance/instance-manager';
@@ -231,43 +238,13 @@ export function registerBrowserGatewayHandlers(
   register(
     IPC_CHANNELS.BROWSER_APPROVE_REQUEST,
     BrowserApproveRequestPayloadSchema,
-    async (service, payload) => {
-      const result = await service.approveRequest(payload);
-      if (payload.secretRecovery) {
-        // The approval only starts the recovery; wake the agent when Harness has finished it.
-        if (result.decision === 'allowed' && result.outcome === 'succeeded') {
-          void service.secretRecoveryCompletion(payload.requestId)?.then((approval) => {
-            if (approval) resumeInstanceAfterSecretRecovery(deps.instanceManager, approval);
-          }).catch((error: unknown) => logger.warn('Could not wake the session after browser access recovery', {
-            requestId: payload.requestId, error: error instanceof Error ? error.message : String(error),
-          }));
-        }
-      } else if (payload.deviceLogin && result.decision === 'allowed' && result.outcome === 'succeeded') {
-        // Device approval creates no reusable grant. Read its trusted owner from the
-        // resolved request, never from renderer-authored approval payload fields.
-        const approval = await service.getApprovalRequest({ requestId: payload.requestId });
-        if (approval.data?.deviceLogin && approval.data.status === 'approved') {
-          resumeInstanceAfterBrowserDecision(deps.instanceManager, 'approved', payload.requestId, approval);
-        }
-      } else if (!isCredentialAccessGrantReason(result.data?.reason)) {
-        // Saved-login and new-login decisions wake the agent through notifyCredentialAccessDecision;
-        // an Approve press on one the setting already approved must not wake it again.
-        resumeInstanceAfterBrowserDecision(deps.instanceManager, 'approved', payload.requestId, result);
-      }
-      return result;
-    },
+    (service, payload) => approveBrowserRequest(service, payload, deps.instanceManager),
     deps,
   );
   register(
     IPC_CHANNELS.BROWSER_DENY_REQUEST,
     BrowserDenyRequestPayloadSchema,
-    async (service, payload) => {
-      const result = await service.denyRequest(payload);
-      if (!result.data?.credentialAccess) {
-        resumeInstanceAfterBrowserDecision(deps.instanceManager, 'denied', payload.requestId, result);
-      }
-      return result;
-    },
+    (service, payload) => denyBrowserRequest(service, payload, deps.instanceManager),
     deps,
   );
   register(
@@ -409,6 +386,53 @@ function register<TPayload extends BrowserGatewayIpcPayload>(
   );
 }
 
+type BrowserGatewayApprovals = Pick<ReturnType<typeof getBrowserGatewayService>,
+  'approveRequest' | 'denyRequest' | 'getApprovalRequest' | 'secretRecoveryCompletion'>;
+
+/** The person's Allow, from the desktop or the phone: applies it, then wakes the asking session once. */
+export async function approveBrowserRequest(
+  service: BrowserGatewayApprovals,
+  payload: BrowserApproveRequestPayload,
+  instanceManager: InstanceManager | undefined,
+): Promise<BrowserGatewayResult<BrowserPermissionGrant | null>> {
+  const result = await service.approveRequest(payload);
+  if (payload.secretRecovery) {
+    // The approval only starts the recovery; wake the agent when Harness has finished it.
+    if (result.decision === 'allowed' && result.outcome === 'succeeded') {
+      void service.secretRecoveryCompletion(payload.requestId)?.then((approval) => {
+        if (approval) resumeInstanceAfterSecretRecovery(instanceManager, approval);
+      }).catch((error: unknown) => logger.warn('Could not wake the session after browser access recovery', {
+        requestId: payload.requestId, error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  } else if (payload.deviceLogin && result.decision === 'allowed' && result.outcome === 'succeeded') {
+    // Device approval creates no reusable grant. Read its trusted owner from the
+    // resolved request, never from renderer-authored approval payload fields.
+    const approval = await service.getApprovalRequest({ requestId: payload.requestId });
+    if (approval.data?.deviceLogin && approval.data.status === 'approved') {
+      resumeInstanceAfterBrowserDecision(instanceManager, 'approved', payload.requestId, approval);
+    }
+  } else if (!isCredentialAccessGrantReason(result.data?.reason)) {
+    // Saved-login and new-login decisions wake the agent through notifyCredentialAccessDecision;
+    // an Approve press on one the setting already approved must not wake it again.
+    resumeInstanceAfterBrowserDecision(instanceManager, 'approved', payload.requestId, result);
+  }
+  return result;
+}
+
+/** The person's Deny, from the desktop or the phone. */
+export async function denyBrowserRequest(
+  service: BrowserGatewayApprovals,
+  payload: BrowserDenyRequestPayload,
+  instanceManager: InstanceManager | undefined,
+): Promise<BrowserGatewayResult<BrowserApprovalRequest | null>> {
+  const result = await service.denyRequest(payload);
+  if (!result.data?.credentialAccess) {
+    resumeInstanceAfterBrowserDecision(instanceManager, 'denied', payload.requestId, result);
+  }
+  return result;
+}
+
 /**
  * Resume the originating agent turn after the user resolves a Browser Gateway
  * approval in the renderer dialog.
@@ -420,7 +444,7 @@ function register<TPayload extends BrowserGatewayIpcPayload>(
  * retries, and the user has to manually type a message to wake it (the reported
  * bug). This delivers that nudge automatically.
  *
- * Intentionally scoped to the renderer IPC path: an agent that calls
+ * Intentionally scoped to a person's decision (desktop or phone): an agent that calls
  * `browser.approve_request` itself arrives via the RPC server, not this handler,
  * so it is naturally excluded. Failures are swallowed (logged only) — resuming
  * the turn must never fail the approval IPC response, and the grant is already
@@ -428,7 +452,7 @@ function register<TPayload extends BrowserGatewayIpcPayload>(
  * `autoContinuation`) so it retains the user-input context-budget behavior,
  * rather than hard-blocking at high context.
  */
-export function resumeInstanceAfterBrowserDecision(
+function resumeInstanceAfterBrowserDecision(
   instanceManager: InstanceManager | undefined,
   decision: 'approved' | 'denied' | 'expired',
   requestId: string,
@@ -469,7 +493,7 @@ export function resumeInstanceAfterBrowserDecision(
  * (recovered or not). Fixed states and codes only; the agent reads the
  * result and next step by calling the tool again with the request id.
  */
-export function resumeInstanceAfterSecretRecovery(
+function resumeInstanceAfterSecretRecovery(
   instanceManager: InstanceManager | undefined,
   approval: BrowserApprovalRequest,
 ): void {

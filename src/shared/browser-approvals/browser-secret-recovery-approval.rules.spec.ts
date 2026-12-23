@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserApprovalRequest } from '@contracts/types/browser';
-import { bannerCanQuickApprove, bannerGrantModes } from '../../core/state/browser-approvals-banner.rules';
+import { bannerCanQuickApprove, bannerGrantModes } from './browser-approvals-banner.rules';
 import { presentBrowserApproval } from './browser-approval-request.rules';
 import { secretRecoveryProgressText } from './browser-secret-recovery-approval.rules';
 

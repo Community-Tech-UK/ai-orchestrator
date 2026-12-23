@@ -73,3 +73,26 @@ it('cancels a loop returned after its deadline and retains failed cancellation f
   expect(cancelLoop).toHaveBeenCalledTimes(2); expect(owner.isStoppingAutomation('automation', () => 'automation')).toBe(false);
   WorkAdmission._resetForTesting();
 });
+
+it('tells Resume when a start it joined sends its message, before that start ends, and forgets it afterwards', async () => {
+  WorkAdmission._resetForTesting();
+  const owner = new AutomationPauseStartup();
+  const turn = deferred();
+  const start = () => owner.run('run', () => turn.promise, vi.fn(), () => true);
+  let startEnded = false;
+  const starting = start().then(() => { startEnded = true; });
+  let resumed = false;
+  const resuming = owner.untilSent('run', start).then(() => { resumed = true; });
+  await new Promise<void>(resolve => setImmediate(resolve)); expect(resumed).toBe(false);
+  owner.markSent('run'); await resuming;
+  expect(startEnded).toBe(false);
+  await owner.untilSent('run', start);
+  expect(startEnded).toBe(false);
+  turn.resolve(); await starting;
+
+  const next = deferred(); let nextSettled = false;
+  const nextResume = owner.untilSent('run', () => owner.run('run', () => next.promise, vi.fn(), () => true)).then(() => { nextSettled = true; });
+  await new Promise<void>(resolve => setImmediate(resolve)); expect(nextSettled).toBe(false);
+  next.resolve(); await nextResume;
+  WorkAdmission._resetForTesting();
+});

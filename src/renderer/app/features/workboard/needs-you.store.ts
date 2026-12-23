@@ -18,8 +18,8 @@ import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { ElectronIpcService } from '../../core/services/ipc/electron-ipc.service';
 import { DocReviewStore } from '../doc-review/doc-review.store';
 import { MemoryReviewStore } from '../memory-review/memory-review.store';
-import { isFinishSignOffPause, loopPauseReason } from '../loop/loop-formatters.util';
-import { correlateWorkboard, instanceAttentionStatus, LOOP_PAUSE_LABELS, retainWorkboardItems, snoozeClearedByAttention } from './workboard-projection';
+import { LOOP_PAUSE_LABELS, loopPauseForYou, type LoopPauseForYou } from '../../../../shared/attention/loop-pause';
+import { correlateWorkboard, instanceAttentionStatus, retainWorkboardItems, snoozeClearedByAttention } from './workboard-projection';
 import { describeInstanceStatus, presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
 import { describeLoopEnd } from '../../../../shared/loop/loop-end-wording';
 import { isProjectRailHiddenSession } from '../../../../shared/utils/project-rail-hidden-session';
@@ -91,13 +91,11 @@ export class NeedsYouStore {
   })), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
 
   readonly pausedForYou = computed(() => {
-    const result = new Map<string, 'sign-off' | 'blocked' | 'step-failed' | 'stuck'>();
+    const result = new Map<string, LoopPauseForYou>();
     for (const state of this.loops.activeStates().values()) {
-      if (state.status !== 'paused') continue;
       const banner = this.loops.banners().get(state.chatId);
-      const reason = loopPauseReason({ lastCompletionOutcome: state.lastCompletionOutcome, finishSignOff: isFinishSignOffPause(state),
-        bannerKind: banner?.kind, bannerSignalId: banner?.kind === 'no-progress' ? banner.signalId : null });
-      if (reason !== 'paused') result.set(state.id, reason === 'awaiting-review' ? 'sign-off' : reason === 'no-progress' ? 'stuck' : reason);
+      const pause = loopPauseForYou(state, banner?.kind === 'no-progress' ? banner.signalId : null);
+      if (pause) result.set(state.id, pause);
     }
     return result;
   });

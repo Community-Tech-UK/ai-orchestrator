@@ -9,7 +9,7 @@ import {
   bannerGrantModes,
   bannerModeChoice,
   bannerModeLabel,
-} from '../../core/state/browser-approvals-banner.rules';
+} from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
 
 /** The scope words the approval cards on this page use, the same ones the other approval cards use. */
 export const browserApprovalScopeWords = {

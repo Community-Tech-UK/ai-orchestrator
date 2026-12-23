@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { sessionFamilies } from '../projects/project-list.view-model';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HostStore } from '../../core/host-store';
 import type { MobileHistorySessionDto, MobileInstanceDto } from '../../core/models';
@@ -12,7 +13,6 @@ import {
   SessionsComponent,
   SESSION_PAGE_SIZE,
   nextSessionsPageSize,
-  sessionChipForRow,
   sessionsShowMoreLabel,
 } from './sessions.component';
 
@@ -28,6 +28,15 @@ describe('sessions pagination controls', () => {
   });
 });
 
+// Exercise the actual shared rows rendered on Sessions and Projects.
+function sessionChipForRow(input: Pick<MobileInstanceDto, 'status' | 'pendingApprovalCount' | 'isLooping'> & { live: boolean }) {
+  const base = { id: 'test', provider: 'codex', workingDirectory: '/test', projectName: 'test', createdAt: 1 };
+  const [row] = input.live
+    ? sessionFamilies([{ ...base, ...input, displayName: 'Test', hasUnreadCompletion: false, lastActivity: 1 }], [])
+    : sessionFamilies([], [{ ...base, ...input, name: 'Test', model: null, archived: false, lastActiveAt: 1 }]);
+  return { kind: row.tone, label: row.statusLabel };
+}
+
 describe('session row status chip', () => {
   it('shows loop state for live looping sessions before the generic status label', () => {
     expect(sessionChipForRow({
@@ -35,7 +44,7 @@ describe('session row status chip', () => {
       isLooping: true,
       status: 'idle',
       pendingApprovalCount: 0,
-    })).toEqual({ kind: 'loop', label: 'Loop' });
+    })).toEqual({ kind: 'loop', label: 'Loop running' });
   });
 
   it('keeps approval and past-session chips ahead of loop state', () => {
@@ -51,7 +60,7 @@ describe('session row status chip', () => {
       isLooping: true,
       status: 'idle',
       pendingApprovalCount: 0,
-    })).toEqual({ kind: 'past', label: 'past' });
+    })).toEqual({ kind: 'history', label: 'past' });
   });
 });
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserApprovalRequest } from '@contracts/types/browser';
 import { BrowserApproveRequestPayloadSchema } from '@contracts/schemas/browser';
-import { PERMISSION_SCOPE_WORDS } from '../../../../shared/permissions/permission-scope-presentation';
-import { buildBrowserGrantProposal } from '../../features/browser/browser-page-view.utils';
+import { PERMISSION_SCOPE_WORDS } from '../permissions/permission-scope-presentation';
+import { buildBrowserGrantProposal } from '../../renderer/app/features/browser/browser-page-view.utils';
 import {
   CREDENTIAL_ACCESS_DURATIONS,
   bannerCanQuickApprove,

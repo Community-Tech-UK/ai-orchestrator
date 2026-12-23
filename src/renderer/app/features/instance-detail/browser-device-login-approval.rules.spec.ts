@@ -5,8 +5,8 @@ import { BrowserApprovalsBannerComponent } from '../../core/state/browser-approv
 import { BrowserGatewayIpcService } from '../../core/services/ipc/browser-gateway-ipc.service';
 import { describe, expect, it, vi } from 'vitest';
 import type { BrowserApprovalRequest } from '@contracts/types/browser';
-import { presentBrowserApproval } from './browser-approval-request.rules';
-import { bannerCanQuickApprove, bannerGrantModes } from '../../core/state/browser-approvals-banner.rules';
+import { presentBrowserApproval } from '../../../../shared/browser-approvals/browser-approval-request.rules';
+import { bannerCanQuickApprove, bannerGrantModes } from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
 
 const approval: BrowserApprovalRequest = {
   id: 'approval-placeholder', requestId: 'approval-placeholder', instanceId: 'session-placeholder', provider: 'codex',

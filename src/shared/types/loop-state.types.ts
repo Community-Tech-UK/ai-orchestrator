@@ -553,6 +553,8 @@ export interface LoopState {
    * kill. Cleared when the operator resumes the loop.
    */
   pausedForInput?: boolean;
+  /** The signal the current pause was raised with; unset for a pause by hand. Host only. Cleared on resume. */
+  pauseSignalId?: string;
   /**
    * Lowest `LOOP_TASKS.md` open-item count observed so far this run (undefined
    * until the first ledger reading). "Net ledger progress" = reaching a new low.

@@ -467,6 +467,82 @@ describe('PlanQueueWorktreeService', () => {
     expect((await service.reattach(reattached, repo)).checkpointCommit).toBe(tip);
   });
 
+  describe('when Harness quit before a folder had its packages', () => {
+    const record = (wt: string) => join(git(['rev-parse', '--absolute-git-dir'], wt), 'plan-queue-provisioned');
+    let provisioning: PlanQueueWorktreeService;
+
+    /** The folder as a quit leaves it: checked out, some packages in, nothing recorded. */
+    async function interrupted(): Promise<PlanQueueItem> {
+      const item = await service.prepare(makeItem(), repo);
+      rmSync(record(item.worktreePath!));
+      mkdirSync(join(item.worktreePath!, 'node_modules'));
+      return item;
+    }
+
+    beforeEach(() => {
+      mkdirSync(join(repo, 'node_modules', 'left-pad'), { recursive: true });
+      writeFileSync(join(repo, 'node_modules', 'left-pad', 'index.js'), 'whole\n');
+      provisioning = new PlanQueueWorktreeService({ repoRootForItem: () => repo,
+        creator: WorktreeManager.getInstance(), saveItem: (item) => saved.push(item) });
+    });
+
+    it.each(['finishPreparation', 'reattach'] as const)('%s completes them and keeps the set-up files out of the job', async (step) => {
+      const item = await interrupted();
+      const wt = item.worktreePath!;
+      writeFileSync(join(wt, '.env.local'), 'PORT=1\n');
+
+      await provisioning[step](item, repo);
+
+      expect(readFileSync(join(wt, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('whole\n');
+      expect((await provisioning.checkpoint(item, 'before resume')).checkpointCommit).toBe(item.baseCommit);
+    });
+
+    it('still commits files a job with saved work left there', async () => {
+      const parked = await service.checkpoint(await service.prepare(makeItem(), repo), 'park');
+      await service.removeWithProof(parked, repo);
+      const item = await service.reattach(parked, repo);
+      const wt = item.worktreePath!;
+      rmSync(record(wt));
+      writeFileSync(join(wt, 'work.txt'), 'unsaved work\n');
+
+      await provisioning.finishPreparation(item, repo);
+      const { checkpointCommit } = await provisioning.checkpoint(item, 'before resume');
+
+      expect(git(['show', '--name-only', '--format=', checkpointCommit!])).toBe('work.txt');
+    });
+
+    it('keeps the set-up files out when the job is paused first, and still brings the packages later', async () => {
+      const item = await interrupted();
+      const wt = item.worktreePath!;
+      writeFileSync(join(wt, '.env.local'), 'PORT=1\n');
+
+      const paused = await provisioning.checkpoint(item, 'paused');
+      const resumed = await provisioning.reattach({ ...paused, state: 'preparing' }, repo);
+
+      expect(readFileSync(join(wt, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('whole\n');
+      expect((await provisioning.checkpoint(resumed, 'before resume')).checkpointCommit).toBe(item.baseCommit);
+    });
+
+    it('never counts the branch\'s own files as set-up files while Git is still checking them out', async () => {
+      const item = await interrupted();
+      const wt = item.worktreePath!;
+      rmSync(join(record(wt), '..', 'index'));
+
+      await provisioning.finishPreparation(item, repo);
+      git(['reset', '-q'], wt);
+      writeFileSync(join(wt, 'a.txt'), 'job edit\n');
+
+      const { checkpointCommit } = await provisioning.checkpoint({ ...item, state: 'working' }, 'round 1');
+      expect(git(['show', `${checkpointCommit}:a.txt`])).toBe('job edit');
+    });
+
+    it('leaves a finished folder alone', async () => {
+      const item = await service.prepare(makeItem(), repo);
+      await provisioning.finishPreparation(item, repo);
+      expect(existsSync(join(item.worktreePath!, 'node_modules'))).toBe(false);
+    });
+  });
+
   it('preserves branch ownership and its work when reattachment times out', async () => {
     let item = await service.prepare(makeItem(), repo);
     writeFileSync(join(item.worktreePath ?? '', 'work.txt'), 'parked work\n');

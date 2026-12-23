@@ -183,10 +183,12 @@ async function copyRootNodeModules(
   //    copy in-tree symlinks AS symlinks (so the `@ai-orchestrator/*` links stay
   //    relative and resolve inside the worktree). `-Rc` is NOT valid on GNU cp,
   //    so we must branch on platform rather than try the BSD form everywhere.
+  //    `cp -R dir dest` would copy INTO a folder an earlier copy left half-made;
+  //    `dir/.` completes it instead, and `-f` replaces read-only files already there.
   const cloneArgs =
     process.platform === 'darwin'
-      ? ['-Rc', rootModules, destModules]
-      : ['-R', '--reflink=auto', rootModules, destModules];
+      ? ['-Rcf', `${rootModules}/.`, destModules]
+      : ['-Rf', '--reflink=auto', `${rootModules}/.`, destModules];
   try {
     await execFileAsync('cp', cloneArgs, { timeout: COPY_TIMEOUT_MS });
     await repairWorkspaceLinks(worktreePath);
@@ -202,10 +204,8 @@ async function copyRootNodeModules(
     });
   }
 
-  // 2) Plain recursive copy (no reflink; symlinks still preserved by `-R`). The
-  //    clone may have left part of the folder, and `cp -R dir dest` would copy
-  //    INTO an existing dest. Copying `dir/.` completes it instead, and `-f`
-  //    replaces read-only files already there.
+  // 2) Plain recursive copy (no reflink; symlinks still preserved by `-R`). It
+  //    completes whatever the clone left, in the same way.
   try {
     await execFileAsync('cp', ['-Rf', `${rootModules}/.`, destModules], { timeout: COPY_TIMEOUT_MS });
     await repairWorkspaceLinks(worktreePath);
@@ -237,28 +237,55 @@ async function copyRootNodeModules(
   }
 }
 
+/** A folder that is itself a link is always whole, and writing through it would change the root's own packages. */
+async function modulesInPlace(destModules: string, unfinished: boolean): Promise<boolean> {
+  if (!await pathExists(destModules)) return false;
+  return !unfinished || (await fs.lstat(destModules)).isSymbolicLink();
+}
+
+/** Whether any package is a link out of the worktree, as `.worktreeinclude` makes them. */
+async function linksOutside(dir: string, worktreePath: string): Promise<boolean> {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const entryPath = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) {
+      const target = await fs.readlink(entryPath);
+      const fromWorktree = path.relative(worktreePath, target);
+      if (path.isAbsolute(target) && (fromWorktree.startsWith('..') || path.isAbsolute(fromWorktree))) return true;
+    } else if (entry.isDirectory() && (entry.name.startsWith('@') || entry.name === '.bin')
+      && await linksOutside(entryPath, worktreePath)) return true;
+  }
+  return false;
+}
+
 /**
  * Populate `<worktreePath>/node_modules`. Prefers an APFS clonefile copy of the
  * root `node_modules`; falls back to a plain recursive copy, then to the
- * configured install command. Returns which method was used.
+ * configured install command. Returns which method was used. `unfinished` says
+ * an earlier copy may have stopped part-way, so a folder already there is completed.
  */
 export async function provisionNodeModules(
   repoRoot: string,
   worktreePath: string,
-  opts?: { installCommand?: string },
+  opts?: { installCommand?: string; unfinished?: boolean },
 ): Promise<ProvisionMethod> {
   const rootModules = path.join(repoRoot, 'node_modules');
   const destModules = path.join(worktreePath, 'node_modules');
 
+  const unfinished = opts?.unfinished ?? false;
+
   // Already populated (e.g. adopted worktree) — leave it alone.
-  if (await pathExists(destModules)) {
+  if (await modulesInPlace(destModules, unfinished)) {
     return 'skipped';
+  }
+  // Half-made links are cleared, never completed: a copy over them could write into the root's own packages.
+  if (unfinished && await pathExists(destModules) && await linksOutside(destModules, worktreePath)) {
+    await removeTree(destModules);
   }
 
   if (await pathExists(rootModules)) {
     const method = await inCopyTurn(async () =>
       // Someone else may have filled it while this waited its turn.
-      await pathExists(destModules) ? 'skipped' : copyRootNodeModules(rootModules, destModules, worktreePath));
+      await modulesInPlace(destModules, unfinished) ? 'skipped' : copyRootNodeModules(rootModules, destModules, worktreePath));
     if (method) return method;
   }
 
@@ -396,7 +423,7 @@ export async function verifyAndRepairNativeAbi(
 export async function provisionWorktreeDependencies(
   repoRoot: string,
   worktreePath: string,
-  opts?: { installCommand?: string },
+  opts?: { installCommand?: string; unfinished?: boolean },
 ): Promise<{ method: ProvisionMethod; symlinks: SymlinkCheck[]; nativeAbi: NativeAbiCheck[] }> {
   const method = await provisionNodeModules(repoRoot, worktreePath, opts);
   const symlinks = method === 'skipped' ? [] : await assertWorkspaceSymlinks(worktreePath);

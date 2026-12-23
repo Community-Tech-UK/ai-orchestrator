@@ -16,6 +16,7 @@ import { HostStore } from '../../core/host-store';
 import { MobileBrowseStateStore } from '../../core/mobile-browse-state.store';
 import { newSessionPresetState } from '../new-session/new-session.navigation';
 import type { MobileHistorySessionDto } from '../../core/models';
+import { sessionFamilies } from '../projects/project-list.view-model';
 import { PullRefreshDirective } from '../../shared/pull-refresh.directive';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
@@ -57,7 +58,7 @@ interface HistoryGroup {
         <span mobileHeaderTrailing aria-hidden="true"></span>
       </app-mobile-header>
 
-      <h1>History</h1>
+      <h1 class="sr-only">History</h1>
       <label class="history-search">
         <app-mobile-icon name="search" />
         <input type="search" aria-label="Search history" placeholder="Search sessions or projects"
@@ -93,7 +94,7 @@ interface HistoryGroup {
   styles: [
     `
       .history-screen { min-height: 100%; padding: var(--space-3) var(--mobile-gutter) var(--space-8); }
-      h1 { margin: var(--space-8) 0 var(--space-5); font-size: var(--font-size-xl); }
+
       .history-group { margin-top: var(--space-6); }
       .history-group h2 { margin: 0 var(--space-3) var(--space-1); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
       .history-state, .history-error { margin-top: var(--space-10); text-align: center; }
@@ -168,6 +169,7 @@ export class HistoryComponent implements OnInit {
       if (this.scrollTop > maxScroll + 1 && loading) return;
       this.restoreScrollPending.set(false);
       window.scrollTo({ top: this.scrollTop, behavior: 'instant' });
+      this.browse.restoreFocus('/history');
     });
   }
 
@@ -220,10 +222,19 @@ export class HistoryComponent implements OnInit {
     });
   }
 
+  private readonly parentNames = computed(() => {
+    const live = this.gateway.dataHostId() === this.hosts.activeHost()?.id ? this.gateway.snapshot()?.instances ?? [] : [];
+    const roots = sessionFamilies(live, this.sessions());
+    return new Map(roots.flatMap(root => root.helpers).map(row => [row.key, row.parentName]));
+  });
+
   protected rowForSession(session: MobileHistorySessionDto): MobileSessionRowView {
     return {
       id: session.id,
       title: session.name,
+      parentName: !session.hiddenFromProjects ? this.parentNames().get(
+        session.live && session.instanceId ? 'live:' + session.instanceId : 'history:' + session.id,
+      ) : undefined,
       subtitle: [session.provider, session.model].filter(Boolean).join(' · '),
       statusLabel: session.live ? 'live' : session.archived ? 'archived' : 'history',
       tone: session.live ? 'idle' : 'history',
@@ -234,6 +245,7 @@ export class HistoryComponent implements OnInit {
   }
 
   protected open(session: MobileHistorySessionDto): void {
+    this.browse.rememberFocus('/history', (session.live ? 'live:' : 'history:') + session.id);
     if (session.live && session.instanceId) {
       const key = session.workingDirectory || '__no_workspace__';
       this.saveBrowse();

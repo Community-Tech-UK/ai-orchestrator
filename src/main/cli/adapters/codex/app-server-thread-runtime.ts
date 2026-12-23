@@ -1,9 +1,4 @@
-import type {
-  InterruptResult,
-  AdapterInputDispatch,
-  ResumeAttemptResult,
-  TurnInterruptCompletion,
-} from '../base-cli-adapter';
+import type { InterruptResult, AdapterInputDispatch, ResumeAttemptResult, TurnInterruptCompletion } from '../base-cli-adapter';
 import type { ResumeCursor } from '../../../session/session-continuity.types';
 import type {
   AppServerMethod,
@@ -16,6 +11,7 @@ import type {
   UserInput,
 } from './app-server-types';
 import { markSteeredInputAccepted } from './app-server-types';
+import type { CodexAcceptedInput } from './accepted-input';
 import type { CodexOutputLimitState } from './codex-app-server-spawn-policy';
 import { CodexAppServerRuntimeError, isEmptyInputSteerRejection } from './app-server-runtime-errors';
 import { assertAdapterInputCurrent } from '../adapter-input-dispatch';
@@ -83,8 +79,8 @@ export interface CodexTurnCaptureCallbacks {
 export interface CaptureCodexTurnOptions extends CodexTurnCaptureCallbacks {
   beforeInputDispatch?(): void;
   assertInputCurrent?(): void;
-  /** A native request acknowledged the content, independently of turn completion; `input` is the user-input list (carries skill items). */
-  onInputAccepted?(kind: 'developer' | 'input'): void;
+  /** A native request acknowledged the content, independently of turn completion; only `input` carries skill items. */
+  onInputAccepted?(kind: CodexAcceptedInput): void;
   autoContinuation?: boolean;
   onNativeTurnAcquired?(turnId: string): void;
   input: UserInput[];
@@ -248,7 +244,7 @@ export class CodexAppServerThreadRuntime {
     input: UserInput[],
     developerInput?: string,
     dispatch?: AdapterInputDispatch,
-    onInputAccepted?: (kind: 'developer' | 'input') => void,
+    onInputAccepted?: (kind: CodexAcceptedInput) => void,
   ): Promise<{ delivered: boolean; developerInjected: boolean }> {
     const client = this.client;
     const threadId = this.binding?.threadId;
@@ -271,7 +267,7 @@ export class CodexAppServerThreadRuntime {
         await client.request('turn/steer', { threadId, expectedTurnId: turnId, input });
         onInputAccepted?.('input');
         markSteeredInputAccepted(active.state);
-      }
+      } else if (developerInjected) onInputAccepted?.('developer-turn');
     } catch (error) {
       if (this.activeTurn !== active || active.state.completed) return { delivered: false, developerInjected };
       throw error;
@@ -345,7 +341,7 @@ export class CodexAppServerThreadRuntime {
             input: options.input,
           } as AppServerRequestParams<'turn/start'>).then((result) => {
             // The RPC may acknowledge content after completion/exit wins the race.
-            if (options.input.length > 0) options.onInputAccepted?.('input');
+            options.onInputAccepted?.(options.input.length > 0 ? 'input' : 'developer-turn');
             return result;
           }),
           new Promise<never>((_, reject) => { void active.state.completion.catch(reject); }),
@@ -361,6 +357,7 @@ export class CodexAppServerThreadRuntime {
         const runningTurnId = active.turnId ?? await this.findInProgressTurnId(client, threadId);
         if (!runningTurnId) throw error;
         turnResult = { turn: { id: runningTurnId, status: 'inProgress' } };
+        options.onInputAccepted?.('developer-turn');
       }
 
       const responseTurnId = turnResult.turn?.id;

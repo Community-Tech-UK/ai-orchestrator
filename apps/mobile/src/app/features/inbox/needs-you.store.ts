@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, InjectionToken, computed, effect, inject, signa
 import { Capacitor } from '@capacitor/core';
 import { Router } from '@angular/router';
 import { GatewayClient } from '../../core/gateway-client.service';
+import { MobileBrowseStateStore } from '../../core/mobile-browse-state.store';
 import { HostStore } from '../../core/host-store';
 import type { MobileInstanceDto, MobilePromptDto, MobileSnapshot, PairedHost } from '../../core/models';
 
@@ -15,13 +16,15 @@ export interface HostAttentionView {
 
 export interface NeedsYouItem {
   readonly key: string;
-  readonly kind: 'prompt' | 'completion';
+  /** `question` is a finished turn whose reply asked the user something; it stays until they answer. */
+  readonly kind: 'prompt' | 'question' | 'completion';
   readonly hostId: string;
   readonly hostName: string;
   readonly instanceId: string;
   readonly workingDirectory: string;
   readonly title: string;
   readonly message: string;
+  readonly context?: string;
   readonly createdAt: number;
 }
 
@@ -119,6 +122,7 @@ export class NeedsYouStore {
   private readonly hosts = inject(HostStore);
   private readonly gateway = inject(GatewayClient);
   private readonly router = inject(Router);
+  private readonly browse = inject(MobileBrowseStateStore);
   private readonly environment = inject(HOST_ATTENTION_PROBE_ENVIRONMENT);
   private readonly initialized = signal(false);
   private readonly foreground = signal(true);
@@ -199,9 +203,10 @@ export class NeedsYouStore {
     if (!this.hosts.hosts().some((host) => host.id === item.hostId)) return;
     if (this.hosts.activeId() !== item.hostId) await this.hosts.setActive(item.hostId);
     if (this.hosts.activeId() !== item.hostId) return;
+    this.browse.rememberFocus('/inbox', item.key);
     await this.router.navigate([
       '/projects', item.workingDirectory || '__no_workspace__', 'sessions', item.instanceId,
-    ]);
+    ], { state: this.browse.navigationState('/inbox') });
   }
 
   /** Marks every finished session as read on its host, without opening each one. */
@@ -372,16 +377,25 @@ export class NeedsYouStore {
         key: JSON.stringify([host.id, 'prompt', prompt.instanceId, prompt.requestId, prompt.id]),
         kind: 'prompt', hostId: host.id, hostName: host.name, instanceId: prompt.instanceId,
         workingDirectory: instance?.workingDirectory ?? '__no_workspace__',
+        context: instance && [instance.projectName, instance.displayName].filter(Boolean).join(' · '),
         title: prompt.title, message: prompt.message ?? 'Approval requested', createdAt: prompt.createdAt,
       };
     });
-    const completions = instances.filter((instance) => instance.hasUnreadCompletion).map((instance): NeedsYouItem => ({
+    const prompted = new Set(prompts.map((prompt) => prompt.instanceId));
+    const questions = instances.flatMap((instance): NeedsYouItem[] => instance.waiting?.needsYou && !prompted.has(instance.id) ? [{
+      key: JSON.stringify([host.id, 'question', instance.id]),
+      kind: 'question', hostId: host.id, hostName: host.name, instanceId: instance.id,
+      workingDirectory: instance.workingDirectory || '__no_workspace__', context: instance.projectName,
+      title: instance.displayName, message: instance.waiting.line,
+      createdAt: instance.waiting.since ?? instance.lastActivity,
+    }] : []);
+    const completions = instances.filter((instance) => instance.hasUnreadCompletion && !instance.waiting?.needsYou).map((instance): NeedsYouItem => ({
       key: JSON.stringify([host.id, 'completion', instance.id]),
       kind: 'completion', hostId: host.id, hostName: host.name, instanceId: instance.id,
       workingDirectory: instance.workingDirectory || '__no_workspace__',
       title: instance.displayName || 'Session completed', message: 'Completed and ready to review',
       createdAt: instance.lastActivity,
     }));
-    return [...promptItems, ...completions];
+    return [...promptItems, ...questions, ...completions];
   }
 }

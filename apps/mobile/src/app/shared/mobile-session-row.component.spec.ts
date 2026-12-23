@@ -31,3 +31,12 @@ it('renders the exact live status colour and preserves the shared words for scre
   expect(state.getAttribute('aria-label')).toBe('Restarting');
   expect(fixture.nativeElement.querySelector('.session-row__subtitle').textContent).toContain('Restarting');
 });
+
+it('says what a session waits for, to the eye and to screen readers', () => {
+  const fixture = TestBed.createComponent(MobileSessionRowComponent);
+  fixture.componentRef.setInput('row', { id: 'session-a', title: 'Example', statusLabel: 'Needs your answer', waitingLine: 'Asked you: Shall I push it?',
+    tone: 'attention', unread: false, live: true, lastActivity: 1 });
+  fixture.detectChanges();
+  expect(fixture.nativeElement.querySelector('.session-row__waiting').textContent).toBe('Asked you: Shall I push it?');
+  expect(fixture.nativeElement.querySelector('button').getAttribute('aria-label')).toBe('Open Example, Needs your answer, Asked you: Shall I push it?');
+});

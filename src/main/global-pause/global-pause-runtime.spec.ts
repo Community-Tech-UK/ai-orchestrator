@@ -19,7 +19,7 @@ function instance(id: string, overrides: Partial<Instance> = {}): Instance {
     outputBuffer: [], ...overrides } as Instance;
 }
 function fixture(instances = [instance('chat')]) {
-  const sendInput = vi.fn(async (_id: string, _message: string, _attachments?: unknown, _options?: { signal?: AbortSignal; beforeProviderDispatch?: () => void }): Promise<void> => undefined);
+  const sendInput = vi.fn(async (_id: string, _message: string, _attachments?: unknown, _options?: { signal?: AbortSignal; beforeProviderDispatch?: () => void; onProviderInputDelivered?: () => void }): Promise<void> => undefined);
   const interruptInstance = vi.fn(() => true);
   const waitForInstanceSettled = vi.fn(async () => instances[0]);
   const manager = { getAllInstances: () => instances, getInstance: (id: string) => instances.find((session) => session.id === id),
@@ -457,5 +457,41 @@ describe('global pause runtime', () => {
     const { runtime, manager } = fixture();
     await runtime.resumeSession({ ...entry(), noteKind: 'basic', voidReason: 'initial-prompt-queued' });
     expect(manager.sendInput).not.toHaveBeenCalled();
+  });
+  it('returns once the continuation reaches the provider, not when its turn ends', async () => {
+    deps.revive.mockResolvedValue({ status: 'live', instanceId: 'chat' });
+    const { runtime, manager } = fixture();
+    // Codex: sendInput settles only when the whole turn is over.
+    manager.sendInput.mockImplementation((_id, _message, _attachments, options) => { options?.beforeProviderDispatch?.(); return new Promise<void>(() => undefined); });
+    expect(await runtime.resumeSession(entry())).toBe('chat');
+  });
+  it('fails the resume when the send is refused before it reaches the provider', async () => {
+    deps.revive.mockResolvedValue({ status: 'live', instanceId: 'chat' });
+    const { runtime, manager } = fixture();
+    manager.sendInput.mockRejectedValueOnce(new Error('Adapter not spawned'));
+    await expect(runtime.resumeSession(entry())).rejects.toThrow('Adapter not spawned');
+  });
+  it.each(['nothing', 'acceptance', 'an answer', 'an answer from a session closed since', 'its own explanation'] as const)('reports a failure after dispatch only when the session never took the message (after %s)', async (seen) => {
+    deps.revive.mockResolvedValue({ status: 'live', instanceId: 'chat' });
+    const continuationFailed = vi.fn();
+    const saved = entry();
+    const pause = Object.assign(new EventEmitter(), { getState: () => ({ entries: [saved] }), bindSessionIdentity: vi.fn(), resumeNoteFor: () => undefined,
+      markContinuationDelivered: vi.fn(), continuationFailed });
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue(pause as unknown as GlobalPauseService);
+    const earlier = { id: 'earlier', type: 'assistant', content: 'Before the pause' } as OutputMessage;
+    const { runtime, manager, instances } = fixture([instance('chat', { outputBuffer: [earlier] })]);
+    let fail!: (error: Error) => void;
+    manager.sendInput.mockImplementation((_id, _message, _attachments, options) => {
+      options?.beforeProviderDispatch?.();
+      if (seen === 'acceptance') options?.onProviderInputDelivered?.();
+      return new Promise<void>((_resolve, reject) => { fail = reject; });
+    });
+    await runtime.resumeSession(saved);
+    if (seen.startsWith('an answer')) instances[0].outputBuffer.push({ ...earlier, id: 'answer', content: 'Carrying on' });
+    if (seen.endsWith('closed since')) instances.splice(0);
+    fail(Object.assign(new Error('turn/start refused'), seen === 'its own explanation' ? { surfacedToUser: true } : {}));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (seen !== 'nothing') expect(continuationFailed).not.toHaveBeenCalled();
+    else expect(continuationFailed).toHaveBeenCalledExactlyOnceWith(saved.id, 'turn/start refused');
   });
 });

@@ -207,6 +207,25 @@ describe('preview host gateway contract', () => {
     expect(snapshot.instances.filter(instance => instance.workingDirectory === '/preview/automations')).toHaveLength(1);
   });
 
+  it('separates a helper request from a top-level finish in the family preview', async () => {
+    const state = createFixtureState(await loadPreviewFixture(), 'family');
+    const { instances, prompts } = state.snapshot();
+    expect(instances.filter(item => item.parentId === 'preview-active').map(item => item.id))
+      .toEqual(['preview-busy', 'preview-complete']);
+    expect(prompts).toMatchObject([{ instanceId: 'preview-complete' }]);
+    expect(instances.filter(item => item.pendingApprovalCount)).toMatchObject([{ id: 'preview-complete' }]);
+    const unread = instances.filter(item => item.hasUnreadCompletion);
+    expect(unread).toHaveLength(1);
+    expect(unread[0].parentId).toBeUndefined();
+    expect(state.messages(unread[0].id)[0].content).toContain('Colour contrast');
+    state.setScenario('default');
+    expect(state.instances().some(item => item.parentId)).toBe(false);
+    expect(state.prompts()[0].instanceId).toBe('preview-active');
+    state.setScenario('family');
+    state.clearPrompt(prompts[0].requestId);
+    expect(state.instances().some(item => item.pendingApprovalCount)).toBe(false);
+  });
+
   it('switches the active scenario from the browser query flag', async () => {
     const host = await start();
     await fetch(`${host.baseUrl}/?scenario=transcript-1000`);

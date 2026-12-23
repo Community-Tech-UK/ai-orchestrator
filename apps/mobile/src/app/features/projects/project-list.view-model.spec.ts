@@ -9,7 +9,6 @@ import {
   filterProjectGroups,
   flattenChronologicalSessions,
   initialExpandedProjectKeys,
-  mergeProjects,
   newSessionNavigation,
   projectComposeAriaLabel,
   projectSummary,
@@ -17,6 +16,7 @@ import {
   projectSessionPreview,
   reconcileProjectGroupUpdate,
   releasePendingProjectGroups,
+  sessionFamilies,
   sessionTargetRoute,
   toggleAllExpandedProjectKeys,
   toggleExpandedProjectKey,
@@ -66,6 +66,10 @@ const history: MobileHistorySessionDto[] = [
     live: false,
   },
 ];
+
+function mergeProjects(...args: Parameters<typeof buildProjectGroups>) {
+  return buildProjectGroups(...args).map(group => group.project);
+}
 
 const noPins = new Set<string>();
 
@@ -188,7 +192,7 @@ describe('project list view model', () => {
           displayName: 'Needs approval',
           status: 'waiting_for_permission',
           pendingApprovalCount: 1,
-          lastActivity: 30,
+          createdAt: 2,
         },
       ],
       [],
@@ -220,6 +224,32 @@ describe('project list view model', () => {
     expect(held.rendered).toBe(original);
     expect(held.pending).toBe(updated);
     expect(releasePendingProjectGroups(held.rendered, held.pending)).toBe(updated);
+  });
+
+  it('keeps every project and session in place while activity and status change', () => {
+    const instance = (id: string, dir: string, createdAt: number, change: Partial<MobileInstanceDto> = {}): MobileInstanceDto =>
+      ({ ...live[0], id, workingDirectory: dir, projectName: dir.split('/').at(-1)!, createdAt, ...change });
+    const folder = (path: string, projectOrder: number, lastAccessed: number): MobileRecentDirDto =>
+      ({ path, displayName: path.split('/').at(-1)!, lastAccessed, isPinned: false, projectOrder });
+    const order = (instances: MobileInstanceDto[], folders: MobileRecentDirDto[]) => buildProjectGroups(instances, [], folders, noPins)
+      .map((group) => [group.project.name, ...group.sessions.map((row) => row.id)]);
+    const before = [
+      instance('a1', '/work/zebra', 1), instance('a2', '/work/zebra', 2), instance('b1', '/work/apple', 3),
+      instance('c1', '/work/Mango', 4), instance('d1', '/work/banana', 5), instance('none', '', 6),
+    ];
+    const after = [
+      instance('none', '', 6, { lastActivity: 900 }), instance('b1', '/work/apple', 3, { lastActivity: 500, status: 'idle' }),
+      instance('d1', '/work/banana', 5, { lastActivity: 700, pendingApprovalCount: 1 }), instance('a1', '/work/zebra', 1, { lastActivity: 800 }),
+      instance('c1', '/work/Mango', 4, { lastActivity: 1 }), instance('a2', '/work/zebra', 2, { lastActivity: 2 }),
+    ];
+    // The desktop's order first, then by name, with sessions outside any folder last.
+    const expected = [['zebra', 'a2', 'a1'], ['apple', 'b1'], ['banana', 'd1'], ['Mango', 'c1'], ['No workspace', 'none']];
+    expect(order(before, [folder('/work/apple', 1, 9), folder('/work/zebra', 0, 1)])).toEqual(expected);
+    expect(order(after, [folder('/work/zebra', 0, 50), folder('/work/apple', 1, 99)])).toEqual(expected);
+    // A host too old to send positions: by name, whatever its folder list says.
+    const byName = [['apple', 'b1'], ['banana', 'd1'], ['Mango', 'c1'], ['zebra', 'a2', 'a1'], ['No workspace', 'none']];
+    expect(order(before, recent)).toEqual(byName);
+    expect(order(after, recent)).toEqual(byName);
   });
 
   it('flattens sessions by activity and names project compose actions', () => {
@@ -262,7 +292,7 @@ describe('project attention and large-group previews', () => {
   });
 
   it('limits disclosure previews while searching every row and disambiguating duplicate folders', () => {
-    const rows = Array.from({ length: 12 }, (_, i) => ({ ...live[0], id: `row-${i}`, displayName: `Session ${i}`, lastActivity: i }));
+    const rows = Array.from({ length: 12 }, (_, i) => ({ ...live[0], id: `row-${i}`, displayName: `Session ${i}`, status: 'idle' as const, createdAt: i }));
     const groups = buildProjectGroups([...rows, { ...live[0], id: 'other', workingDirectory: '/different/aio' }], [], [], noPins);
     const group = groups.find((value) => value.project.key === '/work/aio')!;
     expect(projectSessionPreview(group, '', false)).toHaveLength(5);
@@ -270,6 +300,15 @@ describe('project attention and large-group previews', () => {
     const found = filterProjectGroups(groups, 'Session 0')[0];
     expect(projectSessionPreview(found, 'Session 0', false).map((row) => row.id)).toEqual(['row-0']);
     expect(projectParentLabel(group, groups)).toBe('work');
+  });
+
+  it('previews an older session that is running, needs a look or finished unseen beyond the first few', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ ...live[0], id: `row-${i}`, status: 'idle' as const, createdAt: 10 - i }));
+    const group = buildProjectGroups([
+      ...rows.slice(0, 6), { ...rows[6], status: 'busy' }, { ...rows[7], status: 'waiting_for_input' }, rows[8], { ...rows[9], hasUnreadCompletion: true },
+    ], [], [], noPins)[0];
+    expect(projectSessionPreview(group, '', false).map((row) => row.id))
+      .toEqual(['row-0', 'row-1', 'row-2', 'row-3', 'row-4', 'row-6', 'row-7', 'row-9']);
   });
 
   it('uses enough parent path to distinguish deeply nested duplicate folder names', () => {
@@ -299,6 +338,50 @@ describe('canonical session words and colours on actual project rows', () => {
   it('keeps a live question distinct from the pending-permission counter', () => {
     const groups = buildProjectGroups([{ ...live[0], status: 'waiting_for_input', pendingApprovalCount: 1 }], [], [], noPins);
     expect(groups[0].sessions[0]).toMatchObject({ statusLabel: 'Needs your answer', tone: 'attention', color: '#f59e0b' });
+  });
+
+  it('marks a ready or sleeping session that asked a question, and finds it under Needs attention', () => {
+    const waiting = { needsYou: true, label: 'Needs your answer', tone: 'attention', line: 'Asked you: Shall I push it?' };
+    for (const status of ['idle', 'hibernated']) {
+      const groups = buildProjectGroups([{ ...live[0], status, isLooping: false, pendingApprovalCount: 0, attentionLevel: 'idle', waiting }], [], [], noPins);
+      expect(groups[0].sessions[0]).toMatchObject({
+        statusLabel: 'Needs your answer', waitingLine: 'Asked you: Shall I push it?', tone: 'attention', color: '#f59e0b', needsAttention: true,
+      });
+      expect(filterProjectGroups(groups, '', 'attention')).toHaveLength(1);
+      expect(projectSummary(groups[0])).toBe('1 needs you');
+    }
+  });
+
+  it('lets an open approval speak for itself', () => {
+    const waiting = { needsYou: true, label: 'Needs your answer', tone: 'attention', line: 'Asked you: Shall I push it?' };
+    const row = buildProjectGroups([{ ...live[0], status: 'idle', pendingApprovalCount: 1, waiting }], [], [], noPins)[0].sessions[0];
+    expect(row).toMatchObject({ statusLabel: 'Needs your OK', tone: 'attention' });
+    expect(row.waitingLine).toBeUndefined();
+  });
+
+  it.each([
+    ['Asleep', 'asleep', 'idle', false], ['Problem', 'warning', 'error', false], ['Working', 'background', 'working', true],
+  ])('shows a session that waits without needing you: %s', (label, tone, rowTone, working) => {
+    const waiting = { needsYou: false, label, tone, line: 'Why it waits' };
+    const row = buildProjectGroups([{ ...live[0], status: 'idle', isLooping: false, pendingApprovalCount: 0, attentionLevel: 'idle', waiting }], [], [], noPins)[0].sessions[0];
+    expect(row).toMatchObject({ statusLabel: label, waitingLine: 'Why it waits', tone: rowTone, working, needsAttention: false });
+  });
+
+  it('shows a lost sign-in as a problem without counting it as failed or needing you', () => {
+    const waiting = { needsYou: false, label: 'Problem', tone: 'warning', line: 'Signed out of Codex' };
+    const base = { ...live[0], isLooping: false, pendingApprovalCount: 0, attentionLevel: 'idle' as const };
+    const signedOut = buildProjectGroups([{ ...base, status: 'idle', waiting }], [], [], noPins);
+    expect(signedOut[0].sessions[0]).toMatchObject({ tone: 'error', statusLabel: 'Problem', waitingLine: 'Signed out of Codex' });
+    expect(projectSummary(signedOut[0])).toBe('');
+    expect(filterProjectGroups(signedOut, '', 'attention')).toEqual([]);
+
+    const broken = buildProjectGroups([{ ...base, status: 'error' }], [], [], noPins);
+    expect(projectSummary(broken[0])).toBe('1 failed');
+    expect(filterProjectGroups(broken, '', 'attention')).toHaveLength(1);
+  });
+
+  it('keeps a session that is stopping out of the problems', () => {
+    expect(buildProjectGroups([{ ...live[0], status: 'interrupt-escalating', isLooping: false, pendingApprovalCount: 0 }], [], [], noPins)[0].sessions[0].tone).not.toBe('error');
   });
 
   it('shows MiMo on identifiable models, hides backend aliases, and keeps a generic OpenCode session generic', () => {
@@ -400,5 +483,62 @@ describe('collapse all and expand all', () => {
 
   it('expands every listed project when none is open', () => {
     expect([...toggleAllExpandedProjectKeys(new Set(['hidden']), ['a', 'b'])].sort()).toEqual(['a', 'b', 'hidden']);
+  });
+});
+
+describe('session families', () => {
+  const parent = { ...live[0], id: 'p', displayName: 'Parent' };
+  const child = { ...parent, id: 'c', parentId: 'p', displayName: 'Helper', workingDirectory: '/other', projectName: 'other',
+    lastActivity: 42, status: 'waiting_for_input', pendingApprovalCount: 1 };
+  const grandchild = { ...parent, id: 'g', parentId: 'c', displayName: 'Needle', lastActivity: 32 };
+  const savedParent = { ...history[1], id: 'archive:p', originalInstanceId: 'p', historyThreadId: 'thread-p' };
+  const savedChild = { ...history[1], id: 'archive:c', originalInstanceId: 'c', parentId: 'p' };
+
+  it('counts a cross-folder helper once, keeps both folders and uses the helper route', () => {
+    const groups = buildProjectGroups([child, grandchild, parent], [], [], noPins);
+    expect(groups.map(g => [g.project.name, g.project.sessionCount, g.project.pendingApprovalCount])).toEqual([
+      ['aio', 3, 1], ['other', 0, 0],
+    ]);
+    const helpers = groups[0].sessions[0].helpers;
+    expect(helpers.map(row => [row.id, row.parentName, row.otherProject])).toEqual([
+      ['c', 'Parent', 'other'], ['g', 'Helper', undefined],
+    ]);
+    expect(sessionTargetRoute(helpers[0].projectKey, helpers[0])).toEqual(['/projects', '/other', 'sessions', 'c']);
+    expect(flattenChronologicalSessions(groups).map(r => r.id)).toEqual(['c', 'g', 'p']);
+  });
+
+  it('retains ancestors of a matching grandchild beyond the first five, but only time-sorts direct matches', () => {
+    const others = Array.from({ length: 5 }, (_, i) => ({ ...parent, id: String(i), createdAt: 10 + i }));
+    const groups = buildProjectGroups([...others, parent, child, grandchild], [], [], noPins);
+    expect(projectSessionPreview(groups[0], '', false).at(-1)?.id).toBe('p');
+    const filtered = filterProjectGroups(groups, 'needle');
+    expect(filtered[0].sessions[0].helpers.map(row => row.id)).toEqual(['c', 'g']);
+    expect(flattenChronologicalSessions(filtered).map(row => row.id)).toEqual(['g']);
+    expect(flattenChronologicalSessions(filterProjectGroups(groups, '', 'attention')).map(row => row.id)).toEqual(['c']);
+  });
+
+  it('does not infer from a name, hidden history, missing id or ambiguous identity', () => {
+    for (const records of [[], [history[1]], [{ ...savedParent, hiddenFromProjects: true }],
+      [savedParent, { ...savedParent, id: 'archive:duplicate' }]]) {
+      expect(sessionFamilies([child, { ...parent, id: 'other' }], records).find(r => r.id === 'c')).toBeDefined();
+    }
+    expect(sessionFamilies([child, parent], [])[0].helpers[0].id).toBe('c');
+    expect(sessionFamilies([child], [])[0].parentName).toBeUndefined();
+  });
+
+  it('breaks cycles without dropping or repeating rows', () => {
+    const roots = sessionFamilies([child, { ...parent, parentId: 'c' }, grandchild], []);
+    expect(roots.flatMap(r => [r, ...r.helpers]).map(r => r.id).sort()).toEqual(['c', 'g', 'p']);
+  });
+
+  it('follows both close orders and resolves a resumed parent to a single live row', () => {
+    expect(sessionFamilies([parent], [savedChild])[0].helpers[0].key).toBe('history:archive:c');
+    expect(sessionFamilies([child], [savedParent])[0].helpers[0].key).toBe('live:c');
+    const closed = sessionFamilies([], [savedChild, savedParent]);
+    expect(closed).toHaveLength(1);
+    expect(sessionTargetRoute('', closed[0].helpers[0])).toEqual(['/history', 'archive:c']);
+    const restored = sessionFamilies([{ ...parent, id: 'restored', historyThreadId: 'thread-p' }], [savedParent, savedChild]);
+    expect(restored.map(row => row.id)).toEqual(['restored']);
+    expect(restored[0].helpers[0].parentKey).toBe('live:restored');
   });
 });

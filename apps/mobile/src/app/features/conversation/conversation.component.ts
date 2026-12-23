@@ -22,7 +22,8 @@ import {
   displayStatusColor,
   displayStatusLabel,
   isInterruptRecovery,
-  isWorkingOrLooping,
+  isWorking,
+  needsAttention,
 } from '../../core/status';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
@@ -31,6 +32,7 @@ import { ModelSheetComponent } from '../../shared/model-sheet.component';
 import { ConversationComposerComponent } from './conversation-composer.component';
 import { LoopCardComponent } from '../loops/loop-card.component';
 import { PullRefreshDirective } from '../../shared/pull-refresh.directive';
+import { SessionFamilyComponent } from './session-family.component';
 import { TranscriptViewComponent } from './transcript-view.component';
 
 function errorText(error: unknown): string {
@@ -44,6 +46,7 @@ function errorText(error: unknown): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     ConversationComposerComponent,
+    SessionFamilyComponent,
     TranscriptViewComponent,
     ModelSheetComponent,
     MobileHeaderComponent,
@@ -60,7 +63,7 @@ export class ConversationComponent {
   private readonly haptics = inject(HapticsService);
   private readonly router = inject(Router);
   private readonly hosts = inject(HostStore);
-  private readonly browse = inject(MobileBrowseStateStore);
+  protected readonly browse = inject(MobileBrowseStateStore);
   protected readonly approvals = inject(ApprovalPresentationStore);
   private readonly origin = this.router.getCurrentNavigation()?.extras.state ?? window.history.state;
 
@@ -68,7 +71,7 @@ export class ConversationComponent {
   readonly instanceId = input<string>('');
 
   protected readonly returnRoute = computed(() => this.browse.returnRoute(this.origin));
-  protected readonly hostName = computed(() => this.hosts.activeHost()?.name ?? 'Host');
+  protected readonly hostName = computed(() => this.hosts.activeHost()?.name ?? 'Computer');
   protected readonly requests = computed(() => this.approvals.requests().filter(
     (request) => request.instanceId === this.instanceId(),
   ));
@@ -98,12 +101,26 @@ export class ConversationComponent {
       ? this.gateway.snapshot()?.instances.find((instance) => instance.id === this.instanceId())
       : undefined,
   );
-  protected readonly activityColor = computed(() => displayStatusColor(this.instance()));
-  protected readonly activityLabel = computed(() => displayStatusLabel(this.instance()));
+  protected readonly presentedStatus = computed(() => {
+    const request = this.requests()[0];
+    if (!request) return this.instance();
+    return { status: request.kind === 'user-action' ? 'waiting_for_input' : 'waiting_for_permission' };
+  });
+  protected readonly activityColor = computed(() => displayStatusColor(this.presentedStatus()));
+  protected readonly autoApproval = computed(() => {
+    const enabled = this.instance()?.autoApprove;
+    return enabled === undefined ? 'unknown' : enabled ? 'on' : 'off';
+  });
+  protected readonly showProgress = computed(() => isWorking(this.presentedStatus()?.status ?? ''));
+  // Stop acts on this turn, independently of a loop or an outstanding decision.
+  protected readonly canInterrupt = computed(() => {
+    const status = this.instance()?.status ?? '';
+    return needsAttention(status) || ['busy', 'processing', 'thinking_deeply'].includes(status);
+  });
+  protected readonly activityLabel = computed(() => displayStatusLabel(this.presentedStatus()));
   protected readonly headerSubtitle = computed(() => [
     this.activityLabel(), this.online() ? '' : connectionLabel(this.gateway.state()),
   ].filter(Boolean).join(' · '));
-  protected readonly working = computed(() => isWorkingOrLooping(this.instance()));
   protected readonly messages = computed(() => this.gateway.dataHostId() === this.hosts.activeHost()?.id
     ? this.gateway.messagesFor(this.instanceId())
     : []);
@@ -142,6 +159,10 @@ export class ConversationComponent {
         this.modelSheetOpen.set(false);
         this.menuOpen.set(false);
         this.detailsOpen.set(false);
+        this.closeConfirm.set(false);
+        this.renameOpen.set(false);
+        this.searchOpen.set(false);
+        this.searchQuery.set('');
         this.pendingModel = undefined;
         this.modelsError.set(null);
         this.modelsLoading.set(false);
@@ -277,7 +298,7 @@ export class ConversationComponent {
   protected reconnect(): void { this.gateway.reconnect(); }
   protected changeHost(): void { void this.router.navigate(['/hosts']); }
   protected pairAgain(): void { void this.router.navigate(['/add-host']); }
-  protected back(): void { void this.router.navigate([this.returnRoute()]); }
+  protected back(): void { this.browse.goBack(this.origin); }
 
   private operationScope(): () => boolean {
     const instanceId = this.instanceId();

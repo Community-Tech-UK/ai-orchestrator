@@ -6,7 +6,7 @@ import { AppearanceService } from '../core/appearance.service';
 import { connectionLabel } from '../core/connection-status';
 import { GatewayClient } from '../core/gateway-client.service';
 import { HostStore } from '../core/host-store';
-import { projectKeyFor } from '../core/project-key';
+import { sessionFamilies } from '../features/projects/project-list.view-model';
 import { DocReviewsComponent } from '../features/doc-review/doc-reviews.component';
 import { HistoryComponent } from '../features/history/history.component';
 import { LoopsComponent } from '../features/loops/loops.component';
@@ -72,7 +72,14 @@ export class AppShellComponent {
   private announcedConnection = '';
 
   protected readonly companion = computed(() => companionForPath(this.url()));
+  private readonly families = computed(() => {
+    if (this.gateway.dataHostId() !== this.hosts.activeHost()?.id) return [];
+    return sessionFamilies(this.gateway.snapshot()?.instances ?? [], this.gateway.historySessions());
+  });
   protected readonly projectKey = computed(() => {
+    const key = 'live:' + this.instanceId();
+    const root = this.families().find(row => row.key === key || row.helpers.some(helper => helper.key === key));
+    if (root) return root.projectKey;
     const match = this.url().split('?')[0].match(/^\/projects\/([^/]+)\/sessions\/[^/]+$/);
     return match ? decodeURIComponent(match[1]) : '';
   });
@@ -107,7 +114,7 @@ export class AppShellComponent {
   }
 
   protected onKey(event: KeyboardEvent): void {
-    if (!this.split()) return;
+    if (!this.split() || document.querySelector('dialog[open]')) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]');
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n' && !typing) {
@@ -116,21 +123,14 @@ export class AppShellComponent {
       return;
     }
     if (typing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
-    const path = this.router.url.split('?')[0];
-    const key = decodeURIComponent(path.match(/^\/projects\/([^/]+)\/sessions\/[^/]+$/)?.[1] ?? '');
-    const projectKey = projectKeyFor(key);
-    const ids = (this.gateway.snapshot?.()?.instances ?? [])
-      .filter((instance) => projectKeyFor(instance.workingDirectory) === projectKey)
-      .map((instance) => instance.id);
-    if (!ids.length) return;
-    const current = this.instanceId();
-    const index = ids.indexOf(current);
-    const nextIndex = event.key === 'ArrowDown'
-      ? Math.min(ids.length - 1, index < 0 ? 0 : index + 1)
-      : Math.max(0, index < 0 ? 0 : index - 1);
-    const next = ids[nextIndex];
-    if (!next || next === current) return;
+    if (this.companion() !== 'sessions') return;
+    const rows = this.families().filter(row => row.projectKey === this.projectKey())
+      .flatMap(row => [row, ...row.helpers]).filter(row => row.live);
+    const index = rows.findIndex(row => row.id === this.instanceId());
+    if (index < 0) return;
+    const next = rows[index + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
     event.preventDefault();
-    void this.router.navigate(['/projects', key || '__no_workspace__', 'sessions', next]);
+    void this.router.navigate(['/projects', next.projectKey, 'sessions', next.id]);
   }
 }

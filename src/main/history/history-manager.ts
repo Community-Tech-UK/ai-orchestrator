@@ -37,7 +37,7 @@ import { projectMemoryKeysEqual } from '../memory/project-memory-key';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
-import { archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
+import { archivedAtOnClose, archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
 import { getCompleteInstanceMessages } from './complete-instance-messages';
 import { isSessionNotFoundText } from '../cli/adapters/resume-error-classifier';
 import { getSessionRecoveryCandidateServiceIfInitialized, type HistoryRecoverySuppressionQuery,
@@ -258,7 +258,7 @@ export class HistoryManager {
         // whose live instance never re-ran auto-titling.
         aiTitle: instance.aiTitle ?? previousEntries.find((e) => e.aiTitle)?.aiTitle,
         createdAt,
-        endedAt: Date.now(),
+        endedAt: Date.now(), archivedAt: archivedAtOnClose(workingDirectory, this.storageDir),
         historyThreadId: instance.historyThreadId,
         workingDirectory,
         additionalDirectories: (isLocalFallbackOverRemote ? previousRemoteEntry.additionalDirectories : instance.additionalDirectories)?.slice(),

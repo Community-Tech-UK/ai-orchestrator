@@ -17,6 +17,7 @@ import {
   verifyAndRepairNativeAbi,
   provisionWorktreeDependencies,
 } from './worktree-deps';
+import { applyWorktreeIncludes } from './worktree-include';
 
 // Real `cp -Rc`/`cp -R` of a synthetic node_modules per test — generous timeout
 // so a loaded pre-commit `vitest related` run doesn't trip the default 5s budget.
@@ -259,6 +260,42 @@ describe('provisionNodeModules', () => {
       expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['start', 'end', 'start', 'end']);
       expect(existsSync(join(second, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
     });
+  });
+
+  it('completes a folder an earlier copy left unfinished', async () => {
+    const dest = join(worktree, 'node_modules');
+    mkdirSync(join(dest, 'left-pad'), { recursive: true });
+    writeFileSync(join(dest, 'left-pad', 'index.js'), 'half');
+    chmodSync(join(dest, 'left-pad', 'index.js'), 0o444);
+
+    expect(['cloned', 'copied']).toContain(await provisionNodeModules(root, worktree, { unfinished: true }));
+
+    expect(readFileSync(join(dest, 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = () => {};\n');
+    expect(readdirSync(dest).sort()).toEqual(readdirSync(join(root, 'node_modules')).sort());
+    expect((await assertWorkspaceSymlinks(worktree)).every((c) => c.ok)).toBe(true);
+  });
+
+  it('replaces half-made links into the root with a copy of its own', async () => {
+    await applyWorktreeIncludes(root, worktree, ['node_modules']);
+    const dest = join(worktree, 'node_modules');
+    rmSync(join(dest, 'better-sqlite3'), { recursive: true });
+
+    expect(['cloned', 'copied']).toContain(await provisionNodeModules(root, worktree, { unfinished: true }));
+
+    expect(readdirSync(dest).sort()).toEqual(readdirSync(join(root, 'node_modules')).sort());
+    writeFileSync(join(dest, 'left-pad', 'index.js'), 'changed here');
+    expect(readFileSync(join(root, 'node_modules', 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = () => {};\n');
+  });
+
+  it('never writes through a folder linked to the root, finished or not', async () => {
+    const link = join(worktree, 'node_modules');
+    symlinkSync(join(root, 'node_modules'), link, process.platform === 'win32' ? 'junction' : 'dir');
+    const rootLink = lstatSync(join(root, 'node_modules', '@ai-orchestrator', 'sdk')).ino;
+
+    await expect(provisionNodeModules(root, worktree, { unfinished: true })).resolves.toBe('skipped');
+
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(root, 'node_modules', '@ai-orchestrator', 'sdk')).ino).toBe(rootLink);
   });
 
   it('skips when the worktree already has node_modules (adopted worktree)', async () => {

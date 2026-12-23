@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 export const PREVIEW_SCENARIOS = Object.freeze([
   'default',
+  'family',
   'streaming',
   'gap',
   'disconnect',
@@ -28,6 +29,9 @@ export function createFixtureState(fixture, initialScenario = 'default') {
   let scenario = normalizeScenario(initialScenario);
   let snapshot = structuredClone(fixture.snapshot);
   const messages = structuredClone(fixture.messages);
+  messages['preview-finished'] = [{
+    id: 'preview-colour-message', timestamp: 1758783600000, type: 'assistant', content: 'Colour contrast check completed.',
+  }];
   const historyMessages = structuredClone(fixture.historyMessages);
   let automations = structuredClone(fixture.automations ?? []);
   const automationOutcomes = new Map();
@@ -35,6 +39,26 @@ export function createFixtureState(fixture, initialScenario = 'default') {
 
   const projectedSnapshot = () => {
     const projected = structuredClone(snapshot);
+    if (scenario === 'family') {
+      const parent = projected.instances.find(item => item.id === 'preview-active');
+      const review = projected.instances.find(item => item.id === 'preview-complete');
+      const regression = projected.instances.find(item => item.id === 'preview-busy');
+      projected.instances.push({ ...review, id: 'preview-finished', displayName: 'Check colour contrast' });
+      regression.parentId = parent.id;
+      review.parentId = parent.id;
+      for (const prompt of projected.prompts) prompt.instanceId = review.id;
+      const waiting = projected.prompts.length;
+      Object.assign(review, {
+        hasUnreadCompletion: false, pendingApprovalCount: waiting,
+        attentionLevel: waiting ? 'blocked' : 'idle',
+        status: waiting ? 'waiting_for_permission' : 'idle',
+      });
+      Object.assign(parent, { pendingApprovalCount: 0, attentionLevel: 'working', status: 'busy' });
+      const project = projected.projects.find(item => item.path === parent.workingDirectory);
+      project.sessionCount++;
+      project.pendingApprovalCount = waiting;
+      project.needsAttentionCount = waiting + 1;
+    }
     if (scenario === 'empty-inbox') {
       projected.prompts = [];
       projected.instances = projected.instances.map((instance) => ({
@@ -113,6 +137,9 @@ export function createFixtureState(fixture, initialScenario = 'default') {
       snapshot.prompts = snapshot.prompts.filter((prompt) => prompt.requestId !== requestId);
     },
     messages(instanceId) {
+      if (scenario === 'family' && instanceId === 'preview-complete' && snapshot.prompts.length) {
+        return [{ id: 'preview-review-message', timestamp: 1758787200000, type: 'assistant', content: 'I need permission to update example.ts.' }];
+      }
       if (scenario === 'transcript-1000' && instanceId === 'preview-active') {
         return Array.from({ length: 1000 }, (_, index) => ({
           id: `preview-scale-message-${index + 1}`,

@@ -382,7 +382,8 @@ export class AutomationRunner {
     if (!run || run.status !== 'running' || !run.configSnapshot) throw new Error('Scheduled job is no longer waiting to resume');
     this.pauseStartup.resume(runId);
     this.dispatchDeadline?.arm(run);
-    await this.dispatchRun({ run, snapshot: run.configSnapshot, automation: automationShellFromRunSnapshot(run) }, this.requireInstanceManager());
+    const claimed = { run, snapshot: run.configSnapshot, automation: automationShellFromRunSnapshot(run) };
+    await this.pauseStartup.untilSent(runId, () => this.dispatchRun(claimed, this.requireInstanceManager()));
   }
 
   private dispatchRun(claimed: ClaimedAutomationRun, manager: InstanceManager): Promise<void> {
@@ -437,7 +438,7 @@ export class AutomationRunner {
         automation: automationFromSnapshot(claimed.automation, claimed.snapshot),
         destination: claimed.snapshot.destination,
         startup,
-        onProviderDispatch: () => { receipt.threadDispatched = true; },
+        onProviderDispatch: () => { receipt.threadDispatched = true; this.pauseStartup.markSent(claimed.run.id); },
       });
       startup.signal.throwIfAborted();
       this.handleTerminalRun(terminal);

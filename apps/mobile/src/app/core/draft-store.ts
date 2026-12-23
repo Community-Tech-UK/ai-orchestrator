@@ -12,7 +12,7 @@ export interface NewSessionDraft {
   accountProfileId?: string;
 }
 
-function serializeNewSessionDraft(draft: NewSessionDraft): string {
+export function serializeNewSessionDraft(draft: NewSessionDraft): string {
   // Explicit fields keep native image blobs out of Preferences.
   const { text, directory, provider, model, reasoningEffort, accountProfileId } = draft;
   return JSON.stringify({ text, directory, provider, model, reasoningEffort, accountProfileId });

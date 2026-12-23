@@ -14,14 +14,12 @@ import type {
   TurnCaptureState,
   UserInput,
 } from './codex/app-server-types';
+import type { CodexAcceptedInput } from './codex/accepted-input';
 import { buildToolCallsFromTurnState, toTurnInterruptCompletion } from './codex/turn-result';
 import { wrapRtkAwareness } from '../rtk/rtk-awareness';
 import { hasPendingBrowserApproval } from './codex/browser-approval-watchdog';
 import { wrapCodexSystemInstructions } from './codex/codex-prompt-blocks';
-import {
-  createCodexTurnCaptureState,
-  type CodexTurnCaptureCallbacks,
-} from './codex/app-server-thread-runtime';
+import { createCodexTurnCaptureState, type CodexTurnCaptureCallbacks } from './codex/app-server-thread-runtime';
 import { CodexAppServerRuntimeError } from './codex/app-server-runtime-errors';
 import { codexErrorOutput } from './codex/codex-error-output';
 import { createCodexTurnFailure } from './codex/turn-failure';
@@ -313,7 +311,7 @@ export abstract class CodexAppServerTurnAdapter extends CodexAppServerNotificati
     input: UserInput[],
     developerInput?: string,
     dispatch?: AdapterInputDispatch,
-    onInputAccepted?: (kind: 'developer' | 'input') => void,
+    onInputAccepted?: (kind: CodexAcceptedInput) => void,
   ): Promise<{ joined: boolean; developerInjected: boolean }> {
     const done = this.providerTurnDone;
     if (!done) return { joined: false, developerInjected: false };
@@ -376,13 +374,13 @@ export abstract class CodexAppServerTurnAdapter extends CodexAppServerNotificati
     }
     // Skill evidence is written only once Codex acknowledges the `input` carrying the skills; a failed or stale send leaves none.
     const skillDeliveries: { via: 'skill-item' | 'mention'; skills: string[] }[] = [];
-    const onInputAccepted = (kind: 'developer' | 'input') => {
+    const onInputAccepted = (kind: CodexAcceptedInput) => {
       // A late acknowledgment belongs to the connection/thread that received it.
       if (this.getAppServerClient() !== client || this.getAppServerThreadId() !== rootThreadId) return;
       if (includeSystemPrompt) this.systemPromptSent = true;
       if (includeRtkAwareness) this.rtkAwarenessSent = true;
-      // The bubble is accepted when Codex acknowledges it, not when the turn it started has finished.
-      if (kind === 'input') dispatch?.inputAccepted?.();
+      // The message is accepted when Codex acknowledges it, not when the turn it started has finished.
+      if (kind !== 'developer') dispatch?.inputAccepted?.();
       if (kind === 'input') for (const { via, skills } of skillDeliveries.splice(0)) recordCheckerSkillDelivery(this.cliConfig, rootThreadId, via, skills);
     };
 
@@ -640,7 +638,7 @@ export abstract class CodexAppServerTurnAdapter extends CodexAppServerNotificati
     metadata?: CliMessage['metadata'],
     developerInput?: string,
     dispatch?: AdapterInputDispatch,
-    onInputAccepted?: (kind: 'developer' | 'input') => void,
+    onInputAccepted?: (kind: CodexAcceptedInput) => void,
   ): Promise<TurnCaptureState> {
     this.ensureAppServerRuntimeAttached();
     return this.appServerRuntime.captureTurn({

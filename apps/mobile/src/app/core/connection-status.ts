@@ -12,7 +12,7 @@ import type { ConnectionState } from './gateway-client.service';
 /** The one action that actually fixes a rejected device token. */
 const REPAIR_GUIDANCE = 'Pair this phone again from the desktop app under Settings, Mobile.';
 
-const NOT_PAIRED = 'This phone is no longer paired with the host.';
+const NOT_PAIRED = 'This phone is no longer paired with the computer.';
 
 /**
  * Shown wherever a request fails because the device token was rejected. The
@@ -48,13 +48,13 @@ export function connectionLabel(state: ConnectionState): string {
 export function hostAvailabilityText(state: ConnectionState): string {
   switch (state) {
     case 'connected':
-      return 'Connected host';
+      return 'Connected computer';
     case 'connecting':
-      return 'Connecting to host';
+      return 'Connecting to computer';
     case 'unauthorized':
       return 'Pairing expired — re-pair to use';
     default:
-      return 'Host unavailable';
+      return 'Computer unavailable';
   }
 }
 
@@ -62,7 +62,7 @@ export function hostAvailabilityText(state: ConnectionState): string {
 export function composerBlockedText(state: ConnectionState): string {
   return state === 'unauthorized'
     ? authFailureMessage()
-    : 'Reconnect to a host to start a session.';
+    : 'Reconnect to a computer to start a session.';
 }
 
 /**

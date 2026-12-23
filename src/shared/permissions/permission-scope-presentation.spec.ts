@@ -88,9 +88,9 @@ describe('timedScopeWords', () => {
 describe('one scope word list (guard)', () => {
   const consumers = [
     'features/instance-detail/user-action-request.rules.ts',
-    'features/instance-detail/browser-approval-request.rules.ts',
+    '../../shared/browser-approvals/browser-approval-request.rules.ts',
     'core/state/pending-approvals-banner.rules.ts',
-    'core/state/browser-approvals-banner.rules.ts',
+    '../../shared/browser-approvals/browser-approvals-banner.rules.ts',
     'features/browser/browser-approval-page.utils.ts',
   ];
   const literals = [

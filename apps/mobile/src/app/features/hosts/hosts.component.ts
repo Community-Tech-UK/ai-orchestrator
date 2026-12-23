@@ -20,14 +20,14 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
   imports: [MobileHeaderComponent, MobileIconComponent, MobileSheetComponent, PairingInvitationsComponent],
   template: `
     <section class="hosts-screen">
-      <app-mobile-header title="Hosts">
+      <app-mobile-header title="Computers">
         <span mobileHeaderLeading aria-hidden="true"></span>
         <button
           mobileHeaderTrailing
           class="mobile-icon-button"
           type="button"
           (click)="add()"
-          aria-label="Add host" [disabled]="busy()"
+          aria-label="Add computer" [disabled]="busy()"
         >
           <app-mobile-icon name="plus" />
         </button>
@@ -38,15 +38,14 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
       @if (hosts().length === 0) {
         <div class="mobile-empty-state hosts-empty">
           <app-mobile-icon name="host" />
-          <h1>No hosts yet</h1>
+          <h1>No computers yet</h1>
           <p>On your Mac, open Settings, choose Mobile, start the gateway, and generate a pairing code.</p>
           <button class="mobile-primary-button" type="button" (click)="add()">
             <app-mobile-icon name="plus" />
-            Add host
+            Add computer
           </button>
         </div>
       } @else {
-        <h1 class="hosts-title">Your hosts</h1>
         <ul class="host-list">
           @for (host of hosts(); track host.id) {
             <li class="host-item">
@@ -54,6 +53,7 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
                 class="host-row mobile-pressable"
                 type="button"
                 (click)="open(host.id)"
+                [attr.aria-current]="activeId() === host.id ? 'true' : null"
                 [attr.aria-label]="hostAriaLabel(host.id, host.name)" [disabled]="busy()"
               >
                 <span
@@ -63,6 +63,7 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
                 ></span>
                 <span class="host-row__copy">
                   <strong>{{ host.name }}</strong>
+                  @if (activeId() === host.id) { <small>Selected</small> }
                   <small>{{ host.host }}:{{ host.port }}</small>
                 </span>
                 <span class="host-row__state">{{ stateLabel(host.id) }}</span>
@@ -76,28 +77,19 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
               >
                 <app-mobile-icon name="more" />
               </button>
+              @if (activeId() === host.id && connectionState() !== 'connected') {
+                <div class="host-recovery">
+                  <p>{{ recoveryHelp() }}</p>
+                  @if (connectionState() === 'unauthorized') {
+                    <button class="mobile-primary-button" type="button" (click)="add()" [disabled]="busy()">Pair again</button>
+                  } @else if (connectionState() === 'disconnected') {
+                    <button class="mobile-primary-button" type="button" (click)="reconnect()" [disabled]="busy()">Reconnect</button>
+                  }
+                </div>
+              }
             </li>
           }
         </ul>
-        @if (selectedHost(); as selected) {
-          <section class="host-recovery" aria-labelledby="selected-host-title">
-            <h2 id="selected-host-title">{{ selected.name }}</h2>
-            <p>Selected · {{ stateLabel(selected.id) }}</p>
-            @if (connectionState() !== 'connected') {
-              <p>{{ recoveryHelp() }}</p>
-            }
-            <div class="recovery-actions">
-              @if (connectionState() === 'unauthorized') {
-                <button class="mobile-primary-button" type="button" (click)="add()" [disabled]="busy()">Pair again</button>
-              } @else if (connectionState() === 'disconnected') {
-                <button class="mobile-primary-button" type="button" (click)="reconnect()" [disabled]="busy()">Reconnect</button>
-              }
-              @if (hosts().length > 1) {
-                <button class="host-action" type="button" (click)="changingHost.set(true)" [disabled]="busy()">Change host</button>
-              }
-            </div>
-          </section>
-        }
       }
 
       @if (notice()) {
@@ -119,17 +111,6 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
           <button class="host-action host-action--remove" type="button" (click)="confirmRemoval()" [disabled]="busy()">Remove host</button>
         </app-mobile-sheet>
       }
-      @if (changingHost()) {
-        <app-mobile-sheet label="Change host" [dismissible]="!busy()" (dismiss)="changingHost.set(false)">
-          @for (host of hosts(); track host.id) {
-            <button class="host-action host-choice" type="button" (click)="open(host.id)" [disabled]="busy()"
-              [attr.aria-label]="'Select ' + host.name">
-              <strong>{{ host.name }}</strong><small>{{ host.id === activeId() ? 'Selected' : 'Not selected' }}</small>
-            </button>
-          }
-        </app-mobile-sheet>
-      }
-
       <section class="security-section" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading">Appearance</h2>
         <div class="appearance-choices" role="group" aria-label="Appearance">
@@ -160,7 +141,6 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
   styles: [
     `
       .hosts-screen { min-height: 100%; padding: var(--space-3) var(--mobile-gutter) var(--space-8); }
-      .hosts-title { margin: var(--space-8) 0 var(--space-3); font-size: var(--font-size-xl); }
       .hosts-empty > app-mobile-icon { color: var(--text-secondary); font-size: 2.75rem; }
       .hosts-empty h1 { font-size: var(--font-size-xl); }
       .hosts-empty p { margin: 0; line-height: var(--line-height-normal); }
@@ -184,23 +164,18 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
       .host-row__status { width: 9px; height: 9px; border-radius: var(--radius-pill); background: var(--text-tertiary); }
       .host-row__status--online { background: var(--accent-online); }
       .host-row__copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-      .host-row__copy strong { overflow: hidden; font-size: var(--font-size-base); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+      .host-row__copy strong { overflow-wrap: anywhere; font-size: var(--font-size-base); font-weight: 500; }
       .host-row__copy small, .host-row__state { color: var(--text-secondary); font-size: var(--font-size-sm); }
       .host-row__copy small { overflow-wrap: anywhere; }
       .host-row__state { text-transform: capitalize; max-width: 90px; text-align: right; }
       .host-row > app-mobile-icon { color: var(--text-secondary); transform: rotate(-90deg); }
-      .host-recovery { margin-top: var(--space-5); padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--separator); border-radius: var(--radius-md); }
-      .host-recovery h2 { margin: 0; font-size: var(--font-size-lg); overflow-wrap: anywhere; }
+      .host-recovery { grid-column: 1 / -1; padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--separator); border-radius: var(--radius-md); }
       .host-recovery p, .host-sheet-copy { color: var(--text-secondary); line-height: var(--line-height-normal); overflow-wrap: anywhere; }
-      .recovery-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
       .host-action { min-height: 44px; border: 1px solid var(--separator); border-radius: var(--radius-md); padding: var(--space-3); background: var(--surface-2); color: var(--text); font: inherit; }
       .host-action--remove { width: 100%; color: var(--accent-error); }
-      .host-choice { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-2); text-align: left; }
-      .host-choice strong { overflow-wrap: anywhere; min-width: 0; }
-      .host-choice small { flex: none; color: var(--text-secondary); }
       .security-section { margin-top: var(--space-10); border-top: 1px solid var(--separator); padding-top: var(--space-5); }
       .security-section h2 { margin: 0 var(--space-3) var(--space-2); color: var(--text-secondary); font-size: var(--font-size-sm); text-transform: uppercase; }
-      .appearance-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+      .appearance-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(5em, 1fr)); gap: var(--space-2); }
       .appearance-choices button { min-height: 44px; border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--surface); color: var(--text); text-transform: capitalize; }
       .appearance-choices button[aria-pressed='true'] { background: var(--surface-2); }
       .lock-row { grid-template-columns: 24px minmax(0, 1fr) 44px; }
@@ -223,7 +198,6 @@ export class HostsComponent {
 
   protected readonly hosts = this.hostStore.hosts;
   protected readonly activeId = this.hostStore.activeId;
-  protected readonly selectedHost = computed(() => this.hosts().find((host) => host.id === this.activeId()) ?? null);
   protected readonly connectionState = computed(() => this.gateway.dataHostId() === this.activeId() ? this.gateway.state() : null);
   protected readonly recoveryHelp = computed(() => {
     const state = this.connectionState();
@@ -231,7 +205,6 @@ export class HostsComponent {
   });
   protected readonly options = signal<PairedHost | null>(null);
   protected readonly pendingRemoval = signal<PairedHost | null>(null);
-  protected readonly changingHost = signal(false);
   protected readonly busy = signal(false);
   protected readonly lockEnabled = this.appLock.enabled;
   protected readonly lockAvailable = this.appLock.available;
@@ -249,7 +222,7 @@ export class HostsComponent {
 
   protected stateLabel(id: string): string {
     const labels: Record<HostAttentionState, string> = {
-      checking: 'Checking', online: 'Online', offline: 'Offline', unauthorized: 'Pair again',
+      checking: 'Checking', online: 'Online', offline: 'Offline', unauthorized: 'Pairing expired',
     };
     return labels[this.needsYou.stateFor(id)];
   }
@@ -318,10 +291,8 @@ export class HostsComponent {
     this.notice.set(null);
     try {
       await this.hostStore.setActive(id);
-      this.changingHost.set(false);
       if (this.activeId() === id) void this.router.navigate(['/projects']);
     } catch {
-      this.changingHost.set(false);
       this.notice.set('Could not save the selected host. Check device storage and try again.');
     } finally {
       this.busy.set(false);

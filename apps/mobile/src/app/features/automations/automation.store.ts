@@ -5,6 +5,10 @@ import type { MobileAutomationDto, MobileAutomationRunResponse } from '../../cor
 
 type AutomationLoadStatus = 'loading' | 'loaded' | 'error';
 
+export function canStartAutomation(item: MobileAutomationDto): boolean {
+  return item.enabled && item.active !== false && item.lastRun?.status !== 'running' && item.lastRun?.status !== 'pending';
+}
+
 function outcomeLabel(outcome: MobileAutomationRunResponse): string {
   if (outcome.status === 'skipped') return `Skipped: ${outcome.reason}`;
   if (outcome.status === 'started') return 'Started';
@@ -82,7 +86,7 @@ export class AutomationStore {
       const items = await this.gateway.automations();
       if (generation !== this.generation || host !== this.hosts.activeHost()) return;
       this.value.set({ hostId: host.id, epoch, items });
-      if (this.intent && !items.some(item => item.id === this.intent?.automationId && item.enabled)) this.cancelRun();
+      if (this.intent && !items.some(item => item.id === this.intent?.automationId && canStartAutomation(item))) this.cancelRun();
       this.loadStatus.set('loaded');
     } catch {
       if (generation !== this.generation || host !== this.hosts.activeHost()) return;
@@ -95,7 +99,7 @@ export class AutomationStore {
     const host = this.hosts.activeHost();
     // An id alone cannot carry the host/list authority of the confirmation.
     if (!host || !this.hasCurrentList() ||
-        !item.enabled || !this.automations().includes(item) || this.running(item.id)) return false;
+        !canStartAutomation(item) || !this.automations().includes(item) || this.running(item.id)) return false;
     if (this.intent?.hostId !== host.id || this.intent.automationId !== item.id) {
       this.cancelRun();
       this.intent = { hostId: host.id, automationId: item.id, key: `mobile-${crypto.randomUUID()}` };

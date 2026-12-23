@@ -106,7 +106,8 @@ it.each([false,true])('resumes an attached automation exactly once, original pro
    instance.readyPromise=(async()=>{await starting;if(instance.abortController.signal.aborted)return;await deliverInitialPromptAfterSpawn(instance as never,instance.abortController.signal,async()=>{markAutomaticStartupInputDispatched(instance.id);await originalSend(config.initialPrompt??'',config.attachments);},{} as never);instance.status='busy';})();
    instance.readyPromise.catch(()=>{instance.status='error';});instances.push(instance);return instance;
  });
- const sendInput=vi.fn(async()=>undefined);
+ // Codex: the send settles only when the whole turn is over, and Resume must not wait for that.
+ const sendInput=vi.fn((_id:string,_message:string,_attachments?:unknown,options?:{beforeProviderDispatch?:()=>void})=>{options?.beforeProviderDispatch?.();return new Promise<void>(()=>undefined);});
  const terminateInstance=vi.fn(async()=>{(instances[0] as {abortController:AbortController})?.abortController.abort();release();instances.splice(0);});
  const manager=Object.assign(new EventEmitter(),{createInstance,getAllInstances:()=>instances,getInstance:()=>instances[0],sendInput,terminateInstance,interruptInstance:vi.fn(),waitForInstanceSettled:async()=>{await (instances[0] as {readyPromise:Promise<void>}).readyPromise.catch(()=>undefined);return instances[0];}});
  const runner=new AutomationRunner(store,undefined,Date.now,undefined,undefined,undefined,undefined,()=>false,async(_run,_store,dispatch)=>dispatch());runner.initialize(manager as never);ports.store=store;ports.runner=runner;

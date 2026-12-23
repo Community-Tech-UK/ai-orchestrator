@@ -5,43 +5,38 @@
     </button>
   </app-mobile-header>
 
-  @if (!automation.online()) {
-    <p class="automations-feedback" role="status">Offline. Reconnect to view or run automations.</p>
-  } @else if (automation.status() === 'loading' && automation.automations().length === 0) {
-    <p class="automations-feedback" role="status">Loading automations…</p>
-  } @else if (automation.status() === 'error') {
-    <div class="automations-feedback" role="alert">
-      Automations could not be loaded from this host.
-      <button type="button" (click)="automation.refresh()">Retry</button>
-    </div>
-  } @else {
+  <app-mobile-list-feedback [status]="automation.online() ? automation.status() : 'idle'" loading="Loading automations…"
+    [error]="automation.online() && automation.status() === 'error' ? 'Automations could not be loaded from this computer.' : null"
+    [empty]="automation.automations().length ? null : 'No automations. Create one in Harness on your computer.'"
+    (retry)="automation.refresh()" />
+  @if (automation.online() && automation.status() !== 'error') {
+    @if (automation.status() === 'loaded') {
+      <button class="automation-refresh" type="button" (click)="automation.refresh()">Refresh automations</button>
+    }
     <div class="automation-list">
       @for (item of automation.automations(); track item.id) {
         <article class="automation-card">
           <header>
             <h2>{{ item.name }}</h2>
-            <span [class.automation-card__disabled]="!item.enabled">{{ item.enabled ? 'Enabled' : 'Disabled' }}</span>
+            <span [class.automation-card__disabled]="!item.enabled">{{ !item.enabled ? 'Disabled' : item.active === false ? 'Inactive' : item.lastRun?.paused ? 'Paused' : statusLabel(item.lastRun?.status) }}</span>
           </header>
+          @if (canStart(item)) {
+            <button class="mobile-primary-button" type="button" [disabled]="!automation.hasCurrentList() || automation.running(item.id)"
+              [attr.aria-label]="'Run ' + item.name + ' now'" (click)="beginRun(item)">
+              {{ automation.running(item.id) ? 'Starting…' : 'Run now' }}
+            </button>
+          }
+          @if (item.lastRun?.failureReason; as reason) { <p>{{ reason }}</p> }
           <p>{{ scheduleLabel(item.schedule) }}</p>
           <dl>
-            <div><dt>Model</dt><dd>{{ item.model || 'Host default' }}@if (item.provider) { · {{ item.provider }} }</dd></div>
+            <div><dt>Model</dt><dd>{{ item.model || 'Computer default' }}@if (item.provider) { · {{ item.provider }} }</dd></div>
             <div><dt>Next</dt><dd>{{ item.nextRunAt ? (item.nextRunAt | date:'medium') : 'Not scheduled' }}</dd></div>
-            <div><dt>Last run</dt><dd>{{ statusLabel(item.lastRun?.status) }}@if (item.lastRun) { · {{ item.lastRun.at | date:'medium' }} }</dd></div>
+            <div><dt>Last run</dt><dd>@if (item.lastRun) { {{ item.lastRun.at | date:'medium' }} } @else { None }</dd></div>
           </dl>
           @if (automation.feedbackFor(item.id); as feedback) {
             <p class="automation-card__feedback" role="status">{{ feedback }}</p>
           }
-          <button class="mobile-primary-button" type="button" [disabled]="!automation.hasCurrentList() || !item.enabled || automation.running(item.id)"
-            [attr.aria-label]="'Run ' + item.name + ' now'" (click)="beginRun(item)">
-            {{ automation.running(item.id) ? 'Starting…' : 'Run now' }}
-          </button>
         </article>
-      } @empty {
-        <div class="mobile-empty-state">
-          <app-mobile-icon name="history" />
-          <h2>No automations</h2>
-          <p>Create and edit automations in the desktop Harness app.</p>
-        </div>
       }
     </div>
   }

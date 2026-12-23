@@ -22,6 +22,18 @@ export interface NeedsYouEntry {
   version: string;
 }
 
+/** Any script's question mark. */
+const QUESTION_MARK = /[?\uFF1F\u00BF\u061F]/;
+
+/**
+ * Why a session the watcher handed back needs the user. The watcher quotes the agent's closing words, which may be a
+ * statement (a translation, say) rather than a question, so the line says "Asked you" only when they hold one.
+ */
+export function sessionQuestionLine(item: { question: string; note?: string; questionCard?: boolean }): string {
+  return item.note ?? (item.questionCard || QUESTION_MARK.test(item.question)
+    ? `Asked you: ${item.question}` : `Ended with: ${item.question}`);
+}
+
 /** Only document reviews use this window; B5 owns loop question eligibility. */
 export const NEEDS_YOU_RECENCY_MS = 7 * 24 * 60 * 60_000;
 

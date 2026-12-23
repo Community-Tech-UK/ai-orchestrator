@@ -4,6 +4,7 @@ import type { Automation, AutomationRun } from '../../../../shared/types/automat
 import type { RepoJobRecord } from '../../../../shared/types/repo-job.types';
 import type { WorkflowLifecyclePhase } from '../../../../shared/types/workflow-lifecycle.types';
 import type { AttentionLevel } from '../../../../shared/attention/attention-level';
+import type { LoopPauseForYou } from '../../../../shared/attention/loop-pause';
 
 /**
  * Renderer-local Workboard view model.
@@ -140,7 +141,7 @@ export interface WorkboardProjectionInput {
   /** Governed memory-review proposals (part 7j). */
   memoryReviews: readonly WorkboardMemoryReviewInput[];
   now: number;
-  pausedForYou?: ReadonlyMap<string, 'sign-off' | 'blocked' | 'step-failed' | 'stuck'>;
+  pausedForYou?: ReadonlyMap<string, LoopPauseForYou>;
 }
 
 /** Lane arrays keyed by lane. Every lane is always present (possibly empty). */

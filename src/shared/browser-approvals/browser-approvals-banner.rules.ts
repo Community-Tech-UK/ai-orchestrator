@@ -10,7 +10,7 @@ import {
   PERMISSION_SCOPE_WORDS,
   timedScopeWords,
   type PermissionScopeWords,
-} from '../../../../shared/permissions/permission-scope-presentation';
+} from '../permissions/permission-scope-presentation';
 
 /** Classes a banner decision must never mint. Send these to review. */
 const NEVER_QUICK_APPROVE_CLASSES = new Set<BrowserActionClass>([

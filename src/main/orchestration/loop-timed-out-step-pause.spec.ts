@@ -108,6 +108,7 @@ describe('a step that keeps timing out (LT-1087)', () => {
     expect(loop.endReason).not.toContain("can't tell");
     expect(loop.endEvidence).toMatchObject({ attemptOutcome: 'failed', workspaceEffect: 'none-observed', pausedIterationSeq: 0 });
     expect(paused.map((event) => event.signal.id)).toEqual(['STEP_FAILED']);
+    expect(loop.pauseSignalId).toBe('STEP_FAILED');
     expect(notifyLoopFailedStepPause).toHaveBeenCalledOnce();
     const direction = loop.pendingInterventions.find((item) => item.source === 'failed-step');
     expect(direction?.message).toContain('git status');
@@ -140,6 +141,7 @@ describe('a step that keeps timing out (LT-1087)', () => {
     expect(coordinator.resumeLoop(state.id)).toBe(true);
     const evidence = coordinator.getLoop(state.id)?.endEvidence ?? {};
     for (const key of ['attemptOutcome', 'workspaceEffect', 'changedPaths', 'pausedIterationSeq']) expect(evidence).not.toHaveProperty(key);
+    expect(coordinator.getLoop(state.id)?.pauseSignalId).toBeUndefined();
   }, 20_000);
 
   it('Stop ends a loop paused on a timed-out step', async () => {
@@ -170,6 +172,7 @@ describe('a step that keeps timing out (LT-1087)', () => {
     expect(restored.status).toBe('paused');
     expect(restored.endReason).toContain('timed out');
     expect(restored.endEvidence).toMatchObject({ attemptOutcome: 'failed' });
+    expect(restored.pauseSignalId).toBe('STEP_FAILED');
     expect(restored.pendingInterventions.some((item) => item.source === 'failed-step')).toBe(true);
     expect(restarted.calls()).toBe(0);
 

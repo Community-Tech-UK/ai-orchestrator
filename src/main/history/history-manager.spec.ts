@@ -1345,6 +1345,26 @@ describe('HistoryManager', () => {
     expect(manualEntry?.isAutomation).toBeUndefined();
   });
 
+  it('archives a live-test session from a throwaway folder as it closes and leaves every other session listed', async () => {
+    const { HistoryManager } = await import('./history-manager');
+    const manager = track(new HistoryManager());
+    const close = async (name: string, workingDirectory: string): Promise<ConversationData['entry']> => {
+      await manager.archiveInstance(makeInstance({
+        id: name, historyThreadId: name, sessionId: name, workingDirectory,
+        outputBuffer: [message(`m-${name}`, 'user', 'run the check', 10)],
+      }), 'completed');
+      const listed = manager.getEntries().find((entry) => entry.historyThreadId === name);
+      const stored = await manager.loadConversation(listed!.id);
+      expect(stored?.entry.archivedAt).toBe(listed?.archivedAt);
+      return listed!;
+    };
+
+    expect((await close('live-test', '/tmp/aio-lt-queue-1-owner')).archivedAt).toEqual(expect.any(Number));
+    expect((await close('live-test-real-path', '/private/tmp/aio-lt-queue-1-owner')).archivedAt).toEqual(expect.any(Number));
+    expect((await close('own-temp-folder', '/tmp/project')).archivedAt).toBeUndefined();
+    expect((await close('look-alike', '/Users/me/work/tmp/aio-lt-notes')).archivedAt).toBeUndefined();
+  });
+
   it('writes the Linear run mark on the entry, keeps it through a later unmarked archive of the thread, and adds none otherwise', async () => {
     const { HistoryManager } = await import('./history-manager');
     const manager = track(new HistoryManager());

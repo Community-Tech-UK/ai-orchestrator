@@ -1,4 +1,4 @@
-import { NEEDS_YOU_RECENCY_MS, type NeedsYouEntry } from '../../../../shared/attention/needs-you';
+import { NEEDS_YOU_RECENCY_MS, sessionQuestionLine, type NeedsYouEntry } from '../../../../shared/attention/needs-you';
 import { countsTowardNeedsYou, loopQuestionLabel, loopQuestionNeed } from '../../../../shared/attention/question-need';
 import { sideChatParentKey, type SideChatAttention } from '../../../../shared/types/side-chat.types';
 import type { AutomationNoteKind } from '../../../../shared/types/automation.types';
@@ -72,17 +72,6 @@ export function workboardEntryKey(item: WorkboardItem): string {
   return item.primary.kind === 'instance' ? item.id.replace(/^instance:/, 'session:') : item.id;
 }
 
-/** Any script's question mark. */
-const QUESTION_MARK = /[?\uFF1F\u00BF\u061F]/;
-
-/**
- * The watcher quotes the agent's closing words, which may be a statement (a translation, say) rather than a
- * question, so the line says "Asked you" only when they hold one.
- */
-function sessionQuestionLine(item: NeedsYouSources['sessionQuestions'][number]): string {
-  return item.questionCard || QUESTION_MARK.test(item.question) ? `Asked you: ${item.question}` : `Ended with: ${item.question}`;
-}
-
 /** All non-Workboard sources, conservatively filtered at the boundary. */
 export function requestEntries(sources: NeedsYouSources, now: number): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
@@ -127,7 +116,7 @@ export function requestEntries(sources: NeedsYouSources, now: number): NeedsYouE
     { instanceId: item.instanceId, detail: describeToolLoop(item) });
   // A newer stop on the same session has a new request count, so an old "seen" or answer never covers it.
   for (const item of sources.sessionQuestions) add('session-question', item.instanceId, item.sessionName ?? 'A session', item.since,
-    { instanceId: item.instanceId, detail: item.note ?? sessionQuestionLine(item), version: String(item.requestCount) });
+    { instanceId: item.instanceId, detail: sessionQuestionLine(item), version: String(item.requestCount) });
   // Tells the user something Harness did or noticed; it leaves when the note is dismissed, not when a source clears.
   for (const item of sources.automationNotes) add('automation-note', item.id, item.text, item.createdAt,
     { kind: 'applied', route: '/automations', version: item.id, noteKind: item.kind });

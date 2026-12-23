@@ -46,14 +46,13 @@ import {
   humanTokens,
   loopErrorSummary,
   loopIterationDuration,
-  isFinishSignOffPause,
-  loopPauseReason,
   loopStatusPill,
   progressVerdictView,
   shortTime,
   summaryHasDistinctIterationPrompt as hasDistinctIterationPrompt,
   summarizeToolDetail,
 } from './loop-formatters.util';
+import { isFinishSignOffPause, loopPauseReason } from '../../../../shared/attention/loop-pause';
 import { managedWorktreeStatus } from './managed-worktree-status.util';
 import { LoopInspectorProgressComponent } from './loop-inspector-progress.component';
 import { LoopIssueCardComponent } from './loop-issue-card.component';

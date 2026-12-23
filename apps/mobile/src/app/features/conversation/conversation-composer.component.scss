@@ -1,4 +1,9 @@
-:host { display: contents; }
+:host {
+  display: block;
+  flex: none;
+  max-height: 50dvh;
+  overflow-y: auto;
+}
 
 .composer {
   display: flex;
@@ -57,7 +62,6 @@
 
 .composer textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .composer textarea::placeholder { color: var(--text-tertiary); }
-.composer-shortcut { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); }
 
 .composer-steer {
   min-height: var(--control-size);
@@ -73,6 +77,7 @@
 .composer-steer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .composer-toolbar {
+  flex-wrap: wrap;
   display: flex;
   min-height: var(--control-size);
   align-items: center;
@@ -114,8 +119,7 @@
 app-composer-queue { margin: 0 var(--mobile-gutter); }
 
 .composer-status {
-  min-width: 0;
-  flex: 1;
+  flex: 1 0 auto;
   overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
@@ -125,7 +129,7 @@ app-composer-queue { margin: 0 var(--mobile-gutter); }
   white-space: nowrap;
 }
 
-.send { background: var(--primitive-white); color: var(--primitive-black); }
+.send { width: auto; min-width: var(--control-size); padding: 0 10px; font-size: 1rem; background: var(--primitive-white); color: var(--primitive-black); }
 .send:disabled { background: var(--surface-2); color: var(--text-tertiary); }
 
 @media (max-height: 500px) and (orientation: landscape) {

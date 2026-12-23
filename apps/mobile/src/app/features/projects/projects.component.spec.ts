@@ -6,15 +6,17 @@ import { projectsEmptyStateTitle } from './project-list.view-model';
 describe('ProjectsComponent structure', () => {
   const source = readFileSync(resolve('src/app/features/projects/projects.component.ts'), 'utf8');
 
-  it('renders the shared header and inline session rows', () => {
-    expect(source).toContain('<app-mobile-header');
+  it('renders the compact header, modal menu and inline session rows', () => {
+    expect(source).toContain('<header class="projects-header">');
+    expect(source).toContain('<app-mobile-sheet label="More options"');
     expect(source).toContain('<app-mobile-session-row');
     expect(source).toContain('projectComposeAriaLabel(group.project)');
   });
 
   it('links the cross-host Needs you inbox from Projects', () => {
     expect(source).toContain(`(click)="openPage('/inbox')"`);
-    expect(source).toContain('Needs you · {{ needsYouCount() }}');
+    expect(source).toContain('{{ inbox().waiting }} waiting');
+    expect(source).toContain('{{ inbox().finished }} finished');
     expect(source).toContain('void this.router.navigate([path]);');
   });
 

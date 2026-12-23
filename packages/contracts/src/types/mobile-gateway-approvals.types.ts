@@ -3,6 +3,13 @@
  * `mobile-gateway.types.ts`, which re-exports everything here; kept apart so that file stays within its size limit.
  */
 
+export interface MobileRespondRequest {
+  requestId: string;
+  decisionAction: 'allow' | 'deny';
+  decisionScope?: 'once' | 'session' | 'always';
+  response?: string;
+}
+
 export interface MobileBrowserApprovalRespondRequest {
   decisionAction: 'allow' | 'deny';
   reason?: string;

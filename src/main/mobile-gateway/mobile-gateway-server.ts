@@ -18,6 +18,7 @@ import { getLogger } from "../logging/logger";
 import { getPauseCoordinator } from "../pause/pause-coordinator";
 import { getRecentDirectoriesManager } from "../core/config/recent-directories-manager";
 import { getLoopCoordinator } from "../orchestration/loop-coordinator";
+import { getWatcherAttention } from "../session-watcher/watcher-attention";
 import { formatHostForUrl } from '../../shared/remote-node/host-address';
 import { TailscaleListenerStart } from '../util/tailscale-listener-start';
 import { resolveBindHost } from "./tailscale-interface";
@@ -71,6 +72,7 @@ import {
   sendMobilePromptPush,
   type BrowserEscalationPushInput,
 } from "./mobile-gateway-push";
+import { listMobileRecentDirs, type GatewayRecentDirsSource } from "./mobile-gateway-recent-dirs";
 import {
   handleMobileDeviceRoutes,
   handleMobilePair,
@@ -135,19 +137,6 @@ export type {
 
 const logger = getLogger("MobileGateway");
 const MESSAGE_REPLAY_LIMIT = 300;
-
-export interface GatewayRecentDirsSource {
-  getDirectories(options?: {
-    limit?: number;
-  }): Promise<
-    {
-      path: string;
-      displayName: string;
-      lastAccessed: number;
-      isPinned: boolean;
-    }[]
-  >;
-}
 
 export interface MobileGatewayDeps {
   instanceManager: GatewayInstanceSource;
@@ -268,6 +257,7 @@ export class MobileGatewayServer {
     getPrompts: () => this.promptStore.values(),
     getPauseState: () => this.pauseState(),
     getActiveLoops: () => this.loopCoordinator?.getActiveLoops() ?? [],
+    getSessionFlag: (instanceId) => getWatcherAttention().get(instanceId),
     hasUnreadCompletion: (instanceId) =>
       this.events.hasUnreadCompletion(instanceId),
     getQueuedMessages: (instanceId) =>
@@ -287,6 +277,7 @@ export class MobileGatewayServer {
     hasClients: () => this.clients.size > 0,
     broadcast: (event) => this.snapshots.broadcast(event),
     scheduleSnapshotBroadcast: () => this.snapshots.scheduleBroadcast(),
+    followSessionFlags: (onChange) => getWatcherAttention().follow(onChange),
     isInstanceBeingViewed: (instanceId) =>
       isInstanceBeingViewed(this.wsDeps(), instanceId),
     clearInstanceQueue: (instanceId) =>
@@ -652,7 +643,7 @@ export class MobileGatewayServer {
           segments.length === 2 &&
           method === "GET"
         ) {
-          return await this.handleRecentDirs(res);
+          return this.sendJson(res, 200, await listMobileRecentDirs(this.recentDirs));
         }
         if (segments[1] === "history" && method === "GET") {
           if (segments.length === 2) return handleMobileHistory(this.historyDeps(), res);
@@ -728,20 +719,6 @@ export class MobileGatewayServer {
     if (body.paused) this.pause.addReason("user", { source: "mobile" });
     else this.pause.removeReason("user");
     this.sendJson(res, 200, this.pauseState());
-  }
-
-  private async handleRecentDirs(res: ServerResponse): Promise<void> {
-    const entries = await this.recentDirs.getDirectories({ limit: 50 });
-    this.sendJson(
-      res,
-      200,
-      entries.map((entry) => ({
-        path: entry.path,
-        displayName: entry.displayName,
-        lastAccessed: entry.lastAccessed,
-        isPinned: entry.isPinned,
-      })),
-    );
   }
 
   private historyDeps() {

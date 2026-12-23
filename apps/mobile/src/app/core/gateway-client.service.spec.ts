@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { GatewayClient } from './gateway-client.service';
 import { HostStore } from './host-store';
-import type { PairedHost } from './models';
+import type { MobileSnapshot, PairedHost } from './models';
 import { MOBILE_REQUEST_TIMEOUT_MS } from './gateway-request-state';
 
 const HOST: PairedHost = {
@@ -410,5 +410,29 @@ describe('GatewayClient failed handshake diagnosis', () => {
     );
     await Promise.resolve();
     expect(client.state()).toBe('disconnected');
+  });
+});
+
+describe('live session removal', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([true, false, undefined])('refreshes saved rows once for an eligible computer (owner %s)', async isOwner => {
+    const { client, fetchMock } = makeClient();
+    const load = vi.spyOn(client, 'loadHistory').mockResolvedValue(undefined);
+    const snapshot: MobileSnapshot = {
+      isOwner, hostName: 'Computer', serverTime: 1, projects: [], prompts: [],
+      pause: { isPaused: false, reasons: [], pausedAt: null, lastChange: 0 },
+      instances: [{ id: 'session', displayName: 'Test', status: 'idle', provider: 'codex',
+        workingDirectory: '/test', projectName: 'test', createdAt: 1, lastActivity: 1,
+        pendingApprovalCount: 0, hasUnreadCompletion: false }],
+    };
+    fetchMock.mockResolvedValue(jsonResponse(snapshot));
+    await client.refreshSnapshot();
+    await client.refreshSnapshot();
+    expect(load).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(jsonResponse({ ...snapshot, instances: [] }));
+    await client.refreshSnapshot();
+    await client.refreshSnapshot();
+    expect(load).toHaveBeenCalledTimes(isOwner === false ? 0 : 1);
   });
 });

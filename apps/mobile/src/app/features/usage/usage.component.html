@@ -1,4 +1,10 @@
+@if (warningsOnly()) {
+  @if (warning()) {
+    <button type="button" class="usage-strip" aria-haspopup="dialog" (click)="open.set(true)">{{ warning() }} · Usage</button>
+  }
+} @else {
 <button class="usage-strip" type="button" aria-haspopup="dialog" [attr.aria-label]="stripLabel()" (click)="open.set(true)">
+  <span>Usage</span>
   <span class="usage-strip__entries">
     @if (showsLastKnown()) { <span class="usage-strip__note">Last known</span> }
     @for (entry of strip(); track entry.provider) {
@@ -15,6 +21,7 @@
   </span>
   <app-mobile-icon name="chevron-down" />
 </button>
+}
 @if (open()) {
   <app-mobile-sheet label="Usage" (dismiss)="open.set(false)">
     <p class="usage-host">{{ usage.hostName() }} · Provider usage, not spend</p>

@@ -37,7 +37,7 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
   });
   TestBed.configureTestingModule({ imports: [ConversationComponent], providers: [
     { provide: GatewayClient, useValue: {
-      snapshot, online: signal(options.online ?? true), state: signal('connected'), dataHostId: signal('host'),
+      snapshot, historySessions: signal([]), online: signal(options.online ?? true), state: signal('connected'), dataHostId: signal('host'),
       messagesFor: () => transcript, messageStateFor: () => ({ status: 'loaded', error: null }),
       hasEarlierFor: () => false, earlierStateFor: () => ({ status: 'idle', error: null }),
       loadMessages: vi.fn(), sendInput, steerInput: options.steerInput ?? vi.fn().mockResolvedValue(undefined), setActiveView: vi.fn(), clearActiveView: vi.fn(),
@@ -45,7 +45,7 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
     } },
     { provide: HostStore, useValue: { activeHost: host } },
     { provide: DraftStore, useValue: { load: async () => '', save: vi.fn(), attachments: () => [], saveAttachments: vi.fn() } },
-    { provide: ApprovalPresentationStore, useValue: { requests: signal([]), open: vi.fn() } },
+    { provide: ApprovalPresentationStore, useValue: { requests: () => snapshot().prompts, open: vi.fn() } },
     { provide: VoiceInputService, useValue: { available: false, listening: signal(false), text: signal(''), stop: vi.fn() } },
     { provide: ImageAttachmentService, useValue: { available: false } },
     { provide: HapticsService, useValue: { tap: vi.fn(), error: vi.fn(), heavyTap: vi.fn(), success: vi.fn() } },
@@ -59,6 +59,26 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
 }
 
 describe('Conversation rendered split boundary', () => {
+  it('shows the decision while preserving Stop and reports only known approval settings', async () => {
+    const fixture = await setup(undefined, { status: 'busy' });
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.session-summary')?.textContent).toContain('Auto-approve unknown');
+    expect(root.querySelector('.composer-shortcut')).toBeNull();
+    expect(root.querySelector('.typing')).not.toBeNull();
+    fixture.snapshot.update(snapshot => ({
+      ...snapshot,
+      instances: [{ ...snapshot.instances[0]!, model: 'Example', contextPercentage: 0, autoApprove: false }],
+      prompts: [{ id: 'p', instanceId: 'session', requestId: 'r', kind: 'permission', title: 'Change file?', message: '', createdAt: 1 }],
+    }));
+    fixture.detectChanges();
+    expect(root.querySelector('.session-summary')?.textContent).toContain('Auto-approve off · Example · Context 0%');
+    expect(root.querySelector('.request-entry')?.textContent).toContain('Change file?');
+    expect(root.querySelector('.conversation-header')?.textContent).toContain('Needs your OK');
+    expect(root.querySelector('.typing')).toBeNull();
+    expect(root.querySelector('[aria-label="Stop the agent"]')).not.toBeNull();
+    expect(root.querySelector('.send')?.textContent).toContain('Queue');
+  });
+
   for (const status of ['busy', 'processing', 'thinking_deeply', 'waiting_for_permission',
     'idle', 'ready', 'waiting_for_input', 'respawning', 'interrupting', 'cancelling', 'interrupt-escalating',
     'initializing', 'waking', 'hibernating', 'degraded', 'error']) {
@@ -66,6 +86,8 @@ describe('Conversation rendered split boundary', () => {
       const fixture = await setup(undefined, { status, isLooping: true });
       const button = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Steer current turn"]');
       expect(Boolean(button)).toBe(['busy', 'processing', 'thinking_deeply', 'waiting_for_permission'].includes(status));
+      const stop = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Stop the agent"]');
+      expect(Boolean(stop)).toBe(['busy', 'processing', 'thinking_deeply', 'waiting_for_input', 'waiting_for_permission'].includes(status));
     });
   }
 

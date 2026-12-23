@@ -1,3 +1,4 @@
+import { itemLabel } from './queue-labels';
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
@@ -23,41 +24,52 @@ const CHOICE_LABELS: Record<MobilePlanQueueDirectChangeChoice, readonly [string,
           <app-mobile-icon name="chevron-left" />
         </button>
       </app-mobile-header>
+      @if (!queue.online()) { <p role="status">Reconnect to answer or choose a change.</p> }
       @if (queue.item(id()); as item) {
-        <p>{{ item.state }} · round {{ item.round }}</p>
+        <p>{{ itemLabel(item.state) }} · round {{ item.round }}</p>
         @if (item.detail) { <p>{{ item.detail }}</p> }
         @if (item.question; as question) {
           <h2>{{ question.question }}</h2>
-          @for (option of question.options; track option.id) {
-            <button type="button" [disabled]="queue.pending()" (click)="answer(option.id)">{{ option.label }}</button>
+          @if (item.state === 'needs-answer' && question.jamesOnly) {
+            <p>Answer on the computer in Plan queue.</p>
+          } @else if (item.state === 'needs-answer') {
+            @for (option of question.options; track option.id) {
+              <button type="button" [disabled]="queue.controlsDisabled()" (click)="answer(option.id)">{{ option.label }}</button>
+            }
           }
         }
         @if (waitsForDirectChangeChoice(item)) {
           <h2>Choose which version to keep</h2>
-          <button type="button" [disabled]="queue.pending()" aria-describedby="keep-change-effect"
+          <button type="button" [disabled]="queue.controlsDisabled()" aria-describedby="keep-change-effect"
             (click)="chooseDirectChange('keep-change')">{{ choiceLabel('keep-change') }}</button>
           <p id="keep-change-effect" class="effect">The job runs again and puts that change back.</p>
-          <button type="button" [disabled]="queue.pending()" aria-describedby="take-job-effect"
+          <button type="button" [disabled]="queue.controlsDisabled()" aria-describedby="take-job-effect"
             (click)="chooseDirectChange('take-job-version')">{{ choiceLabel('take-job-version') }}</button>
           <p id="take-job-effect" class="effect">The job is merged as it is, which undoes that change.</p>
         }
         @if (queue.diffstat()) { <pre>{{ queue.diffstat() }}</pre> }
-        @if (queue.error(); as message) { <p role="alert">{{ message }}</p> }
-      } @else {
+      } @else if (queue.status() === 'loading') {
+        <p role="status">Loading plan…</p>
+      } @else if (!queue.error()) {
         <p role="status">This plan is no longer in the queue.</p>
+      }
+      @if (queue.error(); as message) {
+        <p role="alert">{{ message }}</p>
+        <button type="button" (click)="retry()">Retry</button>
       }
     </section>
   `,
   styles: [`
     :host { position: fixed; inset: 0; display: flex; background: var(--bg); color: var(--text);
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    .screen { display: flex; flex-direction: column; gap: var(--space-3); padding-inline: var(--mobile-gutter); flex: 1; overflow: auto; }
+    .screen { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--space-3); padding-inline: var(--mobile-gutter); flex: 1; overflow: auto; }
     button { min-height: var(--control-size); text-align: start; border: 0; border-radius: var(--radius-md); background: var(--surface); color: inherit; padding: var(--space-3); }
     pre { white-space: pre-wrap; }
     .effect { margin-block-start: calc(-1 * var(--space-2)); color: var(--text-secondary); }
   `],
 })
 export class PlanQueueDetailComponent {
+  protected readonly itemLabel = itemLabel;
   readonly id = input.required<string>();
   protected readonly queue = inject(PlanQueueStore);
   private readonly router = inject(Router);
@@ -66,6 +78,10 @@ export class PlanQueueDetailComponent {
     effect(() => { void this.queue.loadDiffstat(this.id()); });
   }
 
+  protected async retry(): Promise<void> {
+    await this.queue.refresh();
+    if (this.queue.item(this.id())) await this.queue.loadDiffstat(this.id());
+  }
   protected back(): void { void this.router.navigate(['/plan-queue']); }
   protected answer(optionId: string): void { void this.queue.answer(this.id(), optionId); }
   protected readonly waitsForDirectChangeChoice = waitsForDirectChangeChoice;

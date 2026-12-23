@@ -2,6 +2,7 @@
 .automations-screen { min-height: 100dvh; padding: 0 var(--mobile-gutter) calc(var(--space-6) + env(safe-area-inset-bottom)); }
 .automations-feedback { margin: var(--space-5) 0; padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text-secondary); }
 .automations-feedback button { min-height: var(--control-size); margin-inline-start: var(--space-2); }
+.automation-refresh { min-height: var(--control-size); padding-inline: var(--space-3); border-radius: var(--radius-md); border: 0; background: var(--surface-2); color: var(--text); }
 .automation-list { display: grid; gap: var(--space-3); padding-block: var(--space-3); }
 .automation-card { padding: var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-lg); background: var(--surface-1); overflow-wrap: anywhere; }
 .automation-card header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }

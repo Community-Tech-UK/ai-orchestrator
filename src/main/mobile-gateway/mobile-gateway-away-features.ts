@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { resumeInstanceAfterBrowserDecision } from '../ipc/handlers/browser-gateway-handlers';
+import type { InstanceManager } from '../instance/instance-manager';
 import { getLogger } from '../logging/logger';
 import { MobileGatewayBrowserApprovalHandlers, type BrowserPromptSink } from './mobile-gateway-browser-approval-handlers';
 import { createLiveBrowserApprovalSource } from './mobile-gateway-browser-approval-source';
@@ -63,10 +63,7 @@ export class MobileGatewayAwayFeatures {
       sendPendingPush: (summary) => sendMobileDocReviewPush(this.deps.pushDeps(), summary.id),
     });
     this.browserApprovals = new MobileGatewayBrowserApprovalHandlers({
-      getSource: () => createLiveBrowserApprovalSource((decision, requestId, result) => {
-        const manager = this.deps.instanceManager();
-        if (manager) resumeInstanceAfterBrowserDecision(manager as never, decision, requestId, result);
-      }),
+      getSource: () => createLiveBrowserApprovalSource(() => this.deps.instanceManager() as InstanceManager | undefined),
       prompts: {
         syncBrowser: (prompts) => this.deps.prompts().syncBrowser(prompts),
         get: (requestId) => this.deps.prompts().get(requestId),

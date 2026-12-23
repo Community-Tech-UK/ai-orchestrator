@@ -74,6 +74,22 @@ describe('sendMobilePromptPush for a protected change', () => {
   });
 });
 
+describe('sendMobilePromptPush for a browser approval', () => {
+  it('has no Approve/Deny buttons, because the alert buttons cannot answer it', () => {
+    const { deps, send } = makeDeps();
+
+    sendMobilePromptPush(deps, {
+      id: 'browser-1', instanceId: 'session', requestId: 'browser-1', kind: 'browser',
+      title: 'Wait while you sign in yourself on www.example.test (Windows PC)', message: 'Reason: placeholder.', createdAt: 1,
+    });
+
+    const [, payload] = send.mock.calls[0]! as [string[], Record<string, unknown>];
+    expect(payload).toMatchObject({
+      title: 'Wait while you sign in yourself on www.example.test (Windows PC)', category: 'AIO_PROTECTED_APPROVAL',
+    });
+  });
+});
+
 describe('sendBrowserEscalationPush', () => {
   it('sends a categorized push with the escalation id and no secrets', () => {
     const { deps, send } = makeDeps();

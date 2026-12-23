@@ -67,9 +67,12 @@ describe('Hosts recovery behavior', () => {
   });
 
   it('changes to the chosen host without claiming its connection is online', async () => {
-    const { fixture, button, activeId, navigate, setActive } = setup();
-    button('Change host').click(); fixture.detectChanges();
-    fixture.nativeElement.querySelector('[aria-label="Select Example B"]').click();
+    const { fixture, activeId, navigate, setActive } = setup();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent?.match(/Example A/g)).toHaveLength(1);
+    expect(root.querySelector('.host-recovery')).toBeNull();
+    expect(root.querySelector('[aria-current="true"]')?.textContent).toContain('Example A');
+    root.querySelectorAll<HTMLButtonElement>('.host-row')[1].click();
     await fixture.whenStable(); fixture.detectChanges();
     expect(setActive).toHaveBeenCalledWith('host-b');
     expect(activeId()).toBe('host-b');

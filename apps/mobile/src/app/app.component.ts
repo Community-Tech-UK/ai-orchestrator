@@ -11,6 +11,7 @@ import { ApprovalSheetComponent } from './features/approval/approval-sheet.compo
 import { ApprovalPresentationStore, type ApprovalView } from './core/approval-presentation.store';
 import { LockScreenComponent } from './features/lock/lock-screen.component';
 import { MobileSheetComponent } from './shared/mobile-sheet.component';
+import { sessionFamilies } from './features/projects/project-list.view-model';
 import { NeedsYouStore } from './features/inbox/needs-you.store';
 
 @Component({
@@ -82,9 +83,15 @@ export class AppComponent implements OnInit {
   private readonly needsYou = inject(NeedsYouStore);
   protected readonly approvalContext = computed(() => {
     const prompt = this.approvals.activePrompt();
-    const instance = this.gateway.snapshot()?.instances.find((item) => item.id === prompt?.instanceId);
+    const instances = this.gateway.snapshot()?.instances ?? [];
+    const instance = instances.find((item) => item.id === prompt?.instanceId);
+    const parent = instance
+      ? sessionFamilies(instances, this.gateway.historySessions())
+          .flatMap(root => root.helpers).find(row => row.key === 'live:' + instance.id)?.parentName
+      : undefined;
     return {
-      host: this.hostStore.activeHost()?.name || 'Unknown host',
+      ...(parent ? { parent } : {}),
+      host: this.hostStore.activeHost()?.name || 'Unknown computer',
       project: instance?.projectName || instance?.workingDirectory || 'No workspace',
       session: instance?.displayName || 'Session unavailable',
     };
