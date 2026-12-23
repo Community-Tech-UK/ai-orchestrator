@@ -497,13 +497,13 @@ describe('browser.recover_secret_observation (main process with the shipped exte
     t.h.storage['browserGatewaySecretAutoReleasedOrigins'] = [PROTECTED_ORIGIN];
     t.h.tabs.set(42, { id: 42, windowId: 7, url: PROTECTED_ORIGIN + '/documents', title: 'Documents' });
     t.h.chrome.scripting.executeScript.mockResolvedValue([{ frameId: 0, result: { origin: PROTECTED_ORIGIN } }]);
-    const download = { id: 'dl', command: 'download_file', target: { tabId: 42 } };
-    await expect(t.h.assertSecretObservationAllowed(download)).rejects.toThrow('browser.recover_secret_observation');
+    const deepRead = { id: 'dr', command: 'evaluate', target: { tabId: 42 } };
+    await expect(t.h.assertSecretObservationAllowed(deepRead)).rejects.toThrow('browser.recover_secret_observation');
     const pending = data(await t.ask());
     expect(pending).toMatchObject({ state: 'approval_pending', origins: [PROTECTED_ORIGIN], affectedTabCount: 0 });
     await t.approve(pending.requestId!);
     expect(data(await t.ask({ requestId: pending.requestId }))).toMatchObject({ state: 'recovered' });
-    await expect(t.h.assertSecretObservationAllowed({ id: 'dl', command: 'download_file', target: { tabId: 42 } }))
+    await expect(t.h.assertSecretObservationAllowed({ ...deepRead }))
       .resolves.toBeUndefined();
   });
 

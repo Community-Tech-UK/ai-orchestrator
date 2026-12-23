@@ -203,7 +203,7 @@ describe('automatic release of secret protection after sign-in', () => {
       .toMatchObject({ ok: true, result: { origin: leakOrigin } });
   });
 
-  it('after an extension restart keeps page memory, log and traffic reads refused but allows page reads', async () => {
+  it('after an extension restart keeps page memory, log and traffic reads refused but allows page reads and downloads', async () => {
     const first = signedInHarness();
     await first.fill();
     first.navigate('/dashboard', 'Dashboard');
@@ -214,9 +214,21 @@ describe('automatic release of secret protection after sign-in', () => {
     restarted.storage['browserGatewaySecretAutoReleasedOrigins'] = first.storage['browserGatewaySecretAutoReleasedOrigins'];
     restarted.navigate('/dashboard', 'Dashboard');
     await expect(guardRead(restarted, read())).resolves.toBeUndefined();
-    for (const command of ['evaluate', 'console_messages', 'network_requests', 'download_file']) {
+    await expect(guardRead(restarted, read('download_file'))).resolves.toBeUndefined();
+    for (const command of ['evaluate', 'console_messages', 'network_requests']) {
       await expect(guardRead(restarted, read(command))).rejects.toThrow(/can no\s+longer be checked/);
     }
+  });
+
+  it('allows downloads after signing in again on a site released before the restart, but not while the secret is in the page', async () => {
+    const h = signedInHarness();
+    h.storage['browserGatewaySecretAutoReleasedOrigins'] = [PROTECTED_ORIGIN];
+    await h.fill();
+    await expect(guardRead(h, read('download_file'))).rejects.toThrow(BLOCKED);
+    h.navigate('/dashboard', 'Dashboard');
+    h.setPage(pageWith('Welcome back'));
+    await expect(guardRead(h, read('download_file'))).resolves.toBeUndefined();
+    await expect(guardRead(h, read('evaluate'))).rejects.toThrow(/can no\s+longer be checked/);
   });
 
   it('lets the popup reset clear the released-site list too', async () => {

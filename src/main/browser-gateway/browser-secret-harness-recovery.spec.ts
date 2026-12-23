@@ -274,13 +274,13 @@ describe('Harness secret protection recovery (shipped extension)', () => {
       h.tabs.set(42, { id: 42, windowId: 7, url: PROTECTED_ORIGIN + '/documents', title: 'Documents' });
       h.chrome.scripting.executeScript.mockResolvedValue([{ frameId: 0, result: { origin: PROTECTED_ORIGIN } }]);
       await expect(h.assertSecretObservationAllowed(command('snapshot'))).resolves.toBeUndefined();
-      const refused = await h.assertSecretObservationAllowed(command('download_file')).catch((error: unknown) => String(error));
+      const refused = await h.assertSecretObservationAllowed(command('evaluate')).catch((error: unknown) => String(error));
       expect(refused).toContain('browser.recover_secret_observation');
       expect(refused).not.toContain('popup');
       const reviewed = await review(h);
       expect(reviewed).toMatchObject({ state: 'protected', origins: [PROTECTED_ORIGIN], affectedTabCount: 0 });
       expect(await release(h, reviewed)).toMatchObject({ ok: true, result: { released: true, clearedTabCount: 0 } });
-      await expect(h.assertSecretObservationAllowed(command('download_file'))).resolves.toBeUndefined();
+      await expect(h.assertSecretObservationAllowed(command('evaluate'))).resolves.toBeUndefined();
       expect(h.storage['browserGatewaySecretAutoReleasedOrigins']).not.toContain(PROTECTED_ORIGIN);
       // The check afterwards sees nothing left to release.
       expect(await review(h)).toEqual({ state: 'not_protected' });

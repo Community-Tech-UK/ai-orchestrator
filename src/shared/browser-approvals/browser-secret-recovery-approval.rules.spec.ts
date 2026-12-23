@@ -49,7 +49,7 @@ describe('restoring browser access card', () => {
   it('says what is lifted when only deeper reads are still refused on the site', () => {
     const view = presentBrowserApproval(recoveryApproval({ affectedTabCount: 0 }), ctx);
     expect(view.facts.find((fact) => fact.label === 'If you allow it')?.value)
-      .toBe('Harness lifts the last protection on this site in this Chrome profile, so downloads and other deeper reads work again. Agents still need their usual permission.');
+      .toBe('Harness lifts the last protection on this site in this Chrome profile, so those deeper reads work again. Agents still need their usual permission.');
     expect(view.facts.find((fact) => fact.label === 'What happened')?.value).toMatch(/still blocks deeper reads/);
     expect(view.facts.find((fact) => fact.label === 'Risk')?.value).toMatch(/page memory, logs or network traffic/);
   });

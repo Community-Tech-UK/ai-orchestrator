@@ -31,17 +31,17 @@ export function secretRecoveryCardText(
   const tabs = recovery.affectedTabCount === 1 ? '1 tab' : `${recovery.affectedTabCount} tabs`;
   const site = recovery.origins.length === 1 ? 'this site' : 'these sites';
   const it = recovery.origins.length === 1 ? 'it' : 'them';
-  // Only deeper reads (page scripts, logs, traffic, downloads) are still refused there.
+  // Only deeper reads (page scripts, logs, traffic) are still refused there.
   const deepOnly = recovery.affectedTabCount === 0;
   return {
     headline: `Resume browser access for ${sites} on ${computer}`,
     facts: [
       ...(approval.requestReason ? [{ label: 'Reason', value: approval.requestReason }] : []),
       { label: 'What happened', value: deepOnly
-        ? `A saved password was entered on ${site} earlier, so Harness still blocks deeper reads there, such as downloads, page scripts, logs and network traffic.`
+        ? `A saved password was entered on ${site} earlier, so Harness still blocks deeper reads there, such as page scripts, logs and network traffic.`
         : `A saved password was entered on ${site}, so Harness stopped agents reading ${it}.` },
       { label: 'If you allow it', value: deepOnly
-        ? `Harness lifts the last protection on ${site} in this Chrome profile, so downloads and other deeper reads work again. Agents still need their usual permission.`
+        ? `Harness lifts the last protection on ${site} in this Chrome profile, so those deeper reads work again. Agents still need their usual permission.`
         : `Harness stops protecting ${site} in this Chrome profile (${tabs} now). Agents still need their usual permission to read ${it}.` },
       { label: 'Risk', value: deepOnly
         ? 'The site may still hold the password, for example in page memory, logs or network traffic. The agent could then read it.'

@@ -405,6 +405,9 @@ describe('browser extension assets', () => {
     // pop-up's withheld text on a tab the pop-up stops being checked says why it is missing. (Built and tested as
     // a branch-only 0.2.69 before main published its own 0.2.69.)
     '0.2.70': '8a48d024b418',
+    // download_file runs again on a released site after Chrome restarts, presses Shift before its click so Chrome
+    // does not hold a tab's second download, and says why a download did not start.
+    '0.2.71': '6d1d9f94b1ea',
   };
 
   it('ships each background bundle under its own manifest version', () => {
@@ -5131,6 +5134,179 @@ describe('browser extension assets', () => {
       expect(deliberate?.['ok']).toBe(true);
       expect(deliberate?.['result']).toMatchObject({ applied: true });
       expect(countKeyEvents()).toBeGreaterThan(eventsAfterFailure);
+    });
+
+    // Chrome holds a tab's second scripted download behind a prompt until real
+    // input reaches the tab.
+    describe('download_file from a click', () => {
+      async function downloadHarness() {
+        const harness = loadBackgroundHarnessForTest();
+        await flushPromises();
+        const steps: string[] = [];
+        const item = {
+          id: 9, url: 'blob:https://example.test/1', finalUrl: 'blob:https://example.test/1',
+          filename: '/tmp/pack.pdf', mime: 'application/pdf', bytesReceived: 3, totalBytes: 3,
+          state: 'complete', startTime: 'start', endTime: 'end',
+        };
+        const onCreated = createChromeEvent<[unknown]>();
+        Object.assign(harness.chrome, {
+          downloads: {
+            onCreated,
+            onChanged: createChromeEvent<[unknown]>(),
+            search: vi.fn(async () => [item]),
+          },
+        });
+        let saves = true;
+        const originalScript = harness.chrome.scripting.executeScript.getMockImplementation()!;
+        harness.chrome.scripting.executeScript.mockImplementation(async (input) => {
+          if (input.args?.[0] !== 'click') return originalScript(input);
+          steps.push('click');
+          if (saves) onCreated.emit(item);
+          return [{ frameId: 0, result: { __found: true, clicked: true } }];
+        });
+        harness.chrome.debugger.sendCommand.mockImplementation(async (_debuggee, method, params) => {
+          if (method === 'Input.dispatchKeyEvent') steps.push(`${String(params?.['type'])} ${String(params?.['key'])}`);
+          return {};
+        });
+        const run = async (id: string, timeoutMs?: number) => {
+          harness.ports.get(RELAY_HOST_NAME)!.emitMessage({
+            type: 'browser_command',
+            command: {
+              id, command: 'download_file', target: { tabId: 42 }, payload: { selector: '#save' }, timeoutMs,
+            },
+          });
+          await flushPromises();
+          return lastCommandResult(harness, id);
+        };
+        return { harness, steps, run, saveNothing: () => { saves = false; } };
+      }
+
+      function timerMentioning(harness: BrowserExtensionBackgroundHarness, text: string): [() => void, number] {
+        const armed = harness.timers.setTimeout.mock.calls.find((call: unknown[]) => String(call[0]).includes(text));
+        return armed as [() => void, number];
+      }
+
+      const expireDownloadWait = (harness: BrowserExtensionBackgroundHarness) =>
+        timerMentioning(harness, 'downloadNotStartedError')[0]();
+
+      it('presses and releases Shift alone before every click', async () => {
+        const { steps, run } = await downloadHarness();
+
+        const first = await run('download-1');
+        const second = await run('download-2');
+
+        expect(first).toMatchObject({ ok: true, result: { filename: '/tmp/pack.pdf', state: 'complete' } });
+        expect(second?.['ok']).toBe(true);
+        const oneDownload = ['rawKeyDown Shift', 'keyUp Shift', 'click'];
+        expect(steps).toEqual([...oneDownload, ...oneDownload]);
+      });
+
+      it('still clicks when Chrome refuses the key press', async () => {
+        const { harness, steps, run } = await downloadHarness();
+        harness.chrome.debugger.attach.mockRejectedValue(
+          new Error('Cannot access a chrome-extension:// URL of different extension'),
+        );
+
+        expect((await run('download-refused'))?.['ok']).toBe(true);
+        expect(steps).toEqual(['click']);
+      });
+
+      it('says Chrome may be holding the file when the key was refused and nothing started', async () => {
+        const { harness, run, saveNothing } = await downloadHarness();
+        saveNothing();
+        harness.chrome.debugger.attach.mockRejectedValue(
+          new Error('Cannot access a chrome-extension:// URL of different extension'),
+        );
+
+        expect(await run('download-held')).toBeUndefined();
+        expireDownloadWait(harness);
+        await flushPromises();
+
+        const error = String(lastCommandResult(harness, 'download-held')?.['error']);
+        expect(error).toMatch(/^browser_download_not_started: .*fresh tab.*browser_tab_debugger_attach_refused/);
+      });
+
+      it('answers before the command watchdog, without blaming Chrome, when the key press worked', async () => {
+        const { harness, run, saveNothing } = await downloadHarness();
+        saveNothing();
+
+        await run('download-none');
+        const [, waitMs] = timerMentioning(harness, 'downloadNotStartedError');
+        const [, watchdogMs] = timerMentioning(harness, 'forceReleaseCommandResources');
+        expect(waitMs).toBeLessThan(watchdogMs);
+        expireDownloadWait(harness);
+        await flushPromises();
+
+        const error = String(lastCommandResult(harness, 'download-none')?.['error']);
+        expect(error).toMatch(/^browser_download_not_started: /);
+        expect(error).not.toContain('holding the file');
+      });
+
+      it('clicks anyway when the key press never answers', async () => {
+        const { harness, steps, run } = await downloadHarness();
+        harness.chrome.debugger.sendCommand.mockImplementation(async (_debuggee, method) => (
+          method === 'Input.dispatchKeyEvent' ? new Promise(() => undefined) : {}
+        ) as never);
+
+        expect(await run('download-slow-key')).toBeUndefined();
+        expect(steps).toEqual([]);
+        const limits = harness.timers.setTimeout.mock.calls.filter((call: unknown[]) => (
+          String(call[0]).includes('browser_extension_cdp_timeout') && call[1] === 3000
+        )) as unknown as [() => void][];
+        expect(limits).toHaveLength(2);
+        limits[0][0]();
+        await flushPromises();
+        expect(lastCommandResult(harness, 'download-slow-key')?.['ok']).toBe(true);
+        expect(steps).toEqual(['click']);
+
+        // The abandoned session ends too, so the tab's next debugger command runs.
+        limits[1][0]();
+        await flushPromises();
+        expect(harness.chrome.debugger.detach).toHaveBeenCalledTimes(1);
+        expect(harness.tabDebuggerChains.size).toBe(0);
+        harness.chrome.debugger.sendCommand.mockResolvedValue({});
+        expect((await dispatchControlCommand(harness, 'after-slow-key', 'press_key', { key: 'Tab' }))?.['ok'])
+          .toBe(true);
+      });
+
+      it('clicks nothing once preparing the tab has used up the time', async () => {
+        const { harness, steps, run } = await downloadHarness();
+        harness.chrome.debugger.attach.mockImplementation(async () => { harness.advanceTimeBy(60_000); });
+
+        expect(String((await run('download-late', 10_000))?.['error']))
+          .toMatch(/^browser_download_timeout: .*nothing was clicked.*larger timeoutMs/);
+        expect(steps).not.toContain('click');
+      });
+
+      it('leaves a short command time to click and wait', async () => {
+        const { harness, run, saveNothing } = await downloadHarness();
+        expect((await run('download-short', 1000))?.['ok']).toBe(true);
+
+        saveNothing();
+        harness.timers.setTimeout.mockClear();
+        await run('download-short-none', 1000);
+        expect(timerMentioning(harness, 'browser_extension_cdp_timeout')[1]).toBe(375);
+        expect(timerMentioning(harness, 'downloadNotStartedError')[1]).toBe(750);
+      });
+
+      it('reports the missing download when the click outlasts the wait', async () => {
+        const { harness, run } = await downloadHarness();
+        let finishClick: (value: unknown) => void = () => undefined;
+        const script = harness.chrome.scripting.executeScript.getMockImplementation()!;
+        harness.chrome.scripting.executeScript.mockImplementation((input) => (
+          input.args?.[0] === 'click' ? new Promise((resolve) => { finishClick = resolve; }) : script(input)
+        ) as never);
+
+        await run('download-slow-click');
+        expireDownloadWait(harness);
+        // An unhandled rejection here fails the run.
+        await new Promise((resolve) => setImmediate(resolve));
+        finishClick([{ frameId: 0, result: { __found: true, clicked: true } }]);
+        await flushPromises();
+
+        expect(String(lastCommandResult(harness, 'download-slow-click')?.['error']))
+          .toMatch(/^browser_download_not_started: /);
+      });
     });
 
     it('refuses printable keys so credential typing cannot bypass the type hard stops', async () => {

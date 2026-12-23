@@ -208,7 +208,13 @@ const SECRET_VALUE_CHECK_LIMIT = 16;
 const SECRET_AUTO_RELEASED_STORAGE_KEY = 'browserGatewaySecretAutoReleasedOrigins';
 const secretAutoReleasedOrigins = new Set();
 let secretAutoReleasedLoaded = false;
-const SECRET_DEEP_READ_COMMANDS = new Set(['evaluate', 'console_messages', 'network_requests', 'download_file']);
+// Not download_file: its result names the file and never carries page memory,
+// logs or traffic. It does save what the site sends to disk unscanned, so a page
+// source that repeats a saved value would keep it in that file. Accepted: a
+// released site no longer shows the value, and refusing here blocked every
+// document behind a sign-in once Chrome had restarted. While a tab is still
+// protected it stays refused.
+const SECRET_DEEP_READ_COMMANDS = new Set(['evaluate', 'console_messages', 'network_requests']);
 // Masked reads (5 Dec 2026). On a protected tab whose written values are all
 // known, these structured reads run and every known value in the result is
 // replaced by a fixed marker before the result leaves the extension. The other
@@ -2038,7 +2044,7 @@ function reviewSecretProtection(command) {
       const frameOrigins = await taintedFrameOriginsForTabId(tabId);
       // A site released automatically whose written values are no longer all
       // known (after a worker restart, say) still refuses deep reads (page
-      // scripts, logs, traffic, downloads). The user's release covers that too.
+      // scripts, logs, traffic). The user's release covers that too.
       await loadSecretAutoReleased();
       const pageOrigin = browserTabOrigin(tab);
       const deepLocked = secretAutoReleasedOrigins.has(pageOrigin) && !secretValuesAllKnown(pageOrigin);
@@ -2857,7 +2863,8 @@ async function assertSecretObservationAllowed(command) {
     if (secretAutoReleasedOrigins.has(pageOrigin) && !secretValuesAllKnown(pageOrigin)) {
       message = 'browser_secret_observation_blocked_for_tainted_origin: command not run. '
         + 'A saved secret was typed on this site earlier and this read of page memory, logs or traffic can no '
-        + 'longer be checked for it. browser.snapshot, browser.query_elements and browser.screenshot still work. '
+        + 'longer be checked for it. browser.snapshot, browser.query_elements, browser.screenshot and '
+        + 'browser.download_file still work. '
         + 'Call browser.recover_secret_observation for this tab (load it through browser.tool_search if it is not '
         + 'listed) to ask the user in Harness to lift it, then call it again with the requestId once resumed.';
     }
@@ -3813,7 +3820,7 @@ async function executeBrowserCommand(command, deadlineAt) {
       }
     }
     case 'download_file':
-      return downloadFileFromTargetTab(command);
+      return downloadFileFromTargetTab(command, deadlineAt);
     case 'snapshot': {
       const tabId = requireTargetTabId(command);
       const controlToken = await startControlledTab(tabId);
@@ -3987,11 +3994,16 @@ async function uploadFileInTargetTab(command) {
   }
 }
 
-async function downloadFileFromTargetTab(command) {
+// Answer this long before the command watchdog fires (a quarter of a short
+// command's time), so the caller gets the reason a download failed instead of a
+// bare command timeout.
+const DOWNLOAD_REPLY_MARGIN_MS = 1500;
+// The key press only helps the click, so it never holds the click up for longer.
+const DOWNLOAD_KEY_PRESS_LIMIT_MS = 3000;
+
+async function downloadFileFromTargetTab(command, deadlineAt) {
   const tabId = requireTargetTabId(command);
-  const timeoutMs = typeof command.payload?.timeoutMs === 'number'
-    ? command.payload.timeoutMs
-    : 60000;
+  const waitUntil = deadlineAt - Math.min(DOWNLOAD_REPLY_MARGIN_MS, (deadlineAt - Date.now()) / 4);
   const controlToken = await startControlledTab(tabId);
   try {
     const url = typeof command.payload?.url === 'string' ? command.payload.url : undefined;
@@ -4006,23 +4018,25 @@ async function downloadFileFromTargetTab(command) {
         conflictAction: 'uniquify',
         saveAs: false,
       });
-      return waitForDownloadComplete(downloadId, timeoutMs);
+      return waitForDownloadComplete(downloadId, waitUntil);
     }
     if (!selector) {
       throw new Error('Browser download requires selector or url.');
     }
-    // Armed BEFORE the click so a fast download cannot be missed.
-    const download = waitForNextDownloadComplete(timeoutMs);
-    try {
-      await runInTargetTab(command, 'click', [selector]);
-    } catch (error) {
-      // Nothing will ever settle the watcher now. Without this the promise
-      // rejects unhandled at the timeout -- far more reachable since an invalid
-      // selector started raising -- so absorb it and surface the click failure,
-      // which is the real reason.
-      download.catch(() => undefined);
-      throw error;
+    const keyRefusal = await pressShiftBeforeDownload(tabId, waitUntil);
+    if (Date.now() >= waitUntil) {
+      throw new Error(
+        'browser_download_timeout: preparing the tab used up the time, so nothing was clicked. '
+        + 'Pass a larger timeoutMs.',
+      );
     }
+    // Armed BEFORE the click so a fast download cannot be missed.
+    const download = waitForNextDownloadComplete(waitUntil, keyRefusal);
+    // The watcher can time out while the click is still running, or after the
+    // click has failed (the real reason, thrown below). Neither may surface as
+    // an unhandled rejection.
+    download.catch(() => undefined);
+    await runInTargetTab(command, 'click', [selector]);
     return download;
   } finally {
     await stopControlledTab(tabId, controlToken);
@@ -4903,6 +4917,7 @@ const FOCUS_READ_EXPRESSION = `(() => {
 
 const VIEWPORT_READ_EXPRESSION = '(() => ({ innerWidth: window.innerWidth, innerHeight: window.innerHeight }))()';
 
+// A null key presses and releases the modifiers alone.
 async function dispatchNamedKeyWithModifiers(debuggee, key, modifiers) {
   const sendKey = (type, name, virtualKeyCode, text, modifiersMask) =>
     chrome.debugger.sendCommand(debuggee, 'Input.dispatchKeyEvent', {
@@ -4924,13 +4939,15 @@ async function dispatchNamedKeyWithModifiers(debuggee, key, modifiers) {
       pressed.push(modifier);
       await sendKey('rawKeyDown', modifier, PRESS_KEY_MODIFIER_CODES[modifier], undefined, mask);
     }
-    const keyCode = PRESS_KEY_CODES[key];
-    const text = PRESS_KEY_TEXT[key];
-    await sendKey('rawKeyDown', key, keyCode, undefined, mask);
-    if (text) {
-      await sendKey('char', key, keyCode, text, mask);
+    if (key !== null) {
+      const keyCode = PRESS_KEY_CODES[key];
+      const text = PRESS_KEY_TEXT[key];
+      await sendKey('rawKeyDown', key, keyCode, undefined, mask);
+      if (text) {
+        await sendKey('char', key, keyCode, text, mask);
+      }
+      await sendKey('keyUp', key, keyCode, text, mask);
     }
-    await sendKey('keyUp', key, keyCode, text, mask);
   } finally {
     // Modifiers are real keyboard state: always released, including on
     // cancellation or failure, so nothing is left "stuck" in the user's Chrome.
@@ -6026,30 +6043,68 @@ function resolveFileInputScript(selector) {
   return element;
 }
 
-function waitForNextDownloadComplete(timeoutMs) {
+/**
+ * Chrome saves one file per tab from a scripted click, then silently holds the
+ * next behind its "download multiple files" prompt, which only the person at
+ * that computer can answer. Real input in the tab beforehand stops the hold.
+ * Shift alone is real input that types nothing and activates nothing.
+ * Returns why the key could not be pressed, or null: the first download in a tab
+ * works without it, so a refused or slow key press must not stop the click.
+ */
+async function pressShiftBeforeDownload(tabId, waitUntil) {
+  const limitMs = Math.min(DOWNLOAD_KEY_PRESS_LIMIT_MS, Math.max(0, waitUntil - Date.now()) / 2);
+  try {
+    // The inner limit ends the debugger session, so an unanswered key press does
+    // not hold up the tab's next command. The outer one also covers the wait for
+    // the session itself.
+    await withCdpDeadline(
+      withDebugger(tabId, (debuggee) => withCdpDeadline(
+        dispatchNamedKeyWithModifiers(debuggee, null, ['Shift']), 'Input.dispatchKeyEvent', limitMs,
+      )),
+      'download key press',
+      limitMs,
+    );
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+function downloadNotStartedError(keyRefusal) {
+  return new Error(
+    'browser_download_not_started: the click ran but Chrome started no download. '
+    + (keyRefusal
+      ? 'Harness could not press a key in this tab first, so Chrome may be holding the file behind '
+        + 'its "download multiple files" prompt, which only the person at that computer can answer. '
+        + `Open the page in a fresh tab and download from there. Key press: ${keyRefusal}`
+      : 'The site may need longer (pass a larger timeoutMs), or the control may not save a file.'),
+  );
+}
+
+function waitForNextDownloadComplete(waitUntil, keyRefusal) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       cleanup();
-      reject(new Error('browser_download_timeout'));
-    }, timeoutMs);
+      reject(downloadNotStartedError(keyRefusal));
+    }, Math.max(0, waitUntil - Date.now()));
     function cleanup() {
       clearTimeout(timeout);
       chrome.downloads.onCreated.removeListener(onCreated);
     }
     function onCreated(item) {
       cleanup();
-      waitForDownloadComplete(item.id, timeoutMs).then(resolve, reject);
+      waitForDownloadComplete(item.id, waitUntil).then(resolve, reject);
     }
     chrome.downloads.onCreated.addListener(onCreated);
   });
 }
 
-function waitForDownloadComplete(downloadId, timeoutMs) {
+function waitForDownloadComplete(downloadId, waitUntil) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       cleanup();
-      reject(new Error('browser_download_timeout'));
-    }, timeoutMs);
+      reject(new Error('browser_download_timeout: the download started but had not finished in time.'));
+    }, Math.max(0, waitUntil - Date.now()));
     async function cleanup() {
       clearTimeout(timeout);
       chrome.downloads.onChanged.removeListener(onChanged);
