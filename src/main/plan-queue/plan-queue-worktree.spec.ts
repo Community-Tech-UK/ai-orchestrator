@@ -497,6 +497,20 @@ describe('PlanQueueWorktreeService', () => {
       expect((await provisioning.checkpoint(item, 'before resume')).checkpointCommit).toBe(item.baseCommit);
     });
 
+    it('keeps the set-up files out of a discarded job started afresh', async () => {
+      const old = await service.checkpoint(await service.prepare(makeItem(), repo), 'park');
+      await service.removeWithProof(old, repo);
+      git(['branch', '-D', old.branchName!]);
+      const item = await service.prepare({ ...old, branchName: null, worktreePath: null }, repo);
+      const wt = item.worktreePath!;
+      rmSync(record(wt));
+      writeFileSync(join(wt, '.env.local'), 'PORT=1\n');
+
+      await provisioning.finishPreparation(item, repo);
+
+      expect((await provisioning.checkpoint(item, 'before resume')).checkpointCommit).toBe(item.baseCommit);
+    });
+
     it('still commits files a job with saved work left there', async () => {
       const parked = await service.checkpoint(await service.prepare(makeItem(), repo), 'park');
       await service.removeWithProof(parked, repo);

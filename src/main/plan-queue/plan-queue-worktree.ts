@@ -170,6 +170,7 @@ export class PlanQueueWorktreeService {
           branchName: session.branchName,
           worktreePath: session.worktreePath,
           baseCommit: session.baseCommit,
+          checkpointCommit: null, // a discarded job resumed from the start still names its old one
         };
         this.deps.saveItem(prepared);
       },

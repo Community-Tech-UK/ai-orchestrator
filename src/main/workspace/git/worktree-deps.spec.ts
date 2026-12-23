@@ -280,7 +280,10 @@ describe('provisionNodeModules', () => {
     const dest = join(worktree, 'node_modules');
     rmSync(join(dest, 'better-sqlite3'), { recursive: true });
 
-    expect(['cloned', 'copied']).toContain(await provisionNodeModules(root, worktree, { unfinished: true }));
+    const method = await provisionNodeModules(root, worktree, { unfinished: true });
+
+    // 'copied' would mean the clone had been tried over the links. Windows may have no cp to clone with.
+    if (process.platform !== 'win32') expect(method).toBe('cloned');
 
     expect(readdirSync(dest).sort()).toEqual(readdirSync(join(root, 'node_modules')).sort());
     writeFileSync(join(dest, 'left-pad', 'index.js'), 'changed here');
