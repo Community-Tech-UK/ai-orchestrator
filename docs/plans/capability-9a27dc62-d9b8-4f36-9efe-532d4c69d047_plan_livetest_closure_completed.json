@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "capability-9a27dc62-d9b8-4f36-9efe-532d4c69d047_plan_livetest.md",
+      "sha256": "43b539b594d6f4a89873c2c8e23b44fb4f87d06c9483d9bed03bb2f83f4ccaac",
+      "retire": true
+    },
+    {
+      "relativePath": "capability-9a27dc62-d9b8-4f36-9efe-532d4c69d047_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "capability-9a27dc62-d9b8-4f36-9efe-532d4c69d047_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "capability-9a27dc62-d9b8-4f36-9efe-532d4c69d047_plan_livetest_completed.md",
+      "sha256": "43b539b594d6f4a89873c2c8e23b44fb4f87d06c9483d9bed03bb2f83f4ccaac"
+    }
+  ]
+}

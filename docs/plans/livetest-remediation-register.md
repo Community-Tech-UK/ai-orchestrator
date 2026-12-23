@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### Disposable worker reads the computer's real sign-in, 23 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1474 | **OPEN. Reproduced live on 23 December 2026 on the test Mac; not fixed. Priority P3.** A throwaway live-test worker that asks for its own separate sign-ins still reads and reports the computer's real default Claude sign-in, including the account's email. [Detail](#lt-1474). |
+
 ### Current compaction re-check — 2026-10-27 (canonical gates passed)
 
 All seven checks have evidence in the owning
@@ -21859,3 +21865,33 @@ Checks 1 and 3 of the Route B live check already require a build that contains b
 ## LT-1470
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1470-archived-detail).
+
+## LT-1474
+
+### LT-1474 — A throwaway worker reads and reports the computer's real default Claude sign-in
+
+**Status: open; reproduced 23 December 2026; not fixed. Priority P3 (live-test workers only).** Found while running
+[the form-made job placement check](capability-9a27dc62-d9b8-4f36-9efe-532d4c69d047_plan_livetest.md).
+
+#### Observed behaviour
+
+On the test Mac, a disposable worker with `isolatedProviderState: true`, a fresh `claude-default` folder inside its own
+temporary home and one shared pooled account reported two Claude sign-ins to the copy: the pooled account, and
+`legacy` as signed in, with the email and expiry of the computer's own default sign-in.
+
+#### Root cause
+
+`src/worker-agent/worker-home.ts` says an isolated worker never reads or reports the computer's real sign-ins, and
+points `CLAUDE_CONFIG_DIR` at its own folder. The default-account sign-in check (`checkClaude` in
+`provider-account-binding-service.ts`) removes `CLAUDE_CONFIG_DIR` along with the other ambient sign-in variables, so
+`claude auth status` reads the real default. Read from source and not reproduced: a session sent with the default
+account's route strips the same variable, so it would run on the real sign-in too.
+
+#### Required behaviour
+
+On an isolated worker, the default-account check and a default-account session use the worker's own folder.
+
+#### Acceptance
+
+A disposable worker with no sign-in of its own reports the default Claude account as signed out on a computer whose
+real default is signed in, and a normal worker still reports the computer's default.
