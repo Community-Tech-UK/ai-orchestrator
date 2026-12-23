@@ -82,6 +82,15 @@ remediation plan is not extended.
 | LT-1461 | **FIXED IN THE CAPABILITY-A22881EB QUEUE WORKTREE 22 December 2026; covered by tests against the real sign-in controller; independent verification pending. Priority P2.** With sign-in on shared tabs off, or the standing approval withdrawn mid-way, the automatic repair asked for a browser tab instead of the missing permission, and with the setting off it started logins that could not succeed. [Detail](#lt-1461). |
 | LT-1471 | **OPEN. Reproduced live on 22 December 2026 in an isolated test-Mac copy (made-up Copilot account), and for Codex and Copilot against the real sign-in code; not fixed on `main`. Fix awaiting landing on `queue/2026-11-15-codex-device-login-aa3880`. Priority P2.** The automatic repair cannot sign an account in on a computer where the account's folder already exists, so the retry after a cancelled or failed sign-in is always refused (`device_login_start_refused`). [Detail](#lt-1471). |
 
+### Benchmark isolation broke the cells it isolated, 22 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1464 | **FIXED + LIVE VERIFIED 2026-12-22.** A configured isolation path containing a space made Node drop every later permission while the isolation proof still passed. [Detail](#lt-1464). |
+| LT-1466 | **FIXED + LIVE VERIFIED 2026-12-22.** An isolated cell could not run the task's own Vitest 3: denied `/Users` while loading its config and denied its temp folder, so hidden tests failed. [Detail](#lt-1466). |
+| LT-1469 | **FIXED + VERIFIED 2026-12-22.** On Node 26 an isolated cell had no network access, because that release has a network permission the cell did not grant. [Detail](#lt-1469). |
+| LT-1470 | **FIXED + VERIFIED 2026-12-22.** A cell took over a temp folder that already had its predictable name, then deleted it with everything inside. [Detail](#lt-1470). |
+
 ### Phone app Loops list header has no side margin, 22 December 2026
 
 | ID | Current status |
@@ -21826,3 +21835,27 @@ to the start request, set only by the repair, with the worker's own signed-out c
 history, Round 13, finding 1). Read from that branch, not run here. When it lands, keep LT-1461's permission checks in
 `route-b-sign-in-executor.ts`, which both branches change, then repeat the live acceptance above before closing this.
 Checks 1 and 3 of the Route B live check already require a build that contains both branches.
+
+## LT-1464
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1464-archived-detail).
+
+### LT-1464 — a spaced path in the benchmark's isolation settings silently drops later permissions
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1464-archived-detail).
+
+## LT-1466
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1466-archived-detail).
+
+### LT-1466 — an isolated benchmark cell cannot run its task's Vitest 3
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1466-archived-detail).
+
+## LT-1469
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1469-archived-detail).
+
+## LT-1470
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1470-archived-detail).

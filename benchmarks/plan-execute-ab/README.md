@@ -79,10 +79,30 @@ limits) is written to the run row (`isolation`) and to `scoring/<cell>/isolation
 
 Every Node process in the cell, the agent's children and the hidden-test and damage commands, gets
 `NODE_OPTIONS=--permission` limited to the workspace, the Node install, the optional `readPaths` and
-`writePaths` (absolute, no commas) and, read-only, `pnpm-workspace.yaml` / `lerna.json` in each
-ancestor (Vite stats them, and Vitest dies on a denied stat). `--allow-child-process`,
-`--allow-addons` and `--allow-worker` are required by npx and Vitest. Hidden tests also get a
+`writePaths` (absolute, no commas; a `writePaths` entry is readable too) and, read-only,
+`pnpm-workspace.yaml` / `lerna.json` in each ancestor (Vite stats them, and Vitest dies on a denied stat). `--allow-child-process`,
+`--allow-addons` and `--allow-worker` are required by npx and Vitest. The network is not restricted: a Node
+that has a network permission (26) also gets `--allow-net`. Hidden tests also get a
 workspace-owned `HOME` (Vitest writes an API token there); the agent keeps its own `HOME`.
+Temp files go to the cell's own folder `/tmp/pxab-*` (`TMPDIR`, removed with the workspace; the
+workspace and macOS's usual temp folder are both too long for the sockets tools open there), and
+each process loads `isolation-preload.cjs`, which
+sends callback `fs.realpath` to the native form: the JavaScript one `lstat`s every parent folder and
+is denied.
+
+The agent keeps its own `HOME` but cannot read it from Node, so a tool that reads settings there
+fails until the files are listed in `readPaths`. Angular CLI is one: `ng` commands need
+`<HOME>/.config/angular/config.json`, `<HOME>/.config/angular/.angular-config.json` and
+`<HOME>/.angular-config.json`, whether or not those files exist. A project's own tests that write
+outside the workspace, `TMPDIR` and `writePaths` fail too.
+
+"The Node install" means the folder above `node`'s `bin`. Homebrew keeps `npm` and `npx` outside it,
+so with a Homebrew Node add `/opt/homebrew/lib/node_modules` to `readPaths`, or the hidden-test
+commands that use them are denied.
+
+Node also refuses every `symlink` call unless it is given the whole filesystem, so creating a link
+fails even inside the workspace. A task whose code or hidden tests create links cannot be scored
+under isolation.
 
 Limits, also recorded in each proof: a process that clears `NODE_OPTIONS` before starting another
 Node process is not restricted, so this guards against accidental dependency fallback and is not a
@@ -90,11 +110,12 @@ sandbox. `claude` is a native binary, so only the Node tools it starts are restr
 launcher is a Node script and needs `readPaths` for what it stats (for example
 `<node prefix>/lib/node_modules` siblings such as `.modules.yaml`), plus `writePaths` for its home.
 An agent that runs Vitest itself needs `writePaths` for Vitest's token folder (on macOS
-`<HOME>/Library/Application Support/vitest`). Install and runtime preparation run unrestricted, as before. Isolation was verified for `vitest run`,
-`npx`, nested Node children and `claude --version`; a full agent turn under isolation is only proven
-by a real cell run.
+`<HOME>/Library/Application Support/vitest`). A `writePaths` folder must already exist: Node grants a
+missing path as a single file. Install and runtime preparation run unrestricted, as before. Isolation was verified for `vitest run`,
+`npx`, nested Node children and `claude --version`, and one real cell (AIO-02, arm A, 22 December
+2026). The pnpm/Angular tasks and Codex arms have not been run under isolation.
 
-No Node/filesystem hooks remain. A standard macOS `sandbox-exec` prototype was
+No Node/filesystem hook enforces isolation; the preload only changes how a path is resolved. A standard macOS `sandbox-exec` prototype was
 rejected by the outer sandbox (`sandbox_apply: Operation not permitted`), and an
 independent review proved Node-only hooks could not stop native esbuild from
 bundling an ancestor dependency. Exact failed implementation snapshots, hashes

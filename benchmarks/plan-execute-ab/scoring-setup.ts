@@ -82,7 +82,7 @@ export function scoringEnvironment(
     npm_config_offline: 'true', npm_config_yes: 'false',
     npm_config_cache: mkdtempSync(join(scratch, 'npm-exec-')),
   };
-  return isolation ? isolatedEnvironment(workspaceDir, scored, isolation.settings, redirectHome) : scored;
+  return isolation ? isolatedEnvironment(isolation, scored, redirectHome) : scored;
 }
 
 function manifests(dir: string): Record<string, string> {

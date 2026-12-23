@@ -1,6 +1,8 @@
-import { lstatSync, mkdirSync, readdirSync, realpathSync, type Dirent } from 'fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Dirent } from 'fs';
 import { Module } from 'module';
+import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
 import { runCommand } from './exec';
 import type { IsolationProof, IsolationSettings } from './types';
 
@@ -9,9 +11,10 @@ import type { IsolationProof, IsolationSettings } from './types';
  * workRoot under a worktree always has installed ancestor `node_modules`, so the
  * default guard in scoring-setup.ts can never pass there). Every Node process
  * started with the environment built here runs under Node's permission model:
- * it may read and write its own workspace and the Node install, plus the paths
- * the config names, and nothing else. Ancestor `node_modules` are therefore
- * unreadable (`ERR_ACCESS_DENIED`) instead of absent.
+ * it may read and write its workspace, its temp folder and the configured
+ * `writePaths`, and only read the Node install, the preload, `readPaths` and two
+ * workspace-root marker files per ancestor. Ancestor `node_modules` are
+ * therefore unreadable (`ERR_ACCESS_DENIED`) instead of absent.
  *
  * Limit, recorded in every proof: the restriction travels in NODE_OPTIONS, and
  * `--allow-child-process` is required (npx and vitest fork). A process that
@@ -23,6 +26,15 @@ export const ISOLATION_LIMITS = 'Covers Node processes started with the scoring 
 
 /** Ancestor files that Vite's workspace-root search stats and that decide nothing about dependencies. */
 const ANCESTOR_ROOT_FILES = ['pnpm-workspace.yaml', 'lerna.json'];
+
+const PRELOAD = fileURLToPath(new URL('./isolation-preload.cjs', import.meta.url));
+
+// Node 22 and 24 leave the network open. A Node with a network permission (26)
+// denies it unless granted, which would cut off every Node process in the cell.
+const NETWORK_FLAGS = process.allowedNodeEnvironmentFlags.has('--allow-net') ? ['--allow-net'] : [];
+
+/** What one cell's permissions are built from; a proof carries all three. */
+type IsolationCell = Pick<IsolationProof, 'workspace' | 'tempDir' | 'settings'>;
 
 function nodePrefix(): string {
   return dirname(dirname(realpathSync(process.execPath)));
@@ -56,11 +68,21 @@ function ancestorsOf(workspace: string): string[] {
   return found;
 }
 
-/** The exact permission flags for one workspace; deterministic so a proof can be checked against them. */
-export function isolationFlags(workspaceDir: string, settings: IsolationSettings): string[] {
-  const workspace = realpathSync(workspaceDir);
-  const read = [workspace, nodePrefix(), ...settings.readPaths];
-  const write = [workspace, ...settings.writePaths];
+/**
+ * A new temp folder for one cell. Tools open sockets under TMPDIR, and a socket
+ * path is limited to about 100 characters: an in-checkout workspace and macOS's
+ * os.tmpdir() are both too long for that, so this uses /tmp.
+ */
+function createTempDir(): string {
+  return mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'pxab-'));
+}
+
+/** The exact permission flags for one cell; deterministic so a proof can be checked against them. */
+export function isolationFlags({ workspace, tempDir, settings }: IsolationCell): string[] {
+  // A writable path is readable too: a tool that keeps a file there (Vitest's
+  // API token) has to read and link it, which a write grant alone denies.
+  const read = [workspace, tempDir, nodePrefix(), PRELOAD, ...settings.readPaths, ...settings.writePaths];
+  const write = [workspace, tempDir, ...settings.writePaths];
   // Declared-readable ancestor files: stat on a denied path throws, and Vite
   // (so Vitest) stats these while looking for a workspace root. Their absence
   // from the host is the normal case, so allowing them leaks no dependency.
@@ -71,24 +93,40 @@ export function isolationFlags(workspaceDir: string, settings: IsolationSettings
     '--permission',
     ...read.map(path => `--allow-fs-read=${path}`),
     ...write.map(path => `--allow-fs-write=${path}`),
-    '--allow-child-process', '--allow-addons', '--allow-worker',
+    '--allow-child-process', '--allow-addons', '--allow-worker', ...NETWORK_FLAGS,
+    `--require=${PRELOAD}`,
   ];
 }
 
 /**
- * Environment for a process that must run under the permission model.
+ * NODE_OPTIONS splits on spaces, and Node silently drops everything after the
+ * first stray word, so a flag holding a space or quote has to be quoted.
+ */
+function nodeOption(flag: string): string {
+  return /[\s"\\]/.test(flag) ? `"${flag.replace(/["\\]/g, '\\$&')}"` : flag;
+}
+
+/**
+ * Environment for a process that must run under the permission model, with the
+ * cell's own temp folder.
  * `redirectHome` gives tools that cache under HOME (Vitest's API token) a
  * directory inside the workspace; leave it off for an agent that needs its own
  * signed-in configuration under HOME.
  */
-export function isolatedEnvironment(
-  workspaceDir: string, env: NodeJS.ProcessEnv, settings: IsolationSettings, redirectHome: boolean,
-): NodeJS.ProcessEnv {
-  const flags = isolationFlags(workspaceDir, settings).join(' ');
+export function isolatedEnvironment(cell: IsolationCell, env: NodeJS.ProcessEnv, redirectHome: boolean): NodeJS.ProcessEnv {
+  const { workspace, tempDir } = cell;
+  const flags = isolationFlags(cell).map(nodeOption).join(' ');
   const existing = env['NODE_OPTIONS'] ? `${env['NODE_OPTIONS']} ` : '';
-  const result: NodeJS.ProcessEnv = { ...env, NODE_OPTIONS: `${existing}${flags}`, NODE_NO_WARNINGS: '1' };
+  // A test run may have removed it, and a missing path is granted as a single file.
+  mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+  // /tmp is shared between users, so refuse a folder someone else put there since.
+  const found = lstatSync(tempDir);
+  if (!found.isDirectory() || (process.getuid && found.uid !== process.getuid())) {
+    throw new Error(`isolation temp folder is not this user's own directory: ${tempDir}`);
+  }
+  const result: NodeJS.ProcessEnv = { ...env, NODE_OPTIONS: `${existing}${flags}`, NODE_NO_WARNINGS: '1', TMPDIR: tempDir };
   if (redirectHome) {
-    const home = join(realpathSync(workspaceDir), '_scratch/home');
+    const home = join(workspace, '_scratch/home');
     mkdirSync(home, { recursive: true });
     result['HOME'] = home;
     result['XDG_CACHE_HOME'] = join(home, '.cache');
@@ -135,15 +173,26 @@ const result = {
 process.stdout.write(JSON.stringify(result));
 `;
 
-type ProbeCode = { path: string; code: string };
+interface ProbeCode { path: string; code: string }
 
 /**
  * Run a resolution probe under the exact environment the cells will use and
  * decide whether it proves ancestor dependencies unreadable. A failed probe is
  * returned (passed: false) with its reasons; the caller refuses to proceed.
+ * The proof owns a new temp folder, `tempDir`, which the caller removes.
  */
 export async function proveIsolation(workspaceDir: string, settings: IsolationSettings): Promise<IsolationProof> {
-  const workspace = realpathSync(workspaceDir);
+  const cell = { workspace: realpathSync(workspaceDir), tempDir: createTempDir(), settings: { ...settings } };
+  try {
+    return await probeCell(cell);
+  } catch (error) {
+    rmSync(cell.tempDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function probeCell(cell: IsolationCell): Promise<IsolationProof> {
+  const { workspace } = cell;
   const ancestors = ancestorsOf(workspace);
   const globals = (Module as unknown as { globalPaths: string[] }).globalPaths;
   let resolvePackage: string | undefined;
@@ -151,7 +200,7 @@ export async function proveIsolation(workspaceDir: string, settings: IsolationSe
     resolvePackage = installedPackageName(join(parent, 'node_modules'), workspace);
     if (resolvePackage) break;
   }
-  const env = isolatedEnvironment(workspace, process.env, settings, true);
+  const env = isolatedEnvironment(cell, process.env, true);
   const run = await runCommand(
     [process.execPath, '-e', PROBE_SCRIPT, JSON.stringify([workspace, ancestors, globals, resolvePackage ?? null])],
     { cwd: workspace, env, timeoutMs: 30_000 },
@@ -176,9 +225,8 @@ export async function proveIsolation(workspaceDir: string, settings: IsolationSe
     failures,
     probedAt: new Date().toISOString(),
     nodeVersion: process.version,
-    workspace,
-    settings: { ...settings },
-    flags: isolationFlags(workspace, settings),
+    ...cell,
+    flags: isolationFlags(cell),
     ancestorsDenied: parsed?.ancestors.filter(entry => entry.code === 'ERR_ACCESS_DENIED').length ?? 0,
     ancestorsChecked: ancestors.length,
     resolutionProbe: parsed?.resolve ?? undefined,

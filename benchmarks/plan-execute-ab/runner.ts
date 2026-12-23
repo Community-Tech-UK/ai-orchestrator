@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { readConfig, type CliOptions } from './config';
 export { readConfig, type CliOptions } from './config';
@@ -33,6 +33,7 @@ import { bestEffortCleanup, finalizeScoredRun, loadRunRecords, loadSessionLifecy
 import type {
   ArmId,
   JudgePairResult,
+  IsolationProof,
   RunRecord,
   TaskDefinition,
   TokenUsage,
@@ -123,9 +124,10 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
     workRoot: config.workRoot,
     workspaceName: `${task.id}-${armId}-${runNumber}`,
   });
+  let isolation: IsolationProof | undefined;
   try {
     const scoringDir = join(session.dir, 'scoring', `${task.id}-${armId}-run${runNumber}`);
-    const isolation = config.isolation ? await proveIsolation(workspace.dir, config.isolation) : undefined;
+    isolation = config.isolation ? await proveIsolation(workspace.dir, config.isolation) : undefined;
     if (isolation) {
       mkdirSync(scoringDir, { recursive: true });
       writeFileSync(join(scoringDir, 'isolation.json'), JSON.stringify(isolation, null, 2));
@@ -305,6 +307,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
     finalizeScoredRun(session, record, workspace.dir);
     return record;
   } finally {
+    if (isolation) bestEffortCleanup(isolation.tempDir, (dir) => rmSync(dir, { recursive: true, force: true }));
     bestEffortCleanup(workspace.dir);
   }
 }

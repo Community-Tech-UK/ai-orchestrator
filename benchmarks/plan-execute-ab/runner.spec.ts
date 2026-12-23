@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
@@ -264,6 +264,12 @@ describe('runner cmdRun', () => {
     mkdirSync(plans, { recursive: true });
     writeFileSync(join(plans, 'SELF-TEST-1.md'), 'frozen fixture plan');
     const options = fixture.options({ session: 'isolated', arms: ['C1'], runs: 1, tasks: ['SELF-TEST-1'], phase: 'pilot', localOnly: true });
+    // A folder someone else made, at a name that could be worked out from the cell's workspace path.
+    const key = createHash('sha256').update(join(realpathSync(workRoot), 'SELF-TEST-1-C1-1')).digest('hex').slice(0, 8);
+    const bystander = join(process.platform === 'win32' ? tmpdir() : '/tmp', `pxab-${key}`);
+    mkdirSync(bystander);
+    sandboxes.push(bystander);
+    writeFileSync(join(bystander, 'keep.txt'), 'not the cell');
     expect(await cmdRun(options)).toBe(0);
     const [row] = readFileSync(join(fixture.resultsRoot, 'isolated/runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as RunRecord);
     expect(row.error).toBeUndefined();
@@ -273,6 +279,10 @@ describe('runner cmdRun', () => {
     const agentEnv = vi.mocked(agentCli.runClaudeAgent).mock.calls[0][0].env ?? {};
     expect(agentEnv['NODE_OPTIONS']).toContain('--permission');
     expect(agentEnv['HOME']).toBe(process.env['HOME']);
+    // The cell's temp folder sits outside the workspace and goes with it; nothing else does.
+    expect(agentEnv['TMPDIR']).toContain('pxab-');
+    expect(existsSync(agentEnv['TMPDIR'] ?? '')).toBe(false);
+    expect(readFileSync(join(bystander, 'keep.txt'), 'utf8')).toBe('not the cell');
   });
 
   it('does not run the agent when the isolation proof fails', async () => {

@@ -210,7 +210,7 @@ export interface IsolationSettings {
   mode: 'node-permission';
   /** Extra absolute read paths (for example an agent CLI's own install and config). */
   readPaths: string[];
-  /** Extra absolute write paths, beyond the cell workspace. */
+  /** Extra absolute paths the cell may write and read, beyond its workspace. */
   writePaths: string[];
 }
 
@@ -222,6 +222,8 @@ export interface IsolationProof {
   probedAt: string;
   nodeVersion: string;
   workspace: string;
+  /** The temp folder created for this cell; whoever asked for the proof removes it. */
+  tempDir: string;
   settings: IsolationSettings;
   /** The exact permission flags every cell process receives. */
   flags: string[];

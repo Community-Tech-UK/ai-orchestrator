@@ -7774,3 +7774,83 @@ A pop-up waiting on one tab must not demote the whole computer's channel, and a 
 count as answered. Acceptance: isolate the cause from the coordinator's recorded outcomes for a run of snapshots and evaluates against a tab with
 an open pop-up (done, see Cause); then a focused test in the command-store specs for that cause (done); and live on windows-pc, ten snapshots and evaluates taken with
 the pop-up open leave `browser.health` at `fresh` for the whole run (met on 22 December 2026).
+
+<a id="lt-1464-archived-detail"></a>
+
+## LT-1464
+
+### LT-1464 — a spaced path in the benchmark's isolation settings silently drops later permissions
+
+**Status: FIXED + LIVE VERIFIED 2026-12-22.** Found while running
+[the capability f5914758 live check](capability-f5914758-e65a-46fc-a113-28de6bcb73af_plan_livetest.md), whose own
+steps set `writePaths` to `<HOME>/Library/Application Support/vitest`.
+
+**Observed.** With that entry, Node 24.22.1 reported no `child`, `addon` or `worker` permission and no write access to
+the folder, while `proveIsolation` returned `passed: true`. Vitest then failed to load its native binding.
+
+**Root cause.** `isolatedEnvironment` joined the flags with spaces into `NODE_OPTIONS`. Node splits there, ignores the
+stray second word and every flag after it. A write-only grant was also not enough for Vitest's token, which it reads
+and links.
+
+**Fix and acceptance.** `benchmarks/plan-execute-ab/isolation.ts` quotes any flag holding a space, quote or backslash,
+and a `writePaths` entry is now readable too. `isolation.spec.ts` covers a folder with spaces and quotes (failed
+before the fix). Live: the originating check, cell 2.
+
+<a id="lt-1466-archived-detail"></a>
+
+## LT-1466
+
+### LT-1466 — an isolated benchmark cell cannot run its task's Vitest 3
+
+**Status: FIXED + LIVE VERIFIED 2026-12-22.** Found by the same live check, first real cell (AIO-02, arm A).
+
+**Observed.** The agent's `npx vitest run` and the hidden test both ended `ERR_ACCESS_DENIED ... lstat '/Users'` while
+loading `vitest.config.ts`. A smaller Vitest 3.2.7 project got further and was denied `mkdir` under the system temp
+folder.
+
+**Root cause.** Node's callback `fs.realpath` is written in JavaScript and `lstat`s every parent from the root, which
+the permission model denies. Vitest 3 writes its transform cache under `os.tmpdir()`, outside the workspace. The
+earlier compatibility check did not exercise either path.
+
+**Fix and acceptance.** `isolation-preload.cjs`, required into every isolated Node process, points the callback form at
+`fs.realpath.native` (still permission-checked: an ancestor file stays denied), and `TMPDIR` is a per-cell
+folder in `/tmp`, removed with the workspace. It is there because macOS's `os.tmpdir()` plus a folder name
+leaves too little room for a socket path: a later cell's test run hit `listen EINVAL` with the longer form. Specs
+cover both (each failed before its fix). Live: the saved patch from cell 1 scores 11 of 11 with the preload and
+fails without it; later cells on the originating check passed.
+
+<a id="lt-1469-archived-detail"></a>
+
+## LT-1469
+
+**An isolated benchmark cell has no network access on Node 26.**
+
+**Status: FIXED + VERIFIED 2026-12-22.** Found by the queue verifier.
+
+**Observed.** On Node 26.12.1 (a version `package.json` accepts) the benchmark suite failed 1 of 341: `server.listen`
+under isolation threw `ERR_ACCESS_DENIED` with permission `Net`. The same suite passed on Node 24.22.1.
+
+**Root cause.** Node 26 added a network permission to its permission model, so `--permission` denies the network unless
+`--allow-net` is given. Node 22 and 24 have no such permission and leave the network open.
+
+**Fix and acceptance.** `isolation.ts` adds `--allow-net` when this Node knows the flag. Specs cover a loopback
+connection and a socket under `TMPDIR` in an isolated process; the benchmark suite passes on Node 22.23.4, 24.22.1 and
+26.12.1.
+
+<a id="lt-1470-archived-detail"></a>
+
+## LT-1470
+
+**A benchmark cell can delete a temp folder it did not create.**
+
+**Status: FIXED + VERIFIED 2026-12-22.** Found by the queue verifier.
+
+**Observed.** With a folder already at `/tmp/pxab-<hash of the workspace path>`, an isolated cell ran normally and the
+folder and its file were gone afterwards.
+
+**Root cause.** The temp folder's name came from eight hex digits of the workspace path. Setup accepted any existing
+directory of the same user at that name, and the runner removed that path on every exit.
+
+**Fix and acceptance.** Each isolation proof creates its own folder with `mkdtemp` and records it as `tempDir`; the
+runner removes only that. A runner spec plants a folder at the old name and requires it to survive (it failed before
+the fix).
