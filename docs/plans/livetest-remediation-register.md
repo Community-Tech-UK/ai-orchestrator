@@ -618,9 +618,9 @@ sections below. The historical reproduction remains unchanged.
 | LT-1171 | P3 | **FIXED + VERIFIED LIVE 2026-11-16** (source fix 2026-11-11). Reproduced live 2026-11-10. The clock chip on an automation history row shows its hint on hover but cannot be reached with Tab (a role=img span with no tab stop), although the plan's round-2 fix says it was made keyboard reachable. | [LT-1171 detail](#lt-1021) | [Phase 4b live checks](2026-10-10-oct-phase4b-tooltips-migration_livetest.md#evidence-run--2026-11-10-dev-app-on-this-mac-with-forced-state) |
 | LT-708 | P1 | **OPEN — reproduced live 2026-10-27.** A non-YOLO Claude session consuming a warm adapter has no defer hook. The genuine CLI error `This command requires approval` is not recognised as a permission denial, so the session becomes idle without an approval card. A fresh adapter shows the deferred-permission card for the same harmless command. | [LT-708 detail](#lt-708) | [Agent runtime residuals AR-006](2026-09-27-livetest-agent-runtime-residuals_livetest.md#evidence-run--2026-10-27-plan-queue-worker) |
 | LT-1099 | P2 | **FIXED + LIVE RECHECKED 2026-11-12.** On the legacy `permission_denial` path (a Claude session without the permission hook), an explicit Harness deny rule was never matched: the request was judged by the card's shortened label (`bash:command (13 chars)`, or `<folder>/from <path>` for a read), so the card still offered "Always allow (adds a rule to ~/.claude/settings.json and restarts)". The flow now judges the real command (as `bash_execute`, like the hooked path) or the exact path, and a denied request no longer stays pending. | [LT-1099 detail](#lt-1099) | [Agent runtime permission remediation, 2026-11-12 run](2026-10-27-agent-runtime-permission-remediation_livetest.md#evidence-run--2026-11-12-queue-worker) |
-| LT-710 | P1 | **Implemented; independent verification pending.** Implemented in the housekeeping worktree; deterministic competing-owner reproduction now passes, two native owners both observe exactly 72 migration rows, and an empty-profile app reaches Doctor. Full gates and independent review remain pending. | [LT-710 detail](#lt-710) | [October housekeeping evidence](2026-10-10-oct-housekeeping_livetest.md#evidence-run--2026-10-27); [Worker auto-update live checks](2026-10-14-worker-auto-update_livetest.md#evidence-run--2026-10-27-plan-queue-worker); [active remediation follow-up](2026-07-19-livetest-failure-remediation-followup_plan.md#lt-710) |
-| LT-709 | P2 | **OPEN — reproduced in the compiled runtime 2026-10-26; unimplemented.** A provider-slot runtime package installs, but its worker fails on a compiled `require('file://...')` before provider registration; the normal session-create schema also rejects its plugin provider identifier. Phase 1 records the failure and omits the custom-provider claim. | [LT-709 detail](#lt-709) | [Plugins cleanup Phase 1](2026-10-26-plugins-cleanup-and-global-connectors_plan_completed.md#phase-1-plugins-page-cleanup); [implementation status](2026-07-19-livetest-failure-remediation-followup_plan.md#lt-709) |
-| LT-722 | P2 | **OPEN — reproduced live 2026-10-27 (1 of 3 triage runs that day); unimplemented.** A Plan Queue triage agent looked for `plan_queue_report_triage` only in its provider's own tool list, never in Harness's `orchestrator_tool_search`, so it could not report; both the Claude attempt and the Codex retry ended without answering and the document parked `triage-failed`. The triage prompt has no tool-discovery steps (the verifier prompt gained them separately). | [LT-722 detail](#lt-722) | [Implementation status](2026-07-19-livetest-failure-remediation-followup_plan.md#lt-722) |
+| LT-710 | P1 | **FIXED + REGRESSION-TESTED; on `main` since 6 November 2026 (`4dc49f422`).** Two database owners starting on a fresh profile could both apply migration 001. The write lock is now taken before the applied migrations are read; two-owner native, checksum and rollback tests pass, and an empty-profile app reached Doctor. | [LT-710 detail](#lt-710) | [October housekeeping evidence](2026-10-10-oct-housekeeping_livetest.md#evidence-run--2026-10-27); [Worker auto-update live checks](2026-10-14-worker-auto-update_livetest.md#evidence-run--2026-10-27-plan-queue-worker); [active remediation follow-up](2026-07-19-livetest-failure-remediation-followup_plan_completed.md#lt-710) |
+| LT-709 | P2 | **FIXED + REGRESSION-TESTED; on `main` since 6 November 2026 (`4dc49f422`).** A provider-slot runtime package installed, but its worker failed on a compiled `require('file://...')` before provider registration. The worker now uses Node's native loader and the shipped SDK, and an installed provider answers one message at a time from the Plugins page (the acceptance's alternative route; the ordinary session picker still takes built-in providers only). Compiled CommonJS and ESM tests cover it; the installed app carries the shipped SDK and the native loader. Not run against a real third-party provider package. | [LT-709 detail](#lt-709) | [Plugins cleanup Phase 1](2026-10-26-plugins-cleanup-and-global-connectors_plan_completed.md#phase-1-plugins-page-cleanup); [implementation status](2026-07-19-livetest-failure-remediation-followup_plan_completed.md#lt-709) |
+| LT-722 | P2 | **FIXED + CONFIRMED IN REAL USE 2026-12-23.** A Plan Queue triage agent looked for `plan_queue_report_triage` only in its provider's own tool list, so it could not report and the document parked `triage-failed`. The triage prompt now carries the tool-discovery steps (`toolDiscoverySteps(TRIAGE_TOOL, …)`). On `main` since 21 November (`339d21c9c`). Two documents still parked `triage-failed` on 11 December at 20:08 UTC, when the installed build already had the fix, with the same "ended without answering" wording; no transcripts survive, so the cause is unknown. None since: the ten Claude triage sessions from 19 to 23 December all reported, the latest three with a single call each. Reopen if it recurs. | [LT-722 detail](#lt-722) | [Implementation status](2026-07-19-livetest-failure-remediation-followup_plan_completed.md#lt-722) |
 | LT-723 | P2 | **CONFIRMED FIXED LIVE 2026-11-06. Source fix verified 2026-11-04; installed provisioning passed 2026-11-05; shared receipts and saving passed 2026-11-06.** Preparing a shared Plan Queue check parks the leader when a scripts-only Node project triggers unnecessary `npm ci` with the packaged app's stripped PATH. Dependency setup must be required by the checked-out project, use the discovered CLI environment, and choose `ci` only for an npm lockfile/shrinkwrap. | [LT-723 detail](#lt-723) | [Batched checks installed-app evidence](2026-11-02-plan-queue-batched-checks_livetest.md#evidence-follow-up--2026-11-04-balanced-rerun-failure); [verified source repair](2026-11-04-plan-queue-check-copy-provisioning_plan_completed.md); [installed evidence](2026-11-04-plan-queue-check-copy-provisioning_livetest_completed.md#evidence--2026-11-05-real-shared-check-and-later-member-recheck) |
 | LT-724 | P2 | **CONFIRMED FIXED LIVE 2026-11-06. Source fix verified 2026-11-05; the rebuilt installed run used one checklist for three jobs, with three separate reviews and mandatory landing sync.** A successful grouped checklist is rerun for its waiting member after the first member independently passes and lands. A real two-member group ran, but the later member lost shared receipt reuse and the run used three checklists for three jobs. Preserve checked-base provenance and strict proof while retaining separate reviews and mandatory serialized landing synchronization. | [LT-724 detail](#lt-724) | [Verified receipt-reuse repair](2026-11-05-plan-queue-group-receipt-reuse_plan_completed.md); [installed batching evidence](2026-11-02-plan-queue-batched-checks_livetest.md#evidence-follow-up--2026-11-05-real-group-with-lost-later-member-reuse) |
 | LT-725 | P2 | **CONFIRMED FIXED LIVE 2026-11-07 for conversational messages; the build-output case is LT-729.** On the rebuilt app, 2 of about 45 typed messages in 17 hours got code, and every short reply stayed quiet. One was relevant; the other added gitignored build output (LT-729). Original report: Automatic code context was mostly irrelevant on real messages: about 7% of top results were relevant and 75% of short messages got code. It now needs a source file named after two words of the message, and skips text too long to search whole. Blind review on unseen messages: 52% relevant, 12% of short messages get code. | [LT-725 detail](#lt-725) | [Fixing plan](2026-11-06-code-context-precision_plan_completed.md); [installed check 3](2026-11-06-search-and-memory-repair_plan_livetest.md#3-automatic-code-context-is-relevant-and-quiet-when-it-should-be) |
@@ -690,8 +690,8 @@ sections below. The historical reproduction remains unchanged.
 
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
-| LT-780 | P2 | **REPAIR IMPLEMENTED; REVIEW PENDING.** Rebuilt CLI reads pass through the real authenticated parent; transport regression reproduces the original wrapper failure. | [LT-780 detail](#lt-780) | [Review corrections](2026-10-27-human-external-review2_plan.md) |
-| LT-781 | P2 | **REPAIR IMPLEMENTED; REVIEW PENDING.** Rebuilt CLI preserves all 115,377 bytes through a pipe, matching file output; slow-reader regression covers larger output and nonzero errors. | [LT-781 detail](#lt-781) | [Review corrections](2026-10-27-human-external-review2_plan.md) |
+| LT-780 | P2 | **FIXED + CONFIRMED ON THE INSTALLED APP 2026-12-23 (list, rules, doctor and route all exit 0 with valid JSON).** Rebuilt CLI reads pass through the real authenticated parent; transport regression reproduces the original wrapper failure. | [LT-780 detail](#lt-780) | [Review corrections](2026-10-27-human-external-review2_plan.md) |
+| LT-781 | P2 | **FIXED + CONFIRMED ON THE INSTALLED APP 2026-12-23 (135,848 bytes, 257 settings, identical through a pipe and a file).** Rebuilt CLI preserves all 115,377 bytes through a pipe, matching file output; slow-reader regression covers larger output and nonzero errors. | [LT-781 detail](#lt-781) | [Review corrections](2026-10-27-human-external-review2_plan.md) |
 | LT-890 | P1 | **OBSERVED LIVE; NOT FIXED.** Fresh isolated startup throws `database is locked` at RLM WAL initialization during critical Work controls setup and leaves no renderer target. Restarting the same profile succeeds. | [LT-890 detail](#lt-890) | [Resumed residual campaign](2026-09-27-livetest-human-external-residuals_livetest.md#evidence-run--2026-10-27-resumed-worker) |
 | LT-991 | P1 | **REPRODUCED LIVE; REPAIR IMPLEMENTED; LIVE RETEST PASSED 11 Nov 2026 on an owned fixture (pre-dispatch gate after a channel disconnect not live-exercised).** Persistence sentinel ignores the extension evaluate JSON envelope, so a stale/save-failed form reports successful writes and verified persistence. | [LT-991 detail](#lt-991) | [Review corrections](2026-10-27-human-external-review2_plan.md#lt-991-implementation-status) |
 | LT-992 | P2 | **REPRODUCED; NOT REPAIRED.** Packaging repeatability cannot collect under supported Node 26; the unchanged cases pass under supported Node 24. | [LT-992 detail](#lt-992) | [Review corrections](2026-10-27-human-external-review2_plan.md#lt-992-implementation-status) |
@@ -10698,7 +10698,7 @@ The closed 2026-07-19 remediation plan remains untouched; new work is tracked in
 
 ## LT-780 — documented Copilot account CLI reads double-wrap the authenticated request
 
-**Status:** reproduced and repair implemented 2026-10-27; independent review pending.
+**Status:** fixed 2026-10-27; confirmed on the installed app (build `a16ad3da4`) 2026-12-23: copilot-account list, rules, doctor and route all exit 0 with valid JSON.
 The rebuilt CLI calls the real authenticated running parent successfully for all four methods.
 The new spawned-CLI transport regression fails against the original source and passes with
 the repair. Evidence: `2026-10-27-human-external-residuals_evidence/review2/cli-live.receipt.json`
@@ -10749,7 +10749,7 @@ The review retry reproduces all four malformed reads again; see
 
 ## LT-781 — successful CLI exit truncates settings JSON when stdout is a pipe
 
-**Status:** reproduced and repair implemented 2026-10-27; independent review pending.
+**Status:** fixed 2026-10-27; confirmed on the installed app (build `a16ad3da4`) 2026-12-23: 135,848 bytes and 257 settings, identical through a pipe and a file.
 The dispatcher now assigns `process.exitCode`, allowing pending stdout writes to drain.
 A real parent read through the rebuilt CLI returns matching valid 115,377-byte pipe/file
 outputs. A spawned CLI with a slow reader reproduces 65,536 of 450,316 bytes before the fix
@@ -11916,7 +11916,7 @@ was also stopped and verified absent. Restart recovery is not a database fix; LT
 
 ## LT-710 — fresh-profile app startup can collide with the context worker's migrations
 
-**Status: implemented; independent verification pending.** Implemented in the housekeeping worktree; deterministic competing-owner reproduction now passes, two native owners both observe exactly 72 migration rows, and an empty-profile app reaches Doctor. Full gates and independent review remain pending.
+**Status: fixed and regression-tested; on `main` since 6 November 2026 (`4dc49f422`).** First implemented in the housekeeping worktree; deterministic competing-owner reproduction now passes, two native owners both observe exactly 72 migration rows, and an empty-profile app reaches Doctor.
 Numbering is shared with the root checkout's active remediation follow-up, which already reserves
 LT-710 for the same saved-login/automation startup failure. This is additional evidence for that
 item, not a separately numbered defect.
@@ -11945,7 +11945,7 @@ SQL-failure rollback/retry pass in `rlm-schema.spec.ts`; two native database own
 with 72 unique migrations and integrity `ok`. An empty-profile app reaches Doctor with the
 normal context worker enabled, and subsequent launches succeed. Round-two evidence is under
 `evidence/2026-10-27-oct-housekeeping-round2/`. The exact scheduler interleaving from the original
-08:58 failure was not captured; this does not claim otherwise. Independent review is pending.
+08:58 failure was not captured; this does not claim otherwise.
 Chromium sandbox initialization failed separately; this change makes no sandbox-readiness claim.
 
 ### Required behaviour
@@ -12225,12 +12225,12 @@ header observation, not the independent/full-suite gate. The campaign remains op
 
 ## LT-709 — installed runtime provider packages fail before registration in the compiled app
 
-**Status: OPEN; reproduced 2026-10-26; no remediation implemented.**
+**Status: fixed and regression-tested; on `main` since 6 November 2026 (`4dc49f422`).** Reproduced 2026-10-26; the observed behaviour and root cause below describe the original fault.
 Origin: the custom-provider proof required by
 [Plugins cleanup Phase 1](2026-10-26-plugins-cleanup-and-global-connectors_plan_completed.md#phase-1-plugins-page-cleanup).
 That phase explicitly permits recording a failed proof and omitting the custom-provider claim;
 this entry does not turn that proof into a completed feature or expand its implementation scope.
-Implementation status: [active remediation follow-up](2026-07-19-livetest-failure-remediation-followup_plan.md#lt-709).
+Implementation status: [active remediation follow-up](2026-07-19-livetest-failure-remediation-followup_plan_completed.md#lt-709).
 
 Numbering note: LT-708 is already reserved by the active remediation follow-up's LT-707/LT-708
 reconciliation, although this checkout's register still ends at the older benchmark LT-707.
@@ -12302,8 +12302,8 @@ as a separately reproduced runtime failure.
 Compiled and packaged workers must load the shipped SDK, helper and plugin modules correctly.
 A provider-slot package must report truthful readiness, appear in the provider list, and answer
 through a supported user-facing session path. Plugins and Help must omit custom-provider support
-until the complete route is proven. The Phase 1 wording follows that restriction while this item
-remains open.
+until the complete route is proven; the Phase 1 wording followed that restriction while this item
+was open.
 
 ### Acceptance
 
@@ -12321,10 +12321,10 @@ remains open.
 
 ## LT-722 — Plan Queue triage cannot find its reporting tool
 
-**Status: OPEN; reproduced 2026-10-27; no remediation implemented.**
+**Status: fixed (`339d21c9c`, 21 November 2026); confirmed in real use 23 December 2026, with two unexplained `triage-failed` parks on 11 December (see the index row).** Reproduced 2026-10-27; the observed behaviour below describes the original fault.
 Origin: [Plan Queue step-up live checks](2026-10-27-plan-queue-stuck-worker-step-up_plan_livetest.md#evidence-run--2026-10-27),
 first LT-SU-3 attempt. Not caused by the step-up change: triage runs before any worker.
-Implementation status: [active remediation follow-up](2026-07-19-livetest-failure-remediation-followup_plan.md#lt-722).
+Implementation status: [active remediation follow-up](2026-07-19-livetest-failure-remediation-followup_plan_completed.md#lt-722).
 
 ### Observed behaviour
 

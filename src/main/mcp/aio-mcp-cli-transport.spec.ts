@@ -23,13 +23,17 @@ describe('the built CLI over a real parent transport', () => {
       bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent',
       tsconfig: 'tsconfig.electron.json',
       external: ['electron', 'better-sqlite3', '@sqlite.org/sqlite-wasm'] });
+    await build({ entryPoints: ['src/main/logging/log-writer-worker.ts'],
+      outfile: path.join(directory, 'log-writer-worker.js'), bundle: true,
+      platform: 'node', format: 'cjs', logLevel: 'silent' });
   });
 
   afterAll(async () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  async function run(args: string[], respond: (method: string, payload: Record<string, unknown>) => Promise<unknown>) {
+  async function run(args: string[], respond: (method: string, payload: Record<string, unknown>) => Promise<unknown>,
+    options: { input?: string; fileLogging?: boolean } = {}) {
     const socketPath = process.platform === 'win32'
       ? `\\\\.\\pipe\\aio-cli-${randomUUID()}` : path.join(directory, `${randomUUID().slice(0, 8)}.sock`);
     const sockets = new Set<net.Socket>();
@@ -58,21 +62,27 @@ describe('the built CLI over a real parent transport', () => {
       AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_SOCKET: socketPath,
       AI_ORCHESTRATOR_INSTANCE_ID: 'placeholder-instance',
       AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_CAPABILITY: 'placeholder-capability',
-    }, stdio: ['ignore', 'pipe', 'pipe'] });
+      AI_ORCHESTRATOR_BROWSER_GATEWAY_SOCKET: '',
+      AI_ORCHESTRATOR_BROWSER_INSTANCE_ID: '',
+      AI_ORCHESTRATOR_BROWSER_TOOL_DEFERRAL: '0',
+      AI_ORCHESTRATOR_BROWSER_FORWARDER_LOG_DIR: options.fileLogging ? path.join(directory, 'forwarder') : '',
+    }, stdio: ['pipe', 'pipe', 'pipe'] });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
     // Apply ordinary reader backpressure; no CPU stress or output discarding.
     child.stdout.pause();
+    child.stdin.end(options.input ?? '');
     const resume = setTimeout(() => child.stdout.resume(), 100);
-    const deadline = setTimeout(() => child.kill('SIGTERM'), 10_000);
+    let timedOut = false;
+    const deadline = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, 10_000);
     try {
       const code = await new Promise<number | null>((resolve, reject) => {
         child.once('error', reject);
         child.once('close', resolve);
       });
-      return { code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() };
+      return { code, timedOut, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() };
     } finally {
       clearTimeout(resume);
       clearTimeout(deadline);
@@ -129,5 +139,15 @@ describe('the built CLI over a real parent transport', () => {
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe('aio-mcp settings failed: placeholder parent refusal\n');
+  });
+
+  it('exits after forwarder stdin closes even with a live file-logging worker', async () => {
+    const result = await run(['browser-gateway'], async () => null, {
+      fileLogging: true,
+      input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })}\n`,
+    });
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ id: 1, result: { protocolVersion: '2024-11-05' } });
   });
 });
