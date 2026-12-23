@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { delimiter } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
@@ -61,6 +62,20 @@ function makeFakeSdk(overrides: {
 const approveAll = async () => ({ kind: 'approved' });
 
 describe('CopilotServerSession', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('gives the runtime the CLI search paths, so a bare app PATH can still find Node', async () => {
+    vi.stubEnv('HOME', '/home/example');
+    vi.stubEnv('PATH', ['/usr/bin', '/bin'].join(delimiter));
+    const { sdk, clientOptions } = makeFakeSdk();
+    await CopilotServerSession.start({ sdk, onPermissionRequest: approveAll, onEffect: () => undefined });
+
+    const env = clientOptions[0]['env'] as Record<string, string | undefined>;
+    const searchPath = env['PATH']?.split(delimiter);
+    expect(searchPath).toContain('/home/example/.nvm/versions/node/current/bin');
+    expect(searchPath?.slice(-2)).toEqual(['/usr/bin', '/bin']);
+  });
+
   it('pins the runtime to the SDK-matched CLI binary and maps events to effects', async () => {
     const { sdk, clientOptions, session } = makeFakeSdk();
     const effects: MappedCopilotServerEffect[] = [];

@@ -1,3 +1,4 @@
+import { delimiter } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./copilot-sdk-loader', () => ({
@@ -91,6 +92,17 @@ describe('listCopilotLiveModelIds', () => {
     expect(client?.forceStop).not.toHaveBeenCalled();
   });
 
+  it('gives the runtime the CLI search paths, so a bare app PATH can still find Node', async () => {
+    vi.stubEnv('HOME', '/home/example');
+    vi.stubEnv('PATH', ['/usr/bin', '/bin'].join(delimiter));
+    const { sdk, clients } = fakeSdk();
+    await listCopilotLiveModelIds({ homeDir: '/home', sdk });
+    const env = clients[0]?.options['env'] as Record<string, string | undefined>;
+    const searchPath = env['PATH']?.split(delimiter);
+    expect(searchPath).toContain('/home/example/.nvm/versions/node/current/bin');
+    expect(searchPath?.slice(-2)).toEqual(['/usr/bin', '/bin']);
+  });
+
   it('does not invent a host when the profile has none', async () => {
     const { sdk, clients } = fakeSdk();
     await listCopilotLiveModelIds({ homeDir: '/home', sdk });
@@ -129,6 +141,37 @@ describe('listCopilotLiveModelIds', () => {
       }),
     });
     await expect(listCopilotLiveModelIds({ homeDir: '/home', sdk })).rejects.toThrow('403 Forbidden');
+    expect(clients[0]?.stop).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the listing when the teardown rejects', async () => {
+    const { sdk } = fakeSdk({
+      listModels: vi.fn(async () => [{ id: 'auto' }]),
+      stop: vi.fn(async () => {
+        throw new Error('write EPIPE');
+      }),
+    });
+    await expect(listCopilotLiveModelIds({ homeDir: '/home', sdk })).resolves.toEqual(['auto']);
+  });
+
+  it('stops a timed-out client that has no forceStop', async () => {
+    vi.useFakeTimers();
+    const { sdk, clients } = fakeSdk({
+      listModels: vi.fn(() => new Promise<unknown[]>(() => undefined)),
+    });
+    const CopilotClient = sdk.CopilotClient;
+    const withoutForceStop: LoadedCopilotSdk = {
+      ...sdk,
+      CopilotClient: function (options?: Record<string, unknown>) {
+        const client = new CopilotClient(options) as unknown as Record<string, unknown>;
+        delete client['forceStop'];
+        return client;
+      } as unknown as LoadedCopilotSdk['CopilotClient'],
+    };
+    const pending = listCopilotLiveModelIds({ homeDir: '/home', sdk: withoutForceStop, timeoutMs: 50 });
+    const assertion = expect(pending).rejects.toThrow('Timeout listing live Copilot models');
+    await vi.advanceTimersByTimeAsync(50);
+    await assertion;
     expect(clients[0]?.stop).toHaveBeenCalledOnce();
   });
 

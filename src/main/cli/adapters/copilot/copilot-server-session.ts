@@ -13,6 +13,7 @@
 
 import { getLogger } from '../../../logging/logger';
 import { errorDiagnostic, textDiagnostic } from '../../../logging/source-diagnostics';
+import { buildCliEnv } from '../../cli-environment';
 import type { AdapterInputDispatch } from '../base-cli-adapter.types';
 import { assertAdapterInputCurrent } from '../adapter-input-dispatch';
 import type {
@@ -61,6 +62,8 @@ export class CopilotServerSession {
       // Pin the runtime to the exact binary tree the SDK came from — this is
       // the version-skew guard that killed the old standalone-SDK adapter.
       connection: { kind: 'stdio', path: params.sdk.cliPath },
+      // The CLI launcher needs Node on PATH, which an app opened from Finder lacks.
+      env: buildCliEnv(),
       ...(params.workingDirectory ? { workingDirectory: params.workingDirectory } : {}),
       logLevel: 'none',
     });

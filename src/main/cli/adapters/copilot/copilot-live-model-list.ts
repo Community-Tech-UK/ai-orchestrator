@@ -15,6 +15,7 @@
  * account last ran `/login` there.
  */
 
+import { buildCliEnv } from '../../cli-environment';
 import { buildCopilotSpawnEnv, COPILOT_STRIPPED_AUTH_ENV_VARS } from '../adapter-spawn-helpers';
 import { loadCopilotSdk, type LoadedCopilotSdk } from './copilot-sdk-loader';
 
@@ -55,8 +56,11 @@ export async function listCopilotLiveModelIds(options: CopilotLiveModelListOptio
     throw new Error('Copilot SDK unavailable');
   }
 
+  // `copilot` is a `#!/usr/bin/env node` launcher, and an app opened from Finder
+  // has no Node on its PATH. Without the CLI search paths the runtime exits at
+  // once and the SDK's first write fails as an uncaught EPIPE or stream error.
   const env: Record<string, string | undefined> = {
-    ...buildCopilotSpawnEnv(),
+    ...buildCliEnv(buildCopilotSpawnEnv()),
     COPILOT_HOME: options.homeDir,
     ...(options.host ? { COPILOT_GH_HOST: options.host } : {}),
   };
