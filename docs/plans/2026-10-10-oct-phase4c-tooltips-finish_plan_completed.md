@@ -1,5 +1,7 @@
 ## Current assigned-checkout status (29 Oct 2026, resumed verification-round-2 remediation)
 
+**On main: yes (0389bf165).** The Plan Queue landed this on 29 October 2026. Any wording below that calls the final check, merge or closure pending was written before that landing. (Line added 24 December 2026 with James's approval.)
+
 **All ten implementation parts are implemented and worker-verified. The genuinely fresh second independent review returned `VERDICT: PASS` for readiness for the queue verifier, with no unresolved actionable findings. This is not the clean-state/full-suite whole-plan PASS, which remains with the queue coordinator.** The queue coordinator owns the final independent verification, completion filename and integration. This worker does not commit or rename the plan.
 
 This resume continues checkpoint `841ec07af` on the supplied queue branch, merge base `60e17b9b6`. The prior checkpoint already implemented 1a–1e and most of 1f. Remaining predecessor-owned tooltip paths were migrated in place using Part 2's recipe; no branch was copied, merged, switched, promoted or deleted. The implementation no longer needs prerequisite source integration to reach the strict totals. AIO still owns reconciliation of overlapping queue work.

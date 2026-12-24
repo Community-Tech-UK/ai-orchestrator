@@ -9,6 +9,8 @@ is saved. Observe the in-place durability change and add a persistence-acknowled
 
 # October Phase 4 (part 2 of 3): migrating the main screens
 
+**On main: yes (561c34cba).** The Plan Queue landed this on 30 October 2026. Any wording below that calls the final check, merge or closure pending was written before that landing. (Line added 24 December 2026 with James's approval.)
+
 On the supplied base (`0389bf165a05d751ef6e735e82aeb43bb9b50779`): all eight implementations are present. Final queue verification and document closure remain open.
 
 **Current execution (30 Oct 2026, `queue/2026-10-10-oct-phase4b-tooltip-da593f`):** the supplied checkout starts clean at `0389bf165a05d751ef6e735e82aeb43bb9b50779`, identical to its starting `main`, and already contains all eight migrations plus later Phase 4c cleanup. No additional product-source, test, dependency or generated-file change is required. Fresh cache-disabled focused tests pass (173 files / 2,070 tests, zero failures or pending); both type checks, lint, size and tooltip guards, both production builds and all three generators pass. The tooltip records are unchanged by `--tighten --record-wording`; current strict-rule findings are zero repository-wide, with the existing H11 outside-template findings and advisory reports retained. Current evidence is in `_scratch/phase4b-da593f-20261030/` in the assigned worktree. No separate linked spec exists. Full suite and final independent verdict remain with the queue verifier; live checks remain in the existing root livetest document. This worker does not rename or close the plan, update the historical backlog, commit or integrate. Earlier checkout results below are historical and do not supply this run's evidence.

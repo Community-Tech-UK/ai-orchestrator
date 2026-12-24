@@ -1,5 +1,7 @@
 # October Phase 4 (part 1 of 3): tooltips foundation
 
+**On main: yes (0c4b7de7a).** The Plan Queue landed this on 23 October 2026. Any wording below that calls the final check, merge or closure pending was written before that landing. (Line added 24 December 2026 with James's approval.)
+
 **Status (23 Oct 2026, post-merge + round-1 finder remediation):** all nine implementation steps, the merged-tree UI-hint integration remediation, the post-merge typecheck repair and the round-1 verifier findings remediation are ready for independent queue verification in `queue/2026-10-10-oct-phase4-tooltips-1b2e67` (HEAD `ee349f3ca`, plus this resume's four uncommitted files: two source fixes and two regression specs). This resume's gates pass: 19 focused files / 278 tests, both typechecks, lint, size, UI-hints against HEAD, dead exports and both builds; the earlier merged-tree evidence is below. No baseline count increased. The coordinator owns full-suite acceptance, the independent completion verdict and `_completed` rename; native/provider/human checks remain pending in [the live-test document](2026-10-10-oct-phase4-tooltips_livetest.md). No overall PASS is claimed. Written 2026-10-10. Keep this file uncommitted until every step is implemented and
 verified (see [Finishing](#finishing)). This is part 1 of 3. The second review on 10 Oct 2026 recommended splitting the
 single Phase 4 plan so that each part can close on its own. This file builds the tools.
