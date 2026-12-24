@@ -322,6 +322,23 @@ export const WORKBOARD_HELP: HelpEntry = {
   ],
 };
 
+export const SINCE_LAST_LOOKED_HELP: HelpEntry = {
+  sections: [
+    {
+      kind: 'callout',
+      variant: 'info',
+      heading: 'What this does',
+      body: 'Lists the work that finished since you last looked.',
+    },
+    {
+      kind: 'callout',
+      variant: 'tip',
+      heading: 'Leaving the page',
+      body: 'When you leave this page it counts as looked at, so next time it lists only newer work.',
+    },
+  ],
+};
+
 export const COMPARE_SPLIT_HELP: HelpEntry = {
   sections: [
     {

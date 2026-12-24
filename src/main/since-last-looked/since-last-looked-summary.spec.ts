@@ -115,16 +115,15 @@ describe('getSinceLastLookedSummary', () => {
     expect(getSinceLastLookedSummary(NOW).finished.total).toBe(1);
   });
 
-  const empty = { since: NOW, now: NOW, finished: { total: 0, jobs: [] }, lines: [], loops: [] };
-
-  it.each(['queue', 'looked'] as const)('is empty while the %s store has not started', missing => {
+  it.each(['queue', 'looked'] as const)('cannot answer while the %s store has not started', missing => {
     mocks[missing].mockReturnValue(null);
-    expect(getSinceLastLookedSummary(NOW)).toEqual(empty);
+    expect(() => getSinceLastLookedSummary(NOW)).toThrow('The Plan Queue has not started');
   });
 
-  it('is empty when the Plan Queue never started because the loop database would not open', () => {
+  it('does not open the loop database when the Plan Queue never started', () => {
     mocks.queue.mockReturnValue(null);
     mocks.looked.mockImplementation(() => { throw new Error('database could not be opened'); });
-    expect(getSinceLastLookedSummary(NOW)).toEqual(empty);
+    expect(() => getSinceLastLookedSummary(NOW)).toThrow('The Plan Queue has not started');
+    expect(mocks.looked).not.toHaveBeenCalled();
   });
 });

@@ -208,6 +208,9 @@ export const OTHER_COMPUTERS_PHRASE = 'your other computers';
 /** The page, rail button and menu entry for what needs you. The single place to change this name. */
 export const WORK_PAGE_NAME = 'Work';
 
+/** The page that shows what happened while James was away. */
+export const SINCE_LAST_LOOKED_PAGE_NAME = 'Since you last looked';
+
 /** The count on a badge: the number, or "99+" from 100 up. The rail and both menus share it so they always agree. */
 export function countBadgeText(count: number): string {
   return count > 99 ? '99+' : String(count);

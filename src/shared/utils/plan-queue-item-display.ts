@@ -52,6 +52,11 @@ export function planQueueDocumentLabel(documentPath: string): string {
   return name.replace(/\.md$/i, '').replace(/_(plan|livetest|spec(_planned)?)$/i, '');
 }
 
+/** One step of a plan that runs one job per step: its number, and its place among the jobs when the two differ. */
+export function planQueueStepLabel(step: NonNullable<PlanQueueItemDto['step']>): string {
+  return step.number === step.position ? `Step ${step.number} of ${step.of}` : `Step ${step.number} (job ${step.position} of ${step.of})`;
+}
+
 /** Real singular/plural, never "item(s)". */
 export function pluralise(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`;

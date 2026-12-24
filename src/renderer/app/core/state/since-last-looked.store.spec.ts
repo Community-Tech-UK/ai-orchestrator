@@ -39,11 +39,34 @@ describe('SinceLastLookedStore', () => {
     expect(store.counts()).toEqual({ finished: 31, other: 3 });
   });
 
-  it('keeps the last summary when a read fails', async () => {
+  const FAILURES = [
+    ['refused', () => Promise.resolve({ success: false, error: { message: 'no' } })],
+    ['rejected', () => Promise.reject(new Error('no'))],
+  ] as const;
+
+  it.each(FAILURES)('drops the summary when a read is %s, until one succeeds', async (_how, fail) => {
     await store.refresh();
-    api.sinceLastLookedGet.mockResolvedValue({ success: false, error: { message: 'no' } });
+    api.sinceLastLookedGet.mockImplementation(fail);
+    expect(await store.refresh()).toBeNull();
+    expect(store.summary()).toBeNull();
+    expect(store.counts()).toEqual({ finished: 0, other: 0 });
+    api.sinceLastLookedGet.mockResolvedValue({ success: true, data: LATER });
+    expect(await store.refresh()).toEqual(LATER);
+    expect(store.summary()).toEqual(LATER);
+  });
+
+  it.each(FAILURES)('says the looked time was not saved when the save is %s, until one is', async (_how, fail) => {
     await store.refresh();
-    expect(store.summary()).toEqual(SUMMARY);
+    api.sinceLastLookedMark.mockImplementation(fail);
+    await store.markLooked();
+    expect(store.markFailed()).toBe(true);
+    // It still reads again, and a good read does not mean the time was saved.
+    expect(api.sinceLastLookedGet).toHaveBeenCalledTimes(2);
+    expect(store.markFailed()).toBe(true);
+
+    api.sinceLastLookedMark.mockResolvedValue({ success: true });
+    await store.markLooked();
+    expect(store.markFailed()).toBe(false);
   });
 
   it('marks the summary\'s own time, then reads again', async () => {
@@ -54,6 +77,49 @@ describe('SinceLastLookedStore', () => {
     expect(api.sinceLastLookedMark.mock.invocationCallOrder[0])
       .toBeLessThan(api.sinceLastLookedGet.mock.invocationCallOrder[1]);
     expect(store.summary()).toEqual(LATER);
+  });
+
+  it('keeps the latest read when an earlier one answers after it, and tells each caller what its own got', async () => {
+    let answerEarlier: (response: { success: boolean; data: SinceLastLookedSummary }) => void = () => undefined;
+    api.sinceLastLookedGet.mockReturnValueOnce(new Promise((resolve) => { answerEarlier = resolve; }));
+    const earlier = store.refresh();
+    api.sinceLastLookedGet.mockResolvedValue({ success: true, data: LATER });
+    await store.refresh();
+    answerEarlier({ success: true, data: SUMMARY });
+    expect(await earlier).toEqual(SUMMARY);
+    expect(store.summary()).toEqual(LATER);
+  });
+
+  it('marks the summary it is given, whatever was read since', async () => {
+    const shown = await store.refresh();
+    expect(shown).toEqual(SUMMARY);
+    api.sinceLastLookedGet.mockResolvedValue({ success: false, error: { message: 'no' } });
+    expect(await store.refresh()).toBeNull();
+    await store.markLooked(shown);
+    expect(api.sinceLastLookedMark).toHaveBeenCalledExactlyOnceWith(SUMMARY.now);
+  });
+
+  it.each([
+    ['good', { success: true }, { success: false }, true],
+    ['failed', { success: false }, { success: true }, false],
+  ])('goes by the latest save when an earlier %s one answers after it', async (_how, earlier, latest, failed) => {
+    await store.refresh();
+    let answerEarlier: (response: { success: boolean }) => void = () => undefined;
+    api.sinceLastLookedMark.mockReturnValueOnce(new Promise((resolve) => { answerEarlier = resolve; }));
+    const first = store.markLooked();
+    api.sinceLastLookedMark.mockResolvedValue(latest);
+    await store.markLooked();
+    answerEarlier(earlier);
+    await first;
+    expect(store.markFailed()).toBe(failed);
+  });
+
+  it('marks nothing after a failed read, which showed nothing', async () => {
+    await store.refresh();
+    api.sinceLastLookedGet.mockResolvedValue({ success: false, error: { message: 'no' } });
+    await store.refresh();
+    await store.markLooked();
+    expect(api.sinceLastLookedMark).not.toHaveBeenCalled();
   });
 
   it('marks nothing before there is a summary', async () => {

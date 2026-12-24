@@ -48,6 +48,7 @@ import {
   COST_HELP,
   LOCAL_AI_HELP,
   WORKBOARD_HELP,
+  SINCE_LAST_LOOKED_HELP,
   LOGS_HELP,
   REPLAY_HELP,
   SECURITY_HELP,
@@ -125,5 +126,6 @@ export const CONTROL_SURFACE_HELP: Record<ControlSurfaceId, HelpEntry> = {
   'worker-mode': WORKER_MODE_SURFACE_HELP,
   'ask-council': ASK_COUNCIL_HELP,
   'workboard': WORKBOARD_HELP,
+  'since-last-looked': SINCE_LAST_LOOKED_HELP,
   'compare-split': COMPARE_SPLIT_HELP,
 };

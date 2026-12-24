@@ -3,6 +3,7 @@ import type { ControlSurfaceId } from './control-surface.types';
 const surfaceIcon: Record<ControlSurfaceId, string> = {
   'local-ai': '<path d="M3 7h4l2-3 4 8 2-5h6"/><path d="M3 17h5l2-3 3 5 2-4h6"/>',
   workboard: '<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/>',
+  'since-last-looked': '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
   channels: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8"/><path d="M8 14h4"/>',
   'remote-access': '<path d="M5 12a7 7 0 0 1 14 0"/><path d="M8 12a4 4 0 0 1 8 0"/><circle cx="12" cy="17" r="1"/>',
   browser: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/>',

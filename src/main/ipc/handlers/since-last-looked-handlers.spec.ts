@@ -88,9 +88,14 @@ describe('since-last-looked handlers', () => {
     expect((await summary()).since).toBe(before);
   });
 
-  it('accepts a mark while the loop database is not open', async () => {
+  it('answers a read with a failure, not an empty summary, while the Plan Queue has not started', async () => {
+    mocks.queue.mockReturnValue(null);
+    expect(await api.sinceLastLookedGet()).toMatchObject({ success: false, error: { code: 'since-last-looked:get_FAILED' } });
+  });
+
+  it('says a mark was not saved while the loop database is not open', async () => {
     mocks.getDb.mockReturnValue(null);
-    expect(await api.sinceLastLookedMark(10)).toEqual({ success: true });
+    expect(await api.sinceLastLookedMark(10)).toMatchObject({ success: false, error: { code: 'since-last-looked:mark_FAILED' } });
   });
 
   it('hands a good list to the mirror', async () => {

@@ -63,6 +63,7 @@ const EXPECTED_PATHS = [
   '/worker-mode',
   '/ask-council',
   '/work',
+  '/since-last-looked',
   '/compare/split',
   '/local-ai',
 ] as const;

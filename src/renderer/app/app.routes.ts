@@ -317,6 +317,12 @@ const controlSurfaceRoutes: Routes = [
       import('./features/workboard/workboard-page.component').then((m) => m.WorkboardPageComponent),
   },
   {
+    path: 'since-last-looked',
+    data: controlSurfaceRouteData('since-last-looked'),
+    loadComponent: () =>
+      import('./features/since-last-looked/since-last-looked-page.component').then((m) => m.SinceLastLookedPageComponent),
+  },
+  {
     // Compatibility alias so existing /fleet bookmarks land on the canonical
     // Workboard. Not a second Control Surface entry — just a redirect.
     path: 'fleet',

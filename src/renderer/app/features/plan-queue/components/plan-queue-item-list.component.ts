@@ -1,6 +1,6 @@
 import { planQueueDisplayParkReason } from '../plan-queue-park-reason-help';
 import { isNotReachedItem, PLAN_QUEUE_NOT_REACHED_LABEL } from '../../../../../shared/utils/plan-queue-item-outcome';
-import { foldDetail, planQueueCheckGroupLabel, planQueueHeldLabel, planQueueWaitsForTicketAnswer, pluralise, stripAbsolutePaths } from '../../../../../shared/utils/plan-queue-item-display';
+import { foldDetail, planQueueCheckGroupLabel, planQueueHeldLabel, planQueueStepLabel, planQueueWaitsForTicketAnswer, pluralise, stripAbsolutePaths } from '../../../../../shared/utils/plan-queue-item-display';
 import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { queueItemSpendLabel } from './plan-queue-spend-label';
@@ -43,11 +43,6 @@ const SKIPPABLE_STATES: ReadonlySet<PlanQueueItemState> = new Set<PlanQueueItemS
 export function planQueueDocumentBasename(documentPath: string): string {
   const parts = documentPath.split(/[\\/]/);
   return parts[parts.length - 1] || documentPath;
-}
-
-/** "Step 2 of 5", or "Step 8 (job 2 of 5)" when steps already ticked off or skipped numbers mean the two differ. */
-export function planQueueStepLabel(step: NonNullable<PlanQueueItemDto['step']>): string {
-  return step.number === step.position ? `Step ${step.number} of ${step.of}` : `Step ${step.number} (job ${step.position} of ${step.of})`;
 }
 
 export function planQueueStateLabel(state: PlanQueueItemState): string {

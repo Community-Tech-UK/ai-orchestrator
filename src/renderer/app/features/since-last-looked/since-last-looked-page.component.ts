@@ -1,0 +1,72 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { planQueueDocumentLabel, planQueueStepLabel, stripAbsolutePaths } from '../../../../shared/utils/plan-queue-item-display';
+import type { SinceLastLookedFinishedJob, SinceLastLookedSummary } from '../../../../shared/types/since-last-looked.types';
+import { SinceLastLookedStore } from '../../core/state/since-last-looked.store';
+import { dayAndTime } from '../settings/spare-usage-status-line';
+
+const SUMMARY_CHARS = 200;
+
+function finishedRow({ at, item }: SinceLastLookedFinishedJob) {
+  const summary = stripAbsolutePaths(item.workerReport?.summary ?? '');
+  return {
+    key: `${item.id}:${at}`,
+    name: item.title ?? planQueueDocumentLabel(item.sourceRef),
+    step: item.step ? planQueueStepLabel(item.step) : null,
+    time: dayAndTime(at),
+    summary: summary.length > SUMMARY_CHARS ? `${summary.slice(0, SUMMARY_CHARS)}…` : summary,
+    document: item.sourceRef,
+  };
+}
+
+/** What happened since James last looked. Leaving the page counts as having looked. */
+@Component({
+  selector: 'app-since-last-looked-page',
+  standalone: true,
+  imports: [RouterLink],
+  templateUrl: './since-last-looked-page.component.html',
+  styleUrl: './since-last-looked-page.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class SinceLastLookedPageComponent {
+  protected readonly store = inject(SinceLastLookedStore);
+
+  /**
+   * What this visit itself read, kept here because the store's copy is shared: an earlier visit's read can still
+   * replace or clear that one.
+   */
+  private readonly summary = signal<SinceLastLookedSummary | null>(null);
+  private readonly readFailed = signal(false);
+  protected readonly loadFailed = computed(() => this.readFailed() && !this.summary());
+
+  protected readonly since = computed(() => {
+    const summary = this.summary();
+    return summary ? dayAndTime(summary.since) : null;
+  });
+
+  /** Null without a summary, so the page never says nothing finished when it does not know. */
+  protected readonly finished = computed(() => {
+    const finished = this.summary()?.finished;
+    if (!finished) return null;
+    return {
+      total: finished.total,
+      rows: finished.jobs.map(finishedRow),
+      more: finished.total - finished.jobs.length,
+    };
+  });
+
+  constructor() {
+    void this.read();
+    // Only what this visit showed counts as looked at.
+    inject(DestroyRef).onDestroy(() => {
+      const shown = this.summary();
+      if (shown) void this.store.markLooked(shown);
+    });
+  }
+
+  protected async read(): Promise<void> {
+    const summary = await this.store.refresh();
+    if (summary) this.summary.set(summary);
+    this.readFailed.set(!summary);
+  }
+}

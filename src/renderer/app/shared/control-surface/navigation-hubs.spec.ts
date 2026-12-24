@@ -41,6 +41,11 @@ describe('navigation hubs', () => {
     expect(first('automations')).toBe('automations');
   });
 
+  it('lists the Since you last looked page in Work, straight after the board', () => {
+    const work = navigationHubs(false).find(hub => hub.id === 'work');
+    expect(work?.pages.map(page => page.id)).toEqual(['workboard', 'since-last-looked', 'plan-queue', 'tasks']);
+  });
+
   it('finds the page of a URL by its longest page path', () => {
     expect(surfaceIdOfUrl('/memory/stats?x=1')).toBe('memory-stats');
     expect(surfaceIdOfUrl('/memory#top')).toBe('memory');

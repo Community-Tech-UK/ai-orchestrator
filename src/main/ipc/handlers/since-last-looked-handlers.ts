@@ -24,7 +24,9 @@ export function registerSinceLastLookedHandlers(dependencies: {
 
   ipcMain.handle(IPC_CHANNELS.SINCE_LAST_LOOKED_MARK,
     validatedHandler(IPC_CHANNELS.SINCE_LAST_LOOKED_MARK, SinceLastLookedMarkPayloadSchema, async ({ at }) => {
-      getSinceLastLookedStore()?.markLooked(at);
+      const store = getSinceLastLookedStore();
+      if (!store) throw new Error('The loop database is not open, so the looked time was not saved.');
+      store.markLooked(at);
       return { success: true };
     }, { ensureTrustedSender }));
 

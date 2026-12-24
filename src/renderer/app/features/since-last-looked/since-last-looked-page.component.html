@@ -1,0 +1,49 @@
+<div class="slq-page">
+  <header>
+    <h1>Since you last looked</h1>
+    @if (since(); as time) {
+      <p class="slq-since">Since {{ time }}.</p>
+    }
+  </header>
+
+  @if (store.markFailed()) {
+    <p role="alert">Harness could not save that you looked, so things you have already seen may show again.</p>
+  }
+
+  @if (loadFailed()) {
+    <p role="alert">
+      Harness could not load what finished.
+      <button type="button" (click)="read()">Try again</button>
+    </p>
+  }
+
+  @if (finished(); as group) {
+    <section aria-labelledby="slq-finished-heading">
+      <h2 id="slq-finished-heading">Finished ({{ group.total }})</h2>
+      @if (group.total === 0) {
+        <p class="slq-empty">Nothing has finished since you last looked.</p>
+      } @else {
+        <ul class="slq-list">
+          @for (row of group.rows; track row.key) {
+            <li class="slq-job">
+              <h3>{{ row.name }}</h3>
+              <p class="slq-meta">
+                @if (row.step) {
+                  <span class="slq-step">{{ row.step }}</span>
+                }
+                <span class="slq-time">{{ row.time }}</span>
+              </p>
+              @if (row.summary) {
+                <p class="slq-summary">{{ row.summary }}</p>
+              }
+              <a routerLink="/plan-queue" [queryParams]="{ document: row.document }">Open in Plan Queue</a>
+            </li>
+          }
+        </ul>
+        @if (group.more > 0) {
+          <p class="slq-more">And {{ group.more }} more. <a routerLink="/plan-queue">Open the Plan Queue</a></p>
+        }
+      }
+    </section>
+  }
+</div>

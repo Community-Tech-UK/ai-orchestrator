@@ -107,7 +107,7 @@
   "src/renderer/app/features/campaign/campaign-page.component.ts:31a3620627a56f14": 1,
   "src/renderer/app/features/campaign/campaign-page.component.ts:db18eaca8af468c8": 1,
   "src/renderer/app/features/channels/components/channel-connections/channel-connections.component.ts:df9101b1e8476596": 1,
-  "src/renderer/app/features/chats/chat-detail.component.ts:91a8a5077a068dce": 2,
+  "src/renderer/app/features/chats/chat-detail.component.ts:91a8a5077a068dce": 1,
   "src/renderer/app/features/checkpoints/checkpoint-timeline.component.ts:ca5818b8dbda042b": 2,
   "src/renderer/app/features/checkpoints/checkpoint-timeline.component.ts:c9f1d59ce2f27735": 2,
   "src/renderer/app/features/codebase/codebase-panel.component.ts:ca5818b8dbda042b": 3,

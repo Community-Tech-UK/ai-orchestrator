@@ -7,9 +7,15 @@ import { SinceLastLookedIpcService } from '../services/ipc/since-last-looked-ipc
 export class SinceLastLookedStore {
   private readonly ipc = inject(SinceLastLookedIpcService);
   private readonly _summary = signal<SinceLastLookedSummary | null>(null);
+  private readonly _markFailed = signal(false);
+  // Requests can overlap, so only the newest of each kind decides what is shared.
+  private latestRead = 0;
+  private latestSave = 0;
 
-  /** Null until the first successful read. */
+  /** What the latest read returned: null before the first one and after a failed one. */
   readonly summary = this._summary.asReadonly();
+  /** True when the latest save of the looked time failed, so things already seen will show again. */
+  readonly markFailed = this._markFailed.asReadonly();
   readonly counts = computed(() => {
     const summary = this._summary();
     return {
@@ -18,17 +24,26 @@ export class SinceLastLookedStore {
     };
   });
 
-  /** A failed read keeps the last summary; main logs the failure. */
-  async refresh(): Promise<void> {
-    const response = await this.ipc.get();
-    if (response.success && response.data) this._summary.set(response.data);
+  /**
+   * Reads again and returns what that read got, null when it failed. A failed read drops the last summary, which may
+   * hold things looked at since it was read.
+   */
+  async refresh(): Promise<SinceLastLookedSummary | null> {
+    const read = ++this.latestRead;
+    const summary = await this.ipc.get().then(
+      (response) => (response.success && response.data) || null,
+      () => null,
+    );
+    if (read === this.latestRead) this._summary.set(summary);
+    return summary;
   }
 
-  /** Marks what the summary held as looked at (its `now`, so anything newer still shows), then reads again. */
-  async markLooked(): Promise<void> {
-    const summary = this._summary();
+  /** Marks what `summary` held as looked at (its `now`, so anything newer still shows), then reads again. */
+  async markLooked(summary = this._summary()): Promise<void> {
     if (!summary) return;
-    await this.ipc.mark(summary.now);
+    const save = ++this.latestSave;
+    const saved = await this.ipc.mark(summary.now).then((response) => response.success, () => false);
+    if (save === this.latestSave) this._markFailed.set(!saved);
     await this.refresh();
   }
 }

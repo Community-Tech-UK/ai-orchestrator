@@ -62,6 +62,7 @@ export type ControlSurfaceId =
   | 'worker-mode'
   | 'ask-council'
   | 'workboard'
+  | 'since-last-looked'
   | 'compare-split';
 
 export interface ControlSurfaceItem {

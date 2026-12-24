@@ -45,11 +45,14 @@ export function buildSinceLastLooked(deps: SinceLastLookedSummaryDeps, now: numb
   };
 }
 
-/** The summary from the running app's stores. Empty while the Plan Queue or the loop database has not started. */
+/**
+ * The summary from the running app's stores. Throws while the Plan Queue or the loop database has not started: with no
+ * records to read, an empty summary would say that nothing finished.
+ */
 export function getSinceLastLookedSummary(now = Date.now()): SinceLastLookedSummary {
   const queue = getPlanQueueStoreIfInitialized();
   // Asked only once the queue is up: getting this store opens the loop database, which throws if it cannot.
   const looked = queue && getSinceLastLookedStore();
-  if (!queue || !looked) return { since: now, now, finished: { total: 0, jobs: [] }, lines: [], loops: [] };
+  if (!queue || !looked) throw new Error('The Plan Queue has not started, so there are no records to read.');
   return buildSinceLastLooked({ looked, queue, history: queue.history, loops: getLoopStoreService().store }, now);
 }

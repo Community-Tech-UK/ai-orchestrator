@@ -1,5 +1,5 @@
 import { glossaryLabel, glossaryPlain, type GlossaryTermId } from '../../../../shared/glossary/glossary';
-import { OTHER_COMPUTERS_TITLE, WORK_PAGE_NAME } from '../../../../shared/display-names';
+import { OTHER_COMPUTERS_TITLE, SINCE_LAST_LOOKED_PAGE_NAME, WORK_PAGE_NAME } from '../../../../shared/display-names';
 import { EVERYDAY_SURFACE_IDS } from './control-surface-tiers';
 import { controlSurfaceIcon } from './control-surface-icons';
 import type {
@@ -96,6 +96,7 @@ export const CONTROL_SURFACES: readonly ControlSurfaceItem[] = [
   surface({ id: 'worker-mode', path: '/worker-mode', label: 'Help another Harness', subtitle: 'Let another Harness use this computer for work, while you keep using it here.', kind: 'integration', dashboard: true }),
   surface({ id: 'ask-council', path: '/ask-council', term: 'ask-several-models', kind: 'workflow', layout: 'wide' }),
   surface({ id: 'workboard', path: '/work', label: WORK_PAGE_NAME, subtitle: 'See what needs you across sessions, loops, automations, and jobs.', kind: 'view', layout: 'fullBleed', dashboard: true }),
+  surface({ id: 'since-last-looked', path: '/since-last-looked', label: SINCE_LAST_LOOKED_PAGE_NAME, subtitle: 'What finished and what needs you since you were last here.', kind: 'view', dashboard: true }),
   surface({ id: 'compare-split', path: '/compare/split', label: 'Split Compare', subtitle: 'Compare two sessions side by side.', kind: 'tool', layout: 'fullBleed' }),
 ];
 
