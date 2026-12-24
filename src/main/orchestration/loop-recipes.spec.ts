@@ -33,12 +33,19 @@ const LEGACY_INVESTIGATION_BLOCK = `- **PLAN** — Scope the investigation: in \
 - **REVIEW** — Re-read \`${CONTEXT.reportPath}\` with completely fresh eyes. Is every claim backed by \`file:line\` evidence? Flag and fix any unverified assertion, gap, or item you accepted from a doc without confirming in code.
 - **IMPLEMENT** — Do the investigation: read the relevant code, resolve each open question in the ledger, and write/extend \`${CONTEXT.reportPath}\` with the answer and \`file:line\` citations. **Do not edit production code.** Run read-only checks (grep/tests/build output) only to gather evidence.`;
 
+/** An empty user pack folder for every test, so packs in the real home folder never change what loads. */
+let emptyUserDir = '';
+
 beforeEach(() => {
+  emptyUserDir = mkdtempSync(join(tmpdir(), 'loop-recipes-none-'));
+  _setLoopRecipeUserDirForTesting(emptyUserDir);
   _resetLoopRecipeRegistryForTesting();
 });
 
 afterEach(() => {
+  _setLoopRecipeUserDirForTesting(null);
   _resetLoopRecipeRegistryForTesting();
+  rmSync(emptyUserDir, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
 
@@ -84,8 +91,6 @@ describe('registry loading and user overrides', () => {
   afterEach(() => {
     if (fakeHome) rmSync(fakeHome, { recursive: true, force: true });
     fakeHome = null;
-    _setLoopRecipeUserDirForTesting(null);
-    _resetLoopRecipeRegistryForTesting();
   });
 
   function writeUserCodingPack(opts: { badJson?: boolean } = {}): void {

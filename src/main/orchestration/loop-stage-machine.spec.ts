@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { LoopStageMachine, parsePlanChecklist, outstandingHasHumanItems } from './loop-stage-machine';
 import { resolveLoopArtifactPaths, loopStateFile, type LoopArtifactPaths } from './loop-artifact-paths';
+import { _setLoopRecipeUserDirForTesting } from './loop-recipes';
 import { parseTaskLedger } from './loop-task-ledger';
 import { defaultLoopConfig } from '../../shared/types/loop.types';
 
@@ -20,8 +21,11 @@ beforeEach(() => {
   warnSpy.mockClear();
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-stage-test-'));
   paths = resolveLoopArtifactPaths(tmpDir, RUN_ID);
+  // Never this computer's own recipe packs, which would change the prompts.
+  _setLoopRecipeUserDirForTesting(path.join(tmpDir, 'no-user-recipes'));
 });
 afterEach(() => {
+  _setLoopRecipeUserDirForTesting(null);
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* noop */ }
 });
 
