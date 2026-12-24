@@ -109,7 +109,7 @@ describe('StatusIndicatorComponent', () => {
 
     it('names a signed-out account by its family, not its raw provider id', async () => {
       await setStatus('idle', 0, { kind: 'auth-required', provider: 'opencode', since: 1 });
-      expect(fixture.componentInstance.label()).toBe('Problem — signed out of MiMo');
+      expect(fixture.componentInstance.label()).toBe('Problem — waiting for you to sign in to MiMo');
     });
   });
 });

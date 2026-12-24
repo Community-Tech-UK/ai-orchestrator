@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import type { Instance } from '../../core/state/instance/instance.types';
 import { PendingRequestStore } from '../../core/state/pending-request.store';
-import { presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
+import { describeInstanceStatus, presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
 import { SessionTodoPeekService } from './session-todo-peek.service';
 import { SessionHoverCardComponent } from './session-hover-card.component';
 
@@ -17,10 +17,16 @@ export class SessionHoverDetailsComponent {
   private readonly requests = inject(PendingRequestStore);
   private readonly todos = inject(SessionTodoPeekService);
   readonly pendingText = computed(() => this.requests.forInstance(this.instance().id)[0]?.text ?? null);
-  /** A pending permission asks for a decision even while the session's own status says it is working. */
-  readonly status = computed(() => presentInstanceStatus(
-    this.instance().status !== 'waiting_for_input' && (this.instance().pendingApprovalCount ?? 0) > 0
-      ? 'waiting_for_permission' : this.instance().status).label);
+  /**
+   * A pending permission asks for a decision even while the session's own status says it is working. A session held
+   * for a reason (signed out, out of usage) also says why, as its status icon does.
+   */
+  readonly status = computed(() => {
+    const { status, waitReason, pendingApprovalCount } = this.instance();
+    const asksPermission = status !== 'waiting_for_input' && (pendingApprovalCount ?? 0) > 0;
+    const presentation = presentInstanceStatus(asksPermission ? 'waiting_for_permission' : status, waitReason);
+    return waitReason ? describeInstanceStatus(presentation) : presentation.label;
+  });
   readonly step = signal<string | null>(null);
   constructor() {
     effect((cleanup) => {

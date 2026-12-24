@@ -128,7 +128,7 @@ describe('presentInstanceStatus', () => {
       const presentation = presentInstanceStatus('idle', authRequired);
       expect(presentation.label).toBe('Problem');
       expect(presentation.tone).toBe('warning');
-      expect(presentation.detail).toBe('signed out of MiMo');
+      expect(presentation.detail).toBe('waiting for you to sign in to MiMo');
     });
 
     it('does not override a question or an approval', () => {
@@ -141,7 +141,7 @@ describe('presentInstanceStatus', () => {
       const failed = presentInstanceStatus('failed', authRequired);
       expect(failed.label).toBe('Problem');
       expect(failed.tone).toBe('danger');
-      expect(failed.detail).toBe('signed out of MiMo');
+      expect(failed.detail).toBe('waiting for you to sign in to MiMo');
       expect(presentInstanceStatus('terminated', quotaPark).label).toBe('Stopped');
     });
 

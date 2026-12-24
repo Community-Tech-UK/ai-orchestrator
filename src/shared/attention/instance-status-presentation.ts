@@ -162,7 +162,7 @@ function waitReasonDetail(wait: InstanceWaitReason): string {
     case 'quota-park':
       return `paused until your ${accountFamilyName(wait.provider)} allowance resets`;
     case 'auth-required':
-      return `signed out of ${accountFamilyName(wait.provider)}`;
+      return `waiting for you to sign in to ${accountFamilyName(wait.provider)}`;
     case 'backoff':
       return 'trying again shortly';
     default:

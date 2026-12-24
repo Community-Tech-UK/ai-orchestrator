@@ -50,7 +50,7 @@ describe('mobileSessionWaiting', () => {
     expect(mobileSessionWaiting({ ...idle, waitReason: { kind: 'quota-park', provider: 'codex', resumeAt: 9 } }, undefined, undefined))
       .toEqual({ needsYou: false, label: 'Asleep', tone: 'asleep', line: expect.stringMatching(/^Paused until your .* allowance resets$/) });
     expect(mobileSessionWaiting({ ...idle, waitReason: { kind: 'auth-required', provider: 'codex', since: 9 } }, undefined, undefined))
-      .toMatchObject({ needsYou: false, label: 'Problem', tone: 'warning', line: expect.stringMatching(/^Signed out of /) });
+      .toMatchObject({ needsYou: false, label: 'Problem', tone: 'warning', line: 'Waiting for you to sign in to Codex' });
     expect(mobileSessionWaiting({ ...idle, backgroundWork: { count: 1 } as Instance['backgroundWork'] }, undefined, undefined))
       .toEqual({ needsYou: false, label: 'Working', tone: 'background', line: 'Waiting on background work' });
   });

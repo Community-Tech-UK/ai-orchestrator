@@ -368,10 +368,10 @@ describe('canonical session words and colours on actual project rows', () => {
   });
 
   it('shows a lost sign-in as a problem without counting it as failed or needing you', () => {
-    const waiting = { needsYou: false, label: 'Problem', tone: 'warning', line: 'Signed out of Codex' };
+    const waiting = { needsYou: false, label: 'Problem', tone: 'warning', line: 'Waiting for you to sign in to Codex' };
     const base = { ...live[0], isLooping: false, pendingApprovalCount: 0, attentionLevel: 'idle' as const };
     const signedOut = buildProjectGroups([{ ...base, status: 'idle', waiting }], [], [], noPins);
-    expect(signedOut[0].sessions[0]).toMatchObject({ tone: 'error', statusLabel: 'Problem', waitingLine: 'Signed out of Codex' });
+    expect(signedOut[0].sessions[0]).toMatchObject({ tone: 'error', statusLabel: 'Problem', waitingLine: 'Waiting for you to sign in to Codex' });
     expect(projectSummary(signedOut[0])).toBe('');
     expect(filterProjectGroups(signedOut, '', 'attention')).toEqual([]);
 
