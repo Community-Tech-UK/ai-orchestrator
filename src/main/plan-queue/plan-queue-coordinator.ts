@@ -267,7 +267,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       excludedProviders: () => capabilityProviderExclusions(this.requireDeps().routing),
       sourceSettled: (itemId: string) => !this.triage?.hasActiveWork(this.getItem(itemId).runId) && !this.requireFlow().hasActiveWork(itemId),
       controlRun: (runId: string, action: 'pause' | 'resume' | 'cancel') => this.control({ action, runId }, undefined, 'capability'),
-      retryOrigin: (itemId: string) => retryCapabilityOrigin(this, itemId, (id, canResume) => this.requireFlow().resume(id, canResume), run => this.reopen(run)),
+      retryOrigin: (itemId: string) => retryCapabilityOrigin(this, itemId, (id, canResume) => this.requireFlow().resume(id, canResume, 'Harness'), run => this.reopen(run)),
     }, () => this.requireDeps().now());
     if (interval !== null) {
       this.timer = setInterval(() => this.requestPump(), interval);
@@ -382,16 +382,16 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     if (!item) throw new Error(`Plan queue item not found: ${itemId}`);
     return item;
   }
-  save(item: PlanQueueItem): PlanQueueItem {
+  save(item: PlanQueueItem, historyDetail?: string): PlanQueueItem {
     const saved = { ...item, updatedAt: this.requireDeps().now() };
-    this.requireDeps().store.upsertItem(saved);
+    this.requireDeps().store.upsertItem(saved, historyDetail);
     if (saved.sourceKind === 'linear') getTicketRetention().noteItem(saved);
     this.announceRun(saved.runId);
     return saved;
   }
-  transition(item: PlanQueueItem, to: PlanQueueItemState, patch: Partial<PlanQueueItem> = {}): PlanQueueItem {
+  transition(item: PlanQueueItem, to: PlanQueueItemState, patch: Partial<PlanQueueItem> = {}, historyDetail?: string): PlanQueueItem {
     assertItemTransition(item.state, to);
-    return this.save({ ...item, ...patch, state: to });
+    return this.save({ ...item, ...patch, state: to }, historyDetail);
   }
   registerRole(instanceId: string, record: PlanQueueRoleRecord): void { this.roles.set(instanceId, record); }
   unregisterRole(instanceId: string): void {
@@ -523,9 +523,9 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       if (option.id === 'resume-set-aside') {
         const previous = this.store.findLatestParkedItem(item.sourceRef, run.parentInstanceId);
         if (!previous) throw new Error('The earlier attempt is no longer set aside. Refresh this run before continuing.');
-        this.authorizeControl(this.getRun(previous.runId), 'resume-item', callerInstanceId);
+        const by = this.authorizeControl(this.getRun(previous.runId), 'resume-item', callerInstanceId);
         this.refuseIfNewerAttemptLanded(previous);
-        await this.requireFlow().resume(previous.id);
+        await this.requireFlow().resume(previous.id, undefined, by);
         if (this.getItem(item.id).state !== 'needs-answer' || this.getRun(run.id).status === 'cancelled') {
           await this.requireFlow().park(previous.id, 'cancelled', 'The request to resume this work was cancelled. Resume it from Set aside when ready.');
           return;
@@ -640,7 +640,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         this.transition(item, 'skipped', { workerSession: undefined, question: null, detail: `Skipped by ${actor}.` });
         break;
       case 'resume-item':
-        await flow.resume(item.id);
+        await flow.resume(item.id, undefined, actor);
         noteResumedCapabilityItem(this, run.id, item.id, setAsideCaller);
         this.reopen(this.getRun(run.id));
         break;

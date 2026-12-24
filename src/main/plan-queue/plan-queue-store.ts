@@ -223,7 +223,8 @@ export class PlanQueueStore {
       .map(rowToRun);
   }
 
-  upsertItem(item: PlanQueueItem): void {
+  /** `historyDetail` is what the history line of a state change says, where that is not the note left on the job. */
+  upsertItem(item: PlanQueueItem, historyDetail: string | null = item.detail): void {
     // Reasons change at every transition; recovery locations must outlive them.
     // Read the durable row, not a caller's possibly stale item snapshot, in the
     // same transaction as the write so another save cannot lose a receipt.
@@ -237,7 +238,7 @@ export class PlanQueueStore {
       if (!previous || previous.state !== item.state) {
         this.history.recordEvent({
           itemId: item.id, runId: item.runId, fromState: previous?.state ?? null, toState: item.state,
-          reason: item.parkReason, detailHead: item.detail, round: item.round, tokens: item.spend?.tokens ?? 0,
+          reason: item.parkReason, detailHead: historyDetail, round: item.round, tokens: item.spend?.tokens ?? 0,
         });
         if (previous?.state === 'verifying') this.waits.freed('check');
       }

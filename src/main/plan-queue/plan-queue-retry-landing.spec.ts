@@ -200,7 +200,7 @@ describe('verified retry landing', () => {
     const test = fixture({ landedCommit: null });
     await appendParkedNote(test.get().sourceRef, { branchName: 'queue/item-1', reason: 'round-limit', commitCount: 1 });
 
-    await test.flow.resume('item-1');
+    await test.flow.resume('item-1', undefined, 'James');
 
     expect(test.get().state).toBe('queued');
     expect(await readFile(test.get().sourceRef, 'utf8')).not.toContain('Plan Queue parked work');
@@ -209,7 +209,7 @@ describe('verified retry landing', () => {
   it.each(['paused', 'cancelled'] as const)('does not queue an automatic resume when the source becomes %s during retained-work cleanup', async status => {
     const test = fixture({ landedCommit: null, parkReason: 'needs-setup' });
     vi.spyOn(test.host.history, 'recordDocumentTransformation').mockImplementation(() => { test.run.status = status; });
-    await test.flow.resume('item-1', () => test.run.status === 'running');
+    await test.flow.resume('item-1', () => test.run.status === 'running', 'Harness');
     expect(test.get()).toMatchObject({ state: 'parked', parkReason: 'needs-setup' });
   });
 
@@ -217,7 +217,7 @@ describe('verified retry landing', () => {
     const forget = vi.spyOn(PlanQueueGateRunner.prototype, 'forgetCommit');
     const test = fixture({ landedCommit: null, checkpointCommit: 'checked-commit' });
 
-    await test.flow.resume('item-1');
+    await test.flow.resume('item-1', undefined, 'James');
 
     expect(forget).toHaveBeenCalledWith('checked-commit');
   });
@@ -229,7 +229,7 @@ describe('verified retry landing', () => {
     await rm(test.get().sourceRef);
     symlinkSync(real, test.get().sourceRef);
 
-    await test.flow.resume('item-1');
+    await test.flow.resume('item-1', undefined, 'James');
 
     expect(test.get().state).toBe('queued');
     expect(await readFile(real, 'utf8')).toContain('Plan Queue parked work');
@@ -240,7 +240,7 @@ describe('verified retry landing', () => {
     await appendParkedNote(test.get().sourceRef, { branchName: 'queue/item-1', reason: 'round-limit', commitCount: 1 });
     vi.spyOn(test.store, 'documentBeingChecked').mockReturnValue(true);
 
-    await test.flow.resume('item-1');
+    await test.flow.resume('item-1', undefined, 'James');
 
     expect(test.get().state).toBe('queued');
     expect(await readFile(test.get().sourceRef, 'utf8')).toContain('Plan Queue parked work');

@@ -97,8 +97,8 @@ export interface PlanQueueFlowHost {
   getItem(itemId: string): PlanQueueItem;
   /** Persist and announce. Throws on a failed write. */
   save(item: PlanQueueItem): PlanQueueItem;
-  /** Assert the transition, then persist and announce. */
-  transition(item: PlanQueueItem, to: PlanQueueItemState, patch?: Partial<PlanQueueItem>): PlanQueueItem;
+  /** Assert the transition, then persist and announce. The history line says `historyDetail` when given, else the job's new note. */
+  transition(item: PlanQueueItem, to: PlanQueueItemState, patch?: Partial<PlanQueueItem>, historyDetail?: string): PlanQueueItem;
   registerRole(instanceId: string, record: PlanQueueRoleRecord): void;
   unregisterRole(instanceId: string): void;
   roleOf(instanceId: string): PlanQueueRoleRecord | undefined;

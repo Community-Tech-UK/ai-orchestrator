@@ -54,6 +54,8 @@ describe('resuming the earlier set-aside attempt', () => {
       expect(await other).toBeInstanceOf(Error);
       expect(f.store.getItem('question')).toMatchObject({ state: 'skipped', question: null });
       expect(f.store.getItem('previous')).toMatchObject({ state: 'queued', branchName: 'queue/saved' });
+      // The answer comes from the run's own session, which the check calls James.
+      expect(f.store.history.listEvents('previous').find(event => event.toState === 'queued')?.detailHead).toBe('Resumed by you.');
     } finally { f.release(); f.coordinator.shutdown(); await f.coordinator._whenSettledForTesting(); f.db.close(); }
   });
 

@@ -182,7 +182,7 @@ describe('capability reporting and authority', () => {
     coordinator.save({ ...coordinator.getItem('origin'), branchName: 'main' });
     landedRepair(store.capabilities.get(fresh)!);
     const flow = new PlanQueueItemFlow(coordinator);
-    hooks.retryOrigin = id => retryCapabilityOrigin(coordinator, id, (itemId, admitted) => flow.resume(itemId, admitted), () => undefined);
+    hooks.retryOrigin = id => retryCapabilityOrigin(coordinator, id, (itemId, admitted) => flow.resume(itemId, admitted, 'Harness'), () => undefined);
     await service.reconcile();
     expect(store.capabilities.get(fresh)?.state).toBe('verifying-origin');
     expect(store.capabilities.origins(fresh).map(origin => origin.state)).toEqual(['retrying']);
@@ -611,6 +611,20 @@ function landedRepair(repair: CapabilityRepair, suffix = '') {
 }
 
 describe('repair completion and original check revalidation', () => {
+  it.each([
+    { retained: true, toState: 'queued', detail: 'Resumed by Harness.' },
+    { retained: false, toState: 'discovered', detail: 'Resumed by Harness. Its capability repair passed. Investigate current readiness and rerun the original check; no check has been marked passed.' },
+  ])('records Harness as the one that resumed the original job, through the coordinator\'s own retry (retained work: $retained)', async ({ retained, toState, detail }) => {
+    const { service, gap } = fixture('triage');
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    landedRepair(store.capabilities.get(repairId)!);
+    if (retained) coordinator.save({ ...coordinator.getItem('origin'), branchName: 'main' });
+    expect(coordinator.getItem('origin')).toMatchObject({ state: 'parked', parkReason: 'needs-setup', branchName: retained ? 'main' : null });
+    await coordinator.capabilities.reconcile();
+    expect(coordinator.getItem('origin').state).toBe(toState);
+    const event = store.history.listEvents('origin').find(entry => entry.fromState === 'parked' && entry.toState === toState);
+    expect(event?.detailHead).toBe(detail);
+  });
   it.each([false, true].flatMap(retained => ['before-item-save', 'after-item-save', 'after-reopen'].map(boundary => ({ retained, boundary }))))('recovers a durable retry after restart $boundary (retained work: $retained)', async ({ boundary, retained }) => {
     const { service, gap, hooks, launch } = fixture('triage');
     const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
@@ -628,7 +642,7 @@ describe('repair completion and original check revalidation', () => {
     void service.reconcile();
     await entered;
     const flow = new PlanQueueItemFlow(coordinator);
-    const resume = vi.fn((id: string, admitted: () => boolean) => flow.resume(id, admitted));
+    const resume = vi.fn((id: string, admitted: () => boolean) => flow.resume(id, admitted, 'Harness'));
     const reopen = vi.fn((run: PlanQueueRun) => store.upsertRun({ ...run, status: 'running' }));
     const restarted = new PlanQueueCapabilityService(coordinator, { ...hooks,
       retryOrigin: id => retryCapabilityOrigin(coordinator, id, resume, reopen),
@@ -655,7 +669,7 @@ describe('repair completion and original check revalidation', () => {
       const runId = stop.startsWith('source') ? 'source' : 'repair-run';
       store.upsertRun({ ...coordinator.getRun(runId), status: stop.endsWith('paused') ? 'paused' : 'cancelled' });
     });
-    hooks.retryOrigin = id => retryCapabilityOrigin(coordinator, id, (itemId, admitted) => flow.resume(itemId, admitted), reopen);
+    hooks.retryOrigin = id => retryCapabilityOrigin(coordinator, id, (itemId, admitted) => flow.resume(itemId, admitted, 'Harness'), reopen);
     await service.reconcile();
     expect(coordinator.getItem('origin')).toMatchObject({ state: 'parked', parkReason: 'needs-setup' });
     expect(store.capabilities.origins(repairId)[0]?.state).toBe('waiting');
@@ -767,7 +781,7 @@ describe('repair completion and original check revalidation', () => {
     const resume = vi.spyOn(PlanQueueItemFlow.prototype, 'resume').mockImplementation(async itemId => {
       coordinator.transition(coordinator.getItem(itemId), 'queued', { parkReason: null });
     });
-    hooks.retryOrigin = id => retryCapabilityOrigin(coordinator, id, (itemId, admitted) => new PlanQueueItemFlow(coordinator).resume(itemId, admitted), () => undefined);
+    hooks.retryOrigin = id => retryCapabilityOrigin(coordinator, id, (itemId, admitted) => new PlanQueueItemFlow(coordinator).resume(itemId, admitted, 'Harness'), () => undefined);
     try {
       await coordinator.control({ action: 'resume-item', itemId: 'origin' });
       expect(resume).toHaveBeenCalledTimes(1);

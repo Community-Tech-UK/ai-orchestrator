@@ -6,6 +6,7 @@ import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-asi
 import {
   repo,
   store,
+  driver,
   fake,
   coordinator,
   personTurns,
@@ -192,6 +193,41 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     await coordinator.control({ action: 'resume-item', itemId }, agent.id);
     await waitForRun(runId);
     expect(coordinator.getRunDto(runId)!.items[0].state).toBe('landed');
+  });
+
+  /** The line the history keeps for the job's latest move back to the queue. */
+  const resumedLine = (itemId: string) => store.history.listEvents(itemId).find(event => event.fromState === 'parked' && event.toState === 'queued')?.detailHead;
+
+  it.each([
+    ['the Resume button on the page', 'Resumed by you.', undefined],
+    ['the session that started the run', 'Resumed by you.', 'parent'],
+    ['the Set aside agent', 'Resumed by the Set aside agent.', 'agent'],
+  ] as const)('records who resumed a job in its history: %s', async (_name, line, caller) => {
+    const { runId, itemId, parentId } = await parkedAtRoundLimit();
+    const agent = fake.addParent();
+    agent.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo };
+    fake.scripts.verifier = pass;
+    expect(resumedLine(itemId)).toBeUndefined();
+    await coordinator.control({ action: 'resume-item', itemId }, caller === 'parent' ? parentId : caller === 'agent' ? agent.id : undefined);
+    expect(resumedLine(itemId)).toBe(line);
+    await waitForRun(runId);
+  });
+
+  it('a Resume whose write fails leaves the job set aside, with no history line, and works when pressed again', async () => {
+    const { runId, itemId } = await parkedAtRoundLimit();
+    const before = store.getItem(itemId)!;
+    fake.scripts.verifier = pass;
+    driver.exec(`CREATE TRIGGER refuse_resume BEFORE UPDATE ON plan_queue_items
+      WHEN NEW.state = 'queued' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    await expect(coordinator.control({ action: 'resume-item', itemId })).rejects.toThrow('disk full');
+    expect(store.getItem(itemId)).toMatchObject({ state: 'parked', parkReason: before.parkReason, detail: before.detail });
+    expect(resumedLine(itemId)).toBeUndefined();
+
+    driver.exec('DROP TRIGGER refuse_resume');
+    await coordinator.control({ action: 'resume-item', itemId });
+    expect(resumedLine(itemId)).toBe('Resumed by you.');
+    await waitForRun(runId);
+    expect(store.getItem(itemId)!.state).toBe('landed');
   });
 
   it('Resume re-opens the run, reattaches the parked branch and lands it', async () => {

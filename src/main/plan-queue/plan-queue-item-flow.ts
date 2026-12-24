@@ -72,7 +72,7 @@ import { PlanQueueWorkerReports } from './plan-queue-worker-report';
 import { QueuePlacementWait } from './remote/plan-queue-remote-turns';
 import type { QueueWorkerPlaces } from './remote/queue-worker-places';
 import { PlanQueueRemoteFlow } from './remote/plan-queue-remote-flow';
-import { reattachOnCurrentBase } from './plan-queue-resume-base';
+import { reattachOnCurrentBase, requeueResumed } from './plan-queue-resume-base';
 import { terminateRemoteSession } from './remote/queue-job-session';
 import type { VerifierSelection } from './plan-queue-verifier-select';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -792,7 +792,7 @@ export class PlanQueueItemFlow {
   }
 
   /** Wait for retained-work recovery; automatic callers recheck their authority after each await. */
-  resume(itemId: string, canResume: () => boolean = () => true): Promise<void> {
+  resume(itemId: string, canResume: () => boolean = () => true, by: string): Promise<void> {
     return this.withItemLock(itemId, () => resumeWithSource(this.host, itemId, canResume, async () => {
       this.usageWaits.clear(itemId);
       const item = this.host.getItem(itemId);
@@ -815,7 +815,7 @@ export class PlanQueueItemFlow {
       }
       if (!canResume()) return;
       // `steppedUpAt` stays: a handed-over document resumes on the step-up choice and is never handed over twice.
-      this.host.transition(this.host.getItem(itemId), 'queued', { parkReason: null, detail: null, heldAt: null, discardedAt: null, discardedBy: null, round: 0, erroredRounds: 0, landingRefusals: 0, baseConflicts: 0, question: null, landedCommit: null, verdict: null, verifiedMainCommit: null, pendingInstruction: this.workerSessions.carryOverForResume(itemId) });
+      requeueResumed(this.host, this.host.getItem(itemId), by, { parkReason: null, heldAt: null, discardedAt: null, discardedBy: null, round: 0, erroredRounds: 0, landingRefusals: 0, baseConflicts: 0, question: null, landedCommit: null, verdict: null, verifiedMainCommit: null, pendingInstruction: this.workerSessions.carryOverForResume(itemId) });
     }));
   }
 

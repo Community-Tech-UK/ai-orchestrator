@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueItemState } from '@contracts/schemas/plan-queue';
 import { pumpPlanQueue } from './plan-queue-pump';
+import { requeueResumed } from './plan-queue-resume-base';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { PlanQueueStore } from './plan-queue-store';
@@ -250,6 +251,18 @@ describe('Plan Queue admission wiring', () => {
       items[0].state = 'landed';
       await pumpPlanQueue(host);
       expect(starts).toEqual(['a-2', 'a-3']);
+    });
+
+    it.each([
+      ['a free work folder', 'Waiting for a free work folder (1 in use)', 1, undefined],
+      ['a computer', 'Waiting for a computer: the test Mac is away.', 2, 'Waiting for a computer: the test Mac is away.'],
+    ])('shows a resumed job waiting for %s, not who resumed it', async (_blocker, note, folders, computerWait) => {
+      const { host, starts, items } = setUp(folders, { a: ['working', 'parked'] });
+      if (computerWait) Object.assign(host.flow, { computerPlacement: () => ({ kind: 'wait', reason: computerWait }) });
+      requeueResumed(host, items[1], 'James', { parkReason: null });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual([]);
+      expect(items[1]).toMatchObject({ state: 'queued', detail: note });
     });
 
     it('keeps a queued job\'s own detail when it waits for a folder', async () => {

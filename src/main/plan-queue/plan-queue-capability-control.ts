@@ -4,6 +4,7 @@ import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 import { heldForOwner, landedInOwnerRun, type CapabilityRepair } from './plan-queue-capability-store';
 import { findProjectFiles } from './plan-queue-source-presence';
+import { resumedByLabel } from './plan-queue-resume-base';
 import type { PlanQueueAccountRules } from '@contracts/schemas/plan-queue';
 import { mergePlanQueueAccountRules } from './plan-queue-account-rules';
 import { AUTOMATION_PROVIDER_IDS } from '../../shared/types/automation-provider.types';
@@ -197,7 +198,7 @@ export async function retryCapabilityOrigin(host: PlanQueueFlowHost, itemId: str
     if (problem) throw new Error(problem);
     if (item.branchName || item.worktreePath) await resume(item.id, () => admitted() && host.getItem(itemId).state === 'parked'
       && host.getItem(itemId).parkReason === 'needs-setup');
-    else host.transition(item, 'discovered', { question: null, parkReason: null, detail: 'Its capability repair passed. Investigate current readiness and rerun the original check; no check has been marked passed.' });
+    else host.transition(item, 'discovered', { question: null, parkReason: null, detail: `Resumed by ${resumedByLabel('Harness')}. Its capability repair passed. Investigate current readiness and rerun the original check; no check has been marked passed.` });
   }
   // Resume can be interrupted by operator control during retained-work I/O.
   // An already queued/discovered item is a successful replay, never resumed twice.

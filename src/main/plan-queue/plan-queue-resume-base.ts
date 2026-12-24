@@ -7,6 +7,7 @@
  */
 import { unresolvedMergeFiles } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
+import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueWorktreeService } from './plan-queue-worktree';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
@@ -26,4 +27,33 @@ export async function reattachOnCurrentBase(
   const sync = await syncItemWithBase(saved, baseBranch, run.workspaceCwd);
   // A conflict stays in the folder for the worker, as at the check; the resume prompt carries the conflict prompt.
   return sync.status === 'merged' ? worktrees.checkpoint(saved, `merge ${baseBranch}`) : saved;
+}
+
+/**
+ * Who a Resume is credited to in the job's history line. The actor is the string the control check returns
+ * (`authorizePlanQueueControl`): "James" for the page and for the session that started the run, "the Set aside agent
+ * (session ...)" for the agent, "session ..." for any other session, and "Harness" for Harness's own retries.
+ */
+export type PlanQueueResumedBy = 'Harness' | 'the Set aside agent' | 'you' | 'another session';
+
+export function resumedByLabel(actor: string): PlanQueueResumedBy {
+  if (actor === 'James') return 'you';
+  if (actor.startsWith('the Set aside agent')) return 'the Set aside agent';
+  if (actor.startsWith('Harness')) return 'Harness';
+  return 'another session';
+}
+
+/**
+ * Puts a resumed job back in the queue, crediting who resumed it in the history line of that move. The credit is not
+ * left as the job's note: the queue writes its current wait there (a work folder, a computer) only over an empty note,
+ * and a later pause keeps any other note and hands it to the worker as an instruction. Both go in one write: a second
+ * one that failed would leave the job queued in a run that is never reopened.
+ */
+export function requeueResumed(
+  host: Pick<PlanQueueFlowHost, 'transition'>,
+  item: PlanQueueItem,
+  by: string,
+  patch: Partial<PlanQueueItem>,
+): PlanQueueItem {
+  return host.transition(item, 'queued', { ...patch, detail: null }, `Resumed by ${resumedByLabel(by)}.`);
 }
