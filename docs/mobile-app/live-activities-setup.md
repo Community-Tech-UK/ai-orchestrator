@@ -44,6 +44,8 @@ from the plugin to `POST /api/devices/:id/live-activity-token`; the gateway then
 
 ## Gotchas
 
+- Capacitor does not load plugins defined inside the app by itself. `LiveActivityPlugin` (and every other
+  plugin in `AppDelegate.swift`) runs only because `HarnessBridgeViewController` registers it.
 - `HarnessSessionAttributes` is intentionally compiled into both targets. ActivityKit matches
   the definitions by type name and Codable shape; change both copies together.
 - Live Activities require iOS 16.1+, and remote token updates in this app require iOS 16.2+.

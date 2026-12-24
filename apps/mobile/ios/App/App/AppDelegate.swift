@@ -112,6 +112,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 class HarnessBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(FilePickerPlugin())
+        bridge?.registerPluginInstance(SecureHostStoragePlugin())
+        #if canImport(ActivityKit)
+        bridge?.registerPluginInstance(LiveActivityPlugin())
+        #endif
     }
 }
 
@@ -186,7 +190,9 @@ public class SecureHostStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        let query = keychainQuery(for: key)
+        var query = keychainItem(for: key)
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        query[kSecReturnData as String] = true
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         switch status {
@@ -200,7 +206,8 @@ public class SecureHostStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             call.resolve(["value": value])
         case errSecItemNotFound:
-            call.resolve()
+            // A bare resolve() reaches JavaScript as undefined, not as an object without a value.
+            call.resolve(["value": NSNull()])
         default:
             call.reject("Keychain read failed", "\(status)", nil)
         }
@@ -220,11 +227,16 @@ public class SecureHostStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        let query = keychainQuery(for: key)
-        SecItemDelete(query as CFDictionary)
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        // Update in place, so a failed write never costs the value already stored.
+        let item = keychainItem(for: key)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        var status = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(item.merging(attributes) { _, new in new } as CFDictionary, nil)
+        }
         guard status == errSecSuccess else {
             call.reject("Keychain write failed", "\(status)", nil)
             return
@@ -238,7 +250,7 @@ public class SecureHostStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
-        let status = SecItemDelete(keychainQuery(for: key) as CFDictionary)
+        let status = SecItemDelete(keychainItem(for: key) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             call.reject("Keychain delete failed", "\(status)", nil)
             return
@@ -246,14 +258,13 @@ public class SecureHostStoragePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    private func keychainQuery(for key: String) -> [String: Any] {
+    /// Only what identifies the item. Search options such as `kSecMatchLimit`
+    /// make iOS refuse an add, update or delete.
+    private func keychainItem(for key: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key,
-            kSecAttrService as String: service,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecReturnData as String: true,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            kSecAttrService as String: service
         ]
     }
 }
@@ -319,8 +330,6 @@ public class LiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             displayTone: call.getString("displayTone")
         )
         Task {
-            // One live activity at a time — replace any stale ones.
-            await Self.endAll()
             do {
                 let activity = try Activity.request(
                     attributes: attributes,
@@ -328,6 +337,9 @@ public class LiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
                     pushType: .token
                 )
                 self.observePushToken(activity, instanceId: instanceId)
+                // One live activity at a time. The old ones go only once the new one is up,
+                // so a refused request leaves what was on the lock screen.
+                await Self.endAll(except: activity.id)
                 call.resolve(["id": activity.id])
             } catch {
                 call.reject("Activity.request failed: \(error.localizedDescription)")
@@ -366,8 +378,8 @@ public class LiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @available(iOS 16.2, *)
-    private static func endAll() async {
-        for activity in Activity<HarnessSessionAttributes>.activities {
+    private static func endAll(except keptId: String? = nil) async {
+        for activity in Activity<HarnessSessionAttributes>.activities where activity.id != keptId {
             await activity.end(activity.content, dismissalPolicy: .immediate)
         }
     }

@@ -30,6 +30,7 @@ import type {
 } from '../../core/models';
 import { VoiceInputService } from '../../core/voice-input.service';
 import { AttachMenuComponent } from '../../shared/attach-menu.component';
+import { injectKeyboardInset } from '../../shared/keyboard-inset';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
@@ -59,6 +60,7 @@ const MEMBER_PROVIDERS: readonly (typeof PROVIDERS)[number][] = ['claude', 'code
 @Component({
   standalone: true,
   selector: 'app-new-session',
+  host: { '[style.--keyboard-inset.px]': 'keyboardInset()', '[class.keyboard-open]': 'keyboardInset() > 0' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
@@ -106,6 +108,7 @@ export class NewSessionComponent implements OnInit {
   protected readonly settingsReturnFocus = signal<HTMLElement | null>(null);
   protected readonly accountSheetOpen = signal(false);
   protected readonly accountReturnFocus = signal<HTMLElement | null>(null);
+  protected readonly keyboardInset = injectKeyboardInset();
   protected readonly attachments = signal<MobileAttachmentDto[]>([]);
   protected readonly attachBusy = signal(false);
   protected readonly canAttach = this.files.available;

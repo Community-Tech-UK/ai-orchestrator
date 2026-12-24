@@ -23,6 +23,7 @@ import { HostStore } from '../../core/host-store';
 import type { MobileAttachmentDto, MobileQueuedMessageDto } from '../../core/models';
 import { VoiceInputService } from '../../core/voice-input.service';
 import { AttachMenuComponent } from '../../shared/attach-menu.component';
+import { injectKeyboardInset } from '../../shared/keyboard-inset';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
 import { ComposerQueueComponent } from './composer-queue.component';
@@ -60,7 +61,7 @@ export class ConversationComposerComponent {
 
   protected readonly draft = signal('');
   protected readonly forceCancelOpen = signal(false);
-  protected readonly keyboardInset = signal(0);
+  protected readonly keyboardInset = injectKeyboardInset();
   protected readonly legacyDraftAvailable = signal(false);
   protected readonly attachments = signal<MobileAttachmentDto[]>([]);
   protected readonly attachBusy = signal(false);
@@ -92,17 +93,7 @@ export class ConversationComposerComponent {
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
-    const viewport = window.visualViewport;
-    const applyInset = () => {
-      const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
-      this.keyboardInset.set(inset);
-    };
-    applyInset();
-    viewport?.addEventListener('resize', applyInset);
-    viewport?.addEventListener('scroll', applyInset);
     inject(DestroyRef).onDestroy(() => {
-      viewport?.removeEventListener('resize', applyInset);
-      viewport?.removeEventListener('scroll', applyInset);
       this.persistDraftOnExit();
       this.detachDraft?.();
       this.destroyed = true;

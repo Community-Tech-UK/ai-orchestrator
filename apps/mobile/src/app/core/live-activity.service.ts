@@ -64,14 +64,20 @@ export class LiveActivityService {
   private enabled = false;
   private current: ActivityState | null = null;
   private busy = false;
+  /** Something changed while a call to iOS was still running. */
+  private runAgain = false;
   /** The app was in the background, where it cannot see the Mac ending the activity. */
   private mayHaveEnded = false;
+  /** iOS only lets an app start an activity while it is on screen. */
+  private inForeground = true;
+  /** An earlier run of the app may have left its activity on the lock screen. */
+  private mayHaveLeftover = true;
 
   constructor() {
     // Created here (constructor = injection context); inert until init()
     // flips `enabled` after the plugin probe succeeds.
     effect(() => {
-      const instances = this.gateway.snapshot()?.instances ?? [];
+      const instances = this.gateway.snapshot()?.instances;
       if (this.enabled) void this.reconcile(instances);
     });
   }
@@ -85,10 +91,15 @@ export class LiveActivityService {
         void this.registerToken(instanceId, token);
       });
       await App.addListener('appStateChange', ({ isActive }) => {
-        if (isActive) this.mayHaveEnded = true;
+        this.inForeground = isActive;
+        if (!isActive) return;
+        this.mayHaveEnded = true;
+        // Whatever was missed or refused is put right from fresh data, never from what the app last
+        // saw. With the Mac out of reach nothing changes; reconnecting brings its own snapshot.
+        void this.gateway.refreshSnapshot().catch(() => undefined);
       });
       this.enabled = true;
-      void this.reconcile(this.gateway.snapshot()?.instances ?? []);
+      void this.reconcile(this.gateway.snapshot()?.instances);
     } catch {
       // Plugin missing (widget target not added yet) — stay disabled.
     }
@@ -111,15 +122,20 @@ export class LiveActivityService {
     return liveActivityStatusLabel(instance);
   }
 
-  private async reconcile(instances: MobileInstanceDto[]): Promise<void> {
-    if (this.busy) return; // effects re-fire on the next snapshot anyway
+  /** `instances` is undefined until the Mac has answered. */
+  private async reconcile(instances: MobileInstanceDto[] | undefined): Promise<void> {
+    if (this.busy) {
+      this.runAgain = true;
+      return;
+    }
     this.busy = true;
     try {
-      const hero = this.hero(instances);
+      const hero = this.hero(instances ?? []);
       if (!hero) {
-        if (this.current) {
-          this.current = null;
+        if (this.current || (instances && this.mayHaveLeftover)) {
           await LiveActivity.end();
+          this.current = null;
+          this.mayHaveLeftover = false;
         }
         return;
       }
@@ -132,19 +148,26 @@ export class LiveActivityService {
         midTurn: hero.attentionLevel === 'working' || hero.attentionLevel === 'blocked',
       };
       const previous = this.current;
-      this.current = next;
       const ended = this.mayHaveEnded || (previous?.midTurn === true && !next.midTurn);
       if (!previous || previous.instanceId !== next.instanceId || ended) {
+        // Keep the activity on show; coming back to the foreground replaces it.
+        if (!this.inForeground) return;
         this.mayHaveEnded = false;
-        await LiveActivity.start({
-          instanceId: hero.id,
-          sessionName: hero.displayName,
-          projectName: hero.projectName || '',
-          status: next.status,
-          displayLabel: next.displayLabel,
-          displayTone: next.displayTone,
-          detail: next.detail,
-        });
+        try {
+          await LiveActivity.start({
+            instanceId: hero.id,
+            sessionName: hero.displayName,
+            projectName: hero.projectName || '',
+            status: next.status,
+            displayLabel: next.displayLabel,
+            displayTone: next.displayTone,
+            detail: next.detail,
+          });
+        } catch (error) {
+          this.mayHaveEnded = true;
+          throw error;
+        }
+        this.mayHaveLeftover = false;
       } else if (
         previous.status !== next.status
         || previous.displayLabel !== next.displayLabel
@@ -153,10 +176,15 @@ export class LiveActivityService {
       ) {
         await LiveActivity.update({ status: next.status, displayLabel: next.displayLabel, displayTone: next.displayTone, detail: next.detail });
       }
+      this.current = next;
     } catch {
       /* ActivityKit denied (user setting) or transient failure — retry on next change */
     } finally {
       this.busy = false;
+      if (this.runAgain) {
+        this.runAgain = false;
+        void this.reconcile(this.gateway.snapshot()?.instances);
+      }
     }
   }
 

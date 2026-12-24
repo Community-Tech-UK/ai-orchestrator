@@ -82,6 +82,16 @@ describe('PairingInvitationsComponent', () => {
     expect(fixture.nativeElement.querySelector('.invitations')).not.toBeNull();
   });
 
+  it('says in plain words when the phone cannot save the pairing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ deviceId: 'dev-home', token: 'PLACEHOLDER_DEVICE', hostName: 'Test Mac', expiresAt: 5 }), { status: 200 })));
+    const { fixture, addHost } = setup();
+    addHost.mockRejectedValueOnce(new Error('Keychain write failed'));
+    await settle(fixture);
+    fixture.nativeElement.querySelector('.accept').click();
+    await settle(fixture);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('new invitation');
+  });
+
   it('declining tells the host and removes the card', async () => {
     const { fixture, declinePairingInvitation } = setup();
     await settle(fixture);

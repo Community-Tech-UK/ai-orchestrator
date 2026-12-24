@@ -7,7 +7,7 @@ const HOSTS_KEY = 'aio.hosts';
 const ACTIVE_KEY = 'aio.activeHostId';
 
 interface SecureHostStoragePlugin {
-  get(options: { key: string }): Promise<{ value?: string | null }>;
+  get(options: { key: string }): Promise<{ value: string | null }>;
   set(options: { key: string; value: string }): Promise<void>;
   remove(options: { key: string }): Promise<void>;
 }
@@ -53,7 +53,9 @@ export function isSameEndpoint(
 export class HostStore {
   private readonly _hosts = signal<PairedHost[]>([]);
   private readonly _activeId = signal<string | null>(null);
+  private readonly _loadFailed = signal(false);
   private loaded = false;
+  private loading: Promise<void> | null = null;
   // Starts true on iOS; flips to false (for the session) if the native Keychain
   // plugin turns out to be missing, so reads and writes stay on the same backend.
   private secureStorageUsable = prefersSecureHostStorage;
@@ -61,15 +63,29 @@ export class HostStore {
 
   readonly hosts = this._hosts.asReadonly();
   readonly activeId = this._activeId.asReadonly();
+  /** The saved list could not be read, so an empty `hosts` does not mean nothing is paired. */
+  readonly loadFailed = this._loadFailed.asReadonly();
   readonly activeHost = computed(
     () => this._hosts().find((h) => h.id === this._activeId()) ?? null,
   );
 
-  async load(): Promise<void> {
-    if (this.loaded) {
-      return;
-    }
-    this.loaded = true;
+  /** Read the saved list once. A failure sets `loadFailed` and leaves the next call free to try again. */
+  load(): Promise<void> {
+    if (this.loaded) return Promise.resolve();
+    this.loading ??= this.read()
+      .then(() => {
+        this.loaded = true;
+        this._loadFailed.set(false);
+      })
+      .catch((err: unknown) => {
+        console.error('[HostStore] Could not read the paired computers', String(err));
+        this._loadFailed.set(true);
+      })
+      .finally(() => { this.loading = null; });
+    return this.loading;
+  }
+
+  private async read(): Promise<void> {
     const [hostsRaw, active] = await Promise.all([
       this.loadHostsValue(),
       Preferences.get({ key: ACTIVE_KEY }),
@@ -100,31 +116,50 @@ export class HostStore {
    * is genuinely ambiguous, and the list has a Remove control for it.)
    */
   async addHost(host: PairedHost): Promise<void> {
+    await this.requireLoaded();
     const current = this._hosts();
     const superseded = current.filter((h) => h.id !== host.id && isSameEndpoint(h, host));
     const supersededIds = new Set(superseded.map((h) => h.id));
     const kept = current.filter((h) => h.id !== host.id && !supersededIds.has(h.id));
     // Keep the earliest pairing date: this is the same host, newly re-paired.
     const addedAt = Math.min(host.addedAt, ...superseded.map((h) => h.addedAt));
-    this._hosts.set([...kept, { ...host, addedAt }]);
     const active = this._activeId();
-    if (!active || supersededIds.has(active)) {
-      this._activeId.set(host.id);
-    }
-    await this.persist();
+    await this.apply(
+      [...kept, { ...host, addedAt }],
+      !active || supersededIds.has(active) ? host.id : active,
+    );
   }
 
   async removeHost(id: string): Promise<void> {
-    this._hosts.set(this._hosts().filter((h) => h.id !== id));
-    if (this._activeId() === id) {
-      this._activeId.set(this._hosts()[0]?.id ?? null);
-    }
-    await this.persist();
+    await this.requireLoaded();
+    const kept = this._hosts().filter((h) => h.id !== id);
+    const active = this._activeId();
+    await this.apply(kept, active === id ? kept[0]?.id ?? null : active);
   }
 
   async setActive(id: string): Promise<void> {
-    this._activeId.set(id);
-    await this.persist();
+    await this.requireLoaded();
+    await this.apply(this._hosts(), id);
+  }
+
+  /** Show a change at once, and take it back if it could not be saved. */
+  private async apply(hosts: PairedHost[], activeId: string | null): Promise<void> {
+    const previous = { hosts: this._hosts(), activeId: this._activeId() };
+    this._hosts.set(hosts);
+    this._activeId.set(activeId);
+    try {
+      await this.persist();
+    } catch (err) {
+      this._hosts.set(previous.hosts);
+      this._activeId.set(previous.activeId);
+      throw err;
+    }
+  }
+
+  /** Saving replaces the whole list, so a list that was never read must not be saved over. */
+  private async requireLoaded(): Promise<void> {
+    if (!this.loaded) await this.load();
+    if (!this.loaded) throw new Error('The paired computers could not be read.');
   }
 
   private async persist(): Promise<void> {
@@ -146,16 +181,10 @@ export class HostStore {
     try {
       const secure = await SecureHostStorage.get({ key: HOSTS_KEY });
       if (typeof secure.value === 'string') {
+        // Normally already gone. Clears a plain copy whose removal failed after an earlier move.
+        await Preferences.remove({ key: HOSTS_KEY }).catch(() => undefined);
         return secure.value;
       }
-
-      // First launch on a build with secure storage: migrate any legacy value.
-      const legacy = await Preferences.get({ key: HOSTS_KEY });
-      if (legacy.value !== null) {
-        await SecureHostStorage.set({ key: HOSTS_KEY, value: legacy.value });
-        await Preferences.remove({ key: HOSTS_KEY });
-      }
-      return legacy.value;
     } catch (err) {
       if (isSecureStorageUnavailable(err)) {
         this.disableSecureStorage(err);
@@ -164,6 +193,19 @@ export class HostStore {
       }
       throw err;
     }
+
+    // First launch on a build with secure storage: migrate any legacy value.
+    const legacy = await Preferences.get({ key: HOSTS_KEY });
+    if (legacy.value !== null) {
+      try {
+        await SecureHostStorage.set({ key: HOSTS_KEY, value: legacy.value });
+        await Preferences.remove({ key: HOSTS_KEY });
+      } catch (err) {
+        // The old copy is only removed after a good write, so it is still there to use and move next time.
+        console.error('[HostStore] Could not move the paired computers to the Keychain', String(err));
+      }
+    }
+    return legacy.value;
   }
 
   private async saveHostsValue(value: string): Promise<void> {

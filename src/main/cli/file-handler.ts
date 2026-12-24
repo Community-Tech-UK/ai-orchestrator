@@ -3,8 +3,8 @@
  */
 
 import { ensureAttachmentsIgnored } from './attachments-ignore';
-import { writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, stat, utimes, writeFile } from 'fs/promises';
+import { basename, join, parse } from 'path';
 import type { FileAttachment } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
 
@@ -16,6 +16,29 @@ export interface ProcessedAttachment {
   isImage: boolean;
   mimeType: string;
   base64Data?: string; // Only for images
+}
+
+/**
+ * Save without replacing a different file of the same name, which an earlier message may point to:
+ * `notes.txt`, then `notes-2.txt`. Sending the same file again reuses its path. Only the last part
+ * of the name counts, so a sender cannot choose a folder.
+ */
+async function saveUnderFreeName(directory: string, name: string, data: Buffer): Promise<string> {
+  const { name: stem, ext, base } = parse(basename(name));
+  for (let copy = 1; ; copy++) {
+    const filePath = join(directory, copy === 1 ? base : `${stem}-${copy}${ext}`);
+    try {
+      await writeFile(filePath, data, { flag: 'wx' });
+      return filePath;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if ((await stat(filePath)).size !== data.length || !data.equals(await readFile(filePath))) continue;
+      // Storage cleanup goes by age, and this file has just been used again.
+      const now = new Date();
+      await utimes(filePath, now, now);
+      return filePath;
+    }
+  }
 }
 
 /**
@@ -48,9 +71,7 @@ export async function processAttachments(
     }
 
     // Save ALL files to working directory (stream-json doesn't support inline attachments)
-    const filePath = join(attachmentsDir, attachment.name);
-    const buffer = Buffer.from(base64Data, 'base64');
-    await writeFile(filePath, buffer);
+    const filePath = await saveUnderFreeName(attachmentsDir, attachment.name, Buffer.from(base64Data, 'base64'));
 
     logger.debug('Saved attachment', { name: attachment.name, filePath });
 

@@ -22,11 +22,12 @@ export class PushService {
 
   private started = false;
   private apnsToken: string | null = null;
-  private readonly _routingIssue = signal<'ended-session' | 'unknown-host' | 'host-unavailable' | null>(null);
+  private readonly _routingIssue = signal<'ended-session' | 'unknown-host' | 'host-unavailable' | 'hosts-unreadable' | null>(null);
   private pendingNotificationTap: Record<string, unknown> | null = null;
   readonly endedSession = computed(() => this._routingIssue() === 'ended-session');
   readonly unknownHost = computed(() => this._routingIssue() === 'unknown-host');
   readonly hostUnavailable = computed(() => this._routingIssue() === 'host-unavailable');
+  readonly hostsUnreadable = computed(() => this._routingIssue() === 'hosts-unreadable');
 
   constructor() {
     // Whenever the active host changes (or is first set), make sure it has our token.
@@ -116,6 +117,7 @@ export class PushService {
       return;
     }
     this.pendingNotificationTap = data;
+    if (this.hostStore.loadFailed()) await this.hostStore.load();
     const hostDeviceId = typeof data['hostDeviceId'] === 'string' ? data['hostDeviceId'] : undefined;
     const hostName = typeof data['host'] === 'string' ? data['host'] : undefined;
     const legacyMatches = hostDeviceId || !hostName
@@ -127,7 +129,7 @@ export class PushService {
         ? legacyMatches[0]
         : undefined;
     if (!targetHost) {
-      this._routingIssue.set('unknown-host');
+      this._routingIssue.set(this.hostStore.loadFailed() ? 'hosts-unreadable' : 'unknown-host');
       return;
     }
     let instances;

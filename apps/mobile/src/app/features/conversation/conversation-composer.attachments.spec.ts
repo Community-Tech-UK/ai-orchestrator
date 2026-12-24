@@ -82,6 +82,17 @@ describe('Conversation composer attachments', () => {
     expect(root.querySelector('button[aria-label="Remove report.pdf"]')).not.toBeNull();
   });
 
+  it('moves up by the height of the keyboard', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    const { fixture, root } = await setup();
+    viewport.height -= 300;
+    viewport.dispatchEvent(new Event('resize'));
+    await fixture.whenStable();
+    Reflect.deleteProperty(window, 'visualViewport');
+    expect(root.style.marginBottom).toBe('300px');
+  });
+
   it('refuses more attachments than a message can carry and keeps the ones it has', async () => {
     const { fixture, root, add, choose } = await setup();
     await choose('Files');

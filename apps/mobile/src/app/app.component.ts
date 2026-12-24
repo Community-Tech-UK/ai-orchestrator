@@ -66,6 +66,14 @@ import { NeedsYouStore } from './features/inbox/needs-you.store';
         </div>
       </app-mobile-sheet>
     }
+    @if (push.hostsUnreadable()) {
+      <app-mobile-sheet label="Your computers could not be loaded" (dismiss)="push.dismissRoutingIssue()">
+        <p>They are still saved on this phone, but it could not read them, so this notification could not be opened.</p>
+        <div class="ended-session-actions">
+          <button class="mobile-primary-button" type="button" (click)="push.retryNotificationRouting()">Try again</button>
+        </div>
+      </app-mobile-sheet>
+    }
   `,
   styles: [`
     .ended-session-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }

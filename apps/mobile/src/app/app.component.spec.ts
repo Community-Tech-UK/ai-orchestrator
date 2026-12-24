@@ -26,10 +26,11 @@ function setup() {
   const endedSession = signal(false);
   const unknownHost = signal(false);
   const hostUnavailable = signal(false);
+  const hostsUnreadable = signal(false);
   const push = {
-    init: vi.fn(), endedSession, unknownHost, hostUnavailable,
+    init: vi.fn(), endedSession, unknownHost, hostUnavailable, hostsUnreadable,
     dismissRoutingIssue: vi.fn(() => {
-      endedSession.set(false); unknownHost.set(false); hostUnavailable.set(false);
+      endedSession.set(false); unknownHost.set(false); hostUnavailable.set(false); hostsUnreadable.set(false);
     }),
     retryNotificationRouting: vi.fn(),
     openEndedSessionHistory: vi.fn(), openEndedSessionProjects: vi.fn(),
@@ -59,7 +60,7 @@ function setup() {
   fixture.detectChanges();
   return {
     fixture, store, prompts, snapshot, historySessions, activeHost, dataHostId, respond, navigate, push,
-    endedSession, unknownHost, hostUnavailable, needsYou,
+    endedSession, unknownHost, hostUnavailable, hostsUnreadable, needsYou,
   };
 }
 
@@ -110,6 +111,19 @@ describe('AppComponent approval wiring', () => {
     buttons.find((button) => button.textContent?.trim() === 'Retry')?.click();
     expect(push.retryNotificationRouting).toHaveBeenCalledOnce();
   });
+
+  it('says the computers are still saved when the phone could not read them', () => {
+    const { fixture, push, hostsUnreadable } = setup();
+    hostsUnreadable.set(true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('still saved on this phone');
+    expect(fixture.nativeElement.textContent).not.toContain('pair this host');
+    const buttons = [...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[];
+    buttons.find((button) => button.textContent?.trim() === 'Try again')?.click();
+    expect(push.retryNotificationRouting).toHaveBeenCalledOnce();
+  });
+
   it('passes host, project and session context into every approval', () => {
     const { fixture } = setup();
     expect(fixture.debugElement.query((node) => node.name === 'app-approval-sheet').properties['context'])

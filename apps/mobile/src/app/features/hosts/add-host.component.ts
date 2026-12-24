@@ -223,6 +223,12 @@ export class AddHostComponent {
     this.busy.set(true);
     this.error.set(null);
     try {
+      // Pairing uses up the code, so first make sure the result can be saved.
+      if (this.hostStore.loadFailed()) await this.hostStore.load();
+      if (this.hostStore.loadFailed()) {
+        this.error.set('This phone could not read its saved computers, so nothing was paired. Try again with the same code.');
+        return;
+      }
       const result = await pairWithHost(
         connection.host,
         connection.port,

@@ -21,8 +21,11 @@ function setup(instances: MobileInstanceDto[], snapshotInstances: MobileInstance
   const setActive = vi.fn(async (id: string) => active.set(id === HOST_B.id ? HOST_B : HOST_A));
   const navigate = vi.fn(async () => true);
   const liveInstances = vi.fn(async () => instances);
+  const hosts = signal([HOST_A, HOST_B]);
+  const loadFailed = signal(false);
+  const load = vi.fn(async () => undefined);
   TestBed.configureTestingModule({ providers: [
-    { provide: HostStore, useValue: { activeHost: active, hosts: signal([HOST_A, HOST_B]), setActive } },
+    { provide: HostStore, useValue: { activeHost: active, hosts, setActive, loadFailed, load } },
     { provide: GatewayClient, useValue: {
       snapshot: signal(snapshotInstances.length > 0 ? { instances: snapshotInstances } : null),
       liveInstances,
@@ -30,7 +33,7 @@ function setup(instances: MobileInstanceDto[], snapshotInstances: MobileInstance
     { provide: HapticsService, useValue: { success: vi.fn(), error: vi.fn() } },
     { provide: Router, useValue: { navigate } },
   ] });
-  return { service: TestBed.inject(PushService), navigate, setActive, liveInstances };
+  return { service: TestBed.inject(PushService), navigate, setActive, liveInstances, hosts, loadFailed, load };
 }
 
 describe('PushService session routing', () => {
@@ -86,6 +89,20 @@ describe('PushService session routing', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(service.endedSession()).toBe(false);
     expect(service.unknownHost()).toBe(true);
+  });
+
+  it('offers another try, not a new pairing, when the saved computers could not be read', async () => {
+    const { service, navigate, hosts, loadFailed, load } = setup([INSTANCE]);
+    hosts.set([]);
+    loadFailed.set(true);
+
+    await service.handleNotificationTap({ instanceId: 'session', hostDeviceId: 'host-a' });
+    expect(service.unknownHost()).toBe(false);
+    expect(service.hostsUnreadable()).toBe(true);
+
+    load.mockImplementationOnce(async () => { hosts.set([HOST_A]); loadFailed.set(false); });
+    await service.retryNotificationRouting();
+    expect(navigate).toHaveBeenCalledWith(['/projects', '/work/project', 'sessions', 'session']);
   });
 
   it('does not query or navigate on the active host when host identity is missing', async () => {

@@ -116,7 +116,7 @@ export class PairingInvitationsComponent {
         token: result.token,
         secure: details.secure,
         addedAt: Date.now(),
-      });
+      }).catch(() => { throw new Error('This phone could not save the pairing. Send it a new invitation to try again.'); });
       this.invitations.update((all) => all.filter((item) => item.id !== invitation.id));
     } catch (error) {
       this.notice.set(error instanceof Error && error.message

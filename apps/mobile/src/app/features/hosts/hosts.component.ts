@@ -35,7 +35,16 @@ import { PairingInvitationsComponent } from './pairing-invitations.component';
 
       <app-pairing-invitations />
 
-      @if (hosts().length === 0) {
+      @if (loadFailed()) {
+        <div class="mobile-empty-state hosts-empty" role="alert">
+          <app-mobile-icon name="host" />
+          <h1>Your computers could not be loaded</h1>
+          <p>They are still saved on this phone, but it could not read them. Try again, or restart the phone if this keeps happening.</p>
+          <button class="mobile-primary-button" type="button" (click)="retryLoad()" [disabled]="busy()">
+            {{ busy() ? 'Trying…' : 'Try again' }}
+          </button>
+        </div>
+      } @else if (hosts().length === 0) {
         <div class="mobile-empty-state hosts-empty">
           <app-mobile-icon name="host" />
           <h1>No computers yet</h1>
@@ -197,6 +206,7 @@ export class HostsComponent {
   private readonly needsYou = inject(NeedsYouStore);
 
   protected readonly hosts = this.hostStore.hosts;
+  protected readonly loadFailed = this.hostStore.loadFailed;
   protected readonly activeId = this.hostStore.activeId;
   protected readonly connectionState = computed(() => this.gateway.dataHostId() === this.activeId() ? this.gateway.state() : null);
   protected readonly recoveryHelp = computed(() => {
@@ -279,6 +289,13 @@ export class HostsComponent {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected async retryLoad(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    await this.hostStore.load();
+    this.busy.set(false);
   }
 
   protected add(): void {

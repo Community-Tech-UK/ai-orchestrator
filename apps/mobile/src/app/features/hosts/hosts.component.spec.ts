@@ -15,6 +15,8 @@ const hosts: PairedHost[] = [
 ];
 function setup() {
   const activeId = signal('host-a');
+  const loadFailed = signal(false);
+  const load = vi.fn().mockImplementation(async () => loadFailed.set(false));
   const state = signal<ConnectionState>('connected');
   const dataHostId = signal('host-a');
   const reconnect = vi.fn();
@@ -22,7 +24,7 @@ function setup() {
   const navigate = vi.fn();
   const setActive = vi.fn().mockImplementation(async (id: string) => activeId.set(id));
   TestBed.configureTestingModule({ imports: [HostsComponent], providers: [
-    { provide: HostStore, useValue: { hosts: signal(hosts), activeId, setActive, removeHost } },
+    { provide: HostStore, useValue: { hosts: signal(hosts), activeId, loadFailed, load, setActive, removeHost } },
     { provide: GatewayClient, useValue: { state, dataHostId, online: () => state() === 'connected', reconnect } },
     { provide: Router, useValue: { navigate } },
     { provide: AppLockService, useValue: { available: signal(false), enabled: signal(true), locked: signal(false), biometryLabel: () => 'Face ID' } },
@@ -38,12 +40,24 @@ function setup() {
   TestBed.overrideComponent(HostsComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
   const fixture = TestBed.createComponent(HostsComponent); fixture.detectChanges();
   const button = (label: string) => [...fixture.nativeElement.querySelectorAll('button')].find((el) => (el as HTMLButtonElement).textContent?.trim() === label) as HTMLButtonElement;
-  return { fixture, button, activeId, dataHostId, state, reconnect, removeHost, navigate, setActive };
+  return { fixture, button, activeId, dataHostId, state, reconnect, removeHost, navigate, setActive, loadFailed, load };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Hosts recovery behavior', () => {
+  it('offers another try, not a new pairing, when the saved computers cannot be read', async () => {
+    const { fixture, button, loadFailed, load } = setup();
+    loadFailed.set(true); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Your computers could not be loaded');
+    expect(button('Add computer')).toBeUndefined();
+
+    button('Try again').click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(load).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.querySelectorAll('.host-row')).toHaveLength(2);
+  });
+
   it('never gives an inactive or newly selected host another host’s health', () => {
     const { fixture, activeId } = setup();
     let rows = fixture.nativeElement.querySelectorAll('.host-row');

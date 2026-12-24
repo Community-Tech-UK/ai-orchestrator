@@ -1,4 +1,4 @@
-import { NO_ERRORS_SCHEMA } from '@angular/core';
+import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -12,9 +12,10 @@ function setup(native = false) {
   const scan = vi.fn().mockResolvedValue(JSON.stringify(payload));
   const addHost = vi.fn().mockResolvedValue(undefined);
   const setActive = vi.fn().mockResolvedValue(undefined);
+  const loadFailed = signal(false);
   const navigate = vi.fn();
   TestBed.configureTestingModule({ imports: [AddHostComponent], providers: [
-    { provide: HostStore, useValue: { addHost, setActive } },
+    { provide: HostStore, useValue: { addHost, setActive, loadFailed, load: vi.fn().mockResolvedValue(undefined) } },
     { provide: Router, useValue: { navigate } },
     { provide: QrScannerService, useValue: { available: native, scan } },
   ] });
@@ -26,7 +27,7 @@ function setup(native = false) {
     const input = fixture.nativeElement.querySelector(selector) as HTMLInputElement;
     input.value = value; input.dispatchEvent(new Event('input')); fixture.detectChanges(); await fixture.whenStable();
   };
-  return { fixture, button, enter, scan, addHost, setActive, navigate };
+  return { fixture, button, enter, scan, addHost, setActive, navigate, loadFailed };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -63,6 +64,19 @@ describe('guided host pairing', () => {
     expect(addHost).toHaveBeenCalledWith(expect.objectContaining({ id: 'device-new', host: payload.host, token: 'PLACEHOLDER_DEVICE', secure: true }));
     expect(setActive).toHaveBeenCalledWith('device-new');
     expect(navigate).toHaveBeenCalledWith(['/projects']);
+  });
+
+  it('keeps the one-time code unused while the saved computers cannot be read', async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
+    const { fixture, button, enter, addHost, loadFailed } = setup();
+    loadFailed.set(true);
+    button('Paste connection code').click(); fixture.detectChanges();
+    await enter('#connection-code', JSON.stringify(payload));
+    button('Review connection').click(); fixture.detectChanges();
+    button('Pair host').click(); await fixture.whenStable(); fixture.detectChanges();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(addHost).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('nothing was paired');
   });
 
   it('rejects an incomplete replacement code instead of reusing the previous token', async () => {

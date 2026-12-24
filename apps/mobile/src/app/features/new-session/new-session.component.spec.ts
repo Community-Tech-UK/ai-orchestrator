@@ -823,6 +823,21 @@ describe('New Session model choice', () => {
     expect(next.gateway.createInstance).toHaveBeenCalledWith(expect.objectContaining(picked));
   });
 
+  it('gives up the height the keyboard covers, so the message box stays above it', async () => {
+    storage();
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    const { fixture, settle } = await setupSession({ sessionPlan: planFor() });
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.classList.contains('keyboard-open')).toBe(false);
+    viewport.height -= 300;
+    viewport.dispatchEvent(new Event('resize'));
+    await settle();
+    Reflect.deleteProperty(window, 'visualViewport');
+    expect(page.style.getPropertyValue('--keyboard-inset')).toBe('300px');
+    expect(page.classList.contains('keyboard-open')).toBe(true);
+  });
+
   it('stays on Auto when the model sheet is opened and closed without a pick', async () => {
     storage();
     const { fixture, root, gateway, settle } = await setupSession({ sessionPlan: planFor() });
