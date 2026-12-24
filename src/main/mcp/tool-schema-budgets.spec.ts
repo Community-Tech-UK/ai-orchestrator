@@ -91,7 +91,9 @@ const BUDGET = {
   // 13 Dec 2026 (agent connector sign-in): six connector tools (status, sign in, its status and cancel, add, call) add
   // 3,513 bytes; the full list measures 103,829 bytes; next 1 KiB ceiling is 104,448. They are not core tools, so the
   // deferred and stable lists did not move.
-  orchestratorFull: { bytes: 104448, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Dec-24: start_project_session adds about 1,170 bytes for its four required inputs and retry guidance.
+  // About 105,036 bytes, rounded to the next KiB. Both compact lists keep the existing ceilings.
+  orchestratorFull: { bytes: 105472, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

@@ -10,7 +10,7 @@ import { GlobalPauseService } from '../../global-pause/global-pause-service';
 import { getSessionQueueService } from '../../session/session-queue-service';
 import { assertAutomaticStartupCurrent, isAutomaticStartupCancelled } from '../../work-admission/automatic-startup';
 
-import { isInitialPromptHeld, sendInitialPromptToAdapter } from './initial-prompt-dispatch';
+import { hasAgentOpening, isInitialPromptHeld, sendInitialPromptToAdapter, settleAgentOpening } from './initial-prompt-dispatch';
 
 import { isOrchestratorPausedError } from '../../pause/orchestrator-paused-error';
 import { isUnsupportedOrchestratorAttachmentError } from '../orchestrator-attachment-fallback';
@@ -86,6 +86,7 @@ export async function sendInitialPromptWithAttachmentFallback(params: {
 }, deps: InitialPromptSendDeps): Promise<void> {
   const { instance, adapter, resolvedCliType, message, guidance } = params;
   const runtimeMessage = withContext(message, params.contextBlock);
+  if (hasAgentOpening(instance)) return sendInitialPromptToAdapter(instance, adapter, runtimeMessage);
   const queuedMessage = guidance ? withContext(message, guidance.contextBlockBeforeGuidance) : runtimeMessage;
   let commit: (() => void) | undefined;
   if (guidance?.text) {
@@ -169,6 +170,7 @@ export async function deliverInitialPromptAfterSpawn(
 ): Promise<void> {
   assertAutomaticStartupCurrent();
   if (GlobalPauseService.peek()?.holdsAutomaticInput(instance.id)) {
+    if (settleAgentOpening(instance, 'failed')) return;
     await queueInitialPromptForResume(instance);
     return;
   }
@@ -177,7 +179,9 @@ export async function deliverInitialPromptAfterSpawn(
     signal.throwIfAborted();
     await send();
   } catch (error) {
+    const opening = settleAgentOpening(instance, 'failed');
     if (isInitialPromptHeld(error)) {
+      if (opening) return;
       await queueInitialPromptForResume(instance);
       return;
     }
@@ -187,7 +191,7 @@ export async function deliverInitialPromptAfterSpawn(
       undefined,
       { instanceId: instance.id, ...errorDiagnostic(error) },
     );
-    preserveSession(instance, error, deps, !isSurfacedToUserError(error));
+    preserveSession(instance, error, deps, opening !== 'accepted' && !isSurfacedToUserError(error), opening === 'uncertain');
   }
 }
 
@@ -220,6 +224,7 @@ function preserveSession(
   error: unknown,
   deps: InitialPromptRecoveryDeps,
   postNotice: boolean,
+  uncertain: boolean,
 ): void {
   if (
     instance.status !== 'idle' &&
@@ -242,7 +247,9 @@ function preserveSession(
     error,
     message: error instanceof Error ? error.message : String(error),
     instance,
-    lead: 'The first message could not be delivered, but the session was kept open. Send it again.',
+    lead: uncertain
+      ? 'Harness could not confirm whether the first message arrived. Check the session before sending it again.'
+      : 'The first message could not be delivered, but the session was kept open. Send it again.',
   });
   const notice: OutputMessage = {
     id: generateId(),

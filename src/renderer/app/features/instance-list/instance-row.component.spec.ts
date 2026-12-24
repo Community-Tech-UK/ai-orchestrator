@@ -56,10 +56,12 @@ function makeInstance(overrides: Partial<Instance> = {}): Instance {
   standalone: true,
   imports: [InstanceRowComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<app-instance-row [instance]="instance()" [isLooping]="isLooping()" [hasChildren]="hasChildren()" [descendantNeedsYou]="descendantNeedsYou()" [needsYouReason]="needsYouReason()" />`,
+  template: `<app-instance-row [instance]="instance()" [isSelected]="isSelected()" [isLooping]="isLooping()"
+    [hasChildren]="hasChildren()" [descendantNeedsYou]="descendantNeedsYou()" [needsYouReason]="needsYouReason()" />`,
 })
 class HostComponent {
   readonly instance = signal<Instance>(makeInstance());
+  readonly isSelected = signal(false);
   readonly isLooping = signal(false);
   readonly hasChildren = signal(false);
   readonly descendantNeedsYou = signal(0);
@@ -129,6 +131,32 @@ describe('InstanceRowComponent — tooltip disclosure', () => {
     fixture.componentInstance.instance.set(makeInstance({ status }));
     fixture.detectChanges();
     expect(query('.leading-indicator').getAttribute('aria-label')).toContain(label);
+  });
+
+  it('reveals a session selected from elsewhere once, without moving focus or following activity', () => {
+    const row = query('.instance-row');
+    const scroll = vi.fn();
+    row.scrollIntoView = scroll;
+    const previousFocus = document.activeElement;
+    const host = fixture.componentInstance;
+    host.instance.set(makeInstance({ status: 'waiting_for_input', yoloMode: true }));
+    fixture.detectChanges();
+    expect(scroll).not.toHaveBeenCalled();
+
+    host.isSelected.set(true);
+    fixture.detectChanges();
+    expect(row.classList).toContain('selected');
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest' });
+    expect(document.activeElement).toBe(previousFocus);
+
+    host.instance.set(makeInstance({ status: 'busy' }));
+    fixture.detectChanges();
+    host.isSelected.set(false);
+    fixture.detectChanges();
+    expect(row.classList).not.toContain('selected');
+    expect(row.hasAttribute('aria-current')).toBe(false);
+    expect(scroll).toHaveBeenCalledOnce();
   });
 
   it('opens the session on Enter or Space on the row or its name, but not from a button inside it', () => {

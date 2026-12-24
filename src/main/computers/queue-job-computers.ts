@@ -10,7 +10,8 @@
 import { readFileSync, renameSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { DEFAULT_QUEUE_JOBS_AT_ONCE } from '../../shared/types/plan-queue-computers.types';
+import { QueueLoadPairSchema } from '@contracts/schemas/remote-node';
+import { DEFAULT_QUEUE_JOBS_AT_ONCE, PROJECT_CHECK_FAILURES } from '../../shared/types/plan-queue-computers.types';
 import type { QueueJobComputer, QueueJobComputerSource, QueueJobProjectCheck } from '../../shared/types/plan-queue-computers.types';
 import { MAX_QUEUE_JOBS_AT_ONCE, MIN_QUEUE_JOBS_AT_ONCE } from '../../shared/types/plan-queue-computers-page.types';
 import type { ComputerChoice } from '../../shared/types/settings.types';
@@ -26,6 +27,8 @@ const MAX_SUMMARY_CHARS = 1000;
 const MAX_PROBLEM_CHARS = 2000;
 
 const ProjectCheckSchema = z.object({
+  revision: z.string().regex(/^[0-9a-f]{40}$/).optional(),
+  failure: z.enum(PROJECT_CHECK_FAILURES).optional(),
   ok: z.boolean(),
   checkedAt: z.number().int().nonnegative(),
   problem: z.string().max(MAX_PROBLEM_CHARS).nullable(),
@@ -40,6 +43,7 @@ const StoredComputerSchema = z.object({
 
 const StoredFileSchema = z.object({
   version: z.literal(1),
+  queueLoadPair: QueueLoadPairSchema.optional(),
   computers: z.record(z.string().min(1).max(200), StoredComputerSchema),
 }).strict();
 
@@ -74,6 +78,22 @@ export class QueueJobComputers implements QueueJobComputerSource {
   }
 
   constructor(private readonly options: QueueJobComputersOptions = {}) {}
+
+  /** Keep the chosen identities even if one disappears. Only an explicit reset restores shared backup. */
+  getQueueLoadPair(): [string, string] | null {
+    return this.read().queueLoadPair ?? null;
+  }
+
+  setQueueLoadPair(pair: [string, string] | null): void {
+    const file = this.read();
+    if (pair) {
+      const paired = new Set(this.nodes().map(node => node.id));
+      if (!pair.every(id => paired.has(id) && file.computers[id]?.takesJobs)) {
+        throw new Error('Turn on Plan Queue jobs for both paired computers first.');
+      }
+    }
+    this.write({ ...file, queueLoadPair: pair ?? undefined });
+  }
 
   /**
    * Every paired computer in the Computers page's order, connected or not. Throws when the saved file or the test
@@ -115,6 +135,8 @@ export class QueueJobComputers implements QueueJobComputerSource {
   /** Keeps the newest result for the project on that computer. Long text is cut to what the file allows. */
   recordProjectCheck(nodeId: string, projectKey: string, result: QueueJobProjectCheck): void {
     const kept: QueueJobProjectCheck = {
+      revision: result.revision,
+      failure: result.failure,
       ok: result.ok,
       checkedAt: result.checkedAt,
       problem: result.problem === null ? null : result.problem.slice(0, MAX_PROBLEM_CHARS),

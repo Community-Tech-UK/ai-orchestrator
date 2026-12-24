@@ -222,6 +222,32 @@ select {
   }
 }
 
+// The clear (×) button in search and filter boxes. Chromium hides it while the
+// box is empty, and otherwise shows it only on hover or focus; keep it visible
+// for as long as there is text to clear.
+input[type='search']:enabled:read-write::-webkit-search-cancel-button {
+  appearance: none;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: var(--spacing-xs);
+  background: var(--text-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  opacity: 1;
+  pointer-events: auto;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--text-primary);
+  }
+}
+
+// A box disabled with a reason ignores clicks, so it offers no clear button.
+input[type='search'][aria-disabled='true']::-webkit-search-cancel-button {
+  display: none;
+}
+
 textarea {
   resize: vertical;
   min-height: 80px;

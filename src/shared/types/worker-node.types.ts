@@ -338,6 +338,10 @@ export interface WorkerNodeCapabilities {
   availableMemoryMB: number;
   /** Cores in use on average since the worker's previous report. Absent from a first report and from older workers. */
   busyCores?: number;
+  /** Worker time in ms, for identifying distinct processor reports on this connection. */
+  processorSampleAt?: number;
+  /** Expected time between reports. Older workers omit both timing fields. */
+  heartbeatIntervalMs?: number;
   gpuName?: string;
   gpuMemoryMB?: number;
   supportedClis: CanonicalCliType[];
@@ -377,6 +381,9 @@ export interface WorkerNodeCapabilities {
   claudeLinearRun?: 1;
   /** 1 = answers the `queue.*` calls (holds a Plan Queue job's code and returns its changes). Absent on older workers, which Harness never sends a job to. */
   queueJobs?: 1;
+  /** Checks the requested revision with fixed steps selected from the project's build files. */
+  queueProjectCheck?: 2;
+  queueReadOnly?: 1;
   /**
    * GitHub Copilot account profiles this node is signed in to.
    *

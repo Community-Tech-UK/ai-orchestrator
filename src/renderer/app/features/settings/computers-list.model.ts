@@ -59,8 +59,7 @@ export function defaultChoice(id: string): ComputerChoice {
 
 /**
  * Paired computers in the saved order, then any not yet in it; then test machines that belong to none of them, in the
- * file's order; then this Mac. A test machine goes with the first paired computer whose name its file gives, so two
- * computers with one name share none, and a computer has at most one.
+ * file's order; then this Mac. Only a unique pairing name puts a test machine on a paired computer's row.
  */
 export function buildComputerRows(
   nodes: readonly RemoteNodeRosterEntry[],
@@ -296,6 +295,9 @@ export function describeQueueProjects(
   return projects.map((project) => {
     const result = results[project.key];
     if (!result) return { project, passed: null, text: 'Not checked there yet.' };
+    if (result.failure === 'unsupported') {
+      return { project, passed: false, text: 'This computer cannot check this project yet.' };
+    }
     const when = `${sameDay(new Date(result.checkedAt), new Date(now)) ? 'today at' : 'on'} ${describeWhen(result.checkedAt, now)}`;
     return result.ok
       ? { project, passed: true, text: `Passed the check ${when}.${result.summary ? ` ${result.summary}` : ''}` }

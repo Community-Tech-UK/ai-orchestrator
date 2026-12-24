@@ -1,4 +1,5 @@
 import { createSessionReadForwarderTools } from './orchestrator-session-read-tools';
+import { projectSessionSpec } from './orchestrator-project-session-tool';
 /**
  * Orchestrator-Tools MCP Forwarder (stdio side, runs inside the `aio-mcp` SEA).
  *
@@ -197,6 +198,8 @@ export function createOrchestratorToolsForwarderTools(
     ...createConnectorForwarderTools(client),
     ...createSessionMessagingForwarderTools(client, sessionMessagingEnabled),
     ...createSessionReadForwarderTools(client),
+    ...createSpecForwarderTools(client, { [projectSessionSpec.name]: projectSessionSpec },
+      'The session may have started. Check by repeating the same requestId and arguments.'),
     {
       name: 'read_node_output',
       description:

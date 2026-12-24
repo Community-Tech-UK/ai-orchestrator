@@ -1,5 +1,4 @@
 import { moveOffRefusal, PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
-import { requireOwnWorkFolder } from './plan-queue-spawn-guard';
 import { PlanQueueVerification } from './plan-queue-verification';
 import { PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { PlanQueuePreparationErrors } from './plan-queue-error-class';
@@ -13,7 +12,7 @@ import { holdItem, isHoldNote, parkAfterVerifierRestoreFailure, PlanQueueSpawnRu
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { holdTicketJob, resumeWithSource, ticketNotReady } from './plan-queue-ticket-hold';
-import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import { PlanQueueReviewWait, PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
 import { PlanQueueConnectionWaits } from './plan-queue-connection-wait';
 import { PlanQueueUsageWaits } from './plan-queue-usage-wait';
 import { recordItemTiming, recordSessionEnd, recordSessionStart, TIMING_REASONS } from './plan-queue-timings';
@@ -30,9 +29,7 @@ import { remindUnattendedWorker } from './plan-queue-routine-clarification';
 
 import { splitFindings } from './plan-queue-finding-triage';
 import type { PlanQueueAnswerChoice, PlanQueueParkReason, PlanQueueVerdict } from '@contracts/schemas/plan-queue';
-import type { InstanceProvider } from '../../shared/types/instance.types';
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
-import { PLAN_QUEUE_WORKSPACE_KEY } from '../../shared/utils/worktree-project-path';
 import { getLogger } from '../logging/logger';
 import { logQueuePrompt } from './plan-queue-prompt-surface';
 import { holdFromReclaim, releaseReclaimHold } from '../process/reclaim-holds';
@@ -65,12 +62,15 @@ import { PlanQueueKeptFolders } from './plan-queue-kept-folders';
 import { PlanQueueRecoveryCopies } from './plan-queue-recovery-copies';
 import { PlanQueueRunBreaker } from './plan-queue-run-breaker';
 import { describePlanningMoves } from './plan-queue-planning-files';
-import { buildContinuePrompt, forRemoteJob } from './plan-queue-prompts';
+import { buildContinuePrompt } from './plan-queue-prompts';
 import { compactWorkerBeforeSetAside } from './plan-queue-set-aside-compaction';
 import { canStepUp, stepUpItem } from './plan-queue-step-up';
 import { PlanQueueWorkerSessions, askJamesForWorker } from './plan-queue-worker-sessions';
 import { PlanQueueVerifierReminders } from './plan-queue-verifier-reminder';
+import { launchQueueWorker, watchLiveResult } from './plan-queue-worker-launch';
 import { PlanQueueWorkerReports } from './plan-queue-worker-report';
+import { QueuePlacementWait } from './remote/plan-queue-remote-turns';
+import type { QueueWorkerPlaces } from './remote/queue-worker-places';
 import { PlanQueueRemoteFlow } from './remote/plan-queue-remote-flow';
 import { reattachOnCurrentBase } from './plan-queue-resume-base';
 import { terminateRemoteSession } from './remote/queue-job-session';
@@ -203,15 +203,12 @@ export class PlanQueueItemFlow {
     await this.landingChain;
   }
 
-  // Worker
-  /**
-   * queued → preparing → working. The first transition is synchronous so the
-   * scheduler's slot count is exact; the rest runs under the item lock. A parked
-   * item's existing branch is reattached, not recreated, and brought up to date.
-   */
-  startItem(queued: PlanQueueItem): Promise<void> {
+  /** Reserve before yielding to the next item. Reattach a parked branch when present. */
+  nextChecks(item: PlanQueueItem, run: PlanQueueRun) { return this.verification.progress.next(item, run); }
+  hasSavedChecks(id: string): boolean { return this.verification.hasSavedChecks(id); }
+  startItem(queued: PlanQueueItem, places?: QueueWorkerPlaces): Promise<void> {
     this.host.transition(queued, 'preparing');
-    this.host.remote?.reservePlace(queued, this.host.getRun(queued.runId)); // before the scheduler decides the next job
+    this.host.remote?.reservePlace(queued, this.host.getRun(queued.runId), places); // before the scheduler decides the next job
     return this.withItemLock(queued.id, async () => {
       let item = this.host.getItem(queued.id);
       if (item.state !== 'preparing') return;
@@ -235,11 +232,7 @@ export class PlanQueueItemFlow {
     });
   }
 
-  /**
-   * Boot recovery for an item whose worker session did not survive: make sure
-   * its worktree exists (checkpointing whatever is there), then start a fresh
-   * worker with a resume prompt.
-   */
+  /** Save surviving work before a fresh worker starts after a restart. */
   resumeAfterRestart(stale: PlanQueueItem): Promise<void> {
     return this.withItemLock(stale.id, async () => {
       let item = this.host.getItem(stale.id);
@@ -277,14 +270,7 @@ export class PlanQueueItemFlow {
     });
   }
 
-  /**
-   * `stillHeld`, when given, is a targeted hold (a rule change, not Pause): it does
-   * not abort a landing in flight, and it is checked again under the item lock, so
-   * a hold that waited behind another change does nothing if the item has moved on.
-   * Pause and a move-in-progress route change stop a landing that has not reached its
-   * commit; one already running its commit hook is left to finish (the hold waits for
-   * the item lock), because stopping a commit or hook part way is unsafe.
-   */
+  /** Targeted holds recheck the rule under the item lock and let landings finish. */
   hold(itemId: string, reason = 'Paused', stillHeld?: (item: PlanQueueItem) => boolean): Promise<void> {
     this.retries.cancel(itemId); this.connection.cancel(itemId);
     if (!stillHeld) this.verification.cancel(itemId);
@@ -321,26 +307,9 @@ export class PlanQueueItemFlow {
     const run = this.host.getRun(item.runId);
     if (run.status === 'paused') { await this.holdUnlocked(item); return; }
     try {
-      const workingDirectory = await requireOwnWorkFolder(item, run.workspaceCwd);
-      // A job on another computer works in its folder there, and has no Harness tools, so its prompts name a report file.
-      const far = this.host.remote?.spawnConfig(item, run.workerProvider ?? undefined);
-      if (far) { prompt = forRemoteJob(prompt); continuePrompt = continuePrompt === undefined ? undefined : forRemoteJob(continuePrompt); }
-      const instance = await this.host.instances.createInstance({
-        displayName: `Queue · ${workSourceFor(item.sourceKind).displayName(item)}`,
-        isRenamed: true,
-        parentId: this.host.liveParentId(run),
-        workingDirectory,
-        ...far,
-        initialPrompt: prompt,
-        ...(run.workerProvider ? { provider: run.workerProvider as InstanceProvider } : {}),
-        ...(run.workerModel ? { modelOverride: run.workerModel } : {}),
-        yoloMode: true,
-        // A handed-over document's every later worker takes the run's step-up choice (`queueWorkerChoices`).
-        metadata: { planQueueLargeDocument: workSourceFor(item.sourceKind).isLarge(item), planQueueRunId: run.id, planQueueItemId: item.id, planQueueRole: 'worker', planQueueRound: item.round, ...(run.kind === 'livetests' || run.config.capabilityRepairId ? { planQueueLiveChecks: true } : {}), ...(continuePrompt ? { planQueueContinuePrompt: continuePrompt } : {}), ...(far ? { [PLAN_QUEUE_WORKSPACE_KEY]: run.workspaceCwd } : {}), ...(item.steppedUpAt ? { planQueueSteppedUp: true } : {}) },
-      });
+      const { instance, sent } = await launchQueueWorker(this.host, item, run, prompt, continuePrompt);
       this.host.registerRole(instance.id, { role: 'worker', runId: run.id, itemId: item.id });
-      if (far) this.host.remote!.noteSession(item, instance.id);
-      const started = this.host.instances.getInstance(instance.id), startedProvider = started?.provider ?? run.workerProvider;
+      const started = this.host.instances.getInstance(instance.id), startedProvider = instance.queueProvider ?? started?.provider ?? run.workerProvider;
       recordSessionStart(this.host, item.id, 'worker', instance.id, startedProvider, started?.currentModel ?? workerModelRoutedTo(run, item, startedProvider));
       holdFromReclaim(instance.id, RECLAIM_HOLD_OWNER);
       const relaxed = relaxedSettingsFor(run);
@@ -349,12 +318,17 @@ export class PlanQueueItemFlow {
         logger.info('Plan queue worker runs under relaxed settings', { itemId: item.id, runId: run.id, settings: relaxed });
       }
       const current = this.host.getItem(item.id);
-      const patch = { workerInstanceId: instance.id, question: null, heldAt: null, pendingInstruction: null, workerReport: null,
-        detail: isHoldNote(current.detail) || /^(?:Waiting for a free work folder|Waiting for the provider or machine)/.test(current.detail ?? '') ? null : current.detail };
+      const patch = { workerInstanceId: instance.id,
+        ...(instance.queueReadOnly ? { workerProvider: instance.queueProvider, workerModel: instance.queueModel } : {}), question: null, heldAt: null, pendingInstruction: null, workerReport: null,
+        detail: this.host.remote?.strictPlacement() ? `Worker on ${instance.queueComputer ?? item.remote?.label ?? 'this Mac'}.`
+          : isHoldNote(current.detail) || /^Waiting for /.test(current.detail ?? '') ? null : current.detail };
       if (nextState && current.state !== nextState) this.host.transition(current, nextState, patch);
       else this.host.save({ ...current, ...patch });
       // A reopened conversation is sent the short continue prompt instead (`plan-queue-spawn.ts`).
-      this.workerSessions.watch(instance, item, prompt, instance.queueResumed && continuePrompt !== undefined ? continuePrompt : prompt);
+      if (instance.queueReadOnly) watchLiveResult(this.host, item, instance, id => this.onWorkerOutcome(id, { kind: 'turn-complete', lastAssistantOutput: null }),
+        action => this.withItemLock(item.id, action), id => this.stopInstance(id), () => this.preparationErrors.holdOff(item.id, CHECK_RETRY_MS),
+        (current, reason) => this.parkUnlocked(current, 'needs-setup', reason));
+      else this.workerSessions.watch(instance, item, sent.prompt, instance.queueResumed && sent.continuePrompt !== undefined ? sent.continuePrompt : sent.prompt);
       this.preparationErrors.succeeded(run.id, item.id);
     } catch (error) {
       if (error instanceof InvalidQueueCheckoutError) {
@@ -381,6 +355,10 @@ export class PlanQueueItemFlow {
         await this.stopInstance(error.instanceId);
       }
       const failedRemote = this.host.getItem(item.id).remote;
+      if (this.host.remote && (error instanceof QueuePlacementWait || error instanceof PlanQueueReviewWait || failedRemote && this.host.remote.strictPlacement() && !(error instanceof PlanQueueSpawnStoppedByUser))) {
+        this.host.remote.waitForComputer(item, error instanceof QueuePlacementWait || error instanceof PlanQueueReviewWait ? error.message : 'Waiting for confirmation that the other computer stopped. Its work has been kept.');
+        return;
+      }
       if (failedRemote && this.host.remote && !(error instanceof PlanQueueSpawnStoppedByUser)) {
         // The other computer could not start the session: carry on here from the last checkpoint.
         const here = await this.host.remote.fallBackHere(this.host.getItem(item.id), `${failedRemote.label} could not start the worker (${errorMessage(error)})`);
@@ -508,7 +486,8 @@ export class PlanQueueItemFlow {
             const live = this.host.instances.getInstance(instanceId);
             this.verification.rememberWorkerClaim(item, live?.outputBuffer.filter(message => message.type === 'assistant').at(-1)?.content ?? '');
             const ranOn = live?.provider && live.provider !== 'auto' ? { workerProvider: live.provider, workerModel: live.currentModel } : {};
-            const closed = await this.workerSessions.closeIfSaved(item, instanceId, Boolean(item.remote));
+            const releasePlace = Boolean(item.remote) || instanceId.startsWith('queue-readonly-') || this.host.remote?.strictPlacement();
+            const closed = await this.workerSessions.closeIfSaved(item, instanceId, releasePlace);
             if (closed === null) return;
             const label = `round ${item.round + 1} work`;
             let checkpointed: PlanQueueItem; let hold: string | null = null;
@@ -568,7 +547,6 @@ export class PlanQueueItemFlow {
     });
   }
 
-  // Verification
   isClaimed(itemId: string): boolean { return this.verification.groups.isClaimed(itemId); }
   private releaseChecklistTurn(itemId: string): void { if (this.checklistTurns.delete(itemId)) this.host.requestPump(); }
 
@@ -596,6 +574,12 @@ export class PlanQueueItemFlow {
   private async selectAndSpawnVerifier(item: PlanQueueItem, baseBranch: string): Promise<void> {
     try {
       const { run, selection } = await selectCurrentQueueVerifier(this.host, item);
+      if (this.host.remote?.strictPlacement() && (!this.host.remote.mayStartReview(item, run) || !this.host.checksAdmitted(run, !this.host.remote.mayReview(item, run)))) {
+        this.host.transition(this.host.getItem(item.id), 'awaiting-slot', { detail: run.kind === 'livetests'
+          ? 'This live check needs a reviewer on this Mac. Waiting for both other computers to reach 80%.'
+          : 'Waiting for a reviewer. The checks are saved.' });
+        return;
+      }
       if (!selection.ok) { await this.parkUnlocked(item, 'no-diverse-verifier', selection.reason); return; }
       await this.spawnVerifier(item, run, baseBranch, selection.choice);
     } catch (error) {
@@ -607,6 +591,7 @@ export class PlanQueueItemFlow {
   private spawnVerifier(item: PlanQueueItem, run: PlanQueueRun, baseBranch: string,
     choice: Extract<VerifierSelection, { ok: true }>['choice']): Promise<void> {
     return spawnQueueChecker({ host: this.host, snapshots: this.snapshots, usageWaits: this.usageWaits,
+      reviewInput: id => this.verification.reviewInput(id), holdOff: (id, ms) => this.preparationErrors.holdOff(id, ms),
       checkedBase: id => this.verification.checkedBase(id), prompt: (current, currentRun, base) => this.verification.prompt(current, currentRun, base),
       hold: current => this.holdUnlocked(current), select: (current, base) => this.selectAndSpawnVerifier(current, base),
       stop: id => this.stopInstance(id), forgetCheck: id => this.verification.forgetCheck(id), erroredRound: (current, reason) => this.erroredRound(current, reason),
@@ -663,6 +648,13 @@ export class PlanQueueItemFlow {
     if (before && item.worktreePath) {
       try {
         if (!sameTree(before, await snapshotTree(item.worktreePath))) {
+          if (instanceId.startsWith('queue-readonly-')) {
+            this.snapshots.delete(itemId);
+            this.verification.forgetCheck(itemId);
+            this.host.transition(item, 'awaiting-slot', { detail: 'The work changed during review. Waiting for fresh checks.' });
+            this.host.requestPump();
+            return;
+          }
           treeChanged = true;
           await revertToSnapshot(item.worktreePath, before, this.host.getRun(item.runId).workspaceCwd, item.branchName!);
         }
@@ -724,8 +716,6 @@ export class PlanQueueItemFlow {
     if (!blocking.length) logger.warn('Verifier failed without a critical or high finding');
     if (round >= run.config.maxRounds) {
       if (canStepUp(run, item, verdict)) {
-        // Arranged first, so the stale copy the step-up saves still carries the computer and this turn's report file.
-        if (this.remoteFlow) { const arranged = await this.remoteFlow.arrange(item, run); if (!arranged) return; item = arranged; }
         await this.stepUp(item, round, verdict);
         return;
       }
@@ -743,6 +733,7 @@ export class PlanQueueItemFlow {
     return stepUpItem({
       host: this.host,
       stopInstance: (id) => this.stopInstance(id),
+      arrange: (next, run) => this.remoteFlow ? this.remoteFlow.arrange(next, run) : Promise.resolve(next),
       spawnWorker: (next, prompt) => this.spawnWorker(next, prompt, null),
       stepUpPrompt: (r, i, rounds, findings) => this.workerSessions.stepUpPrompt(r, i, rounds, findings),
     }, item, failedRounds, verdict);
@@ -761,6 +752,12 @@ export class PlanQueueItemFlow {
 
   /** Back to the worker; `detail` tells the panel why (it replaces any stale note). */
   private async toFixing(item: PlanQueueItem, prompt: string, detail: string | null = null): Promise<void> {
+    // The 80% option may have been enabled while an older local session waited for review.
+    // End that session before a new fix. Replies during an unfinished turn keep their worker.
+    if (item.workerInstanceId && this.host.remote?.strictPlacement()) {
+      if (!await this.workerSessions.closeIfSaved(item, item.workerInstanceId, true)) return;
+      item = this.host.save({ ...item, workerInstanceId: null });
+    }
     const fixing = this.host.transition(item, 'fixing', { detail });
     await this.runWorkerTurn(fixing, prompt);
   }
@@ -780,7 +777,7 @@ export class PlanQueueItemFlow {
   }
 
   /** Where this job's next turn would go: another computer (counted apart from this Mac's limits), here, or nowhere yet (see `computerPlacement` in the remote turns). */
-  computerPlacement(item: PlanQueueItem, run: PlanQueueRun): { kind: 'there' | 'here' } | { kind: 'wait'; reason: string } { return this.host.remote?.computerPlacement(item, run) ?? { kind: 'here' }; }
+  computerPlacement(item: PlanQueueItem, run: PlanQueueRun, places?: QueueWorkerPlaces): { kind: 'there' | 'here' } | { kind: 'wait'; reason: string } { return this.host.remote?.computerPlacement(item, run, places) ?? { kind: 'here' }; }
 
   /** After a restart: check on a job held because its computer was away. */
   watchAway(itemId: string): void {
@@ -794,7 +791,6 @@ export class PlanQueueItemFlow {
     if (item.remote && this.remoteFlow && (item.state === 'landed' || item.state === 'skipped')) await this.remoteFlow.release(item).catch((error: unknown) => logger.warn('Plan queue: could not remove a landed job from its computer', { itemId, error: errorMessage(error) }));
   }
 
-  // Parking and operator actions
   /** Wait for retained-work recovery; automatic callers recheck their authority after each await. */
   resume(itemId: string, canResume: () => boolean = () => true): Promise<void> {
     return this.withItemLock(itemId, () => resumeWithSource(this.host, itemId, canResume, async () => {
@@ -856,19 +852,20 @@ export class PlanQueueItemFlow {
       const back = await this.remoteFlow.copyBackForStop(item, run);
       item = back.item; keepThere = back.keepThere; notes.push(...back.notes.filter(note => !detail.includes(note)));
     }
-    if (item.worktreePath && await hasCheckout(item.worktreePath)) {
+    if (!keepThere && item.worktreePath && await hasCheckout(item.worktreePath)) {
       try {
         item = await this.host.worktrees.checkpoint(item, `parked: ${reason}`);
         const removal = await this.host.worktrees.removeWithProof(item, run.workspaceCwd);
         if (removal.removed) item = this.host.getItem(item.id);
         else notes.push(`Worktree kept (${removal.reason}: ${removal.detail}).`);
       } catch (error) {
+        if (item.remote) keepThere = true;
         if (requireCheckpoint) throw error;
         notes.push(error instanceof UnresolvedMergeError
           ? `Worktree kept with the merge of ${run.config.baseBranch ?? 'the base branch'} still in progress (unresolved: ${error.conflictFiles.join(', ')}); nothing was committed. Resume sends the conflict back to a worker.`
           : `Worktree kept: ${errorMessage(error)}.`);
       }
-    } else if (item.worktreePath) {
+    } else if (!keepThere && item.worktreePath) {
       if (await retainedQueuePathExists(item.worktreePath)) notes.push(`Its folder ${item.worktreePath} held no checkout and was left in place.`);
       item = this.host.save({ ...item, worktreePath: null });
     }
@@ -944,7 +941,6 @@ export class PlanQueueItemFlow {
     void this.enqueueLanding(item.id);
   }
 
-  // Instances
   /** Resolve the live parent; missing parents leave children at the rail's top. */
   liveParentId(run: PlanQueueRun): string | undefined {
     return this.host.resolveRunParent(run);

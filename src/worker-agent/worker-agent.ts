@@ -685,7 +685,8 @@ export class WorkerAgent extends EventEmitter {
   private async sendHeartbeat(): Promise<void> {
     if (this.connectionStatus?.heartbeat(() => this.ws?.ping())) return this.forceCloseSocket(this.ws); // silent link: reconnect
     this.checkExtensionRelayRegistration();
-    this.capabilities = await reportCapabilities(
+    const socket = this.ws;
+    const capabilities = await reportCapabilities(
       this.config.workingDirectories,
       this.config.maxConcurrentInstances,
       this.browserManager.getSummary(),
@@ -694,6 +695,12 @@ export class WorkerAgent extends EventEmitter {
       this.fileTransferSummary(),
       this.capabilityExtras(),
     );
+    if (socket !== this.ws) return; // Never send an old connection's pending report after reconnect.
+    this.capabilities = {
+      ...capabilities,
+      processorSampleAt: Date.now(),
+      heartbeatIntervalMs: this.config.heartbeatIntervalMs,
+    };
     this.notifier.send({
       jsonrpc: '2.0',
       method: NODE_TO_COORDINATOR.HEARTBEAT,

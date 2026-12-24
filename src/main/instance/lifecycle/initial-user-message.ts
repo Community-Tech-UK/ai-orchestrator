@@ -1,6 +1,7 @@
 import { generateId } from '../../../shared/utils/id-generator';
 import type { InstanceCreateConfig, OutputMessage } from '../../../shared/types/instance.types';
 import { personInputOrigin } from '../person-input-origin';
+import { internalInputMetadata } from '../internal-input-provenance';
 
 export function getSeededInitialUserMessage(config: InstanceCreateConfig): OutputMessage | undefined {
   // A restored transcript is display state, never permission to start a new provider turn.
@@ -26,6 +27,13 @@ export function getSeededInitialUserMessage(config: InstanceCreateConfig): Outpu
 }
 
 export function createInitialUserMessage(config: InstanceCreateConfig): OutputMessage | undefined {
+  if (config.agentOpeningPrompt) {
+    return {
+      id: generateId(), timestamp: Date.now(), type: 'system',
+      content: config.agentOpeningPrompt.text,
+      metadata: { internalInput: internalInputMetadata('project-session-agent') },
+    };
+  }
   const hasText = typeof config.initialPrompt === 'string' && config.initialPrompt.length > 0;
   const hasAttachments = Boolean(config.attachments?.length);
 

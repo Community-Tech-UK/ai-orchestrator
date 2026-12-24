@@ -119,6 +119,7 @@ export class RpcEventRouter {
   }
 
   private handleWsConnected(nodeId: string): void {
+    this.registry.invalidateQueueProcessorSample(nodeId);
     logger.info('Node WebSocket connected — awaiting registration', { nodeId });
   }
 
@@ -176,6 +177,7 @@ export class RpcEventRouter {
       try {
         validateRpcParams(schema, request.params);
       } catch (err) {
+        if (request.method === NODE_TO_COORDINATOR.HEARTBEAT) this.registry.invalidateQueueProcessorSample(nodeId);
         const message = err instanceof Error ? err.message : 'Validation failed';
         respond(
           createRpcError(request.id, RPC_ERROR_CODES.INVALID_PARAMS, message),
@@ -265,6 +267,7 @@ export class RpcEventRouter {
             notification.params,
           ) as typeof hbParams;
         } catch {
+          this.registry.invalidateQueueProcessorSample(nodeId);
           logger.warn('Malformed node.heartbeat notification dropped', {
             nodeId,
             method: notification.method,

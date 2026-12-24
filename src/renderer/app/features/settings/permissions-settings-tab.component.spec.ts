@@ -229,7 +229,7 @@ describe('PermissionsSettingsTabComponent', () => {
     fixture.detectChanges();
 
     const filterInput = fixture.nativeElement.querySelector(
-      '#permissions-panel-audit input[type="text"]',
+      '#permissions-panel-audit input[type="search"]',
     ) as HTMLInputElement;
     filterInput.value = 'instance-123';
     filterInput.dispatchEvent(new Event('input'));

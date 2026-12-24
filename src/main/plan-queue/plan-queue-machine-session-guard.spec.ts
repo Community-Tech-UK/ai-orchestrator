@@ -45,7 +45,15 @@ describe('plan queue machine session call-site guard', () => {
                 expect(options.whenTrue.properties[0].getText(source)).toBe('...route');
                 expect(property(options.whenTrue, 'metadata')).toBeUndefined();
               }
-            } else expect(options?.getText(source)).toBe('resolveRoute()');
+            } else {
+              expect(options?.getText(source)).toBe('retryRoute');
+              const block = ts.findAncestor(node, ts.isBlock);
+              const statements = block?.statements.filter(statement => statement.end <= node.getStart(source));
+              expect(statements?.slice(-2).map(statement => statement.getText(source))).toEqual([
+                'const retryRoute = resolveRoute();',
+                'checkDestination(retryRoute);',
+              ]);
+            }
             calls.push({ file, role: 'forwarded', hasRun: true });
             ts.forEachChild(node, visit);
             return;
@@ -79,7 +87,7 @@ describe('plan queue machine session call-site guard', () => {
       { file: 'plan-queue-set-aside.ts', role: 'MISSING', hasRun: false },
       { file: 'plan-queue-triage.ts', role: 'triage', hasRun: true },
       { file: 'plan-queue-checker-spawn.ts', role: 'verifier', hasRun: true },
-      { file: 'plan-queue-item-flow.ts', role: 'worker', hasRun: true },
+      { file: 'plan-queue-worker-launch.ts', role: 'worker', hasRun: true },
     ]);
   });
 });

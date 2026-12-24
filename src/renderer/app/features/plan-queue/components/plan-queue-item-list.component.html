@@ -47,6 +47,7 @@
             <details><summary>Checks ({{ item.verdict.gatesRun.length }})</summary>
               @for (gate of item.verdict.gatesRun; track $index) {
                 <p>{{ gate.command }}: {{ gate.timedOut ? 'Timed out' : gate.classification === 'no-tests-found' ? 'No tests found' : gate.classification === 'not-recognised' ? 'Could not confirm the result' : gate.exitCode === 0 ? 'Passed' : 'Failed' }}
+                  @if (gate.ranOn) { on {{ plain(gate.ranOn) }} }
                   @if (gate.baseline === 'also-failing-on-base') { (also failing on the base version) }
                 </p>
               }
@@ -116,7 +117,12 @@
           <p>Not checked: {{ item.verdict?.notChecked?.join('; ') }}</p>
         }
         @if (foldedDetail(item.detail); as detail) {
-          <details class="pq-item-detail"><summary>Details</summary>{{ detail.text }}</details>
+          @let show = !detail.long && (item.state === 'queued' || item.state === 'awaiting-slot' || item.state === 'working' || item.state === 'fixing' || item.state === 'verifying');
+          @if (show) {
+            <div class="pq-item-detail">{{ detail.preview }}</div>
+          } @else {
+            <details class="pq-item-detail"><summary>Details</summary>{{ detail.text }}</details>
+          }
         }
         @if (item.planningNote) {
           <div class="pq-item-planning-note">{{ plain(item.planningNote) }}</div>

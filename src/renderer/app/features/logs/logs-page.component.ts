@@ -112,7 +112,7 @@ interface DebugCommand {
               <input
                 id="subsystem-input"
                 class="filter-input subsystem-input"
-                type="text"
+                type="search"
                 placeholder="e.g. InstanceManager"
                 [value]="subsystemFilter()"
                 (input)="onSubsystemInput($event)"
@@ -439,7 +439,7 @@ interface DebugCommand {
     }
 
     .subsystem-input {
-      width: 160px;
+      width: 184px;
     }
 
     .limit-input {

@@ -6,12 +6,14 @@ import { git, gitText, gitTry, GIT_LONG_TIMEOUT_MS } from './queue-git';
 import type { QueueInstaller, QueueJobEnv } from './queue-job-env';
 import { redactTail } from './queue-process';
 import type { QueueRepoStore } from './queue-repo-store';
+import { nestedProject, type NestedProject } from './queue-project-profile';
 
 const logger = getLogger('QueueInstalledCheckout');
 const LOCK_MARKER = 'queue-installed-lock';
 const LOCK_FILE = 'package-lock.json';
 
 export interface InstalledCheckoutResult {
+  nested?: NestedProject;
   path: string;
   /** True when this call installed dependencies (the lock file differs from the one last installed). */
   installed: boolean;
@@ -56,19 +58,29 @@ export class QueueInstalledCheckout {
 
     const lockBlob = await gitTry(['rev-parse', '--verify', '--quiet', `${startCommit}:${LOCK_FILE}`], bare);
     const hasPackage = await gitTry(['rev-parse', '--verify', '--quiet', `${startCommit}:package.json`], bare) !== null;
-    const lockKey = lockBlob ?? 'none';
+    const nested = hasPackage ? await nestedProject(bare, startCommit) : undefined;
+    // Nested builds have several independent locks and generate shared packages during setup.
+    const lockKey = nested ? startCommit : lockBlob ?? startCommit;
     const marker = path.join(await gitText(['rev-parse', '--absolute-git-dir'], installedPath), LOCK_MARKER);
     const lastKey = await fs.readFile(marker, 'utf8').then(text => text.trim(), () => null);
-    if (!hasPackage || (lastKey === lockKey && await worktreeHasDependencies(installedPath))) {
-      return { path: installedPath, installed: false, installMs: 0 };
+    const ready = async () => nested
+      ? (await Promise.all(nested.folders.map(folder => worktreeHasDependencies(path.join(installedPath, folder))))).every(Boolean)
+      : worktreeHasDependencies(installedPath);
+    if (!hasPackage || (lastKey === lockKey && await ready())) {
+      return { path: installedPath, installed: false, installMs: 0, nested };
     }
 
     const started = this.env.now();
     await fs.rm(marker, { force: true }); // a failed install must not look finished
     logger.info('Installing a queue project\'s dependencies', { project, lockFile: lockBlob !== null });
-    await this.env.install(installedPath, lockBlob !== null);
+    if (nested) {
+      const result = await this.env.runner('npm', ['run', nested.setup], { cwd: installedPath, timeoutMs: this.env.limits.installTimeoutMs });
+      if (result.timedOut || result.code !== 0 || !await ready()) throw new Error('The project could not install all its packages.');
+    } else {
+      await this.env.install(installedPath, lockBlob !== null);
+    }
     await fs.writeFile(marker, lockKey, 'utf8');
-    return { path: installedPath, installed: true, installMs: this.env.now() - started };
+    return { path: installedPath, installed: true, installMs: this.env.now() - started, nested };
   }
 
   /** Make the installed checkout exist and sit at `commit`. */

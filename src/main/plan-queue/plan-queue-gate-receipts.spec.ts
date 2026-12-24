@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { PlanQueueGateRunSchema } from '@contracts/schemas/plan-queue';
-import { blockingGateReceipts, classifyGateEvidence, GATE_TIMEOUT_MS, notRunReasonOf, onlyTimedOut, PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { blockingGateReceipts, canRouteQueueChecks, classifyGateEvidence, GATE_TIMEOUT_MS, notRunReasonOf, onlyTimedOut, PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { runInProcessGroup } from './plan-queue-process';
 import { gitExec } from '../workspace/git/git-exec';
 
@@ -581,6 +581,95 @@ describe('Harness queue checks sent as one batch', () => {
     return folder;
   }
 
+  describe('checks assigned to one computer', () => {
+    const extraEnv = { AIO_QUEUE_CHECK_NODE: 'chosen' };
+    const tests = 'npm run test:quiet';
+    const lint = 'npm run lint';
+    const input = { cwd: process.cwd(), head: 'item', commands: [lint, tests, lint], extraEnv };
+    const testReport = (name: string) => `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(name)}\n5 tests passed\nRan on the test Mac in 1s.`;
+
+    it('allows only the exact supported commands and no empty checklist', () => {
+      expect(canRouteQueueChecks(input.commands)).toBe(true);
+      expect(canRouteQueueChecks([])).toBe(false);
+      expect(canRouteQueueChecks([lint, 'npm run test:quiet -- src'])).toBe(false);
+      expect(canRouteQueueChecks(['npm run lint && npm test'])).toBe(false);
+    });
+
+    it('runs consecutive checks in order through the app and keeps cache entries separate for each computer', async () => {
+      const calls: string[][] = [];
+      const runner = fakeRunner(async (command, _cwd, _signal, env, args) => {
+        expect(command).toBe('node');
+        expect(env?.['AIO_QUEUE_CHECK_TREE']).toBe(fakeTree());
+        const name = env!['AIO_QUEUE_CHECK_NODE']!;
+        if (args![0]!.endsWith('run-tests-quiet.js')) {
+          calls.push([tests]);
+          return { exitCode: 0, output: testReport(name) };
+        }
+        const commands = args!.slice(4);
+        calls.push(commands);
+        writeFileSync(args![2]!, JSON.stringify({ ranOn: 'the test Mac', ranOnNode: name,
+          checks: commands.map(check => ({ command: check, durationMs: 1, exitCode: 0, output: 'ok' })) }));
+        return { exitCode: 0, output: '' };
+      });
+      const request = { ...input, commands: [lint, lint, tests, lint] };
+      expect((await runner.run(request)).map(entry => entry.classification)).toEqual(Array(4).fill('passed'));
+      expect(calls).toEqual([[lint, lint], [tests], [lint]]);
+      expect(runner.cached(request)).toBeDefined();
+      expect(runner.cached({ ...request, documentKey: 'changed' })).toBeUndefined();
+      expect(runner.cached({ ...request, extraEnv: { AIO_QUEUE_CHECK_NODE: 'replacement' } })).toBeUndefined();
+      expect(runner.cached({ ...request, extraEnv: undefined })).toBeUndefined();
+    });
+
+    it.each(['missing', 'wrong computer', 'partial', 'null'])('never runs a command directly for a %s batch result', async problem => {
+      const cwd = worktree();
+      const execute = vi.fn<NonNullable<ConstructorParameters<typeof PlanQueueGateRunner>[0]>>(async (command, _cwd, _signal, _env, args) => {
+        expect(command).toBe('node');
+        expect(args![0]).not.toContain(cwd);
+        if (problem !== 'missing') writeFileSync(args![2]!, JSON.stringify(problem === 'null' ? null : {
+          ranOn: 'the test Mac', ranOnNode: problem === 'wrong computer' ? 'other' : 'chosen',
+          checks: problem === 'partial' ? [] : [{ command: lint, exitCode: 0, durationMs: 1, output: 'ok' }],
+        }));
+        return { exitCode: 0, output: '' };
+      });
+      const runner = fakeRunner(execute);
+      const request = { ...input, cwd, commands: [lint] };
+      expect(notRunReasonOf(await runner.run(request))).toBeTruthy();
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(runner.cached(request)).toBeUndefined();
+    });
+
+    it('holds mixed or unsupported projects without any command or local fallback', async () => {
+      const execute = vi.fn(async () => ({ exitCode: 0, output: '5 tests passed' }));
+      const runner = fakeRunner(execute);
+      expect(notRunReasonOf(await runner.run({ ...input, commands: [lint, 'custom'] }))).toBeTruthy();
+      expect(notRunReasonOf(await runner.run({ ...input, cwd: worktree(), commands: [tests] }))).toBeTruthy();
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('does not accept a successful full run from a different computer or compare a failure with it', async () => {
+      const runner = fakeRunner(async (_command, _cwd, _signal, env) => {
+        expect(env?.['AIO_QUEUE_CHECK_NODE']).toBe('chosen');
+        return { exitCode: 0, output: testReport('other') };
+      });
+      const request = { ...input, commands: [tests], baseSha: 'base', withBaseline: <T>(action: (cwd: string) => Promise<T>) => action(process.cwd()) };
+      expect(notRunReasonOf(await runner.run(request))).toBeTruthy();
+      const failed = await fakeRunner(async () => ({ exitCode: 1, output: 'FAIL src/a.spec.ts > test' }))
+        .executeCommands({ ...request, extraEnv: undefined });
+      const compared = await runner.compareWithBase(request, failed);
+      expect(notRunReasonOf(compared)).toBeTruthy();
+      expect(compared[0].baseline).toBe('new');
+    });
+
+    it('ships both trusted runners and their dependencies as resources', () => {
+      const config = JSON.parse(readFileSync('electron-builder.json', 'utf8')) as { extraResources: { from: string; to: string; filter: string[] }[] };
+      const scripts = config.extraResources.find(entry => entry.from === 'scripts' && entry.to === 'scripts')!;
+      expect(scripts.filter).toEqual(expect.arrayContaining(['run-tests-quiet.js', 'check-node.js', 'verify-package-exports.js',
+        'remote-checks/checks.js', 'remote-checks/route.js', 'remote-checks/run-remote.js', 'remote-checks/snapshot.js',
+        'remote-checks/mac-turn.js', 'remote-checks/mac-only.js', 'remote-checks/remote-run.sh']));
+      for (const file of scripts.filter) expect(existsSync(join('scripts', file))).toBe(true);
+    });
+  });
+
   /** Answers the batch the way checks.js does, and anything else as a test run on the PC. */
   const answerFiles: string[] = [];
   function machine(answer: (checks: string[]) => object | null, batch: Partial<{ timedOut: boolean }> = {}) {
@@ -677,5 +766,12 @@ describe('Harness queue checks sent as one batch', () => {
     });
     expect(execute.mock.calls[0]![3]).toEqual({ AIO_REMOTE_CHECKS: 'off' });
     expect(receipt).toMatchObject({ ranOn: 'the Mac', classification: 'passed' });
+  });
+
+  it('keeps a mixed checklist in order when told to stay on this Mac', async () => {
+    const execute = vi.fn(async (_command: string) => ({ exitCode: 0, output: '1 test passed' }));
+    const commands = ['npm run typecheck', 'npm run test:quiet', 'npm run lint'];
+    await fakeRunner(execute).run({ cwd: worktree(), head: 'head', commands, extraEnv: { AIO_REMOTE_CHECKS: 'off' } });
+    expect(execute.mock.calls.map(call => call[0])).toEqual(commands);
   });
 });

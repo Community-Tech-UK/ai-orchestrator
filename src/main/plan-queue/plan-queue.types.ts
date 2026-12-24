@@ -77,6 +77,12 @@ export interface PlanQueueRemoteJob {
   turnStartCommit: string | null;
   /** The worker turn now running there, whose report file the job reads when the turn ends; null between turns. */
   turnId: string | null;
+  /** Only true after a complete return and checkpoint. Older records require independent proof. */
+  returned?: boolean;
+  /** Planning files moved into the coordinator checkout. Remove them on the next approved preparation. */
+  leftOut?: string[];
+  /** Creation was dispatched but the session has not been acknowledged. Never overwrite this copy. */
+  launchPending?: boolean;
   /** The session's id (the same one it has here), so it can be stopped there after a restart or a return from away. */
   instanceId?: string | null;
   /** When the computer was found away; the job carries on here after ten minutes. */

@@ -3,7 +3,7 @@
  * instance manager. Kept apart so each side can be read (and faked) alone.
  */
 
-import type { PlanQueueItemState } from '@contracts/schemas/plan-queue';
+import type { PlanQueueItemState, PlanQueueReportReadyArgs } from '@contracts/schemas/plan-queue';
 import type { InstanceStatus } from '@contracts/types/instance-events';
 import type { AccountPreferences, ContextUsage, InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { PlanQueueInstanceTracker } from './plan-queue-instance-tracker';
@@ -53,7 +53,12 @@ export interface PlanQueueSessionTreePort {
 
 /** The slice of InstanceManager the queue drives. */
 export interface PlanQueueInstancePort {
-  createInstance(config: InstanceCreateConfig): Promise<{ id: string; readyPromise?: Promise<unknown>; queueResumed?: boolean }>;
+  createInstance(config: InstanceCreateConfig & { queueInput?: import('./remote/queue-review').QueueReviewInput }): Promise<{
+    id: string; readyPromise?: Promise<unknown>; queueResumed?: boolean;
+    /** Registered first, then dispatched without opening an interactive session here. */
+    queueReadOnly?: () => Promise<void | PlanQueueReportReadyArgs>;
+    queueProvider?: string; queueModel?: string; queueComputer?: string;
+  }>;
   sendInput(
     instanceId: string,
     message: string,
@@ -75,7 +80,7 @@ export type PlanQueueRoleRecord =
 export interface PlanQueueFlowHost {
   readonly store: PlanQueueStore;
   readonly history: PlanQueueHistoryStore;
-  checksAdmitted(run: PlanQueueRun): boolean;
+  checksAdmitted(run: PlanQueueRun, otherComputer?: boolean, phase?: 'landing'): boolean;
   /** Stops new starts on a run, or clears that. Live work is not touched. */
   setRunHold(runId: string, holdReason: string | null): void;
   readonly instances: PlanQueueInstancePort;

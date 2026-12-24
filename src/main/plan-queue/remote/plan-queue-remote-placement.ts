@@ -1,9 +1,5 @@
-/**
- * Which computer runs a job (plan item 3.2). Pure: everything it needs comes in as a value, so each refusal is
- * a plain spec. A plan job goes to the first computer, in the Computers page's order, that takes Plan Queue jobs,
- * isn't paused, is connected and new enough, is signed in for the job's AI tool, has room and has passed the
- * check for this project; otherwise it runs here and the reason goes on the job's timeline.
- */
+/** Pure placement. The optional processor policy belongs to Plan Queue alone. */
+import type { QueueProcessorSample } from '../../remote-node/queue-processor-samples';
 import { providerName } from '../../../shared/display-names';
 import type { QueueJobComputer } from '../../../shared/types/plan-queue-computers.types';
 import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
@@ -32,6 +28,18 @@ export interface PlacementInput {
    * waits for one instead of running here. Absent reads as on, as the file does.
    */
   useThisMac?: boolean;
+  load?: {
+    pair: readonly [string, string];
+    sample(nodeId: string): QueueProcessorSample | undefined;
+    /** Includes starts still in preparation, without counting a running session twice. */
+    sessions(nodeId: string): number;
+    started(nodeId: string, at: number): boolean;
+    localBusy: boolean;
+    /** A retained copy stays with its computer until a proven handoff. */
+    retained?: string;
+    /** This role still needs the coordinator's controls. */
+    requiresCoordinator?: string;
+  };
 }
 
 export type Placement =
@@ -80,6 +88,7 @@ function lastingProblem(computer: QueueJobComputer, input: PlacementInput): stri
   }
   const check = computer.projects[input.projectKey];
   if (!check) return `${computer.label} hasn't been checked for this project yet`;
+  if (!check.ok && input.load) return `${computer.label} needs a passing project check`;
   if (!check.ok) return `${computer.label} failed the check for this project${check.problem ? ` (${check.problem})` : ''}`;
   return null;
 }
@@ -99,8 +108,12 @@ function signInProblem(computer: QueueJobComputer, capabilities: WorkerNodeCapab
  * a tool not signed in, a project not checked). The same words say which.
  */
 export function placeJob(input: PlacementInput): Placement {
+  if (input.run.kind === 'tickets' || input.run.config.linearRunSession || input.run.config.capabilityRepairLinearTeams?.length) {
+    return { kind: 'here', reason: 'This job needs the ticket permissions on this Mac.' };
+  }
+  if (input.run.config.keepOnThisMac) return { kind: 'here', reason: null };
+  if (input.load) return placeByLoad(input, input.load);
   if (input.run.kind !== 'plans') return { kind: 'here', reason: null };
-  if (input.run.config.keepOnThisMac === true) return { kind: 'here', reason: null };
   const switchedOff = input.useThisMac === false;
   const taking = input.computers.filter(computer => computer.takesJobs);
   if (!taking.length) {
@@ -117,4 +130,46 @@ export function placeJob(input: PlacementInput): Placement {
     return { kind: 'wait', reason: `Waiting for a computer: ${reasons}. This Mac is switched off for jobs.` };
   }
   return { kind: 'here', reason: `This job runs on this Mac because ${reasons}.` };
+}
+
+
+/** A busy job list is never evidence of processor use. Compare each approved machine separately. */
+function placeByLoad(input: PlacementInput, load: NonNullable<PlacementInput['load']>): Placement {
+  const approved = input.computers.filter(c => c.takesJobs && load.pair.includes(c.nodeId));
+  const reasons: string[] = [];
+  const hot = new Set<string>();
+  let best: { computer: RemoteComputer; percent: number } | undefined;
+  for (const computer of approved) {
+    const { nodeId, label } = computer;
+    if (computer.paused || !input.nodes.isConnected(nodeId)) {
+      reasons.push(label + (computer.paused ? ' is paused' : ' is away'));
+      continue;
+    }
+    const sample = load.sample(nodeId);
+    if (!sample) { reasons.push(label + ' needs a fresh processor reading'); continue; }
+    if (sample.percent >= 80) {
+      const setup = !load.requiresCoordinator && lastingProblem(computer, input);
+      if (setup) { reasons.push(setup); continue; }
+      if (sample.sustained) hot.add(nodeId);
+      reasons.push(label + (sample.sustained ? ' is at or above 80%' : ' needs another reading at or above 80%'));
+      continue;
+    }
+    if (load.requiresCoordinator) { reasons.push(load.requiresCoordinator); continue; }
+    if (load.retained && nodeId !== load.retained) { reasons.push(label + ' does not hold this copy'); continue; }
+    const refused = refusalFor(computer, input);
+    if (refused) { reasons.push(refused); continue; }
+    const limit = input.nodes.capabilities(nodeId)?.maxConcurrentInstances;
+    if (!limit || load.sessions(nodeId) >= limit) { reasons.push(label + ' has no free session'); continue; }
+    if (load.started(nodeId, sample.at)) { reasons.push(label + ' has just started a job'); continue; }
+    // Strict comparison preserves the saved order on a tie.
+    if (!best || sample.percent < best.percent) best = { computer: { nodeId, label }, percent: sample.percent };
+  }
+  if (best) return { kind: 'there', computer: best.computer };
+  if (hot.size === 2) {
+    if (load.retained) return { kind: 'wait', reason: 'Waiting for the computer holding this job to have room again.' };
+    if (load.localBusy) return { kind: 'wait', reason: 'Waiting for the current job on this Mac to finish.' };
+    return { kind: 'here', reason: 'Both other computers reached 80% twice in a row.' };
+  }
+  if (approved.length < 2) reasons.push('check Plan Queue jobs for both computers in Settings');
+  return { kind: 'wait', reason: 'Waiting for a computer. ' + [...new Set(reasons)].join('. ') + '.' };
 }

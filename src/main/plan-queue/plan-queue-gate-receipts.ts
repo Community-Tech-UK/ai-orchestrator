@@ -8,7 +8,7 @@ import { gitExec } from '../workspace/git/git-exec';
 import { buildCliEnv } from '../cli/cli-environment';
 import { extractVerifyFailureKeys, failedTestNames } from '../orchestration/verify-failure-keys';
 import { QUEUE_TEST_ENV, runInProcessGroup } from './plan-queue-process';
-import { readUseThisMac } from '../computers/test-machine-file';
+import { readUseThisMac, remoteChecksDir } from '../computers/test-machine-file';
 
 export type GateEvidence = 'passed' | 'failed' | 'no-tests-found' | 'not-recognised';
 export interface PlanQueueGateReceipt {
@@ -31,10 +31,11 @@ export interface PlanQueueGateReceipt {
   notRun?: string;
 }
 interface GateExecution { exitCode: number; output: string; timedOut?: boolean; durationMs?: number; ranOn?: string; notRun?: string }
-type ExecuteGate = (command: string, cwd: string, signal?: AbortSignal, extraEnv?: Record<string, string>) => Promise<GateExecution>;
+type ExecuteGate = (command: string, cwd: string, signal?: AbortSignal, extraEnv?: Record<string, string>, args?: readonly string[]) => Promise<GateExecution>;
 export interface GateInput {
   cwd: string; head: string; commands: readonly string[]; signal?: AbortSignal;
   scope?: string;
+  documentKey?: string;
   onExecution?: () => void;
   baseSha?: string;
   withBaseline?: <T>(action: (cwd: string) => Promise<T>) => Promise<T>;
@@ -62,6 +63,33 @@ const BATCHED_CHECKS = new Set([
   'npm run check:ui-hints', 'npm run build:main', 'npm run build:worker-agent', 'npm run build:renderer',
 ]);
 const CHECKS_SCRIPT = 'scripts/remote-checks/checks.js';
+const TEST_SCRIPT = 'scripts/run-tests-quiet.js';
+const FULL_TESTS = 'npm run test:quiet';
+const UNCONFIRMED = 'The chosen computer did not confirm the check.';
+
+export function canRouteQueueChecks(commands: readonly string[]): boolean {
+  return commands.length > 0 && commands.every(command => BATCHED_CHECKS.has(command) || command === FULL_TESTS);
+}
+
+function unavailable(reason: string): GateExecution {
+  return { exitCode: NOT_RUN_EXIT_CODE, output: reason, notRun: reason };
+}
+
+/** The app's own copy of each runner, never the scripts of the branch under review. */
+function runnerPath(script: string): string {
+  const bundled = process.resourcesPath && join(process.resourcesPath, script);
+  return bundled && existsSync(bundled) ? bundled : join(__dirname, '../../..', script);
+}
+
+function usesHarnessTests(cwd: string): boolean {
+  try {
+    const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+    return manifest?.scripts?.['test:quiet'] === `node ${TEST_SCRIPT}`
+      && !manifest.scripts['pretest:quiet'] && !manifest.scripts['posttest:quiet'];
+  } catch {
+    return false;
+  }
+}
 const MACHINE_MISMATCH_NOTE = '\nThe comparison with main ran on a different machine, so this check did not finish.';
 
 /** `scripts/run-tests-quiet.js` prints this line for every run it routes. */
@@ -101,8 +129,8 @@ export function classifyGateEvidence(command: string, exitCode: number, output: 
  */
 export const GATE_TIMEOUT_MS = 45 * 60_000;
 
-const executeGate: ExecuteGate = (command, cwd, signal, extraEnv) => runInProcessGroup(command, [], {
-  cwd, shell: true, env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_TEST_SUMMARY: '0', ...extraEnv }, timeoutMs: GATE_TIMEOUT_MS,
+const executeGate: ExecuteGate = (command, cwd, signal, extraEnv, args) => runInProcessGroup(command, args ?? [], {
+  cwd, shell: !args, env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_TEST_SUMMARY: '0', ...extraEnv }, timeoutMs: GATE_TIMEOUT_MS,
   // Retain enough for a diagnostic comparison; the persisted receipt has only a 2 KB tail.
   outputTail: 256_000, label: 'verification check', signal,
 });
@@ -144,7 +172,8 @@ export class PlanQueueGateRunner {
   }
 
   private key(input: GateInput): string {
-    return JSON.stringify([input.cwd, input.head, input.baseSha, input.commands]);
+    return JSON.stringify([input.cwd, input.head, input.baseSha, input.commands,
+      input.extraEnv?.['AIO_QUEUE_CHECK_NODE'], input.extraEnv?.['AIO_REMOTE_CHECKS'], input.documentKey]);
   }
 
   async run(input: GateInput): Promise<PlanQueueGateReceipt[]> {
@@ -170,16 +199,25 @@ export class PlanQueueGateRunner {
       if (!announced) input.onExecution?.();
       announced = true;
     };
-    if (batch.length && existsSync(join(input.cwd, CHECKS_SCRIPT))) {
+    const assigned = input.extraEnv?.['AIO_QUEUE_CHECK_NODE'];
+    const pending: GateExecution[] = [];
+    const mixedLocal = input.extraEnv?.['AIO_REMOTE_CHECKS'] === 'off' && batch.length !== input.commands.length;
+    if (assigned === undefined && !mixedLocal && batch.length && existsSync(join(input.cwd, CHECKS_SCRIPT))) {
       announce();
       batched = await this.executeBatch(batch, input);
       input.signal?.throwIfAborted();
     }
-    for (const command of input.commands) {
+    for (const [index, command] of input.commands.entries()) {
       input.signal?.throwIfAborted();
       announce();
       const started = Date.now();
-      const result = batched?.get(command) ?? await this.execute(command, input.cwd, input.signal, input.extraEnv);
+      let result: GateExecution;
+      if (assigned !== undefined) {
+        if (!pending.length) pending.push(...await this.executeAssigned(input, index, assigned, testedTree));
+        result = pending.shift()!;
+      } else {
+        result = batched?.get(command) ?? await this.execute(command, input.cwd, input.signal, input.extraEnv);
+      }
       input.signal?.throwIfAborted();
       const timedOut = result.timedOut === true;
       const notRun = !timedOut && (result.notRun ?? (result.exitCode === NOT_RUN_EXIT_CODE ? notRunReason(result.output) : undefined));
@@ -197,6 +235,39 @@ export class PlanQueueGateRunner {
       if (timedOut || notRun) break;
     }
     return receipts;
+  }
+
+  /** Batch only consecutive checks, so a test between two builds stays between them. */
+  private async executeAssigned(input: GateInput, index: number, node: string, tree: string): Promise<GateExecution[]> {
+    if (!node.trim() || !canRouteQueueChecks(input.commands)) return [unavailable('This checklist needs a different computer.')];
+    const env = { AIO_REMOTE_CHECKS_DIR: remoteChecksDir(), ...input.extraEnv, AIO_QUEUE_CHECK_TREE: tree };
+    if (input.commands[index] === FULL_TESTS) {
+      if (!usesHarnessTests(input.cwd)) return [unavailable('This project uses a different test runner.')];
+      const result = await this.execute('node', input.cwd, input.signal, env, [runnerPath(TEST_SCRIPT)]);
+      if (result.timedOut) return [result];
+      const expected = `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(node)}`;
+      const markers = result.output.split(/\r?\n/).map(line => line.trimStart()).filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='));
+      if (markers.length !== 1 || markers[0] !== expected || !ranOn(result.output)) {
+        return [unavailable(notRunReason(result.output) ?? UNCONFIRMED)];
+      }
+      return [{ ...result, output: result.output.replace(expected, '') }];
+    }
+    let end = index + 1;
+    while (end < input.commands.length && BATCHED_CHECKS.has(input.commands[end]!)) end++;
+    const commands = input.commands.slice(index, end);
+    const jsonPath = join(tmpdir(), `aio-checks-${randomUUID()}.json`);
+    try {
+      const result = await this.execute('node', input.cwd, input.signal, env, [runnerPath(CHECKS_SCRIPT), '--json', jsonPath, '--', ...commands]);
+      if (result.timedOut) return [result];
+      const outcome = readBatchOutcome(jsonPath, commands);
+      if (outcome && 'notRun' in outcome) return [unavailable(outcome.notRun)];
+      if (!outcome?.ranOn || outcome.ranOnNode !== node) return [unavailable(UNCONFIRMED)];
+      const firstFailure = outcome.checks.find(check => check.exitCode !== 0)?.exitCode ?? 0;
+      if (result.exitCode !== (firstFailure === NOT_RUN_EXIT_CODE ? 1 : firstFailure)) return [unavailable(UNCONFIRMED)];
+      return outcome.checks.map(check => ({ ...check, ranOn: outcome.ranOn! }));
+    } finally {
+      rmSync(jsonPath, { force: true });
+    }
   }
 
   /**
@@ -234,10 +305,16 @@ export class PlanQueueGateRunner {
       // Failures are matched by their message, which can differ between machines, so the run on main
       // has to happen where this one did. If this one fell back to the Mac, main must not go elsewhere.
       // With "use this Mac" off nothing falls back here, so main goes to a test machine like everything else.
-      const onlyOnMac = receipts.some(receipt => receipt.classification === 'failed' && receipt.ranOn === MAC) && this.useThisMac();
+      const assigned = input.extraEnv?.['AIO_QUEUE_CHECK_NODE'] !== undefined;
+      const onlyOnMac = !assigned && receipts.some(receipt => receipt.classification === 'failed' && receipt.ranOn === MAC) && this.useThisMac();
       const base = await this.baseline(onlyOnMac ? { ...input, extraEnv: { ...input.extraEnv, ...STAY_ON_THE_MAC } } : input);
-      for (const receipt of receipts) {
-        const original = base.find(candidate => candidate.command === receipt.command);
+      const missing = assigned && base.find(entry => entry.notRun || entry.timedOut);
+      for (const [index, receipt] of receipts.entries()) {
+        if (missing && receipt.classification === 'failed') {
+          receipt.notRun = missing.notRun ?? 'The comparison with main did not finish.';
+          continue;
+        }
+        const original = base[index];
         // Only when both sides say: a run that failed before the test runner chose a machine names none.
         if (receipt.classification === 'failed' && !receipt.timedOut && original?.ranOn && receipt.ranOn && original.ranOn !== receipt.ranOn) {
           // Marking this "new" would block the job on a difference between machines, not on its code.
@@ -290,7 +367,7 @@ export class PlanQueueGateRunner {
 }
 
 /** `ranOn` is null when no test machine is set up: like a check run directly, it names no machine. */
-interface BatchOutcome { ranOn: string | null; checks: { command: string; exitCode: number; durationMs: number; output: string }[] }
+interface BatchOutcome { ranOn: string | null; ranOnNode?: string; checks: { command: string; exitCode: number; durationMs: number; output: string }[] }
 
 /** The script's answer, only if it covers exactly the checks asked for, in order, or says none of them ran. */
 function readBatchOutcome(jsonPath: string, commands: readonly string[]): BatchOutcome | { notRun: string } | undefined {
@@ -304,12 +381,13 @@ function readBatchOutcome(jsonPath: string, commands: readonly string[]): BatchO
     const reason = typeof outcome.reason === 'string' && outcome.reason.trim() ? outcome.reason.trim() : NOT_RUN_FALLBACK_REASON;
     return { notRun: reason.slice(0, MAX_MACHINE_CHARS) };
   }
+  if (!outcome) return undefined;
   const checks = outcome.checks;
   const ranOn = outcome.ranOn ?? null;
   if ((ranOn !== null && typeof ranOn !== 'string') || !Array.isArray(checks) || checks.length !== commands.length) return undefined;
   const complete = checks.every((check, at) => check?.command === commands[at] && Number.isInteger(check.exitCode)
     && Number.isFinite(check.durationMs) && typeof check.output === 'string');
-  return complete ? { ranOn, checks } : undefined;
+  return complete ? { ranOn, ranOnNode: outcome.ranOnNode, checks } : undefined;
 }
 
 /** Reuse only the identical base computation; unrelated gate sets never wait here. */

@@ -30,6 +30,7 @@ describe('createOrchestratorToolsForwarderTools', () => {
       'connector_add',
       'connector_call',
       'read_session',
+      'start_project_session',
       'read_node_output',
       'terminate_node_instance',
       'list_node_files',

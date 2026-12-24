@@ -70,7 +70,7 @@ function runChecks(setup: Setup, { scenario = 'pass', args = CHECKS, env = {} }:
 } = {}) {
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   const clean: NodeJS.ProcessEnv = { ...process.env };
-  for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_QUEUE_SESSION', 'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS']) delete clean[key];
+  for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_QUEUE_SESSION', 'AIO_QUEUE_CHECK_NODE', 'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS']) delete clean[key];
   const jsonPath = join(setup.fake, 'outcome.json');
   const result = spawnSync(process.execPath, ['scripts/remote-checks/checks.js', '--json', jsonPath, ...args], {
     cwd: setup.project,
@@ -94,6 +94,47 @@ function runChecks(setup: Setup, { scenario = 'pass', args = CHECKS, env = {} }:
 }
 
 describe('checks on the test machine', () => {
+  describe('a batch assigned by Plan Queue', () => {
+    const env = { AIO_QUEUE_CHECK_NODE: 'pc' };
+    function assigned(change: Record<string, unknown> = {}) {
+      const setup = setUp();
+      const file = join(setup.dir, 'config.json');
+      const machine = { ...JSON.parse(readFileSync(file, 'utf8')), nodeName: 'pc' };
+      writeFileSync(file, JSON.stringify({
+        ...machine, host: 'other', nodeName: 'other', queueChecks: true, moreMachines: [{ ...machine, ...change }],
+      }));
+      return setup;
+    }
+
+    it('selects one named computer even if another comes first and keeps the real failure', () => {
+      const run = runChecks(assigned(), { env, scenario: 'checks-fail' });
+      expect(run.code).toBe(2);
+      expect(run.outcome).toMatchObject({ ranOn: 'the PC', ranOnNode: 'pc' });
+      expect(run.runLog[0]).toMatchObject({ ranOn: 'far' });
+      expect(run.sshCalls.filter(call => call.includes(' run '))).toEqual([expect.stringContaining('AIO_SLOT_WAIT=0')]);
+    }, LIMIT);
+
+    it('refuses a missing, paused, disabled or ambiguous pairing before sending', () => {
+      for (const setup of [setUp('project', false), assigned({ paused: true }), assigned({ checks: false }),
+        assigned({ paused: 'true' }), assigned({ checks: 0 }), assigned({ nodeName: 'other' }), assigned({ nodeName: null, label: 'pc' })]) {
+        const run = runChecks(setup, { env });
+        expect(run.code).toBe(69);
+        expect(run.sshCalls).toEqual([]);
+        expect(run.outcome).toMatchObject({ notRun: true, checks: [] });
+      }
+      const duplicate = runChecks(assigned({ nodeName: 'other' }), { env: { AIO_QUEUE_CHECK_NODE: 'other' } });
+      expect(duplicate.code).toBe(69);
+      expect(duplicate.sshCalls).toEqual([]);
+    }, LIMIT);
+
+    it.each(['checks-short', 'no-slot', 'wrong-tree'])('never retries here or elsewhere for %s', scenario => {
+      const run = runChecks(assigned(), { env, scenario });
+      expect(run.code).toBe(69);
+      expect(run.outcome).toMatchObject({ notRun: true, checks: [] });
+      expect(run.sshCalls.filter(call => call.includes(' run '))).toHaveLength(1);
+    }, LIMIT);
+  });
+
   it('sends the checks as data, brings back each result, and says where they ran', () => {
     const setup = setUp();
     const run = runChecks(setup);

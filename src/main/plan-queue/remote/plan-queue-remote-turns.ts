@@ -1,16 +1,23 @@
-/**
- * A Plan Queue job's turns on another computer (plan items 3.2 to 3.5). The item flow calls this at five moments:
- * a turn starts (`arrange`), the session starts (`spawnConfig`), the turn ends (`storeReport`), the work is saved
- * (`saveRound`), and the job leaves the computer (`remove`). Nothing here moves the job between states: the flow
- * does that. Spec: docs/specs/2026-11-08-plan-queue-jobs-on-other-computers_spec_planned.md.
- *
- * Round order: arrange (send, prepare) -> session -> storeReport -> [session closed] -> saveRound (collect,
- * checkpoint unchanged, send, prepare, deleteLeftOut).
- */
+/** Remote turns reserve a computer, send and prepare the folder, then collect the worker's report
+ * and changes. A saved checkpoint can wait for a new placement without occupying a worker place. */
+import { workerRun, type rankedQueueWorker } from './queue-job-worker-choice';
+import type { PlanQueueRouteChoice } from '@contracts/schemas/plan-queue';
+import { loadavg } from 'node:os';
+import { queueAdmission } from '../../work-admission/queue-admission';
+import { queueActivity, recordQueuePlacement } from './queue-activity';
+import { nodesFor, refusedThere } from './queue-job-sign-ins';
+import { portableLive } from './queue-live';
+import { QueueProjectProbes } from './queue-project-probes';
+import { readOnlyComputer, type ReadOnlyDestination, type ReadOnlyRole } from './queue-read-only-placement';
+import { getWorkAdmission } from '../../work-admission/work-admission';
+import { bothBusy, chooseChecks, type pairedTestMachines, type CheckPlacement } from './queue-check-placement';
+import { findThisRepository } from '../plan-queue-default-gates';
+import { QueueWorkScope } from './queue-work-scope';
+import { copyAfterWait, QueuePlacementPreview, QueueWorkerPlaces, safelyReturned } from './queue-worker-places';
+import type { QueueProcessorSample } from '../../remote-node/queue-processor-samples';
 import { randomUUID } from 'node:crypto';
 import type { InstanceCreateConfig } from '../../../shared/types/instance.types';
 import { PlanQueueReportReadyArgsSchema, type PlanQueueReportReadyArgs } from '@contracts/schemas/plan-queue';
-import { providerName } from '../../../shared/display-names';
 import { getLogger } from '../../logging/logger';
 import { gitText } from './queue-job-git';
 import { unresolvedMergeFiles } from '../plan-queue-git';
@@ -24,28 +31,30 @@ import type { PlanQueueItem, PlanQueueRemoteJob, PlanQueueRun } from '../plan-qu
 import { placeJob, type Placement, type QueueJobNodeView } from './plan-queue-remote-placement';
 import { isRemoteJobTool, type QueueJobAccount } from './plan-queue-remote-account';
 import { AWAY_CHECK_MS, AWAY_LIMIT_MS, AwayWatch, PendingRemovals } from './plan-queue-remote-away';
-import type { QueueJobComputer, QueueJobComputerSource } from '../../../shared/types/plan-queue-computers.types';
-import { isUsableSignIn, nodeSignInState, type NodeSignInState } from '../../remote-node/node-eligibility';
-import { QUEUE_JOBS_PROTOCOL } from '../../remote-node/queue-job-rpc-schemas';
+import type { QueueJobComputerSource } from '../../../shared/types/plan-queue-computers.types';
 import { RemoteDefectReservationRequestSchema, reserveRemoteDefectIdentifiers } from './remote-defect-reservation';
+
+export class QueuePlacementWait extends Error {}
 
 const logger = getLogger('PlanQueueRemoteTurns');
 
-/** A failed project check is run again after this long, in case what failed has been fixed there. */
-const RECHECK_FAILED_MS = 60 * 60_000;
-/** A project check that couldn't be started (the computer didn't answer) is tried again after this long. */
-const RETRY_PROJECT_CHECK_MS = 10 * 60_000;
-
-export const ACTIVE_JOB_STATES: ReadonlySet<string> = new Set(['queued', 'preparing', 'working', 'fixing', 'awaiting-slot', 'verifying', 'landing']);
-
 export interface PlanQueueRemoteDeps {
-  jobs: Pick<RemoteQueueJobs, 'projectKey' | 'send' | 'prepare' | 'collect' | 'readReport' | 'deleteLeftOut' | 'remove' | 'forget' | 'internetReachable'>;
+  jobs: Pick<RemoteQueueJobs, 'projectKey' | 'send' | 'prepare' | 'collect' | 'readReport' | 'deleteLeftOut' | 'remove' | 'forget' | 'internetReachable'> & Partial<Pick<RemoteQueueJobs, 'queueReadOnly'>>;
+  readOnlyProfile?: (route: InstanceCreateConfig, run: PlanQueueRun) => string | null;
   computers: () => QueueJobComputerSource;
   nodes: QueueJobNodeView;
   /** The Computers page's switch for this Mac as a backup (`readUseThisMac`). Read at each decision, so a change applies at once. */
   useThisMac: () => boolean;
+  protectedOwner?: (run: PlanQueueRun) => boolean;
+  loadPair?: () => [string, string] | null;
+  processor?: (id: string) => QueueProcessorSample | undefined;
+  sessions?: (id: string) => number;
+  testMachines?: typeof pairedTestMachines;
+  revision?: (repoRoot: string, branch: string) => Promise<string | null>;
+  rankedWorker?: (run: PlanQueueRun) => ReturnType<typeof rankedQueueWorker>;
+  wake?: () => void;
   /** The Computers page's project check: sends the project to the computer, runs its checks there and saves the result placement reads. */
-  checkProject: (nodeId: string, repoRoot: string) => Promise<void>;
+  checkProject: (nodeId: string, repoRoot: string, baseBranch: string) => Promise<void>;
   /** The account of each worker choice the job's next worker could take (`queueJobAccounts`); empty when the run leaves the tool open. */
   jobAccounts: (item: PlanQueueItem, run: PlanQueueRun, jobFolder?: string) => QueueJobAccount[];
   newTurnId?: () => string;
@@ -71,53 +80,174 @@ export type RemoteTurnPaths = Omit<RemoteJobPrompt, 'repoRoot'>;
 export interface SavedRound { item: PlanQueueItem; hold: string | null }
 
 export class PlanQueueRemoteTurns {
-  private readonly paths = new Map<string, RemoteTurnPaths>();
+  private readonly paths = new Map<string, { folders: RemoteTurnPaths; unstarted: string | null }>();
   private readonly reservationTurns = new Map<string, string>();
   /** Why the last report file of a job's turn could not be used, for the reminder that follows (item id to reason). */
   private readonly reportProblems = new Map<string, string>();
-  /** Jobs the scheduler has sent to start on a computer whose place `arrange` has not saved yet (item id to node id). */
+  private readonly removing = new Set<string>();
+  private readonly mergeHere = new Set<string>();
   private readonly reserved = new Map<string, string>();
+  private readonly ranked = new Map<string, PlanQueueRouteChoice>();
+  private readonly revisions = new Map<string, string | null>();
+  private readonly harness = new Map<string, boolean>();
+  private readonly lastStart = new Map<string, { id: string; at: number }>();
+  private readonly scope: QueueWorkScope;
   private readonly removals: PendingRemovals;
   /** Placement decisions go one at a time, so two jobs started together cannot both take a computer's last place. */
   private placing: Promise<unknown> = Promise.resolve();
-  /** Project checks running now, and when each was last started (key: node id and project key). */
-  private readonly projectChecks = new Map<string, Promise<void>>();
-  private readonly projectCheckTries = new Map<string, number>();
+  private readonly probes: QueueProjectProbes;
+  private readonly readOnly = new Map<string, { node: string; at: number }>();
   private readonly watch: AwayWatch;
   constructor(private readonly host: Pick<PlanQueueFlowHost, 'getItem' | 'save' | 'getRun' | 'store' | 'history' | 'transition'>, private readonly deps: PlanQueueRemoteDeps,
     private readonly captureCapabilities: (caller: string, report: PlanQueueReportReadyArgs) => Promise<void>) {
+    this.probes = new QueueProjectProbes(deps);
+    this.scope = new QueueWorkScope(host.history, host.store, deps.protectedOwner);
     this.removals = new PendingRemovals(deps.removalsFile);
     this.watch = new AwayWatch(deps.awayCheckMs ?? AWAY_CHECK_MS);
   }
 
-  /** How many jobs hold a place on this computer, across every run, and those just sent to start there except `excluding`. */
-  jobsOn(nodeId: string, excluding?: string): number {
-    const items = this.host.store.listActiveRuns().flatMap(run => this.host.store.listItems(run.id));
-    const saved = items.filter(item => item.remote?.nodeId === nodeId && ACTIVE_JOB_STATES.has(item.state));
-    // A place counts only while its job is still being prepared: one that failed to prepare and went back to waiting holds none.
-    const preparing = new Set(items.filter(item => item.state === 'preparing' && !item.remote).map(item => item.id));
-    const pending = [...this.reserved].filter(([id, node]) => node === nodeId && id !== excluding && preparing.has(id)).length;
-    return saved.length + pending;
+  places(items = this.host.store.listActiveRuns().flatMap(run => this.host.store.listItems(run.id))): QueueWorkerPlaces {
+    const places = new QueueWorkerPlaces(items, this.reserved);
+    for (const [id, { node, at }] of this.readOnly) places.add(id, node, (this.deps.processor?.(node)?.at ?? at) <= at);
+    return places;
+  }
+
+  jobsOn(nodeId: string, excluding?: string): number { return this.places().jobs(nodeId, excluding); }
+
+  isConnectionRepair(item: PlanQueueItem, run: PlanQueueRun): boolean {
+    try { return this.scope.forJob(item, run) === 'link'; }
+    catch { return false; } // Placement still checks the restriction and waits if it cannot be read.
+  }
+
+  strictPlacement(): boolean {
+    try { return !!this.deps.loadPair?.(); }
+    catch { return true; }
+  }
+
+  async refreshProject(run: PlanQueueRun): Promise<void> {
+    if (!this.strictPlacement() || !this.deps.revision || !run.config.baseBranch) return;
+    const root = run.workspaceCwd;
+    try {
+      if (this.deps.rankedWorker && (run.config.routing?.workers.length ?? 0) > 1) {
+        const chosen = await this.deps.rankedWorker(run);
+        if (chosen) this.ranked.set(run.id, chosen); else this.ranked.delete(run.id);
+      }
+      const revision = await this.deps.revision(root, run.config.baseBranch);
+      this.revisions.set(run.id, revision);
+      if (!this.harness.has(root)) this.harness.set(root, !!await findThisRepository([root]));
+    } catch {
+      this.ranked.delete(run.id);
+      this.revisions.delete(run.id);
+    }
+  }
+
+  checkPlacement(item: PlanQueueItem, run: PlanQueueRun, commands = run.config.verifierGates): CheckPlacement {
+    if (!this.strictPlacement()) return { kind: 'default' };
+    try { return chooseChecks(this.deps, this.scope.forJob(item, run), this.harness.get(run.workspaceCwd) ? commands : []); }
+    catch { return { kind: 'wait', reason: 'Waiting for the original job and its computer restrictions.' }; }
+  }
+
+  mayReview(item: PlanQueueItem, run: PlanQueueRun): boolean {
+    try {
+      if (!this.deps.loadPair?.()) return true;
+      const scope = this.scope.forJob(item, run);
+      return scope !== 'unclear' && (scope !== 'portable' || bothBusy(this.deps));
+    } catch { return false; }
+  }
+
+  finishLive(id: string, instanceId: string): void {
+    const current = this.host.getItem(id);
+    if (current.workerInstanceId === instanceId || !current.workerInstanceId && current.state !== 'preparing') this.reserved.delete(id);
+  }
+
+  isLiveReservation(id: string): boolean {
+    return this.reserved.has(id) && this.host.getRun(this.host.getItem(id).runId).kind === 'livetests';
+  }
+
+  private readOnlyCandidate(item: PlanQueueItem, run: PlanQueueRun, role: ReadOnlyRole, places: QueueWorkerPlaces, route?: InstanceCreateConfig, profiles?: ReadonlySet<string>) {
+    return readOnlyComputer(this.deps, run, item, role, places, (node, at) => this.justStarted(item.id, node, at), this.revisions.get(run.id), route, profiles);
+  }
+
+  mayStartReview(item: PlanQueueItem, run: PlanQueueRun, places = this.places()): boolean {
+    if (this.mayReview(item, run)) return true;
+    try {
+      if (this.scope.forJob(item, run) !== 'portable') return false;
+      const role = item.state === 'discovered' ? 'triage' : 'review';
+      this.placementFor(item, run, places); // Refresh stale project checks for waiting reviews too.
+      return !!this.readOnlyCandidate(item, run, role, places);
+    } catch { return false; }
+  }
+
+  readOnlyDestination(items: PlanQueueItem[], run: PlanQueueRun, route: InstanceCreateConfig, role: ReadOnlyRole): ReadOnlyDestination {
+    const wait = { kind: 'wait' as const, reason: 'Waiting for an approved computer with a free session and the required sign-in.' };
+    const item = items[0];
+    if (!item) return wait;
+    if (!this.strictPlacement() || role !== 'live' && items.every(candidate => this.mayReview(candidate, run))) return { kind: 'here' };
+    const routing = JSON.stringify(run.config.routing);
+    const choose = () => {
+      const current = this.host.getRun(run.id);
+      if (JSON.stringify(current.config.routing) !== routing || !this.strictPlacement()) return;
+      for (const original of items) {
+        const fresh = this.host.getItem(original.id);
+        if (fresh.runId !== run.id || fresh.round !== original.round || this.scope.forJob(fresh, current) !== 'portable'
+          || role === 'live' && !portableLive(fresh)) return;
+      }
+      return this.readOnlyCandidate(item, current, role, this.places(), route);
+    };
+    try {
+      const chosen = choose();
+      if (!chosen || role === 'live' && chosen.nodeId !== this.reserved.get(item.id)) return wait;
+      const key = role === 'live' ? item.id : role + ':' + item.id;
+      let used = false;
+      return { kind: 'there', ...chosen, send: async (input, binding) => {
+        const now = choose();
+        if (used || this.readOnly.has(key) || !now || now.nodeId !== chosen.nodeId || now.nodeName !== chosen.nodeName
+          || now.profileId !== chosen.profileId || !this.deps.jobs.queueReadOnly) throw new QueuePlacementWait(wait.reason);
+        used = true;
+        this.readOnly.set(key, { node: now.nodeId, at: this.deps.processor?.(now.nodeId)?.at ?? Infinity });
+        this.takeReading(item, now.nodeId);
+        this.recordPlacement(item, { kind: 'there', computer: now }, role);
+        try {
+          return await this.deps.jobs.queueReadOnly({ nodeId: now.nodeId, profileId: now.profileId, input, role, binding,
+            ...(route.modelOverride ? { model: route.modelOverride } : {}) });
+        } finally { this.readOnly.delete(key); this.deps.wake?.(); }
+      } };
+    } catch { return wait; }
+  }
+
+  private takeReading(item: PlanQueueItem, nodeId: string): void {
+    const sample = this.deps.processor?.(nodeId);
+    if (sample) this.lastStart.set(nodeId, { id: item.id, at: sample.at });
+  }
+
+  private justStarted(id: string, node: string, at: number): boolean {
+    const previous = this.lastStart.get(node);
+    return previous?.at === at && (previous.id !== id || !this.reserved.has(id));
+  }
+
+  private accounts(item: PlanQueueItem, run: PlanQueueRun, folder?: string): QueueJobAccount[] {
+    const selected = this.strictPlacement() && this.deps.rankedWorker ? workerRun(item, run, this.ranked.get(run.id)) : run;
+    return this.deps.jobAccounts(item, selected, folder);
   }
 
   /** The prompt's view of the current turn's folders, or undefined for a job that runs here. */
   promptFor(item: Pick<PlanQueueItem, 'id'>, repoRoot: string): RemoteJobPrompt | undefined {
-    const paths = this.paths.get(item.id);
+    const paths = this.paths.get(item.id)?.folders;
     const reportProblem = this.reportProblems.get(item.id);
     return paths ? { ...paths, repoRoot, ...(reportProblem ? { reportProblem } : {}) } : undefined;
   }
 
-  /**
-   * Session settings for a job on another computer: the node, the folder there, and the account just checked, so the pool
-   * can't pick one the computer lacks. Throws when the computer would refuse the worker; the caller then carries on here.
-   */
+  /** Pin the approved computer, folder and account. */
   spawnConfig(item: Pick<PlanQueueItem, 'id'>, provider: string | undefined): Partial<InstanceCreateConfig> | undefined {
     const current = this.host.getItem(item.id);
     const remote = current.remote;
-    const paths = this.paths.get(item.id);
-    if (!remote || !paths) return undefined;
-    const accounts = this.deps.jobAccounts(current, this.host.getRun(current.runId), paths.jobFolder);
-    const refusal = this.refusedThere(remote, accounts);
+    const paths = this.paths.get(item.id)?.folders;
+    if (!remote || !paths) {
+      if (remote) throw new Error('The job folder on the other computer is not ready.');
+      return undefined;
+    }
+    const accounts = this.accounts(current, this.host.getRun(current.runId), paths.jobFolder);
+    const refusal = refusedThere(this.deps.nodes, remote, accounts);
     if (refusal) throw new Error(refusal);
     // A tool with one sign-in has nothing to hold in place, and naming its account would stop the next round from
     // reopening the conversation (`continuableWorkerSession` matches one saved without an account).
@@ -130,173 +260,225 @@ export class PlanQueueRemoteTurns {
     };
   }
 
-  /** The Mac-side id the worker's session on the computer has, so a restart or a return from away can stop it there. */
+  /** Last synchronous guard after routing, usage and ticket checks. */
+  beforeLaunch(item: PlanQueueItem, route: InstanceCreateConfig): void {
+    const prepared = this.paths.get(item.id);
+    if (!this.strictPlacement()) {
+      if (prepared) prepared.unstarted = null;
+      return;
+    }
+    const target = route.forceNodeId;
+    this.assertDestination(item, target);
+    if (!target) return;
+    if (!item.remote || item.remote.nodeId !== target || !item.remote.turnId || item.remote.launchPending
+      || !route.provider || !isRemoteJobTool(route.provider)) throw new QueuePlacementWait('Waiting for a confirmed worker and folder.');
+    const accounts = this.accounts(item, this.host.getRun(item.runId), route.workingDirectory);
+    const allowed = accounts.filter(a => a.provider === route.provider && a.profileId
+      && (!route.accountProfileId || route.accountProfileId === a.profileId)
+      && (!route.allowedAccountProfileIds?.length || route.allowedAccountProfileIds.includes(a.profileId)));
+    if (!allowed.length || refusedThere(this.deps.nodes, item.remote, allowed)) throw new QueuePlacementWait('Waiting for an approved account on the selected computer.');
+    if (allowed[0]?.pooled && allowed[0].profileId) route.accountProfileId = allowed[0].profileId;
+    this.host.save({ ...item, remote: { ...item.remote, launchPending: true } });
+    if (prepared) prepared.unstarted = null;
+  }
+
+  /** Only the location resolver can prove that creation stopped before contacting the worker. */
+  refusedStart(item: PlanQueueItem): void {
+    const current = this.host.getItem(item.id), remote = current.remote;
+    if (!remote?.launchPending || remote.turnId !== item.remote?.turnId || remote.instanceId) return;
+    this.reserved.delete(item.id);
+    this.host.save({ ...current, remote: { ...remote, turnId: null, launchPending: false, returned: true } });
+  }
+
   noteSession(item: Pick<PlanQueueItem, 'id'>, instanceId: string): void {
     const current = this.host.getItem(item.id);
-    if (current.remote) this.host.save({ ...current, remote: { ...current.remote, instanceId } });
+    if (current.remote) {
+      this.takeReading(current, current.remote.nodeId);
+      this.host.save({ ...current, remote: { ...current.remote, instanceId, launchPending: false } });
+    }
+    this.reserved.delete(item.id);
   }
 
   private computerOf(remote: PlanQueueRemoteJob): RemoteComputer { return { nodeId: remote.nodeId, label: remote.label }; }
 
-  /** Whether the internet works on the computer this job runs on; null when that computer cannot say (`internetReachable`). */
   internetReachable(remote: PlanQueueRemoteJob): Promise<boolean | null> { return this.deps.jobs.internetReachable(this.computerOf(remote)); }
 
-  private placementFor(item: PlanQueueItem, run: PlanQueueRun): Placement {
+  private placementFor(item: PlanQueueItem, run: PlanQueueRun, places = this.places(), probe = true, preview = new QueuePlacementPreview()): Placement {
     try {
-      const computers = this.deps.computers().list();
+      const pair = this.deps.loadPair?.();
+      if (item.remote?.launchPending) return { kind: 'wait', reason: 'Waiting for confirmation that the previous worker stopped. Its copy has been kept.' };
+      if (this.removing.has(item.id)) return { kind: 'wait', reason: 'Waiting for the previous copy to be removed.' };
+      const scope = this.scope.forJob(item, run);
+      if (scope === 'unclear') return { kind: 'wait', reason: 'Waiting for a clear work scope. Check the plan and the files this step changes.' };
+      if (scope !== 'portable') {
+        if (item.remote && !safelyReturned(item)) return { kind: 'wait', reason: 'Waiting for the saved copy to be recovered before this job can run on this Mac.' };
+        if (pair && places.localBusy(item.id)) return { kind: 'wait', reason: 'Waiting for the current job on this Mac to finish.' };
+        const reason = scope === 'link' ? 'This job changes the connection to another computer.'
+          : scope === 'protected' ? 'This job needs the ticket permissions on this Mac.' : pair ? 'This run is kept on this Mac.' : null;
+        return { kind: 'here', reason };
+      }
+      const all = (preview.computers ??= this.deps.computers().list());
       const projectKey = this.deps.jobs.projectKey(run.workspaceCwd);
-      const mayLeave = run.kind === 'plans' && run.config.keepOnThisMac !== true;
-      const accounts = mayLeave && computers.some(computer => computer.takesJobs) ? this.deps.jobAccounts(item, run) : [];
+      const live = pair && run.kind === 'livetests' && this.harness.get(run.workspaceCwd) && portableLive(item);
+      const mayLeave = run.kind === 'plans' || live;
+      const revision = this.revisions.get(run.id);
+      if (pair && mayLeave && this.deps.revision && !revision) return { kind: 'wait', reason: 'Waiting for the current project revision.' };
+      const computers = pair && revision ? all.map(c => {
+        const check = c.projects[projectKey];
+        return check?.revision === revision && this.deps.nodes.capabilities(c.nodeId)?.queueProjectCheck === 2
+          ? c : { ...c, projects: {} };
+      }) : item.remote && !pair ? all.filter(c => c.nodeId === item.remote!.nodeId) : all;
+      const folder = this.paths.get(item.id)?.folders.jobFolder;
+      const accounts = mayLeave && computers.some(computer => computer.takesJobs) ? preview.accounts(item, folder, () => this.accounts(item, run, folder)) : [];
+      if (pair && mayLeave && !accounts.length) return { kind: 'wait', reason: 'Waiting for a worker with an approved account.' };
       const tools = [...new Set(accounts.map(account => account.provider))];
-      // The tool placement checks: the one no other computer can run if there is one, else the only one, else either.
       const workerProvider = accounts.length ? tools.find(tool => !isRemoteJobTool(tool)) ?? (tools.length === 1 ? tools[0]! : null) : run.workerProvider;
-      const placement = placeJob({ run: { ...run, workerProvider }, item, computers, nodes: this.nodesFor(accounts),
-        jobsOn: nodeId => this.jobsOn(nodeId, item.id), projectKey, useThisMac: this.deps.useThisMac() });
-      if (placement.kind !== 'there' && mayLeave) this.checkProjectWhereMissing(computers, run.workspaceCwd, projectKey);
+      const liveComputer = live && this.readOnlyCandidate(item, run, 'live', places, undefined,
+        new Set(accounts.flatMap(a => a.provider === 'claude' && a.profileId ? [a.profileId] : [])));
+      const placement = placeJob({ run: { ...run, workerProvider }, item, computers, nodes: nodesFor(this.deps.nodes, accounts),
+        jobsOn: node => places.jobs(node, item.id), projectKey, useThisMac: pair ? false : this.deps.useThisMac(),
+        load: pair ? {
+          pair, sample: node => this.deps.processor?.(node), started: (node, at) => this.justStarted(item.id, node, at),
+          sessions: node => (this.deps.sessions?.(node) ?? Infinity) + places.pending(node, item.id),
+          localBusy: places.localBusy(item.id), retained: safelyReturned(item) ? undefined : item.remote?.nodeId,
+          requiresCoordinator: mayLeave && (!live || liveComputer) ? undefined : 'This live check needs the test controls on this Mac',
+        } : undefined });
+      if (probe && mayLeave && (!pair || getWorkAdmission().check('queue-job', { otherComputer: true, activeCount: 0 }).allowed)) this.probes.checkProjectWhereMissing(computers.filter(c => !pair || pair.includes(c.nodeId)
+        && (!this.deps.revision || this.deps.nodes.capabilities(c.nodeId)?.queueProjectCheck === 2)), run.workspaceCwd, projectKey, run.config.baseBranch ?? 'HEAD', revision);
+      if (live && liveComputer && placement.kind === 'there') {
+        return { kind: 'there', computer: liveComputer };
+      }
       return placement;
-    } catch (error) {
-      // The saved Computers settings could not be read: run here rather than guess.
-      return { kind: 'here', reason: `This job runs on this Mac because the Computers settings could not be read (${error instanceof Error ? error.message : String(error)}).` };
+    } catch {
+      return { kind: 'wait', reason: 'Waiting for computer settings. Check the saved choices in Settings, Computers.' };
     }
   }
 
-  /**
-   * The computers as this job sees them: only the sign-ins of the accounts it could run on count, and one that is missing
-   * rules the computer out. A computer signed in to another account of the same tool refuses the worker's session.
-   */
-  private nodesFor(accounts: readonly QueueJobAccount[]): QueueJobNodeView {
-    const { nodes } = this.deps;
-    if (!accounts.length) return nodes;
-    return {
-      isConnected: nodeId => nodes.isConnected(nodeId),
-      capabilities: nodeId => {
-        const capabilities = nodes.capabilities(nodeId);
-        if (!capabilities) return undefined;
-        const signIns: NonNullable<typeof capabilities.signIns> = [];
-        for (const { provider, profileId } of accounts) {
-          if (!isRemoteJobTool(provider)) continue;
-          const state: NodeSignInState = profileId === null ? 'signed-out' : nodeSignInState(capabilities, provider, profileId);
-          if (state === 'unreported') return { ...capabilities, signIns: undefined };
-          signIns.push({ provider, profileId: profileId ?? '', state });
-        }
-        const missing = signIns.filter(entry => !isUsableSignIn(entry.state));
-        return { ...capabilities, signIns: missing.length ? missing : signIns };
-      },
-    };
-  }
-
-  /**
-   * Why the job's computer would refuse the worker about to start, or null. Asked as the session starts, because the
-   * account or tool can have changed since the job was placed (a limit, a usage move, a stronger worker). A computer
-   * that can't say, or an account that can't run anywhere now, is left to the start itself.
-   */
-  private refusedThere(remote: PlanQueueRemoteJob, accounts: readonly QueueJobAccount[]): string | null {
-    const capabilities = this.deps.nodes.capabilities(remote.nodeId);
-    for (const { provider, profileId } of accounts) {
-      if (!isRemoteJobTool(provider)) return `it only runs Claude and Codex jobs, and this one uses ${providerName(provider)}`;
-      const state = capabilities && profileId ? nodeSignInState(capabilities, provider, profileId) : 'unknown';
-      if (state === 'signed-out' || state === 'expired') return `it isn't signed in to the ${providerName(provider)} account this job would use`;
-    }
-    return null;
-  }
-
-  /**
-   * A computer set to take jobs, here and able to, that has never been checked for this project, or failed its check
-   * over an hour ago, is checked now in the background, so nobody has to press Check on the Computers page. The job
-   * being placed doesn't wait for it; jobs placed after the result is saved can go there. A check that couldn't be
-   * started is tried again after ten minutes.
-   */
-  private checkProjectWhereMissing(computers: readonly QueueJobComputer[], repoRoot: string, projectKey: string): void {
-    const now = (this.deps.now ?? Date.now)();
-    for (const computer of computers) {
-      const key = `${computer.nodeId}\n${projectKey}`;
-      const check = computer.projects[projectKey];
-      if (!computer.takesJobs || computer.paused || this.projectChecks.has(key)) continue;
-      if (check && (check.ok || now - check.checkedAt < RECHECK_FAILED_MS)) continue;
-      if ((this.projectCheckTries.get(key) ?? -Infinity) > now - RETRY_PROJECT_CHECK_MS) continue;
-      if (!this.deps.nodes.isConnected(computer.nodeId) || this.deps.nodes.capabilities(computer.nodeId)?.queueJobs !== QUEUE_JOBS_PROTOCOL) continue;
-      this.projectCheckTries.set(key, now);
-      const running = this.deps.checkProject(computer.nodeId, repoRoot)
-        .then(() => logger.info('Checked a project for Plan Queue jobs', { nodeId: computer.nodeId, projectKey }))
-        .catch((error: unknown) => logger.warn('Could not check a project for Plan Queue jobs', { nodeId: computer.nodeId, projectKey, error: error instanceof Error ? error.message : String(error) }))
-        .finally(() => this.projectChecks.delete(key));
-      this.projectChecks.set(key, running);
-    }
-  }
-
-  /** Waits for the project checks started so far (tests). */
-  async projectChecksSettled(): Promise<void> { await Promise.all(this.projectChecks.values()); }
-
-  /**
-   * Where this job's next turn would go. `there`: another computer, so the scheduler counts it apart from this Mac's own
-   * limits. `here`: this Mac. `wait`: this Mac is switched off for jobs and every computer that could take the job is
-   * busy, paused or away, so it must not start yet; or the job is held for its own away computer. A job already on a
-   * computer stays there (its away rules apply).
-   */
-  computerPlacement(item: PlanQueueItem, run: PlanQueueRun): { kind: 'there' | 'here' } | { kind: 'wait'; reason: string } {
-    if (item.remote) {
+  projectChecksSettled(): Promise<void> { return this.probes.projectChecksSettled(); }
+  /** Predict the next start without consuming a place. A disconnected writer retains ownership. */
+  computerPlacement(item: PlanQueueItem, run: PlanQueueRun, places?: QueueWorkerPlaces): { kind: 'there' | 'here' } | { kind: 'wait'; reason: string } {
+    if (item.remote?.awaySince && this.watch.isWatching(item.id)) return { kind: 'wait',
+      reason: this.isAway(item) ? `${item.remote.label} went away; waiting for it` : 'Waiting for the previous worker to stop and return its work.' };
+    if (item.remote && item.remote.turnId && !safelyReturned(item) && !this.strictPlacement()) {
       if (!this.isAway(item)) return { kind: 'there' };
       // Held for its computer while the away check runs: a start here would find it away, hold it again and restart that check,
       // so the ten minutes would never end. Once the check is gone (an app restart) one start sets it up again.
       return this.watch.isWatching(item.id) ? { kind: 'wait', reason: `${item.remote.label} went away; waiting for it` } : { kind: 'here' };
     }
-    const placement = this.placementFor(item, run);
+    const placement = this.placementFor(item, run, places, true, places?.previewFor(run));
+    if (placement.kind === 'wait' && item.detail !== placement.reason) this.recordPlacement(item, placement);
     return placement.kind === 'wait' ? placement : { kind: placement.kind };
   }
-
-  /**
-   * The scheduler is starting this job: if it goes to another computer, count its place now, because `arrange` only
-   * saves it after the job's folder is made, and the next job decided in the same pass would otherwise see the place free.
-   */
-  reservePlace(item: PlanQueueItem, run: PlanQueueRun): void {
-    if (item.remote) return;
-    const placement = this.placementFor(item, run);
-    if (placement.kind === 'there') this.reserved.set(item.id, placement.computer.nodeId);
+  /** Count starts while the scheduler is still preparing their folders. */
+  reservePlace(item: PlanQueueItem, run: PlanQueueRun, places?: QueueWorkerPlaces): void {
+    places?.clearPreview();
+    this.reserved.delete(item.id);
+    const placement = this.placementFor(item, run, places, false);
+    if (placement.kind === 'there') {
+      const node = placement.computer.nodeId;
+      this.reserved.set(item.id, node);
+      places?.add(item.id, node, true);
+      this.takeReading(item, node);
+    } else if (placement.kind === 'here') {
+      if (item.remote) this.reserved.set(item.id, ''); // local preparation with a retained remote copy
+      places?.local.add(item.id);
+    }
   }
 
-  /**
-   * A turn is about to start. A job with no computer yet is placed (or told to run here, with the reason on its
-   * timeline); a job already on one has the current commit sent again and its folders prepared for a new report file.
-   * A round with a merge to resolve stays on this Mac, because a conflicted merge's state lives in this folder's index.
-   * Anything that goes wrong sending sends the job here instead, from the last checkpoint.
-   */
+  readonly checking = new Map<string, string>();
+  activity() {
+    const items = this.host.store.listActiveRuns().flatMap(run => this.host.store.listItems(run.id));
+    return queueActivity(this.deps, items, this.reserved, this.readOnly, this.checking);
+  }
+
+  private recordPlacement(item: PlanQueueItem, placement: Placement, role = 'worker'): void {
+    recordQueuePlacement(this.host.history, this.deps, item, placement, role);
+  }
+
+  waitForComputer(item: PlanQueueItem, reason: string): PlanQueueItem {
+    const current = this.host.getItem(item.id);
+    if (current.remote?.turnId && current.remote.turnId !== item.remote?.turnId) return current;
+    const remote = copyAfterWait(current, this.paths.get(item.id)?.unstarted);
+    this.reserved.delete(item.id);
+    this.paths.delete(item.id);
+    this.recordPlacement(item, { kind: 'wait', reason });
+    return this.host.transition(current, 'queued', { detail: reason, workerInstanceId: null, remote });
+  }
+
+  /** Recheck under the placement lock, including a retained copy starting another turn. */
   async arrange(item: PlanQueueItem, run: PlanQueueRun): Promise<PlanQueueItem> {
     if (!item.worktreePath || !item.branchName) return item;
-    if ((await unresolvedMergeFiles(item.worktreePath))?.length) return this.keepRoundHere(item, run);
-    let current = item;
-    if (!current.remote) {
-      const placed = await this.serially(async () => {
-        const placement = this.placementFor(item, run);
-        this.reserved.delete(item.id);
-        if (placement.kind === 'wait' && item.state === 'preparing') {
-          // The computers filled up (or went away) after the scheduler chose this job. This Mac is switched off for jobs, so the
-          // job goes back to waiting, with the reason, and the caller (`PlanQueueRemoteFlow.arrange`) sees it is queued and stops.
-          return this.host.transition(this.host.getItem(item.id), 'queued', { detail: placement.reason });
-        }
-        if (placement.kind !== 'there') {
-          // 'wait' reaches here only for a job already running (a restart or a new worker): its folder is made and it has
-          // work in progress, so it carries on here this turn and says so.
-          if (placement.reason) recordTiming(this.host.history, item, TIMING_REASONS.placement, { where: 'here', note: placement.kind === 'wait' ? `This turn runs on this Mac because the computers filled up as it started. ${placement.reason}` : placement.reason });
-          return null;
-        }
-        // Saved before the next placement decides, so the next sees this place taken.
-        const saved = this.host.save({ ...this.host.getItem(item.id), remote: { nodeId: placement.computer.nodeId, label: placement.computer.label, branch: item.branchName!,
-          lastExchangedCommit: null, turnStartCommit: null, turnId: null, instanceId: null } });
-        recordTiming(this.host.history, saved, TIMING_REASONS.placement, { where: 'computer', label: placement.computer.label,
-          note: `This job runs on ${placement.computer.label}.` });
-        // A removal queued when this job last left that computer must not delete what it is about to send.
-        this.removals.delete(item.id, placement.computer.nodeId);
-        return saved;
-      });
-      if (!placed) return item;
-      if (placed.state === 'queued') return placed;
-      current = placed;
+    this.mergeHere.delete(item.id);
+    if (item.remote?.launchPending) return this.waitForComputer(item, 'Waiting for confirmation that the previous worker stopped. Its copy has been kept.');
+    if ((await unresolvedMergeFiles(item.worktreePath))?.length) {
+      if (item.remote && !safelyReturned(item)) return this.waitForComputer(item, 'Waiting for the previous copy before resolving a merge.');
+      this.mergeHere.add(item.id);
+      this.reserved.delete(item.id);
+      return this.keepRoundHere(item, run);
     }
+    if (this.strictPlacement()) await this.refreshProject(run);
+    const current = await this.serially(async () => {
+      let fresh = this.host.getItem(item.id);
+      const placement = this.placementFor(fresh, run);
+      if (placement.kind === 'wait') return this.waitForComputer(fresh, placement.reason);
+      if (fresh.remote && !this.strictPlacement() && placement.kind === 'here' && !run.config.keepOnThisMac
+        && this.scope.forJob(fresh, run) === 'portable' && this.deps.useThisMac() && safelyReturned(fresh)) {
+        return this.fallBackHere(fresh, placement.reason ?? 'this computer can no longer run the job');
+      }
+      if (fresh.remote && (placement.kind !== 'there' || placement.computer.nodeId !== fresh.remote.nodeId)) {
+        if (!safelyReturned(fresh)) return this.waitForComputer(fresh, 'Waiting for the computer holding this job to have room again.');
+        // The checkpoint is authoritative. Never resume a provider session in another checkout.
+        this.removals.add({ nodeId: fresh.remote.nodeId, label: fresh.remote.label, repoRoot: run.workspaceCwd,
+          item: { id: fresh.id, sourceRef: fresh.sourceRef, branchName: fresh.remote.branch } });
+        this.paths.delete(fresh.id);
+        fresh = this.host.save({ ...fresh, remote: null, workerSession: undefined });
+      }
+      this.recordPlacement(fresh, placement);
+      if (placement.kind === 'here') { this.reserved.delete(item.id); return fresh; }
+      const { nodeId, label } = placement.computer;
+      this.reserved.set(fresh.id, nodeId);
+      this.takeReading(fresh, nodeId);
+      if (run.kind === 'livetests') return fresh;
+      this.removals.delete(fresh.id, nodeId);
+      const remote = fresh.remote ?? { nodeId, label, branch: item.branchName!, lastExchangedCommit: null,
+        turnStartCommit: null, turnId: null, instanceId: null };
+      return this.host.save({ ...fresh, remote: { ...remote, returned: false } });
+    });
+    if (!current.remote || current.state === 'queued') return current;
     try { return await this.send(current, run, true); }
     catch (error) {
       this.paths.delete(current.id);
-      return this.fallBackHere(current, `could not send the job to ${current.remote!.label}: ${error instanceof Error ? error.message : String(error)}`);
+      if (this.strictPlacement() || error instanceof QueuePlacementWait) {
+        // No create was attempted. A failed preparation cannot have a writer.
+        this.host.save({ ...this.host.getItem(current.id), remote: { ...current.remote, returned: true } });
+        return this.waitForComputer(current, 'Waiting for the other computer to prepare this job. Its copy has been kept.');
+      }
+      return this.fallBackHere(current, `could not send the job to ${current.remote.label}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  assertDestination(item: PlanQueueItem, target?: string): void {
+    const run = this.host.getRun(item.runId);
+    if (!this.strictPlacement()) {
+      if (target && (run.status !== 'running' || this.scope.forJob(item, run) !== 'portable'
+        || !this.deps.computers().list().some(c => c.nodeId === target && c.takesJobs && !c.paused))) {
+        throw new QueuePlacementWait('Waiting for an approved computer before sending this job.');
+      }
+      return;
+    }
+    if (!target && this.isLiveReservation(item.id)) target = this.reserved.get(item.id);
+    const decision = getWorkAdmission().check('queue-job', { activeCount: 0, otherComputer: !!target });
+    if (!target && loadavg().slice(0, 2).some(load => load > queueAdmission(run.config, 0, 0).maxLoadAverage)) {
+      throw new QueuePlacementWait('Waiting for this Mac to be less busy.');
+    }
+    if (!decision.allowed || run.status !== 'running') throw new QueuePlacementWait('Waiting for the queue to allow new work.');
+    const places = this.places();
+    if (!target && this.mergeHere.has(item.id) && !places.localBusy(item.id)) return;
+    const placement = this.placementFor(item, run, places, false);
+    if (placement.kind === 'wait' || (placement.kind === 'there' ? placement.computer.nodeId : undefined) !== target) {
+      throw new QueuePlacementWait(placement.kind === 'wait' ? placement.reason : 'Waiting for a new computer choice before starting this job.');
+    }
+    if (target) this.takeReading(item, target);
   }
 
   private serially<T>(work: () => Promise<T>): Promise<T> {
@@ -320,15 +502,25 @@ export class PlanQueueRemoteTurns {
     const computer = this.computerOf(remote);
     const commit = await gitText(['rev-parse', 'HEAD'], item.worktreePath!);
     const baseBranch = run.config.baseBranch;
+    const check = () => {
+      if (!newTurn && this.strictPlacement()) throw new QueuePlacementWait('Waiting for the next turn.');
+      this.assertDestination(this.host.getItem(item.id), computer.nodeId);
+    };
+    check();
     await this.deps.jobs.send({ computer, repoRoot: run.workspaceCwd, item, commit, baseBranch: baseBranch ?? 'HEAD',
       startCommit: item.baseCommit ?? commit, lastExchanged: remote.lastExchangedCommit });
     const turnId = (this.deps.newTurnId ?? randomUUID)();
     if (newTurn) this.reportProblems.delete(item.id);
+    check();
     const prepared = await this.deps.jobs.prepare({ computer, repoRoot: run.workspaceCwd, item, commit, turnId });
-    this.paths.set(item.id, { computerLabel: computer.label, jobFolder: prepared.jobFolder,
-      planningFolder: prepared.planningFolder, reportFile: prepared.reportFile });
+    if (remote.leftOut?.length) {
+      check();
+      await this.deps.jobs.deleteLeftOut({ computer, repoRoot: run.workspaceCwd, item, files: remote.leftOut });
+    }
+    this.paths.set(item.id, { unstarted: newTurn ? turnId : null, folders: { computerLabel: computer.label,
+      jobFolder: prepared.jobFolder, planningFolder: prepared.planningFolder, reportFile: prepared.reportFile } });
     // Between turns nothing runs there: no turn id, so a pause or park then has nothing to collect.
-    return this.host.save({ ...this.host.getItem(item.id), remote: { ...remote, lastExchangedCommit: commit,
+    return this.host.save({ ...this.host.getItem(item.id), remote: { ...remote, leftOut: undefined, lastExchangedCommit: commit,
       turnStartCommit: commit, turnId: newTurn ? turnId : null, awaySince: null, ...(newTurn ? { instanceId: null } : {}) } });
   }
 
@@ -374,12 +566,7 @@ export class PlanQueueRemoteTurns {
     return { item: this.host.getItem(item.id) };
   }
 
-  /**
-   * Save a turn's work. Here: collect (code into the job's folder, planning documents into the main checkout), then
-   * the existing `checkpoint` unchanged, then send the result back out and move the far folder to it. The caller has
-   * already closed the session. A computer that is away saves nothing new and says so. `hold` is the text to hold the
-   * job with when the plan changed here meanwhile.
-   */
+  /** Checkpoint after closing the session. Under processor placement only another reservation can send work back. */
   async saveRound(item: PlanQueueItem, run: PlanQueueRun, label: string, checkpoint: (item: PlanQueueItem, label: string) => Promise<PlanQueueItem>,
     options: { copyBack?: boolean } = {}): Promise<SavedRound> {
     const remote = item.remote;
@@ -394,11 +581,11 @@ export class PlanQueueRemoteTurns {
       current = this.host.getItem(item.id);
     }
     const saved = await checkpoint(current, label);
-    const stored = this.host.save({ ...saved, remote: { ...(saved.remote ?? remote), lastExchangedCommit: saved.remote?.lastExchangedCommit ?? remote.lastExchangedCommit } });
+    this.reserved.delete(item.id);
+    const stored = this.host.save({ ...saved, remote: { ...(saved.remote ?? remote), turnId: null, instanceId: null, returned: !hold, leftOut } });
+    if (hold || this.strictPlacement()) return { item: stored, hold };
     try {
-      const sent = await this.send(stored, run, false);
-      await this.deps.jobs.deleteLeftOut({ computer: this.computerOf(remote), repoRoot: run.workspaceCwd, item: sent, files: leftOut });
-      return { item: this.host.getItem(item.id), hold };
+      return { item: await this.send(stored, run, false), hold };
     } catch (error) {
       logger.warn('Plan queue: could not send the saved work back out', { itemId: item.id, error: error instanceof Error ? error.message : String(error) });
       return { item: this.host.getItem(item.id), hold };
@@ -416,13 +603,17 @@ export class PlanQueueRemoteTurns {
     }
     const result = await this.deps.jobs.collect({ computer: this.computerOf(remote), repoRoot: run.workspaceCwd, item, jobFolder: item.worktreePath, expectedParent: expected });
     if (result.outcome === 'refused') throw new RemoteCollectRefused(`${result.message} Its work is kept on ${remote.label}.`, result.reason);
+    if (result.documents.failed.length || result.documents.rejected.length) {
+      throw new RemoteCollectRefused('Some documents could not be returned. Both copies have been kept for recovery.', 'partial-return');
+    }
     return { leftOut: result.leftOut, hold: result.documents.hold?.text ?? null, summary: result.summary };
   }
 
   /** The job leaves its computer (landed, set aside, discarded): remove the far copy, or queue its removal for when it is back. */
   async release(item: PlanQueueItem, run: Pick<PlanQueueRun, 'workspaceCwd'>): Promise<PlanQueueItem> {
     const remote = item.remote;
-    if (!remote) return item;
+    if (!remote || remote.launchPending) return item;
+    this.reserved.delete(item.id);
     this.watch.stop(item.id);
     if (!await this.remove(item, run)) {
       this.removals.add({ nodeId: remote.nodeId, label: remote.label, repoRoot: run.workspaceCwd,
@@ -431,7 +622,6 @@ export class PlanQueueRemoteTurns {
     return this.host.save({ ...this.host.getItem(item.id), remote: null });
   }
 
-  /** True when the job's computer cannot be reached now. */
   isAway(item: PlanQueueItem): boolean {
     const nodeId = item.remote?.nodeId;
     return nodeId !== undefined && !this.deps.nodes.isConnected(nodeId);
@@ -456,6 +646,7 @@ export class PlanQueueRemoteTurns {
   /** The job carries on here from its last checkpoint; the far copy is removed when the computer is back. Returns the item with no computer. */
   async fallBackHere(item: PlanQueueItem, reason: string): Promise<PlanQueueItem> {
     const remote = item.remote;
+    this.reserved.delete(item.id);
     this.paths.delete(item.id);
     this.watch.stop(item.id);
     if (!remote) return item;
@@ -468,14 +659,22 @@ export class PlanQueueRemoteTurns {
   /** Remove what computers still hold for jobs that carried on here. Called by the scheduler; an away computer waits. */
   async retryRemovals(): Promise<void> {
     for (const entry of [...this.removals.list()]) {
-      if (!this.deps.nodes.isConnected(entry.nodeId)) continue;
+      const id = entry.item.id;
+      if (!this.deps.nodes.isConnected(entry.nodeId) || this.removing.has(id) || this.reserved.has(id)) continue;
+      const current = this.host.store.getItem?.(id);
+      if (current?.remote?.nodeId === entry.nodeId) {
+        this.removals.delete(id, entry.nodeId);
+        continue;
+      }
+      if (current?.remote) continue;
+      this.removing.add(id);
       try {
         const removed = await this.deps.jobs.remove({ computer: { nodeId: entry.nodeId, label: entry.label }, repoRoot: entry.repoRoot,
           item: { id: entry.item.id, sourceRef: entry.item.sourceRef, branchName: entry.item.branchName } });
         if (removed) { await this.deps.jobs.forget({ repoRoot: entry.repoRoot, item: entry.item }); this.removals.delete(entry.item.id, entry.nodeId); }
       } catch (error) {
         logger.info('Plan queue: could not remove an old job from a computer yet', { itemId: entry.item.id, error: String(error) });
-      }
+      } finally { this.removing.delete(id); }
     }
   }
 
@@ -488,7 +687,8 @@ export class PlanQueueRemoteTurns {
 
   /** Ten minutes away: the job carries on here, unless this Mac is switched off for jobs, when it keeps waiting for its computer. */
   awayExpired(item: PlanQueueItem): boolean {
-    if (!this.deps.useThisMac()) return false;
+    try { if (this.strictPlacement() || !this.deps.useThisMac()) return false; }
+    catch { return false; }
     const since = item.remote?.awaySince;
     return since !== undefined && since !== null && (this.deps.now ?? Date.now)() - since >= (this.deps.awayLimitMs ?? AWAY_LIMIT_MS);
   }

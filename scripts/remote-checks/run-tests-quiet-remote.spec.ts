@@ -99,7 +99,7 @@ async function runQuiet(setup: Setup, { scenario = 'pass', args = [], env = {} }
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   const clean: NodeJS.ProcessEnv = { ...process.env };
   for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_TEST_MAX_FORKS', 'AIO_TEST_NO_CACHE', 'AIO_QUEUE_SESSION',
-    'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS']) delete clean[key];
+    'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS', 'AIO_QUEUE_CHECK_NODE']) delete clean[key];
   // Started without blocking, so other tests' runs go on meanwhile.
   const child = spawn(process.execPath, ['scripts/run-tests-quiet.js', ...args], {
     cwd: setup.project,
@@ -127,6 +127,41 @@ async function runQuiet(setup: Setup, { scenario = 'pass', args = [], env = {} }
 }
 
 describe.concurrent('run-tests-quiet with remote checks', () => {
+  describe('an assigned queue test run', () => {
+    const env = { AIO_QUEUE_CHECK_NODE: 'pc' };
+    function assigned(change: Record<string, unknown> = {}) {
+      const setup = setUp();
+      const file = join(setup.dir, 'config.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), nodeName: 'pc', queueChecks: true, ...change }));
+      return setup;
+    }
+
+    it('runs a short list only there, including a genuine failing test', async () => {
+      const run = await runQuiet(assigned(), { env, args: ['src/a.spec.ts'], scenario: 'tests-fail' });
+      expect(run.code).toBe(1);
+      expect(run.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="pc"');
+      expect(run.runArgs).toContain('AIO_SLOT_WAIT=0');
+      expect(run.localRuns).toEqual([]);
+    }, LIMIT);
+
+    it('does not start local tests for missing settings, disabled tests, or a full suite requiring a Mac', async () => {
+      for (const setup of [setUp('project', false), assigned({ platform: 'darwin', testRuns: false }), assigned()]) {
+        const run = await runQuiet(setup, { env });
+        expect(run.code).toBe(69);
+        expect(run.localRuns).toEqual([]);
+        expect(run.sshCalls).toEqual([]);
+      }
+    }, LIMIT);
+
+    it('does not run the suite here if the chosen Mac sends no report', async () => {
+      const run = await runQuiet(assigned({ platform: 'darwin' }), { env, scenario: 'missing-report' });
+      expect(run.code).toBe(69);
+      expect(run.stdout).not.toContain('AIO_QUEUE_RAN_ON_NODE=');
+      expect(run.localRuns).toEqual([]);
+      expect(run.sshCalls.filter(call => call.includes(' run '))).toHaveLength(1);
+    }, LIMIT);
+  });
+
   it('brings a pass back as if it had run here, and says where it ran', async () => {
     const setup = setUp();
     const run = await runQuiet(setup);

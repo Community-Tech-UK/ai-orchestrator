@@ -30,6 +30,8 @@ let root: string;
 let jobFolder: string;
 let connected = true;
 let thisMac = true;
+let pair: [string, string] | null = null;
+let sampleTime = 1;
 let computers: QueueJobComputer[];
 let rows: Map<string, PlanQueueItem>;
 let events: { reason: string | null; detailHead: string | null }[];
@@ -55,6 +57,8 @@ const current = (): PlanQueueItem => rows.get(JOB)!;
 beforeEach(() => {
   connected = true;
   thisMac = true;
+  pair = null;
+  sampleTime = 1;
   clock = 5000;
   checkProject = vi.fn(async () => undefined);
   accounts = [{ provider: 'claude', profileId: 'legacy' }];
@@ -86,7 +90,8 @@ beforeEach(() => {
     history: { recordEvent: (event: { reason: string | null; detailHead: string | null }) => { events.push(event); } } as never,
   }, {
     jobs, computers: () => ({ list: () => computers }),
-    nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, signIns }) as WorkerNodeCapabilities },
+    nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, maxConcurrentInstances: 5, signIns }) as WorkerNodeCapabilities },
+    loadPair: () => pair, processor: () => ({ percent: 40, sustained: false, at: sampleTime, intervalMs: 10_000 }), sessions: () => 0,
     useThisMac: () => thisMac, checkProject: (nodeId, repoRoot) => checkProject(nodeId, repoRoot), jobAccounts: (item, of, jobFolder) => jobAccounts(item, of, jobFolder), newTurnId: () => `turn-${++ids}`, awayLimitMs: 1000, now: () => clock,
   }, async () => undefined);
 });
@@ -110,6 +115,72 @@ describe('starting a turn on another computer', () => {
     expect(turns.jobsOn('pc')).toBe(1);
   });
 
+  it('releases a prepared turn on a pause before creation and allows another approved computer', async () => {
+    pair = ['pc', 'mac'];
+    rows.set(JOB, { ...current(), state: 'preparing', workerInstanceId: null });
+    turns.reservePlace(current(), run);
+    const placed = await turns.arrange(current(), run);
+    computers.push({ ...computers[0], nodeId: 'mac', label: 'test Mac' });
+    computers[0].paused = true;
+    expect(() => turns.assertDestination(placed, 'pc')).toThrow();
+    turns.waitForComputer({ ...placed, remote: { ...placed.remote!, turnId: 'older' } }, 'Waiting for a computer.');
+    expect(turns.jobsOn('pc')).toBe(1);
+    turns.waitForComputer(placed, 'Waiting for a computer.');
+    expect(turns.jobsOn('pc')).toBe(0);
+    expect(current().remote).toMatchObject({ returned: true, turnId: null });
+    expect(turns.computerPlacement(current(), run)).toEqual({ kind: 'there' });
+  });
+
+  it('releases a refused launch only for its own turn', async () => {
+    pair = ['pc', 'mac'];
+    rows.set(JOB, { ...current(), state: 'preparing', workerInstanceId: null });
+    turns.reservePlace(current(), run);
+    const placed = await turns.arrange(current(), run);
+    turns.beforeLaunch(placed, { workingDirectory: turns.promptFor(placed, root)!.jobFolder, ...turns.spawnConfig(placed, 'claude'), provider: 'claude' });
+    turns.refusedStart({ ...placed, remote: { ...placed.remote!, turnId: 'older' } });
+    expect(turns.jobsOn('pc')).toBe(1);
+    turns.refusedStart(placed);
+    expect(turns.jobsOn('pc')).toBe(0);
+    expect(current().remote).toMatchObject({ returned: true, launchPending: false, turnId: null });
+  });
+
+  it('waits through a lost launch acknowledgement and reuses the place only after a complete hand-back', async () => {
+    pair = ['pc', 'mac'];
+    rows.set(JOB, { ...current(), state: 'preparing', workerInstanceId: null });
+    turns.reservePlace(current(), run);
+    const placed = await turns.arrange(current(), run);
+    const paths = turns.promptFor(placed, root)!;
+    const config = turns.spawnConfig(placed, 'claude')!;
+    turns.beforeLaunch(placed, { workingDirectory: paths.jobFolder, ...config, provider: 'claude' });
+    expect(current().remote?.launchPending).toBe(true);
+    turns.waitForComputer(placed, 'Waiting for confirmation.');
+    expect(turns.jobsOn('pc')).toBe(1);
+    expect(current().remote?.turnId).toBe(placed.remote?.turnId);
+    sampleTime++;
+    expect(turns.computerPlacement(current(), run).kind).toBe('wait');
+    write(paths.jobFolder, 'src/pending.txt', 'pending');
+    write(paths.jobFolder, 'docs/plans/q_livetest.md', 'keep this plan');
+    expect((await turns.release(current(), run)).remote?.launchPending).toBe(true);
+    expect(readFileSync(join(paths.jobFolder, 'src/pending.txt'), 'utf8')).toBe('pending');
+    turns.noteSession(current(), 'worker-1');
+    expect(turns.jobsOn('pc')).toBe(1);
+    const saved = await turns.saveRound(current(), run, 'saved round', checkpoint);
+    rows.set(JOB, { ...saved.item, state: 'awaiting-slot' });
+    expect(turns.jobsOn('pc')).toBe(0);
+    expect(readFileSync(join(jobFolder, 'src/pending.txt'), 'utf8')).toBe('pending');
+    expect(existsSync(paths.jobFolder)).toBe(true);
+    const another = { ...current(), id: 'next', state: 'queued' as const, remote: null };
+    expect(turns.computerPlacement(another, run).kind).toBe('wait');
+    sampleTime++;
+    expect(turns.computerPlacement(another, run).kind).toBe('there');
+    expect(runGit(['rev-parse', 'HEAD'], paths.jobFolder)).toBe(placed.remote!.turnStartCommit);
+    expect(existsSync(join(paths.jobFolder, 'docs/plans/q_livetest.md'))).toBe(true);
+    turns.reservePlace(current(), run);
+    const next = await turns.arrange(current(), run);
+    expect(next.remote?.turnStartCommit).toBe(saved.item.checkpointCommit);
+    expect(existsSync(join(paths.jobFolder, 'docs/plans/q_livetest.md'))).toBe(false);
+  });
+
   it('names the planning and report folders for OpenCode, whose extra folders the tool is told', async () => {
     const placed = await turns.arrange(current(), run);
     const config = turns.spawnConfig(placed, 'opencode')!;
@@ -131,14 +202,17 @@ describe('starting a turn on another computer', () => {
     expect(events.at(-1)!.detailHead).toContain('the Windows PC is away');
   });
 
-  it('runs a job here when the Computers settings cannot be read', async () => {
+  it('waits without exposing the error when the Computers settings cannot be read', async () => {
     const broken = new PlanQueueRemoteTurns(
-      { getItem: id => rows.get(id)!, save: item => item, getRun: () => run, transition: item => item, store: { listActiveRuns: () => [], listItems: () => [] } as never,
+      { getItem: id => rows.get(id)!, save: item => item, getRun: () => run, transition: (item, state, patch) => ({ ...item, ...patch, state }), store: { listActiveRuns: () => [], listItems: () => [] } as never,
         history: { recordEvent: (event: { reason: string | null; detailHead: string | null }) => { events.push(event); } } as never },
       { jobs: {} as never, computers: () => { throw new Error('unreadable'); }, nodes: { isConnected: () => true, capabilities: () => undefined }, useThisMac: () => true,
         checkProject: async () => undefined, jobAccounts: () => [] }, async () => undefined);
-    expect((await broken.arrange(current(), run)).remote).toBeUndefined();
-    expect(events.at(-1)!.detailHead).toContain('could not be read (unreadable)');
+    const result = await broken.arrange(current(), run);
+    expect(result.remote).toBeUndefined();
+    expect(result.state).toBe('queued');
+    expect(result.detail).toContain('Waiting for computer settings');
+    expect(events.at(-1)!.detailHead).not.toContain('unreadable');
   });
 
   describe('the accounts the job could run on', () => {
@@ -292,6 +366,11 @@ describe('merges and several jobs', () => {
   it('keeps a round with a merge to resolve on this Mac, removes the far copy, and sends the job out again once it is saved', async () => {
     rows.set(JOB, await turns.arrange(current(), run));
     const far = turns.promptFor(current(), root)!.jobFolder;
+    write(far, 'src/round.txt', 'returned');
+    const saved = await turns.saveRound(current(), run, 'first round', checkpoint);
+    rows.set(JOB, { ...saved.item, workerInstanceId: null });
+    expect(turns.jobsOn('pc')).toBe(0);
+    expect(existsSync(far)).toBe(true);
     write(jobFolder, 'src/a.txt', 'job side\n'); runGit(['add', '-A'], jobFolder); runGit(['commit', '-qn', '-m', 'job edit'], jobFolder);
     write(root, 'src/a.txt', 'main side\n'); runGit(['add', '-A'], root); runGit(['commit', '-qn', '-m', 'main edit'], root);
     expect(() => runGit(['merge', '--no-edit', 'main'], jobFolder)).toThrow();
@@ -303,6 +382,19 @@ describe('merges and several jobs', () => {
     runGit(['merge', '--abort'], jobFolder);
     rows.set(JOB, kept);
     expect((await turns.arrange(kept, run)).remote).toMatchObject({ nodeId: 'pc' });
+  });
+
+  it('preserves the uncollected copy if a local merge is already in conflict', async () => {
+    rows.set(JOB, await turns.arrange(current(), run));
+    turns.noteSession(current(), 'worker-1');
+    const far = turns.promptFor(current(), root)!.jobFolder;
+    write(far, 'src/unfinished.txt', 'not yet returned');
+    write(jobFolder, 'src/a.txt', 'local'); commitAll(jobFolder, 'local change');
+    write(root, 'src/a.txt', 'other'); runGit(['commit', '-qm', 'other change', '--', 'src/a.txt'], root);
+    expect(() => runGit(['merge', '--no-edit', 'main'], jobFolder)).toThrow();
+    expect((await turns.arrange(current(), run)).state).toBe('queued');
+    expect(turns.jobsOn('pc')).toBe(1);
+    expect(readFileSync(join(far, 'src/unfinished.txt'), 'utf8')).toBe('not yet returned');
   });
 
   it('does not let two jobs started together take a computer\'s last place', async () => {
@@ -642,12 +734,13 @@ describe('with "Use this Mac when the others are busy or away" off', () => {
     expect(rows.get(JOB)!.state).toBe('queued');
   });
 
-  it('lets a job that is already running carry on here when the computers fill up, and says so', async () => {
+  it('keeps a later turn waiting when the computer becomes unavailable', async () => {
     connected = false;
     const result = await turns.arrange(current(), run);
-    expect(result.state).toBe('working');
+    expect(result.state).toBe('queued');
     expect(result.remote).toBeUndefined();
-    expect(events.at(-1)!.detailHead).toContain('the computers filled up as it started');
+    expect(result.workerInstanceId).toBeNull();
+    expect(events.at(-1)!.detailHead).toContain('This Mac is switched off for jobs');
   });
 
   it('says on the timeline that it runs here when no computer is set to take jobs', async () => {

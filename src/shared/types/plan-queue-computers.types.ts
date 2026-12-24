@@ -21,7 +21,12 @@ export interface QueueJobComputer {
   projects: Record<string, QueueJobProjectCheck>;
 }
 
+export const PROJECT_CHECK_FAILURES = ['unsupported', 'missing-script', 'install', 'failed', 'timeout', 'folder', 'revision'] as const;
+
 export interface QueueJobProjectCheck {
+  /** Older saved results predate revision checks. */
+  revision?: string;
+  failure?: typeof PROJECT_CHECK_FAILURES[number];
   ok: boolean;
   checkedAt: number;
   /** Plain words when `ok` is false. */

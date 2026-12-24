@@ -84,6 +84,7 @@ export class FakeComputer implements QueueJobLink {
 
   // ---- the worker's calls ---------------------------------------------------------------------
   supports(): boolean { return this.online && this.supported; }
+  supportsProjectCheck(): boolean { return this.supports(); }
 
   private enter(name: string): void {
     this.calls.push(name);
@@ -191,7 +192,10 @@ export class FakeComputer implements QueueJobLink {
   checkResult: { ok: boolean; steps: { name: string; ms: number; ok: boolean; tail: string }[]; copyMs: number | null; problem: string | null } = {
     ok: true, steps: [{ name: 'typecheck', ms: 8_000, ok: true, tail: '' }, { name: 'lint', ms: 35_000, ok: true, tail: '' }], copyMs: 200, problem: null,
   };
-  async projectCheck(_nodeId: string, _params: QueueProjectCheckParams) { this.enter('projectCheck'); return this.checkResult; }
+  async projectCheck(_nodeId: string, params: QueueProjectCheckParams) {
+    this.enter('projectCheck');
+    return { ...this.checkResult, ...('revision' in params ? { revision: params.revision } : {}) };
+  }
 
   /** Whether the computer's own internet works (`queue.internet`); a test sets it. */
   internetUp = true;

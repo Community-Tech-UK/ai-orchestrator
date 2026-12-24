@@ -1,4 +1,5 @@
 import { createSessionReadToolDefinitions } from './orchestrator-session-read-tools';
+import { createProjectSessionTools, type StartProjectSession } from './orchestrator-project-session-tool';
 import { getSessionTranscriptReader, type SessionTranscriptReader } from '../session/session-transcript-reader';
 import { z } from 'zod';
 import { ConversationLedgerService } from '../conversation-ledger';
@@ -393,6 +394,7 @@ export interface OrchestratorToolRuntimeContext
   gitBatchService?: GitBatchService;
   listRemoteNodes?: ListRemoteNodesFn | null;
   spawnRemoteInstance?: SpawnRemoteInstanceFn | null;
+  startProjectSession?: StartProjectSession;
   readInstanceOutput?: ReadInstanceOutputFn | null;
   terminateNodeInstances?: TerminateNodeInstancesFn | null;
   settingsManager?: SettingsManagerForTools | null;
@@ -786,6 +788,7 @@ export function createOrchestratorToolDefinitions(
       sessionMessagingService: context.sessionMessagingService,
     }),
     ...createSessionReadToolDefinitions({ instanceId: context.instanceId, getReader: () => context.sessionTranscriptReader ?? getSessionTranscriptReader() }),
+    ...createProjectSessionTools(context),
     ...createFileTransferToolDefinitions(context),
     ...createSettingsToolDefinitions(context),
     ...createAutomationToolDefinitions(context),

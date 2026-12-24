@@ -78,10 +78,18 @@ async function snapshotCommit(env: QueueJobEnv, request: { jobId: string; folder
   const tempIndex = path.join(env.paths.stateDir(jobId), `index-${randomUUID()}`);
   const indexEnv = { GIT_INDEX_FILE: tempIndex };
   try {
-    // Start from the folder's own index so unchanged files are not read again; fall back to the parent's tree.
-    await fs.copyFile(path.join(gitDir, 'index'), tempIndex).catch(async () => {
+    const index = path.join(gitDir, 'index');
+    try {
+      // Git rechecks same-size files as recent as the index. A newer copy can hide a quick edit.
+      // Truncate to milliseconds so we don't round up or make Git reread a full second of files.
+      const { mtimeMs } = await fs.stat(index, { bigint: true });
+      const modified = Number(mtimeMs) / 1000;
+      await fs.copyFile(index, tempIndex);
+      await fs.utimes(tempIndex, modified, modified);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       await git(['read-tree', parent], folder, { env: indexEnv });
-    });
+    }
     await git(['add', '-A', ...workPathspec(await readProvisioned(folder))], folder, { env: indexEnv, timeoutMs: GIT_LONG_TIMEOUT_MS });
     const tree = await gitText(['write-tree'], folder, { env: indexEnv });
     const commit = await gitText(['commit-tree', tree, '-p', parent, '-m', `Queue collect: ${jobId}`], folder, { env: { ...QUEUE_COMMIT_IDENTITY } });

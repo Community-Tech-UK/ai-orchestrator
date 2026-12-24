@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { QueueCollectResultSchema } from '../../main/remote-node/queue-job-rpc-schemas';
@@ -65,6 +65,27 @@ describe('queue.collect', () => {
     await fetchInto(fx.mac, result.packId, result.packChunks);
     expect(runGit(['cat-file', '-p', `${result.commit}:src/new/deep.txt`], fx.mac)).toBe('brand new');
     expect(runGit(['rev-parse', `${result.commit}^`], fx.mac)).toBe(commit);
+  });
+
+  it('collects a same-size edit made within the timestamp resolution of the worker index', async () => {
+    const { commit, prepared } = await sendAndPrepare(fx);
+    const folder = prepared.jobFolder;
+    const file = join(folder, 'src/a.txt');
+    const index = join(runGit(['rev-parse', '--absolute-git-dir'], folder), 'index');
+    // Simulate a checkout and edit with identical timestamps, followed by a later collect.
+    const second = Math.floor(Date.now() / 1000) - 10;
+    runGit(['config', 'core.trustctime', 'false'], folder);
+    writeFileSync(file, 'first draft\n');
+    utimesSync(file, second, second);
+    runGit(['add', 'src/a.txt'], folder);
+    utimesSync(index, second, second);
+    writeFileSync(file, 'built alpha\n');
+    utimesSync(file, second, second);
+
+    const result = await collected(commit);
+    if ('refused' in result) throw new Error(result.refused.message);
+    expect(runGit(['show', `${result.commit}:src/a.txt`], bare())).toBe('built alpha');
+    expect(runGit(['show', ':src/a.txt'], folder)).toBe('first draft');
   });
 
   it('leaves out installed files and every path setup left in the folder', async () => {

@@ -30,6 +30,14 @@ describe('knownQueueProjects', () => {
 });
 
 describe('remoteProjectChecker', () => {
+  it('checks a run’s base branch once even when another branch is open here', async () => {
+    const projectCheck = vi.fn().mockResolvedValue(PASSED);
+    const check = remoteProjectChecker({ projectCheck }, { list: () => [PC] }, async () => 'other');
+    await Promise.all([check('pc', '/work/repo', 'main'), check('pc', '/work/repo', 'main')]);
+    expect(projectCheck).toHaveBeenCalledOnce();
+    expect(projectCheck).toHaveBeenCalledWith(expect.objectContaining({ baseBranch: 'main' }));
+  });
+
   it('sends the repository\'s branch to the named computer', async () => {
     const projectCheck = vi.fn().mockResolvedValue(PASSED);
     const check = remoteProjectChecker({ projectCheck }, { list: () => [PC] }, async () => 'main');

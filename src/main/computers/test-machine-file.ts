@@ -45,8 +45,9 @@ function readRaw(dir: string): Record<string, unknown> | null {
   let text: string;
   try {
     text = readFileSync(configPath(dir), 'utf8');
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
   const raw: unknown = JSON.parse(text);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The test machine settings file is not a JSON object.');
@@ -111,7 +112,10 @@ export function changeTestMachine(host: string, change: TestMachineChange, dir =
  * before there was a switch. `route.js` reads the same top-level field.
  */
 export function readUseThisMac(dir = remoteChecksDir()): boolean {
-  return readRaw(dir)?.['useThisMac'] !== false;
+  const value = readRaw(dir)?.['useThisMac'];
+  if (value === undefined) return true;
+  if (typeof value !== 'boolean') throw new Error('Check the backup switch in Settings, Computers.');
+  return value;
 }
 
 /** Turns this Mac's backup role on or off, keeping everything else in the file. Throws when no test machine is set up. */

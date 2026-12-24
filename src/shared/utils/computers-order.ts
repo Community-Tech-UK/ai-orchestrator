@@ -13,8 +13,7 @@ export function orderComputers<N extends OrderableComputer>(nodes: readonly N[],
 }
 
 /**
- * A test machine goes with the first computer, in `ordered`, whose name its file gives, so two computers with one name
- * share none, and a computer has at most one.
+ * Only an explicit, unambiguous pairing name links Pause. Display labels never identify a computer.
  */
 export function ownTestMachines<N extends OrderableComputer, M extends { nodeName: string | null }>(
   ordered: readonly N[],
@@ -22,8 +21,9 @@ export function ownTestMachines<N extends OrderableComputer, M extends { nodeNam
 ): Map<N, M> {
   const owned = new Map<N, M>();
   for (const machine of machines) {
-    const owner = machine.nodeName ? ordered.find(node => node.name === machine.nodeName && !owned.has(node)) : undefined;
-    if (owner) owned.set(owner, machine);
+    if (!machine.nodeName || machines.some(other => other !== machine && other.nodeName === machine.nodeName)) continue;
+    const owners = ordered.filter(node => node.name === machine.nodeName);
+    if (owners.length === 1) owned.set(owners[0]!, machine);
   }
   return owned;
 }

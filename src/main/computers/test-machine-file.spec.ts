@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,6 +104,14 @@ describe('the test machine file', () => {
     expect(readdirSync(dir)).toEqual(['config.json']);
     expect(readUseThisMac(folder(null))).toBe(true);
     expect(() => setUseThisMac(false, folder(null))).toThrow(/No test machine/);
+  });
+
+  it('does not infer permission from an unreadable file or a malformed backup switch', () => {
+    const dir = folder(null);
+    mkdirSync(join(dir, 'config.json'));
+    expect(() => readUseThisMac(dir)).toThrow();
+    expect(() => readUseThisMac(folder({ ...LISTED, useThisMac: 'false' }))).toThrow(/backup switch/);
+    expect(() => readUseThisMac(folder({ ...LISTED, useThisMac: null }))).toThrow(/backup switch/);
   });
 
   it('cannot set up a test machine that does not exist', () => {

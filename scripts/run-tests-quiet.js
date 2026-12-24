@@ -68,7 +68,8 @@ const {
 } = require('./remote-checks/route');
 const { cannotUseLine, runOnMachines, runOnRemote } = require('./remote-checks/run-remote');
 
-const ROOT = path.resolve(__dirname, '..');
+// The installed queue runner lives outside the project being checked.
+const ROOT = process.env.AIO_QUEUE_CHECK_NODE !== undefined ? process.cwd() : path.resolve(__dirname, '..');
 const SCRATCH_DIR = path.join(ROOT, '_scratch');
 // Concurrent sessions (agents, loops, a human terminal) each run this script
 // against the same checkout; a shared report path lets one run clobber
@@ -126,7 +127,7 @@ function runPreflight() {
   ];
   for (const [name, rel] of checks) {
     try {
-      execFileSync(process.execPath, [path.join(ROOT, rel)], {
+      execFileSync(process.execPath, [path.resolve(__dirname, '..', rel)], {
         cwd: ROOT,
         stdio: 'pipe',
       });
@@ -334,16 +335,18 @@ async function runSuite() {
 
   const started = startClock();
   // Switched off, this Mac never runs the suite: the run waits for a test machine or is not run.
-  const thisMacOff = config.useThisMac === false;
+  const thisMacOff = config?.useThisMac === false;
   let outcome;
   let reason = route.reason;
   /** A Mac-only run started beside a main run that then stayed here: waited for once this Mac's run is done. */
   let unmerged = null;
-  if (route.kind === 'not-run') {
+  if (route.queueMachine && route.queueMachine.platform !== 'darwin' && macOnlySpecsFor(route).length) {
+    outcome = notRunOutcome('these tests need a Mac and cannot run on the chosen computer');
+  } else if (route.kind === 'not-run') {
     outcome = notRunOutcome(route.reason);
   } else if (route.kind === 'remote') {
     const stopProgress = watchProgress();
-    const machines = machinesFor(config, 'testRuns');
+    const machines = route.queueMachine ? [route.queueMachine] : machinesFor(config, 'testRuns');
     const macOnly = macOnlySpecsFor(route);
     const macOnlyElsewhere = startMacOnlyElsewhere(machines, macOnly);
     const remote = await runOnMachines(machines, {
@@ -355,17 +358,22 @@ async function runSuite() {
       // A spec file relates to itself, so this runs exactly the named list.
       relatedTo: route.specs,
       ...(route.argv ? { argv: route.argv } : {}),
-      ...(thisMacOff ? { patient: true, small: Boolean(route.specs || route.argv) } : {}),
+      singleAttempt: Boolean(route.queueMachine),
+      ...(thisMacOff || route.queueMachine ? { patient: true, small: Boolean(route.specs || route.argv) } : {}),
     });
     stopProgress();
     if (remote.ok) {
       outcome = {
-        exitCode: await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin', macOnlyElsewhere),
-        where: `Ran on ${remote.machine.label} in ${formatDuration(started.tookMs())}.`,
+        exitCode: route.queueMachine ? remote.exitCode : await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin', macOnlyElsewhere),
+        where: (route.queueMachine ? `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(remote.machine.nodeName)}\n` : '')
+          + `Ran on ${remote.machine.label} in ${formatDuration(started.tookMs())}.`,
         ranOn: remote.machine.host,
         waitedMs: remote.waitedMs,
         fingerprint: remote.fingerprint,
       };
+    } else if (route.queueMachine) {
+      clearRunOutput();
+      outcome = notRunOutcome(remote.reason);
     } else {
       reason = remote.reason;
       if (process.platform === 'win32') {

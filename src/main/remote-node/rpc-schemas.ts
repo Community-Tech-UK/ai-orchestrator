@@ -143,6 +143,8 @@ const WorkerNodeCapabilitiesSchema = z.object({
   totalMemoryMB: z.number().int().positive(),
   availableMemoryMB: z.number().int().nonnegative(),
   busyCores: z.number().nonnegative().optional(),
+  processorSampleAt: z.number().int().nonnegative().optional(),
+  heartbeatIntervalMs: z.number().int().positive().optional(),
   gpuName: z.string().optional(),
   gpuMemoryMB: z.number().int().optional(),
   supportedClis: z.array(z.string()),
@@ -163,6 +165,8 @@ const WorkerNodeCapabilitiesSchema = z.object({
   queuePushGuard: z.literal(1).optional().catch(undefined), // Malformed reads as absent: queue sessions are refused.
   claudeLinearRun: z.literal(1).optional().catch(undefined), // Malformed reads as absent: a Linear-free remote Claude session is refused.
   queueJobs: z.literal(1).optional().catch(undefined), // Malformed reads as absent: no job is sent there.
+  queueProjectCheck: z.literal(2).optional().catch(undefined),
+  queueReadOnly: z.literal(1).optional().catch(undefined),
   hasBrowserRuntime: z.boolean(),
   hasBrowserMcp: z.boolean(),
   browserAutomation: z.object({

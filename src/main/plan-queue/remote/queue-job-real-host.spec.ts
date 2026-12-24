@@ -32,7 +32,7 @@ beforeEach(() => {
   writeIn(root, PLAN, '# plan\n');
   item = { id: JOB, sourceRef: join(root, PLAN), branchName: BRANCH };
   remote = new RemoteQueueJobs(new RpcQueueJobLink({
-    getNode: () => ({ name: PC.label, status: 'connected', capabilities: { queueJobs: 1 } } as never),
+    getNode: () => ({ name: PC.label, status: 'connected', capabilities: { queueJobs: 1, queueProjectCheck: 2 } } as never),
     send: (_nodeId, method, params) => runQueueJobCall(fx.host, method, params),
   }));
 });
@@ -122,6 +122,7 @@ describe('this Mac with the worker\'s real host', () => {
 
   it('runs a project check through the real host', async () => {
     const result = await remote.projectCheck({ computer: PC, repoRoot: root, baseBranch: 'main' });
+    expect(result).toMatchObject({ ok: false, failure: 'missing-script', revision: runGit(['rev-parse', 'main'], root) });
     expect(result.checkedAt).toBeGreaterThan(0);
     expect(typeof result.summary).toBe('string');
   });

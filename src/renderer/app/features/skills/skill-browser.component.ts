@@ -42,7 +42,7 @@ interface SkillWithStatus {
         </div>
         <div class="header-actions">
           <input
-            type="text"
+            type="search"
             class="search-input"
             aria-label="Search skills"
             placeholder="Search skills..."

@@ -2,7 +2,7 @@
 import type { PlanQueueAccountRules, PlanQueueRouteChoice } from '@contracts/schemas/plan-queue';
 import type { InstanceCreateConfig } from '../../shared/types/instance.types';
 import { isPooledProvider } from '../../shared/types/provider-account.types';
-import type { PlanQueueInstancePort } from './plan-queue-host';
+import type { PlanQueueFlowHost, PlanQueueInstancePort } from './plan-queue-host';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import { chooseQueueWorker, queueWorkerChoices, routeQueueSpawn } from './plan-queue-routing';
@@ -17,11 +17,46 @@ import { assertLinearRunSessionProvider, getLinearProviderPolicy, linearTeamsOfR
 import { workSourceFor } from './plan-queue-work-sources';
 import { scriptedCheckerForRun } from './plan-queue-livetest-fixture';
 import { startScriptedChecker } from './plan-queue-livetest-scripted-checker';
-import type { PlanQueueReportVerdictArgs } from '@contracts/schemas/plan-queue';
+import { isForcedWorkerUnavailableError } from '../instance/lifecycle/forced-worker-unavailable-error';
+import { QueuePlacementWait } from './remote/plan-queue-remote-turns';
+import { runQueueLive } from './remote/queue-live';
+import { runQueueReview } from './remote/queue-review';
+import { randomUUID } from 'node:crypto';
+import { windowHasEnded } from './plan-queue-run-window';
+import type { PlanQueueReportTriageArgs, PlanQueueReportVerdictArgs } from '@contracts/schemas/plan-queue';
 import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 
 /** How long work that found no usage left waits before the queue looks again. */
 export const USAGE_RECHECK_MS = 5 * 60_000;
+export class PlanQueueReviewWait extends Error {}
+
+/** Local reviewers and triage share a place from the first asynchronous start through confirmed termination. */
+export class QueueLocalReviews {
+  private readonly places = new Set<string | symbol>();
+
+  claim(host: Pick<PlanQueueFlowHost, 'remote' | 'checksAdmitted'>, run: PlanQueueRun, batch: PlanQueueItem[]): (id?: string) => void {
+    const remote = host.remote;
+    if (remote?.strictPlacement() && (this.places.size || !host.checksAdmitted(run)
+      || !batch.length || !batch.every(job => remote.mayReview(job, run)))) {
+      throw new PlanQueueReviewWait('Waiting for a reviewer. No review round has been used.');
+    }
+    const pending = Symbol();
+    this.places.add(pending);
+    return id => {
+      this.places.delete(pending);
+      if (id) this.places.add(id);
+    };
+  }
+
+  forgetIfGone(instances: PlanQueueInstancePort, id: string): void {
+    if (this.places.has(id) && !instances.getInstance(id)) this.places.delete(id);
+  }
+
+  async terminate(instances: PlanQueueInstancePort, id: string, graceful?: boolean): Promise<void> {
+    await instances.terminateInstance(id, graceful);
+    this.places.delete(id);
+  }
+}
 
 /**
  * No queue session starts on a route with no usage left: it would only hit the
@@ -41,9 +76,14 @@ export class PlanQueueSpawnOutOfUsage extends Error {
 }
 
 export async function spawnQueueInstance(
-  config: InstanceCreateConfig,
+  { queueInput, ...config }: Parameters<PlanQueueInstancePort['createInstance']>[0],
   host: {
     ready: Promise<void>; instances: PlanQueueInstancePort;
+    remote?: import('./remote/plan-queue-remote-turns').PlanQueueRemoteTurns;
+    claimReview?(run: PlanQueueRun, batch: PlanQueueItem[]): (id?: string) => void;
+    ownsRole?(id: string, role: string, runId: string): boolean;
+    admitsRemoteReview?(run: PlanQueueRun): boolean;
+    reportTriage?(caller: string, args: PlanQueueReportTriageArgs): unknown;
     getRun(id: string): PlanQueueRun | null;
     getItem(id: string): PlanQueueItem | null;
     clearWorkerSession(id: string): void;
@@ -71,10 +111,11 @@ export async function spawnQueueInstance(
       && config.metadata && Object.hasOwn(config.metadata, 'planQueueRouting')
       && config.metadata['planQueueRouting'] !== JSON.stringify(run.config.routing)) throw new PlanQueueSpawnRoutingChanged();
   };
-  await host.ready;
-  assertAllowed();
   const itemId = config.metadata?.['planQueueItemId'];
   const role = config.metadata?.['planQueueRole'];
+  const reservedLive = role === 'worker' && typeof itemId === 'string' && runOf()?.kind === 'livetests' && host.remote?.isLiveReservation(itemId);
+  await host.ready;
+  assertAllowed();
   // A test queue run made with a scripted checker gets a stand-in session in place of the real checker: no provider, route or
   // account is used, so none is chosen or checked. Every other run, and every other role, takes the ordinary path below.
   const scripted = role === 'verifier' ? scriptedCheckerForRun(runOf()) : null;
@@ -148,6 +189,61 @@ export async function spawnQueueInstance(
   // Nothing is awaited from the ticket check to the session's creation.
   const route = resolveRoute();
   const item = typeof itemId === 'string' ? host.getItem(itemId) : null;
+  const checkDestination = (candidate: InstanceCreateConfig) => {
+    if (role === 'worker' && item) host.remote?.beforeLaunch(item, candidate);
+  };
+  const latest = runOf();
+  const reviewing = role === 'verifier' || role === 'triage';
+  const live = role === 'worker' && item && latest?.kind === 'livetests' && host.remote?.isLiveReservation(item.id);
+  if (reservedLive && !live) throw new QueuePlacementWait('Waiting for a new test computer.');
+  const batch = queueInput?.role === 'triage' ? queueInput.ids.map(id => host.getItem(id)).filter((job): job is PlanQueueItem => !!job)
+    : item ? [item] : [];
+  if (latest && host.remote && (live || reviewing && host.remote.strictPlacement())) {
+    if (!batch.length || batch.some(job => job.runId !== latest.id)
+      || !live && (!queueInput || (role === 'triage' ? queueInput.role !== 'triage' || queueInput.ids.length !== batch.length : queueInput.role !== 'review'))) {
+      throw new PlanQueueReviewWait('Waiting for the current review instructions.');
+    }
+    const destination = host.remote.readOnlyDestination(batch, latest, route, live ? 'live' : role === 'triage' ? 'triage' : 'review');
+    if (destination.kind === 'wait') {
+      if (live) throw new QueuePlacementWait(destination.reason);
+      throw new PlanQueueReviewWait(destination.reason);
+    }
+    if (destination.kind === 'there') {
+      const id = 'queue-readonly-' + randomUUID();
+      const rules = JSON.stringify(accountRules());
+      const current = () => {
+        const run = runOf();
+        return !!run && run.status === 'running' && !run.holdReason && !windowHasEnded(run, Date.now())
+          && !host.isShuttingDown() && host.userCloseEpoch() === epoch && host.ownsRole?.(id, String(role), run.id) === true
+          && JSON.stringify(run.config) === JSON.stringify(latest.config) && rules === JSON.stringify(accountRules())
+          && !!route.provider && !isExcluded(route.provider)
+          && (live || host.admitsRemoteReview?.(run) === true)
+          && batch.every(original => {
+            const job = host.getItem(original.id);
+            if (!job || job.runId !== run.id || job.round !== original.round || job.sourceRef !== original.sourceRef
+              || job.worktreePath !== original.worktreePath || job.section !== original.section || job.heldAt != null) return false;
+            if (live) return job.workerInstanceId === id && (job.state === 'working' || job.state === 'fixing');
+            if (role === 'triage') return job.state === 'discovered' && original.updatedAt === job.updatedAt;
+            return job.state === 'verifying' && job.verifierInstanceId === id && job.verifiedMainCommit === original.verifiedMainCommit
+              && job.workerProvider === original.workerProvider && job.checkpointCommit === original.checkpointCommit;
+          });
+      };
+      let started = false;
+      return { id, queueProvider: route.provider, queueModel: route.modelOverride, queueComputer: destination.label, queueReadOnly: async () => {
+        if (started || !current()) throw new PlanQueueReviewWait('Waiting for a new assignment.');
+        started = true;
+        if (live && item) return runQueueLive(item, latest, destination, current);
+        if (!queueInput || !host.reportVerdict || !host.reportTriage) throw new PlanQueueReviewWait('Waiting for the queue to accept reports.');
+        const worker = item?.workerInstanceId ? host.instances.getInstance(item.workerInstanceId) : undefined;
+        return runQueueReview({ id, batch, run: latest, destination, current, input: queueInput,
+          provider: route.provider, author: worker?.provider ?? item?.workerProvider ?? latest.workerProvider,
+          verdict: host.reportVerdict, triage: host.reportTriage });
+      } };
+    }
+    if (live) throw new QueuePlacementWait('Waiting for the reserved test computer.');
+  }
+  checkDestination(route);
+  const settleReview = reviewing && latest ? host.claimReview?.(latest, batch) : undefined;
   const session = role === 'worker' ? continuableWorkerSession(item, route) : null;
   let instance: Awaited<ReturnType<PlanQueueInstancePort['createInstance']>>;
   try {
@@ -162,15 +258,29 @@ export async function spawnQueueInstance(
     } : route);
     if (session) instance = { ...instance, queueResumed: true };
   } catch (error) {
-    if (!session) throw error;
+    settleReview?.();
+    if (item && role === 'worker' && route.forceNodeId && isForcedWorkerUnavailableError(error)) {
+      host.remote?.refusedStart(item);
+      throw new QueuePlacementWait('Waiting for the selected computer to reconnect.');
+    }
+    if (!session || route.forceNodeId) throw error;
     getLogger('PlanQueueSpawn').info('Plan queue: could not reopen the worker conversation; starting fresh', { itemId, provider: route.provider });
     host.clearWorkerSession(String(itemId));
     assertAllowed();
     // Time has passed since the first check, so the ticket is checked again before this second session.
     await checkTicket();
-    instance = await host.instances.createInstance(resolveRoute());
+    const retryRoute = resolveRoute();
+    checkDestination(retryRoute);
+    instance = await host.instances.createInstance(retryRoute);
   }
-  await refuseIfStoppedDuringCreation(host, instance, assertAllowed);
+  try {
+    if (role === 'worker' && item && route.forceNodeId) host.remote?.noteSession(item, instance.id);
+    await refuseIfStoppedDuringCreation(host, instance, assertAllowed);
+    settleReview?.(instance.id);
+  } catch (error) {
+    settleReview?.(error instanceof PlanQueueSpawnRunPaused || error instanceof PlanQueueSpawnStoppedByUser ? error.instanceId : undefined);
+    throw error;
+  }
   // What the session actually receives: the short continue prompt when its own conversation was reopened.
   const continuePrompt = config.metadata?.['planQueueContinuePrompt'];
   logQueuePrompt(instance.queueResumed && typeof continuePrompt === 'string' ? continuePrompt : route.initialPrompt, instance.id);

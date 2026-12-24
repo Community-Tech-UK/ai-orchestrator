@@ -201,6 +201,8 @@ export async function reportCapabilities(
     queuePushGuard: 1, // This worker builds the Plan Queue push guard itself (see SpawnParams).
     claudeLinearRun: 1, // This worker takes Linear's tools away from a Claude session that asks (see SpawnParams.linearRun).
     queueJobs: 1, // This worker answers the `queue.*` calls (src/worker-agent/queue-jobs/).
+    queueProjectCheck: 2,
+    ...(supportedClis.includes('claude') ? { queueReadOnly: 1 as const } : {}),
     hasBrowserRuntime,
     // True only when browser automation is explicitly enabled in worker config
     // AND a Chrome/Chromium executable is resolvable — i.e. the worker can

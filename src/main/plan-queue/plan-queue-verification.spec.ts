@@ -20,6 +20,7 @@ import type { PlanQueueItem } from './plan-queue.types';
 const branch = vi.hoisted(() => {
   const state = { files: [] as string[], deleted: [] as string[] };
   const git = async (args: string[]): Promise<string> => {
+    if (args[0] === 'status') return '';
     if (args[0] === 'diff' && args.includes('--numstat')) return state.files.map(file => `1\t0\t${file}`).join('\n');
     if (args[0] === 'diff' && args.includes('--name-only')) return state.deleted.join('\n');
     if (args[0] === 'diff' && args.includes('-U0')) return '';
@@ -54,6 +55,56 @@ beforeEach(() => {
 afterEach(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
 
 describe('queue verification policy', () => {
+  it('runs the portable prefix once, waits for the approved Mac and invalidates a changed document', async () => {
+    const lint = 'npm run lint', full = 'npm run test:quiet', custom = 'check-project';
+    const run = host.getRun('run');
+    const commands = [lint, full, custom];
+    store.upsertRun({ ...run, config: { ...run.config, verifierGates: commands } });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
+    let macReady = false, localReady = false;
+    const remote = {
+      strictPlacement: () => true, checking: new Map<string, string>(),
+      checkPlacement: (_item: PlanQueueItem, _run: typeof run, parts = commands) => {
+        if (parts.length === 1 && parts[0] === lint) return { kind: 'there', nodeName: 'pc' };
+        if (parts.length === 1 && parts[0] === full && macReady) return { kind: 'there', nodeName: 'mac' };
+        if (parts.length === 1 && parts[0] === custom && localReady) return { kind: 'here' };
+        return { kind: 'wait', reason: 'Waiting for permission.' };
+      },
+    };
+    Object.assign(host, { remote });
+    const routes: string[] = [];
+    const policy = createPolicy(createGates(async (program, _dir, _signal, env, args) => {
+      const where = env?.['AIO_QUEUE_CHECK_NODE'];
+      if (where === 'pc') {
+        expect(args?.slice(4)).toEqual([lint]);
+        writeFileSync(args![2]!, JSON.stringify({ ranOn: 'Windows', ranOnNode: where,
+          checks: [{ command: lint, exitCode: 0, durationMs: 1, output: 'ok' }] }));
+      } else if (where === 'mac') {
+        expect(args?.[0]).toContain('run-tests-quiet.js');
+      } else {
+        expect(program).toBe(custom);
+        expect(env?.['AIO_REMOTE_CHECKS']).toBe('off');
+      }
+      routes.push(where ?? 'local');
+      return { exitCode: 0, output: where === 'mac' ? '1 test passed\nAIO_QUEUE_RAN_ON_NODE="mac"\nRan on test Mac in 1s.' : 'ok' };
+    }));
+    const prepare = () => policy.prepare(host.getItem('item'));
+    expect((await prepare()).kind).toBe('wait');
+    expect(routes).toEqual(['pc']);
+    expect(policy.hasSavedChecks('item')).toBe(false);
+    expect((await prepare()).kind).toBe('wait');
+    expect(routes).toEqual(['pc']);
+    writeFileSync(host.getItem('item').sourceRef, '# Work\n- [ ] A different check\n');
+    macReady = true;
+    expect((await prepare()).kind).toBe('wait');
+    expect(routes).toEqual(['pc', 'pc', 'mac']);
+    expect(host.getItem('item').round).toBe(0);
+    localReady = true;
+    expect((await prepare()).kind).toBe('ready');
+    expect(routes).toEqual(['pc', 'pc', 'mac', 'local']);
+    expect(policy.reviewInput('item').receipts.map(r => r.command)).toEqual(commands);
+  });
+
   it('returns to pump admission when checks are paused or load has changed', async () => {
     host.checksAdmitted = () => false;
     const execute = vi.fn(async () => ({ exitCode: 0, output: '' }));

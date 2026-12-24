@@ -13,12 +13,13 @@ import type { PlanQueueItem } from '../plan-queue.types';
 import type { QueueJobProjectCheck } from '../../../shared/types/plan-queue-computers.types';
 import type { QueueDeleteLeftOutResult, QueuePrepareResult } from '../../remote-node/queue-job-rpc-schemas';
 import { collectAndApply, type CopyBackRefusalReason } from './queue-job-copy-back';
-import { QueueJobGitError, gitText } from './queue-job-git';
+import { queueProjectRevision } from './queue-project-revision';
 import { QueueJobLinkError, createQueueJobLink, queueProjectKeyFor, type QueueJobLink } from './queue-job-link';
 import {
   applyReturnedDocuments, clearSentRecord, readSentRecord, recordedDocuments, refreshSentRecord, writeSentRecord,
   type ApplyReturnedResult,
 } from './queue-job-planning-docs';
+import { requestQueueReadOnly } from './queue-read-only';
 import { sendCommit } from './queue-job-send';
 
 /** The computer a job runs on. `label` is how people name it ("the Windows PC"); it goes into every sentence. */
@@ -113,6 +114,7 @@ function seconds(ms: number): string {
 }
 
 export class RemoteQueueJobs {
+  readonly queueReadOnly = requestQueueReadOnly;
   constructor(private readonly link: QueueJobLink = createQueueJobLink()) {}
 
   /** True when the computer is connected and advertises `queueJobs: 1`. */
@@ -227,34 +229,41 @@ export class RemoteQueueJobs {
   }
 
   /**
-   * Send the base branch's tip and run its quick checks there (`typecheck` and `lint`). A failed check, or a computer
+   * Send the base branch's tip and run that project's quick checks there. A failed check, or a computer
    * that answers with an error, returns `ok: false` with the reason in words; an unreachable or out-of-date computer
    * throws `QueueJobLinkError`, because that says nothing about the project.
    */
   async projectCheck(args: { computer: RemoteComputer; repoRoot: string; baseBranch: string }): Promise<QueueJobProjectCheck> {
     const { computer, repoRoot, baseBranch } = args;
-    const failed = (problem: string): QueueJobProjectCheck => ({ ok: false, checkedAt: Date.now(), problem, summary: problem });
-    let tip: string;
-    try { tip = await gitText(['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`], repoRoot); }
-    catch (error) {
-      if (!(error instanceof QueueJobGitError)) throw error;
-      return failed(`The branch ${baseBranch} was not found in this repository.`);
+    const tip = await queueProjectRevision(repoRoot, baseBranch);
+    const failed = (problem: string, failure: QueueJobProjectCheck['failure']): QueueJobProjectCheck => ({
+      ok: false, checkedAt: Date.now(), problem, summary: problem, failure, revision: tip ?? undefined,
+    });
+    if (!tip) return failed(`The branch ${baseBranch} was not found in this repository.`, 'revision');
+    if (!this.link.supports(computer.nodeId)) throw new QueueJobLinkError('away', `${computer.label} is unavailable for queue jobs.`);
+    if (!this.link.supportsProjectCheck(computer.nodeId)) {
+      return failed(`Update the Harness worker on ${computer.label} before checking this project.`, 'unsupported');
     }
     const jobId = 'project-check';
     const project = queueProjectKeyFor(repoRoot);
     try {
       await sendCommit({ link: this.link, nodeId: computer.nodeId, repoRoot, project, jobId, commit: tip, baseBranch, startCommit: tip, lastExchanged: null });
-      const result = await this.link.projectCheck(computer.nodeId, { project, jobId, scripts: ['typecheck', 'lint'] });
+      const result = await this.link.projectCheck(computer.nodeId, { project, jobId, version: 2, revision: tip });
+      if (result.revision !== tip) return failed('The computer checked a different version of the project.', 'revision');
       const took = result.steps.reduce((total, step) => total + step.ms, 0);
       const copied = result.copyMs === null ? '' : `; a job folder's dependencies took ${seconds(result.copyMs)}`;
       if (result.ok) {
-        return { ok: true, checkedAt: Date.now(), problem: null, summary: `Checks took ${seconds(took)}${copied}.` };
+        if (result.failure || result.problem || result.copyMs === null || result.steps.some(step => !step.ok)
+          || !result.steps.some(step => step.name !== 'install dependencies')) {
+          return failed('The computer returned an incomplete project check.', 'failed');
+        }
+        return { ok: true, checkedAt: Date.now(), revision: tip, problem: null, summary: `Checks took ${seconds(took)}${copied}.` };
       }
       const step = result.steps.find(candidate => !candidate.ok);
       const problem = result.problem ?? (step ? `${step.name} failed on ${computer.label}.` : `The checks failed on ${computer.label}.`);
-      return { ok: false, checkedAt: Date.now(), problem, summary: problem };
+      return failed(problem, result.failure ?? 'failed');
     } catch (error) {
-      if (error instanceof QueueJobLinkError && error.kind === 'failed') return failed(error.message);
+      if (error instanceof QueueJobLinkError && error.kind === 'failed') return failed('The computer could not complete the project check.', 'failed');
       throw error;
     }
   }

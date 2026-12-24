@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MessageFormatService } from './message-format.service';
-import type { DisplayItem } from './display-item-processor.service';
+import { DisplayItemProcessor, type DisplayItem } from './display-item-processor.service';
 
 describe('MessageFormatService', () => {
   const service = new MessageFormatService();
@@ -183,6 +183,18 @@ describe('MessageFormatService', () => {
 
   // LT-657: Harness-authored input must never be labelled as the user.
   describe('message sender labels', () => {
+    it('shows a project opening with the agent as the sender', () => {
+      const opening = {
+        id: 'opening', type: 'system' as const, timestamp: 1, content: 'Read both plans.',
+        metadata: { internalInput: { actor: 'harness' as const, source: 'project-session-agent' as const } },
+      };
+      const [row] = new DisplayItemProcessor().process([opening]);
+      expect(row.type).toBe('message');
+      expect(row.showHeader).not.toBe(false);
+      expect(service.formatMessageLabel(row.message!, 'codex')).toBe('Agent from another session');
+      expect(service.describeMessageSender(opening)).toContain('opening message');
+    });
+
     const harnessMessage = {
       type: 'system' as const,
       metadata: { internalInput: { actor: 'harness' as const, source: 'context-policy' as const } },

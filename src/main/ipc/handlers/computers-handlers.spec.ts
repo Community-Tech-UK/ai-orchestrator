@@ -14,7 +14,7 @@ import { registerComputersHandlers } from './computers-handlers';
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }));
 
-type Reply = { success: boolean; data?: QueueJobsPageView; error?: { code: string; message: string } };
+interface Reply { success: boolean; data?: QueueJobsPageView; error?: { code: string; message: string } }
 type IpcHandler = (event: unknown, payload?: unknown) => Promise<Reply>;
 
 function handler(channel: string): IpcHandler {
@@ -35,7 +35,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'computers-handlers-'));
   computers = new QueueJobComputers({
     file: join(dir, 'computers.json'),
-    roster: () => [{ id: 'pc', name: 'pc' } as RemoteNodeRosterEntry],
+    roster: () => ['pc', 'mac'].map(id => ({ id, name: id }) as RemoteNodeRosterEntry),
     choices: () => [],
     testMachines: () => [],
   });
@@ -49,8 +49,26 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 describe('the Computers page Plan Queue calls', () => {
   it('reads every computer and the projects the queue knows', async () => {
     const reply = await handler(IPC_CHANNELS.COMPUTERS_GET_QUEUE_JOBS)({});
-    expect(reply).toEqual({ success: true, data: { computers: computers.list(), projects: [PROJECT] } });
+    expect(reply).toEqual({ success: true, data: { computers: computers.list(), projects: [PROJECT], queueLoadPair: null } });
     expect(reply.data!.computers[0]).toMatchObject({ nodeId: 'pc', takesJobs: false, jobsAtOnce: 2 });
+  });
+
+  it('only accepts a separate request naming two approved computers or resetting the choice', async () => {
+    const change = handler(IPC_CHANNELS.COMPUTERS_CHANGE_QUEUE_JOBS);
+    const queueLoadPair = ['pc', 'mac'];
+    computers.setTakesJobs('pc', true);
+    expect((await change({}, { queueLoadPair })).success).toBe(false);
+    computers.setTakesJobs('mac', true);
+    for (const payload of [
+      { queueLoadPair: ['pc'] }, { queueLoadPair: ['pc', 'pc'] }, { queueLoadPair: ['pc', 'mac', 'other'] },
+      { queueLoadPair, nodeId: 'pc', change: { takesJobs: false } }, { queueLoadPair, useThisMac: true },
+    ]) expect((await change({}, payload)).success).toBe(false);
+    expect(computers.getQueueLoadPair()).toBeNull();
+    expect((await change({}, { queueLoadPair })).success).toBe(true);
+    expect((await handler(IPC_CHANNELS.COMPUTERS_GET_QUEUE_JOBS)({})).data?.queueLoadPair).toEqual(queueLoadPair);
+    expect((await change({}, { queueLoadPair: null })).success).toBe(true);
+    expect(computers.getQueueLoadPair()).toBeNull();
+    expect(computers.list().every(entry => entry.takesJobs)).toBe(true);
   });
 
   it('changes the switch and jobs at once together and returns the computers as they now are', async () => {

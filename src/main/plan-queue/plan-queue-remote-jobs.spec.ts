@@ -54,6 +54,8 @@ let fake: FakeInstances;
 let coordinator: PlanQueueCoordinator;
 let far: Fixture;
 let connected: boolean;
+let usePair: boolean;
+let pcQuiet: boolean;
 /** Whether the other computer's own internet works (its answer to `queue.internet`). */
 let farInternet: boolean;
 let computers: QueueJobComputer[];
@@ -163,6 +165,8 @@ beforeEach(() => {
   // These agents end their turn instead of calling the report tool; the report file is what is under test here.
   _setReportRequiredProvidersForTesting(new Set());
   connected = true;
+  usePair = false;
+  pcQuiet = false;
   farInternet = true;
   accounts = () => [{ provider: 'claude', profileId: 'legacy' }];
   savedRouting = { workers: [], verifiers: [] };
@@ -200,7 +204,10 @@ beforeEach(() => {
     folderChecklists: () => [], thisRepositoryRootCommit: 'not-a-real-commit', loadAverage: () => [0, 0, 0], personTurns: new InputTurnRegistry(), relaxation: null, pumpIntervalMs: null,
     remote: {
       jobs, computers: () => ({ list: () => computers }),
-      nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }] }) as WorkerNodeCapabilities },
+      loadPair: () => usePair ? ['pc', 'mac'] : null, sessions: () => 0,
+      processor: node => ({ at: pcQuiet ? 2 : 1, intervalMs: 10_000, percent: pcQuiet && node === 'pc' ? 60 : 90,
+        sustained: !pcQuiet || node !== 'pc' }),
+      nodes: { isConnected: () => connected, capabilities: () => ({ queueJobs: 1, maxConcurrentInstances: 5, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }] }) as WorkerNodeCapabilities },
       useThisMac: () => true, checkProject: async () => undefined, jobAccounts: item => accounts(item), removalsFile: join(dataDir, 'removals.json'), awayLimitMs: 200, awayCheckMs: 20,
     },
   });
@@ -329,6 +336,38 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
     expect(store.listItems(run.id)[0]!.state).toBe('landed');
     const notes = store.history.listRunEvents(run.id, 100).filter(event => event.reason === 'job-placement').map(event => event.detailHead);
     expect(notes.some(note => note?.includes("it isn't signed in to the Claude account this job would use"))).toBe(true);
+  });
+
+  it.each(['checkpoint', 'review'])('places a fix afresh when the 80% option is enabled at %s', async enableAt => {
+    planDoc();
+    computers[0].takesJobs = false;
+    let retainedAtReview: boolean | undefined;
+    fake.scripts.worker = (instance, message) => {
+      if (instance.config.forceNodeId) {
+        pcQuiet = false;
+        return farWorker()(instance, message);
+      }
+      write(join(instance.workingDirectory!, 'alpha.feature.txt'), 'first draft\n');
+      computers[0].takesJobs = true;
+      computers.push({ ...computers[0], nodeId: 'mac', label: 'test Mac' });
+      usePair = enableAt === 'checkpoint';
+    };
+    fake.scripts.verifier = instance => {
+      if (retainedAtReview !== undefined) return pass(instance, '');
+      retainedAtReview = fake.live.has(workers()[0].id);
+      usePair = true;
+      pcQuiet = true;
+      coordinator.reportVerdict(instance.id, { item_id: itemIdOf(instance), verdict: 'FAIL', gates_run: [], document_complete: true, need_james: [], not_checked: [],
+        findings: [{ severity: 'high', confidence: 100, summary: 'Replace the first draft', evidence: 'alpha.feature.txt:1' }] } as Parameters<typeof coordinator.reportVerdict>[1]);
+    };
+    const run = await start({ verifierGates: [] });
+    await waitForRun(run.id);
+    expect(retainedAtReview).toBe(enableAt === 'review');
+    expect(fake.inputs.filter(input => input.instanceId === workers()[0].id)).toEqual([]);
+    expect(workers().map(worker => worker.config.forceNodeId)).toEqual([undefined, 'pc']);
+    expect(workers()[1].config.initialPrompt).toContain('Replace the first draft');
+    expect(git(['show', 'main:alpha.feature.txt'])).toBe('built alpha');
+    expect(store.listItems(run.id)[0].state).toBe('landed');
   });
 
   it('hands a failing job to a stronger worker here when its computer lacks that worker\'s sign-in', async () => {

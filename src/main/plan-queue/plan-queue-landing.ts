@@ -21,7 +21,8 @@ import { gitExec, gitExecSafe, gitFailureReason, WORKTREE_CHECKOUT_TIMEOUT_MS } 
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { integrationOwnershipRef, promoteIntegrationBranch } from '../workspace/git/worktree-integration';
 import { CONFLICT_CODES } from './plan-queue-git';
-import { isTestCommand, NOT_RUN_EXIT_CODE } from './plan-queue-gate-receipts';
+import { isTestCommand, NOT_RUN_EXIT_CODE, PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import type { CheckPlacement } from './remote/queue-check-placement';
 import { assertQueueCheckout } from './plan-queue-orphan-checkout';
 import { QUEUE_TEST_ENV, runInProcessGroup } from './plan-queue-process';
 import { buildLandingCommit, type LandingDocument } from './plan-queue-squash';
@@ -113,9 +114,36 @@ export async function syncItemWithBase(item: PlanQueueItem, baseBranch: string, 
 }
 
 /** Run the deterministic post-merge commands in the item worktree; stop at the first failure. */
-export async function runPostMergeGate(commands: readonly string[], cwd: string, signal?: AbortSignal): Promise<GateResult> {
+export async function runPostMergeGate(
+  commands: readonly string[], cwd: string, signal?: AbortSignal, placement: () => CheckPlacement = () => ({ kind: 'default' }),
+): Promise<GateResult> {
+  let firstRoute: CheckPlacement | undefined;
+  let head: string | undefined;
   for (const command of commands) {
-    const { exitCode, output, timedOut } = await runShell(command, cwd, signal);
+    signal?.throwIfAborted();
+    const route = placement();
+    if (route.kind === 'wait') return { ok: false, command, output: '', notRun: route.reason };
+    firstRoute ??= route;
+    if (route.kind !== firstRoute.kind || (route.kind === 'there' && firstRoute.kind === 'there' && firstRoute.nodeName !== route.nodeName)) {
+      return { ok: false, command, output: '', notRun: 'The computer for these checks changed.' };
+    }
+    if (route.kind === 'there') {
+      head ??= await gitExec(['rev-parse', 'HEAD'], cwd);
+      // Use the same trusted runner and destination proof as verification, one command at a time to stop on failure.
+      const gates = new PlanQueueGateRunner((program, folder, abort, extraEnv, args) => runInProcessGroup(program, args!, {
+        cwd: folder, env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_TEST_SUMMARY: '0', ...extraEnv },
+        timeoutMs: GATE_TIMEOUT_MS, outputTail: GATE_OUTPUT_TAIL, label: command, signal: abort,
+      }));
+      const [receipt] = await gates.executeCommands({ cwd, head, commands: [command], signal, extraEnv: { AIO_QUEUE_CHECK_NODE: route.nodeName } });
+      if (receipt.classification !== 'passed') {
+        return { ok: false, command, output: receipt.tail, timedOut: receipt.timedOut, notRun: receipt.notRun };
+      }
+      if (head !== await gitExec(['rev-parse', 'HEAD'], cwd)) {
+        return { ok: false, command, output: '', notRun: 'The work changed during the check.' };
+      }
+      continue;
+    }
+    const { exitCode, output, timedOut } = await runShell(command, cwd, signal, route.kind === 'here');
     if (exitCode !== 0) {
       const notRun = !timedOut && exitCode === NOT_RUN_EXIT_CODE
         ? stripVTControlCharacters(output).match(/^\s*Not run: (.+?)\s*$/m)?.[1] : undefined;
@@ -125,12 +153,12 @@ export async function runPostMergeGate(commands: readonly string[], cwd: string,
   return { ok: true };
 }
 
-function runShell(command: string, cwd: string, signal?: AbortSignal): Promise<{ exitCode: number; output: string; timedOut?: boolean }> {
+function runShell(command: string, cwd: string, signal: AbortSignal | undefined, local: boolean): Promise<{ exitCode: number; output: string; timedOut?: boolean }> {
   // buildCliEnv: a packaged app starts with a stripped PATH that may not find node/npm.
   // Own process group: a timed-out gate command's children must not outlive it in the worktree.
   return runInProcessGroup(command, [], {
     cwd,
-    env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_REMOTE_WAIT_LIMIT_MS: String(REMOTE_WAIT_LIMIT_MS) },
+    env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_REMOTE_WAIT_LIMIT_MS: String(REMOTE_WAIT_LIMIT_MS), ...(local ? { AIO_REMOTE_CHECKS: 'off' } : {}) },
     shell: true,
     timeoutMs: GATE_TIMEOUT_MS,
     outputTail: GATE_OUTPUT_TAIL,

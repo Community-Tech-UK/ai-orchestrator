@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events';
+import { QueueProcessorSamples, type QueueProcessorSample } from './queue-processor-samples';
 import { isDeepStrictEqual } from 'node:util';
 import { getLogger } from '../logging/logger';
 import type {
@@ -29,6 +30,7 @@ function withoutRetiredClis(capabilities: WorkerNodeCapabilities): WorkerNodeCap
 
 export class WorkerNodeRegistry extends EventEmitter {
   private nodes = new Map<string, WorkerNodeInfo>();
+  private readonly processorSamples = new QueueProcessorSamples();
   private choices: ComputerChoice[] = [];
   private reservedNodeIds = new Set<string>();
 
@@ -54,6 +56,7 @@ export class WorkerNodeRegistry extends EventEmitter {
   // ---------------------------------------------------------------------------
 
   registerNode(info: WorkerNodeInfo): void {
+    this.processorSamples.forget(info.id);
     this.nodes.set(info.id, { ...info, capabilities: withoutRetiredClis(info.capabilities) });
     logger.info('Node registered', {
       node: info.name,
@@ -68,6 +71,7 @@ export class WorkerNodeRegistry extends EventEmitter {
     const node = this.nodes.get(nodeId);
     if (!node) return;
     this.nodes.delete(nodeId);
+    this.processorSamples.forget(nodeId);
     logger.info('Node deregistered', { node: node.name, nodeId });
     this.emit('node:disconnected', node);
   }
@@ -77,6 +81,7 @@ export class WorkerNodeRegistry extends EventEmitter {
    * sessions the old one ran. Emitted after its `node:connected`.
    */
   noteWorkerRestarted(nodeId: string): void {
+    this.processorSamples.forget(nodeId);
     const node = this.nodes.get(nodeId);
     logger.info('Worker process restarted', { node: node?.name, nodeId });
     this.emit('node:worker-restarted', nodeId);
@@ -104,8 +109,17 @@ export class WorkerNodeRegistry extends EventEmitter {
     const safePartial = { ...partial };
     delete safePartial.id;
     const updated = { ...node, ...safePartial, id: nodeId };
+    if (updated.status !== 'connected') this.invalidateQueueProcessorSample(nodeId);
     this.nodes.set(nodeId, updated);
     this.emit('node:updated', updated);
+  }
+
+  invalidateQueueProcessorSample(nodeId: string): void {
+    this.processorSamples.invalidate(nodeId);
+  }
+
+  getQueueProcessorSample(nodeId: string): QueueProcessorSample | undefined {
+    return this.processorSamples.read(nodeId, Date.now());
   }
 
   updateHeartbeat(nodeId: string, capabilities: WorkerNodeCapabilities): void {
@@ -115,10 +129,13 @@ export class WorkerNodeRegistry extends EventEmitter {
       node.capabilities.localModelEndpoints,
       capabilities.localModelEndpoints,
     );
+    const lastHeartbeat = Date.now();
+    const paused = this.choices.some(choice => choice.id === nodeId && choice.paused);
+    this.processorSamples.record(nodeId, capabilities, lastHeartbeat, paused);
     const updated: WorkerNodeInfo = {
       ...node,
       capabilities: { ...withoutRetiredClis(capabilities) },
-      lastHeartbeat: Date.now(),
+      lastHeartbeat,
       status: node.status !== 'connected' ? 'connected' : node.status,
     };
     this.nodes.set(nodeId, updated);
@@ -133,11 +150,14 @@ export class WorkerNodeRegistry extends EventEmitter {
   // ---------------------------------------------------------------------------
 
   /**
-   * The Computers page's order, pauses and agent-session switches. Only `selectNode`, Harness choosing a computer
-   * itself, reads them: a session sent to a computer by name or by capability, or resuming where it ran, still goes.
+   * The Computers page's order, pauses and agent-session switches. Pause also clears queue readings.
+   * A session sent to a computer by name or by capability, or resuming where it ran, still goes.
    */
   setComputerChoices(choices: readonly ComputerChoice[]): void {
     this.choices = choices.map(choice => ({ ...choice }));
+    for (const choice of choices) {
+      if (choice.paused) this.invalidateQueueProcessorSample(choice.id);
+    }
   }
 
   /** The Computers page's choices, for the Browser Gateway's own choice of computer. */

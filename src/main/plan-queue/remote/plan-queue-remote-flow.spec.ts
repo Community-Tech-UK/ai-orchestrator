@@ -220,6 +220,35 @@ describe('stopping a remote job (pause, park)', () => {
     expect(await s.flow.copyBackForStop(here, run as never)).toEqual({ item: here, notes: [], keepThere: false });
   });
 
+  it('keeps an incomplete return even when the turn has ended', async () => {
+    const s = setup();
+    Object.assign(s.item().remote!, { turnId: null, returned: false });
+    expect((await s.flow.copyBackForStop(s.item(), run as never)).keepThere).toBe(true);
+    expect(s.turns.collect).not.toHaveBeenCalled();
+  });
+
+  it('retains the turn until checkpoint succeeds, including across a restart', async () => {
+    const s = setup();
+    const result = await s.flow.copyBackForStop(s.item(), run as never);
+    expect(result.item.remote).toMatchObject({ returned: true, turnId: null });
+    expect(s.item().remote?.turnId).toBe('t1');
+    expect(s.host.save).not.toHaveBeenCalled();
+  });
+
+  it('cannot collect, replace or clean up an unconfirmed writer', async () => {
+    const s = setup({ heldAt: 1, awaySince: 1 });
+    s.item().remote!.instanceId = 'previous';
+    const flow = new PlanQueueRemoteFlow({ host: s.host as never, turns: s.turns as never, lock: (_i, a) => a(),
+      hold: s.hold, park: s.park, terminateRemoteSession: async () => { throw new Error('still working'); } });
+    expect(await flow.awayTick('job')).toBe('again');
+    expect(await flow.recoverAfterRestart(s.item(), run as never)).toBeNull();
+    expect((await flow.copyBackForStop(s.item(), run as never)).keepThere).toBe(true);
+    expect(s.turns.collect).not.toHaveBeenCalled();
+    expect(s.turns.saveRound).not.toHaveBeenCalled();
+    expect(s.turns.fallBackHere).not.toHaveBeenCalled();
+    expect(s.turns.release).not.toHaveBeenCalled();
+  });
+
   it('on restart stops the old session there, then saves its work; an away computer holds the job', async () => {
     const s = setup();
     const terminate = vi.fn(async () => undefined);

@@ -8,6 +8,7 @@
  * path from an unchecked string.
  */
 import { z } from 'zod/v4';
+import { PROJECT_CHECK_FAILURES } from '../../shared/types/plan-queue-computers.types';
 
 /** The `queueJobs` capability value whose wire shape this file describes. */
 export const QUEUE_JOBS_PROTOCOL = 1;
@@ -152,14 +153,21 @@ export const QueueRemoveParamsSchema = z.object({
 }).strict();
 export const QueueRemoveResultSchema = z.object({ removed: z.boolean() }).strict();
 
-/** `scripts` are package.json script names run as `npm run <name>`; the install is done by the worker itself. */
-export const QueueProjectCheckParamsSchema = z.object({
+/** Older coordinators name scripts. Version 2 accepts a revision only, never commands. */
+export const QueueProjectCheckParamsSchema = z.union([z.object({
   project: QueueProjectSchema,
   /** A commit already received under the job id `jobId`. */
   jobId: QueueJobIdSchema,
-  scripts: z.array(z.string().regex(/^[a-z][a-z0-9:_-]{0,60}$/)).max(8),
-}).strict();
+  scripts: z.array(z.string().regex(/^[a-z][a-z0-9:_-]{0,60}$/)).min(1).max(8),
+}).strict(), z.object({
+  version: z.literal(2),
+  project: QueueProjectSchema,
+  jobId: QueueJobIdSchema,
+  revision: QueueShaSchema,
+}).strict()]);
 export const QueueProjectCheckResultSchema = z.object({
+  revision: QueueShaSchema.optional(),
+  failure: z.enum(PROJECT_CHECK_FAILURES).optional(),
   ok: z.boolean(),
   steps: z.array(z.object({
     name: z.string().max(100), ms: z.number().nonnegative(), ok: z.boolean(), tail: z.string().max(4000),

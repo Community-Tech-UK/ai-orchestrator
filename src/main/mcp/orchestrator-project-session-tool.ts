@@ -1,0 +1,33 @@
+import { z } from 'zod';
+import type { McpServerToolDefinition } from './mcp-server-tools';
+
+const nonBlank = z.string().regex(/\S/);
+const input = z.strictObject({
+  workingDirectory: nonBlank.max(4096).describe('Absolute path to an existing local project folder.'),
+  title: nonBlank.max(120).regex(/^[^\r\n]+$/),
+  // Allow for JSON escaping of every field inside the 256 KiB RPC limit.
+  prompt: nonBlank.max(32_768).describe('Write a self-contained opening prompt without secrets or chat history.'),
+  requestId: nonBlank.max(128).describe('Unique per intended chat. Keep all four fields identical on retry.'),
+});
+
+export type StartProjectSession = (callerId: string, args: z.infer<typeof input>) => Promise<unknown>;
+
+export const projectSessionSpec = {
+  name: 'start_project_session',
+  description: 'Open chats in local project folders only when the user asks to start sessions they can continue. One visible chat per call. '
+    + 'Group plans changing the same site in order. Report each folder separately. Only started confirms acceptance. '
+    + 'For pending or lost replies, repeat the same request to check.',
+  inputSchema: z.toJSONSchema(input),
+};
+
+export function createProjectSessionTools(context: {
+  instanceId?: string | null;
+  startProjectSession?: StartProjectSession;
+}): McpServerToolDefinition[] {
+  const { instanceId, startProjectSession } = context;
+  if (!instanceId || !startProjectSession) return [];
+  return [{
+    ...projectSessionSpec,
+    handler: async args => startProjectSession(instanceId, input.parse(args)),
+  }];
+}

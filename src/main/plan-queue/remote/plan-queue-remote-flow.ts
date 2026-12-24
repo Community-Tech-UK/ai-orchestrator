@@ -41,6 +41,10 @@ export class PlanQueueRemoteFlow {
    * that left the job held or parked, or waiting for a computer again, and the caller must stop.
    */
   async arrange(item: PlanQueueItem, run: PlanQueueRun): Promise<PlanQueueItem | null> {
+    if (item.remote?.launchPending) {
+      this.deps.turns.waitForComputer(item, 'Waiting for confirmation that the previous worker stopped. Its copy has been kept.');
+      return null;
+    }
     let current = item;
     if (item.remote?.turnId && item.worktreePath) {
       const saved = await this.saveTurn(item, run, `recovered work from ${item.remote.label}`);
@@ -76,6 +80,10 @@ export class PlanQueueRemoteFlow {
       return { kind: 'parked' };
     }
     if (hasNoCopy(error) || error instanceof QueueJobLinkError) {
+      if (this.deps.turns.strictPlacement?.()) {
+        await this.deps.park(this.host.getItem(item.id), 'The previous worker could not return its work. Check the saved copies before resuming.');
+        return { kind: 'parked' };
+      }
       const carried = await this.deps.turns.fallBackHere(this.host.getItem(item.id), error instanceof QueueJobLinkError
         ? `${label_} cannot take Plan Queue jobs now (${error.message})` : `${label_} no longer has this job's copy`);
       return { kind: 'done', item: await this.checkpointer(carried, label), hold: null };
@@ -116,14 +124,14 @@ export class PlanQueueRemoteFlow {
         return 'done';
       }
       // Back before the ten minutes: stop what may still run there, collect what it did, then carry on there as before.
-      if (remote.instanceId) await this.deps.terminateRemoteSession?.(remote.nodeId, remote.instanceId)
-        .catch((error: unknown) => logger.info('Plan queue: could not stop the old session on its computer', { itemId, error: errorMessage(error) }));
+      if (remote.instanceId && !await this.confirmStop(item, remote.instanceId)) return 'again';
       try {
         const saved = await this.deps.turns.saveRound(item, run, `recovered work from ${label}`, this.checkpointer, { copyBack: true });
         // A plan changed here meanwhile keeps the job held for James, as at any other save.
         this.host.save({ ...saved.item, heldAt: saved.hold ? item.heldAt : null, detail: saved.hold ?? null, remote: { ...saved.item.remote!, awaySince: null } });
         if (!saved.hold) this.host.requestPump();
       } catch (error) {
+        if (this.deps.turns.strictPlacement?.()) return 'again';
         if ((error instanceof RemoteCollectRefused && !hasNoCopy(error)) || (error instanceof QueueJobLinkError && error.kind === 'failed')) {
           await this.deps.park(this.host.getItem(itemId), `${errorMessage(error)}${error instanceof RemoteCollectRefused ? '' : ` Its work is kept on ${label}.`}`);
         } else await this.carryOnHere(item, hasNoCopy(error) ? `${label} no longer has this job's copy` : `${label} came back but could not hand the work over (${errorMessage(error)})`);
@@ -145,12 +153,28 @@ export class PlanQueueRemoteFlow {
    */
   async recoverAfterRestart(item: PlanQueueItem, run: PlanQueueRun): Promise<PlanQueueItem | null> {
     if (!item.remote) return item;
+    if (item.remote.launchPending) {
+      this.deps.turns.waitForComputer(item, 'Waiting for confirmation that the previous worker stopped. Its copy has been kept.');
+      return null;
+    }
     if (this.deps.turns.isAway(item)) { await this.goAway(item); return null; }
     const sessionId = item.remote.instanceId ?? item.workerInstanceId;
-    if (sessionId) await this.deps.terminateRemoteSession?.(item.remote.nodeId, sessionId)
-      .catch((error: unknown) => logger.info('Plan queue: could not stop the old session on its computer', { itemId: item.id, error: errorMessage(error) }));
+    if (sessionId && !await this.confirmStop(item, sessionId)) {
+      await this.goAway(item);
+      return null;
+    }
+    if (!item.remote.turnId) return item;
     const outcome = await this.saveTurn(item, run, 'before resume');
     return outcome.kind === 'done' ? outcome.item : null;
+  }
+
+  private async confirmStop(item: PlanQueueItem, sessionId: string): Promise<boolean> {
+    if (!this.deps.terminateRemoteSession) return false;
+    try { await this.deps.terminateRemoteSession(item.remote!.nodeId, sessionId); return true; }
+    catch {
+      logger.warn('Plan queue: waiting for the previous worker to stop', { itemId: item.id });
+      return false;
+    }
   }
 
   /**
@@ -161,17 +185,25 @@ export class PlanQueueRemoteFlow {
     const remote = item.remote;
     if (!remote) return { item, notes: [], keepThere: false };
     const label = remote.label;
+    if (remote.launchPending || remote.awaySince && !this.deps.turns.isAway(item)) {
+      return { item, notes: ['Waiting for confirmation that the previous worker stopped. Both copies have been kept.'], keepThere: true };
+    }
+    if (!remote.turnId && remote.returned === false) {
+      return { item, notes: ['The previous handover needs checking. Both copies have been kept.'], keepThere: true };
+    }
     // Between turns nothing ran there since the last save, so there is nothing to collect.
     if (!remote.turnId) return { item, notes: [], keepThere: false };
     // Work there that could not be collected is kept, not deleted when the computer comes back; Resume sends the job out again from the last save.
     if (this.deps.turns.isAway(item)) return { item, notes: [`${label} is away, so work done there since the last save isn't included yet; it is kept there until the job is resumed or discarded.`], keepThere: true };
     try {
       const collected = await this.deps.turns.collect(item, run);
-      // Collected: the stop-time save that follows commits it here, so nothing is left to collect from that turn.
-      const idle = this.host.save({ ...this.host.getItem(item.id), remote: { ...this.host.getItem(item.id).remote!, turnId: null } });
+      // Only the caller's successful checkpoint may persist the hand-back.
+      if (collected.hold) return { item, notes: [collected.hold], keepThere: true };
+      const current = this.host.getItem(item.id);
+      const idle = { ...current, remote: { ...current.remote!, turnId: null, instanceId: null, returned: true, leftOut: collected.leftOut } };
       return { item: idle, notes: [collected.summary], keepThere: false };
     } catch (error) {
-      if (error instanceof RemoteCollectRefused) return { item, notes: [error.message], keepThere: !hasNoCopy(error) };
+      if (error instanceof RemoteCollectRefused) return { item, notes: [error.message], keepThere: !!this.deps.turns.strictPlacement?.() || !hasNoCopy(error) };
       if (error instanceof QueueJobLinkError) return { item, notes: [`${label} could not hand its work over (${error.message}), so work done there since the last save isn't included. It is kept there.`], keepThere: true };
       throw error;
     }

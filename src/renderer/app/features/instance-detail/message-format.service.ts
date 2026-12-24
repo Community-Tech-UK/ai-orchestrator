@@ -64,6 +64,7 @@ export class MessageFormatService {
    * labelled as Harness so it can never be mistaken for the user's own words.
    */
   formatMessageLabel(message: Pick<OutputMessage, 'type' | 'metadata'>, provider: string): string {
+    if (message.metadata?.internalInput?.source === 'project-session-agent') return 'Agent from another session';
     return message.metadata?.internalInput ? 'Harness (automated)' : this.formatType(message.type, provider);
   }
 
@@ -77,6 +78,7 @@ export class MessageFormatService {
   describeMessageSender(message: Pick<OutputMessage, 'metadata'>): string {
     const internal = message.metadata?.internalInput;
     if (!internal) return '';
+    if (internal.source === 'project-session-agent') return 'Another agent wrote this opening message.';
     if (this.isKeepGoingReply(message)) {
       return 'Harness told the agent to carry on, because "Keep sessions going without me" is on. This is not a message from you.';
     }

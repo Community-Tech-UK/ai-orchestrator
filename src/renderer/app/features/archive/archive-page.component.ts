@@ -78,7 +78,7 @@ import { toArchiveEntry, type ArchiveEntry, type ArchivedSessionRow } from './ar
         <div class="search-field">
           <input
             class="input"
-            type="text"
+            type="search"
             #search
             aria-label="Search archives"
             placeholder="Search archives..."

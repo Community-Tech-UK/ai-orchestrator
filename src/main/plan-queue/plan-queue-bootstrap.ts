@@ -1,3 +1,9 @@
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { rankedQueueWorker } from './remote/queue-job-worker-choice';
+import { accountPreferencesFor, mergePlanQueueAccountRules } from './plan-queue-account-rules';
+import { resolveModelCandidate } from '../instance/lifecycle/model-selection-resolver';
+import { pairedTestMachines } from './remote/queue-check-placement';
+import { queueProjectRevision } from './remote/queue-project-revision';
 import { attachPlanQueueSpendRecorder } from './plan-queue-spend';
 /**
  * Boot wiring for the Plan Queue: build the coordinator's dependencies from
@@ -39,15 +45,6 @@ import { RemoteQueueJobs } from './remote/queue-job-remote';
 const logger = getLogger('PlanQueueBootstrap');
 let planQueueStore: PlanQueueStore | null = null;
 let stopSpendRecorder: (() => void) | undefined;
-
-/** The Computers page's "Use this Mac" switch, read from its file at each decision. A file that can't be read leaves it on, as a missing one does. */
-function readThisMacSwitch(): boolean {
-  try { return readUseThisMac(); }
-  catch (error) {
-    logger.warn('Plan queue: the test machine settings could not be read; treating this Mac as switched on', { error: error instanceof Error ? error.message : String(error) });
-    return true;
-  }
-}
 
 export function getPlanQueueStoreIfInitialized(): PlanQueueStore | null {
   return planQueueStore;
@@ -108,9 +105,31 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
         isConnected: nodeId => getWorkerNodeConnectionServer().isNodeConnected(nodeId),
         capabilities: nodeId => getWorkerNodeRegistry().getNode(nodeId)?.capabilities,
       },
-      useThisMac: readThisMacSwitch,
-      checkProject: async (nodeId, repoRoot) => {
-        getQueueJobComputers().recordProjectCheck(nodeId, remoteJobs.projectKey(repoRoot), await checkProject(nodeId, repoRoot));
+      useThisMac: () => readUseThisMac(),
+      testMachines: pairedTestMachines,
+      revision: queueProjectRevision,
+      rankedWorker: run => rankedQueueWorker(run, settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES),
+      protectedOwner: run => {
+        const id = coordinator.liveParentId(run);
+        return !!id && isLinearRunSession(instanceManager.getInstance(id)?.metadata);
+      },
+      loadPair: () => getQueueJobComputers().getQueueLoadPair(),
+      processor: id => getWorkerNodeConnectionServer().isNodeConnected(id) ? getWorkerNodeRegistry().getQueueProcessorSample(id) : undefined,
+      sessions: id => getWorkerNodeRegistry().getNode(id)?.activeInstances ?? Infinity,
+      wake: () => coordinator.requestPump(),
+      checkProject: async (nodeId, repoRoot, baseBranch) => {
+        getQueueJobComputers().recordProjectCheck(nodeId, remoteJobs.projectKey(repoRoot), await checkProject(nodeId, repoRoot, baseBranch));
+      },
+      readOnlyProfile: (route, run) => {
+        const rules = mergePlanQueueAccountRules(settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, run.config.capabilityRepairAccountRules);
+        const preferences = accountPreferencesFor(rules, 'claude');
+        if (!run.config.relaxSettings && isProviderExcludedFromAutomation('claude')) return null;
+        return getProviderAccountRoutingService().peekNewSessionProfileId({
+          provider: 'claude', origin: route.accountRouteOrigin === 'verification' ? 'verification' : 'automation',
+          model: resolveModelCandidate({ provider: 'claude', configModelOverride: route.modelOverride }).model ?? null,
+          ...(route.allowedAccountProfileIds?.length ? { restrictTo: route.allowedAccountProfileIds } : {}),
+          ...(preferences ? { avoid: preferences.avoid, useLast: preferences.last } : {}),
+        });
       },
       jobAccounts: (item, run, jobFolder) => queueJobAccounts(item, run, {
         accountRules: () => settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES,

@@ -183,10 +183,19 @@ export class RemoteNodeIpcService {
 
   /** Each paired computer's Plan Queue switch, jobs at once and project results, and the projects the queue knows. A failure carries the error as sent. */
   async getQueueJobs(): Promise<{ ok: true; view: QueueJobsPageView } | { ok: false; error: unknown }> {
-    if (!this.api) return { ok: true, view: { computers: [], projects: [] } };
+    if (!this.api) return { ok: true, view: { computers: [], projects: [], queueLoadPair: null } };
     const result = await this.api.computersGetQueueJobs() as IpcResult | null;
     if (!result?.success) return { ok: false, error: result?.error ?? result };
     return { ok: true, view: result.data as QueueJobsPageView };
+  }
+
+  async setQueueLoadPair(queueLoadPair: [string, string] | null): Promise<
+    { ok: true; queueLoadPair: [string, string] | null } | { ok: false; error: unknown }
+  > {
+    if (!this.api) return { ok: false, error: 'Not in Electron' };
+    const result = await this.api.computersChangeQueueJobs({ queueLoadPair }) as IpcResult | null;
+    if (!result?.success) return { ok: false, error: result?.error ?? result };
+    return { ok: true, queueLoadPair: (result.data as Pick<QueueJobsPageView, 'queueLoadPair'>).queueLoadPair };
   }
 
   /** Changes a computer's Plan Queue switch or jobs at once, returning every computer as it now is. */

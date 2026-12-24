@@ -90,6 +90,10 @@ describe('Session list tooltip DOM', () => {
       }
     }
   });
+  it('uses a search field for the project filter, so the browser draws its clear button', () => {
+    const fixture = TestBed.createComponent(InstanceListComponent); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.filter-input').type).toBe('search');
+  });
   it('exposes the whole hidden-automation explanation beside its checkbox', () => {
     const fixture = TestBed.createComponent(InstanceListComponent); fixture.componentInstance.filtersOpen.set(true); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.filter-help').textContent).toBe('Hidden automations stay out of the rail while they are working normally. A run that fails, or stops for permission, is always shown.');

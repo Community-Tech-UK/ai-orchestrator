@@ -47,6 +47,7 @@ export function usageMoveNote(from: string, to: string): string {
 
 /** A hold's note on the item: a status for James, never an instruction to send the worker, and cleared when held work restarts. */
 export function isHoldNote(detail: string | null | undefined): boolean {
+  if (detail && /^(?:Worker on |Review on |Checks assigned to )/.test(detail)) return true;
   return detail === LEGACY_WORKTREE_WAIT_NOTE || detail === 'Paused' || detail === NEVER_USE_HOLD_REASON || !!detail?.startsWith(USAGE_WAIT_PREFIX) || !!detail?.startsWith(ACCOUNT_WAIT_PREFIX) || !!detail?.startsWith(USAGE_MOVE_PREFIX) || isTicketHoldNote(detail);
 }
 
@@ -136,6 +137,7 @@ export function parkAfterVerifierRestoreFailure(host: PlanQueueFlowHost, item: P
 }
 
 export async function restoreVerifierTree(item: PlanQueueItem, repoRoot: string, before?: TreeSnapshot): Promise<void> {
+  if (item.verifierInstanceId?.startsWith('queue-readonly-')) return;
   if (before && item.worktreePath) await revertToSnapshot(item.worktreePath, before, repoRoot, item.branchName!);
   else await restoreCheckpointAfterVerification(item, repoRoot);
 }
@@ -145,6 +147,7 @@ export async function restoreVerifierTree(item: PlanQueueItem, repoRoot: string,
  * A missing or half-removed checkout has nothing to restore; its work is on the branch.
  */
 export async function restoreCheckpointAfterVerification(item: PlanQueueItem, repoRoot: string): Promise<void> {
+  if (item.verifierInstanceId?.startsWith('queue-readonly-')) return;
   if (!item.worktreePath || !item.checkpointCommit || !(await isOwnCheckout(item.worktreePath))) return;
   const provisioned = await readProvisionedPaths(item.worktreePath);
   const isProvisioned = (file: string) => provisioned.some((p) => file === p || file.startsWith(`${p}/`));

@@ -134,6 +134,15 @@ describe('PlanQueueItemListComponent', () => {
     expect(details.textContent).not.toContain('/Users/');
   });
 
+  it('shows the current role and its computer separately from the command receipt', () => {
+    fixture.componentRef.setInput('items', [makeItem({ state: 'verifying', detail: 'Review on the test Mac.', verdict: {
+      verdict: 'PASS', findings: [], documentComplete: true, needJames: [], gatesRun: [{ command: 'check', exitCode: 0, ranOn: 'Windows PC' }],
+    } })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('div.pq-item-detail').textContent).toContain('Review on the test Mac.');
+    expect(fixture.nativeElement.querySelector('details').textContent).toContain('on Windows PC');
+  });
+
   it('shows no report block until the worker has reported', () => {
     fixture.componentRef.setInput('items', [makeItem({ workerReport: null }), makeItem({ id: 'item-2' })]);
     fixture.detectChanges();

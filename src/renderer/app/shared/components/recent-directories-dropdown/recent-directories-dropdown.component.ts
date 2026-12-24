@@ -63,7 +63,7 @@ import type { RecentDirectoryEntry } from '../../../../../shared/types/recent-di
         >
           <div class="search-shell">
             <input
-              type="text"
+              type="search"
               class="search-input"
               aria-label="Search folders"
               placeholder="Search folders..."

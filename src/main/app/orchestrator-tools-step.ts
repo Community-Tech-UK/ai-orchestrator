@@ -81,6 +81,7 @@ import { endStartingHelper } from '../work-admission/helper-startup';
 import { reserveHelperAdmission } from '../work-admission/helper-admission';
 import { waitForRunOnNodeReadiness } from './run-on-node-readiness';
 import { createSendNodeInput } from './send-node-input';
+import { createProjectSessionStarter } from './start-project-session';
 import { configureAutomationInvocationMcp } from '../automations/automation-invocation-mcp';
 import { approvedToolsOf } from '../mcp/livetest-child-tool-approval';
 const logger = getLogger('AppInitialization');
@@ -213,6 +214,7 @@ export function createOrchestratorToolsStep(
         copilotAccountOperations: createDefaultCopilotAccountCliOperations(),
         loopOperations: createDefaultLoopCliOperations(),
         sessionOperations: createSessionCliOperations(instanceManager),
+        startProjectSession: createProjectSessionStarter(instanceManager),
         prepareEvidenceSource: flushChatTranscriptSource,
         resolveContextEvidence: (instanceId) =>
           resolveOrchestratorToolsEvidenceContext(instanceManager.getInstance(instanceId)),
@@ -683,9 +685,7 @@ export function createOrchestratorToolsStep(
         syncToNode: fileTransferTools.syncToNode,
         syncFromNode: fileTransferTools.syncFromNode,
         collectBrowserDownload: fileTransferTools.collectBrowserDownload,
-        // #18a/#19: strip the spawn-capable `run_on_node` tool from instances
-        // that have already reached the spawn-depth limit — defense-in-depth
-        // alongside the depth guard in the run_on_node handler.
+        // Hide local and remote launch tools at the configured spawn-depth limit.
         resolveSpawnEligibility: (instanceId) => {
           const max = getSettingsManager().get('maxSpawnDepth') ?? 0;
           if (!max || max <= 0) return true; // unbounded → always eligible

@@ -37,6 +37,7 @@ const RUNS_READ_FOR_PROJECTS = 50;
 
 export interface ComputersHandlerDeps {
   computers: () => QueueJobComputers;
+  activity?: () => QueueJobsPageView['activity'];
   /** The repositories of the Plan Queue's runs, newest first. */
   projects: () => QueueJobProject[];
   checkProject: QueueProjectChecker;
@@ -48,6 +49,7 @@ function defaultDeps(): ComputersHandlerDeps {
   let checker: QueueProjectChecker | null = null;
   return {
     computers: getQueueJobComputers,
+    activity: () => getPlanQueueCoordinator().remote?.activity(),
     projects: () => {
       const coordinator = getPlanQueueCoordinator();
       return coordinator.isInitialized() ? knownQueueProjects(coordinator.listRunDtos(RUNS_READ_FOR_PROJECTS)) : [];
@@ -80,7 +82,11 @@ export function registerComputersHandlers(deps: ComputersHandlerDeps = defaultDe
 
   ipcMain.handle(IPC_CHANNELS.COMPUTERS_GET_QUEUE_JOBS, async (): Promise<IpcResponse> => {
     try {
-      return { success: true, data: { computers: deps.computers().list(), projects: deps.projects() } satisfies QueueJobsPageView };
+      const computers = deps.computers();
+      return { success: true, data: {
+        ...(deps.activity ? { activity: deps.activity() } : {}),
+        computers: computers.list(), queueLoadPair: computers.getQueueLoadPair(), projects: deps.projects(),
+      } satisfies QueueJobsPageView };
     } catch (error) {
       return failed('COMPUTERS_GET_QUEUE_JOBS_FAILED', error);
     }
@@ -88,8 +94,13 @@ export function registerComputersHandlers(deps: ComputersHandlerDeps = defaultDe
 
   ipcMain.handle(IPC_CHANNELS.COMPUTERS_CHANGE_QUEUE_JOBS, async (_event, payload: unknown): Promise<IpcResponse> => {
     try {
-      const { nodeId, change } = ComputersChangeQueueJobsPayloadSchema.parse(payload);
+      const request = ComputersChangeQueueJobsPayloadSchema.parse(payload);
       const computers = deps.computers();
+      if ('queueLoadPair' in request) {
+        computers.setQueueLoadPair(request.queueLoadPair);
+        return { success: true, data: { queueLoadPair: computers.getQueueLoadPair() } };
+      }
+      const { nodeId, change } = request;
       if (change.jobsAtOnce !== undefined) computers.setJobsAtOnce(nodeId, change.jobsAtOnce);
       if (change.takesJobs !== undefined) computers.setTakesJobs(nodeId, change.takesJobs);
       return { success: true, data: { computers: computers.list() } };

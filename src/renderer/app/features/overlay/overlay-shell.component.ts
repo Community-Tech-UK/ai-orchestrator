@@ -41,7 +41,7 @@ import type { KeybindingContext } from '../../../../shared/types/keybinding.type
           <input
             #searchInput
             class="overlay-input"
-            type="text"
+            type="search"
             aria-label="Search"
             [placeholder]="controller().placeholder"
             [value]="controller().query()"

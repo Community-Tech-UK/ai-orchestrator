@@ -19,7 +19,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { NOT_RUN, appendRunLog, isLoopRun, isQueueCheck, machinesFor, readConfig, startClock, stayReason } = require('./route');
+const { NOT_RUN, appendRunLog, isLoopRun, isQueueCheck, machinesFor, queueCheckRoute, readConfig, startClock, stayReason } = require('./route');
 const { cannotUseLine, runOnMachines } = require('./run-remote');
 
 /** The only commands this runs, exactly as written. remote-run.sh's `known_check` has the same list. */
@@ -62,6 +62,8 @@ const SHOWN_LINES = 40;
  * - `not-run`: this Mac is switched off and the checks can't go anywhere else, for `reason`.
  */
 function decideChecksRoute({ env = process.env, root, config }) {
+  const assigned = queueCheckRoute(config, env, 'checks');
+  if (assigned) return assigned;
   if (env.GITHUB_ACTIONS || !config) return { kind: 'local' };
   if (config.useThisMac === false) {
     if (env.AIO_REMOTE_CHECKS === 'off') return { kind: 'not-run', reason: 'AIO_REMOTE_CHECKS=off asked for this Mac, and this Mac is switched off' };
@@ -139,24 +141,29 @@ async function runChecks({ checks, root, logPath, env = process.env, onResult = 
   const started = startClock();
   let results = null;
   let ranOn = MAC;
+  let ranOnNode;
   let host = 'mac';
   let reason = route.reason ?? null;
   const thisMacOff = config?.useThisMac === false;
 
   if (route.kind === 'not-run') return notRunOutcome({ root, env, started, reason });
   if (route.kind === 'remote') {
-    const machines = machinesFor(config, 'checks');
+    const machines = route.queueMachine ? [route.queueMachine] : machinesFor(config, 'checks');
     // Which one takes them is known only afterwards, and the last line says.
     const to = machines.length === 1 ? machines[0].label : 'your test machines';
     process.stderr.write(`checks: sending ${checks.length} to ${to}\n`);
     const remote = await runOnMachines(machines, {
-      root, logPath, jsonPath: null, ci: env.CI, noCache: false, checks, ...(thisMacOff ? { patient: true, env } : {}),
+      root, logPath, jsonPath: null, ci: env.CI, noCache: false, checks, singleAttempt: Boolean(route.queueMachine),
+      ...(thisMacOff ? { patient: true, env } : {}),
     });
     if (remote.ok) {
       results = remote.checks;
       ranOn = remote.machine.label;
+      if (route.queueMachine) ranOnNode = remote.machine.nodeName;
       host = remote.machine.host;
       results.forEach(onResult);
+    } else if (route.queueMachine) {
+      return notRunOutcome({ root, env, started, reason: remote.reason });
     } else if (thisMacOff && remote.final) {
       return cannotUseOutcome({ root, env, started, reason: remote.reason, checks });
     } else if (thisMacOff) {
@@ -192,7 +199,8 @@ async function runChecks({ checks, root, logPath, env = process.env, onResult = 
       ? `Ran on ${MAC} in ${formatDuration(tookMs)}, because ${reason}.`
       : `Ran on ${ranOn} in ${formatDuration(tookMs)}.`;
   return {
-    exitCode, ranOn: route.kind === 'local' ? null : ranOn, where, fellBackBecause: ranOn === MAC ? reason : null, checks: results,
+    exitCode, ranOn: route.kind === 'local' ? null : ranOn, ranOnNode,
+    where, fellBackBecause: ranOn === MAC ? reason : null, checks: results,
   };
 }
 

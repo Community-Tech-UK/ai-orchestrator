@@ -63,12 +63,31 @@ function readConfig(env = process.env) {
   }
   const config = JSON.parse(raw);
   const listed = [config, ...(Array.isArray(config.moreMachines) ? config.moreMachines : [])];
+  if (env.AIO_QUEUE_CHECK_NODE !== undefined && listed.some(entry =>
+    ['paused', 'testRuns', 'checks', 'queueChecks', 'useThisMac'].some(key => entry?.[key] !== undefined && typeof entry[key] !== 'boolean'))) {
+    throw new Error('the test machine settings contain an invalid switch');
+  }
   return { queueChecks: config.queueChecks === true, useThisMac: config.useThisMac !== false, machines: listed.map(readMachine) };
 }
 
 /** The machines that take this kind of work now, in order. `work` is `testRuns` or `checks`. */
 function machinesFor(config, work) {
   return config.machines.filter(machine => !machine.paused && machine[work]);
+}
+
+/** A queue assignment can narrow the configured route to one explicit pairing, never enable another route. */
+function queueCheckRoute(config, env, work) {
+  const name = env.AIO_QUEUE_CHECK_NODE;
+  if (name === undefined) return null;
+  if (!config || env.GITHUB_ACTIONS || env.AIO_REMOTE_CHECKS === 'off' || (config.useThisMac && !config.queueChecks)) {
+    return { kind: 'not-run', reason: 'remote queue checks are not enabled' };
+  }
+  const matches = config.machines.filter(machine => machine.nodeName === name);
+  if (!name.trim() || matches.length !== 1) {
+    return { kind: 'not-run', reason: 'the chosen computer needs a unique link to a test machine' };
+  }
+  const reason = stayReason({ machines: matches }, work);
+  return reason ? { kind: 'not-run', reason } : { kind: 'remote', queueMachine: matches[0] };
 }
 
 /** Why this kind of work stays here by choice: every machine is paused or has it turned off. Null when one takes it. */
@@ -146,6 +165,12 @@ function decideRouteWithoutThisMac({ args, env, root, config }) {
  *   stops at once and says why, instead of hanging. There is no Mac turn to wait for and no Mac to fall back to.
  */
 function decideRoute({ args, env = process.env, root, config, platform = process.platform }) {
+  const assigned = queueCheckRoute(config, env, 'testRuns');
+  if (assigned) {
+    if (assigned.kind === 'not-run' || isPlainFullRun(args)) return assigned;
+    if (args.some(arg => WRITES_HERE.test(arg))) return { kind: 'not-run', reason: 'these tests write files here' };
+    return { ...assigned, argv: relativeToRoot(args, root) };
+  }
   if (env.GITHUB_ACTIONS) return { kind: 'local' };
   const windows = platform === 'win32';
   if (!config) {
@@ -212,5 +237,5 @@ function appendRunLog(entry, env = process.env) {
 
 module.exports = {
   NOT_RUN, appendRunLog, countSpecFiles, decideRoute, isLoopRun, isQueueCheck, machinesFor, readConfig, relativeToRoot,
-  remoteChecksDir, startClock, stayReason,
+  queueCheckRoute, remoteChecksDir, startClock, stayReason,
 };

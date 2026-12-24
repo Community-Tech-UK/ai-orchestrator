@@ -122,6 +122,7 @@ export const COORDINATOR_TO_NODE = {
   LOCAL_AI_HEALTH_DIAGNOSE: 'localAi.health.diagnose',
   LOCAL_AI_HEALTH_REPAIR: 'localAi.health.repair',
   // Plan Queue jobs on this node (capability `queueJobs: 1`); see src/shared/types/queue-job.types.ts.
+  QUEUE_READ_ONLY: 'queue.readOnly',
   QUEUE_HAVE: 'queue.have',
   QUEUE_RECEIVE: 'queue.receive',
   QUEUE_PREPARE: 'queue.prepare',

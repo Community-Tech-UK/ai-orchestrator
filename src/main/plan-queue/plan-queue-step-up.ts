@@ -20,6 +20,7 @@ import { workSourceFor } from './plan-queue-work-sources';
 
 export interface PlanQueueStepUpDeps {
   host: PlanQueueFlowHost;
+  arrange(item: PlanQueueItem, run: PlanQueueRun): Promise<PlanQueueItem | null>;
   stopInstance(instanceId: string): Promise<void>;
   /** Start a worker for the item, already in `fixing`; holds or parks it itself when that fails. */
   spawnWorker(item: PlanQueueItem, prompt: string): Promise<void>;
@@ -49,13 +50,15 @@ export async function stepUpItem(deps: PlanQueueStepUpDeps, item: PlanQueueItem,
   if (item.workerInstanceId) await deps.stopInstance(item.workerInstanceId);
   const choice = describeRouteChoice(stepUp);
   // The task is also the pending instruction, so a Pause before the new session starts keeps it.
-  const prompt = await deps.stepUpPrompt(run, { ...item, pendingInstruction: null }, failedRounds, verdict.findings);
   const saved = host.transition(item, 'fixing', {
     steppedUpAt: Date.now(), workerSession: undefined, round: 0, erroredRounds: 0, verdict, workerInstanceId: null,
     pendingInstruction: workSourceFor(item.sourceKind).stepUpInstruction(failedRounds, verdict.findings),
     detail: `Handed to a stronger worker (${choice}) after ${failedRounds} failed check(s).`,
   });
-  await deps.spawnWorker(saved, prompt);
+  const arranged = await deps.arrange(saved, run);
+  if (!arranged) return;
+  const prompt = await deps.stepUpPrompt(run, { ...arranged, pendingInstruction: null }, failedRounds, verdict.findings);
+  await deps.spawnWorker(arranged, prompt);
   // A worker that could not start parks the item; say so rather than promise rounds it is not getting.
   const parked = host.getItem(saved.id).state === 'parked';
   host.notifyParent(

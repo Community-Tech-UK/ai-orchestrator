@@ -76,7 +76,7 @@ const SYMBOL_KIND_ICONS: Record<string, string> = {
             <div class="panel-title">Symbol Search</div>
             <input
               class="symbol-input"
-              type="text"
+              type="search"
               aria-label="Search functions, classes, interfaces"
               placeholder="Search functions, classes, interfaces..."
               [value]="symbolQuery()"

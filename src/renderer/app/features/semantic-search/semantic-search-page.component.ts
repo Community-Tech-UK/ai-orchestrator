@@ -57,7 +57,7 @@ interface IndexStats {
       <div class="search-bar">
         <input
           class="query-input"
-          type="text"
+          type="search"
           aria-label="Search query"
           [value]="query()"
           placeholder="Describe what you are looking for..."

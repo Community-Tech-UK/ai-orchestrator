@@ -1,0 +1,407 @@
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import type { QueueJobComputer } from '../../../shared/types/plan-queue-computers.types';
+import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
+import { getWorkAdmission, WorkAdmission } from '../../work-admission/work-admission';
+import { newPlanQueueItem } from '../plan-queue-state';
+import { pumpPlanQueue } from '../plan-queue-pump';
+import type { PlanQueueRun, PlanQueueItem } from '../plan-queue.types';
+import type { PlanQueueStore } from '../plan-queue-store';
+import { QUEUE_LIVE_DOCUMENT } from './queue-live';
+import { PlanQueueRemoteTurns, type PlanQueueRemoteDeps } from './plan-queue-remote-turns';
+
+vi.mock('../plan-queue-default-gates', async original => ({
+  ...await original<typeof import('../plan-queue-default-gates')>(), findThisRepository: async () => 'harness',
+}));
+
+const roots: string[] = [];
+afterEach(() => {
+  WorkAdmission._resetForTesting();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function fixture() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'queue-processor-')));
+  roots.push(root);
+  const document = join(root, 'ordinary_plan.md');
+  writeFileSync(document, '# Ordinary job\nUpdate the wording of the help page.');
+  const runs: PlanQueueRun[] = [];
+  const items: PlanQueueItem[] = [];
+  const add = (id: string, kind: PlanQueueRun['kind'] = 'plans') => {
+    const run: PlanQueueRun = { id, kind, parentInstanceId: 'owner', parentHistoryThreadId: null, workspaceCwd: root,
+      config: { ...DEFAULT_PLAN_QUEUE_CONFIG[kind], verifierGates: ['npm run lint'], baseBranch: 'main', maxLoadAverage: 54 },
+      startedAt: runs.length + 1, status: 'running', endedAt: null, workerProvider: 'claude', workerModel: null, relaxation: null };
+    runs.push(run);
+    const job = newPlanQueueItem(id, id, document, 1, { state: 'queued' });
+    items.push(job);
+    return { run, job };
+  };
+  const load = { pc: 95, mac: 65, local: 78, at: 1, sustained: false };
+  const computers: QueueJobComputer[] = ['pc', 'mac'].map(nodeId => ({ nodeId, label: nodeId, takesJobs: true, paused: false, jobsAtOnce: 5,
+    projects: { repo: { ok: true, revision: 'tip', problem: null, checkedAt: 1, summary: 'ready' } } }));
+  const deps: PlanQueueRemoteDeps = {
+    computers: () => ({ list: () => computers }), loadPair: () => ['pc', 'mac'], sessions: () => 0,
+    revision: async () => 'tip', checkProject: vi.fn(async () => undefined), useThisMac: () => false,
+    jobs: { projectKey: () => 'repo', send: vi.fn(), prepare: vi.fn() } as unknown as PlanQueueRemoteDeps['jobs'],
+    processor: node => ({ at: load.at, intervalMs: 10_000, percent: node === 'mac' ? load.mac : load.pc, sustained: load.sustained }),
+    nodes: { isConnected: () => true, capabilities: () => ({ queueJobs: 1, queueProjectCheck: 2, maxConcurrentInstances: 10,
+      signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }] }) as WorkerNodeCapabilities },
+    jobAccounts: () => [{ provider: 'claude', profileId: 'legacy' }],
+    testMachines: () => new Map(computers.map(c => [c.nodeId, { nodeName: c.nodeId, label: c.nodeId, host: c.nodeId,
+      platform: 'darwin', testRuns: true, checks: true, paused: false, slots: 1 }])),
+  };
+  const starts: string[] = [];
+  const getItem = (id: string) => items.find(i => i.id === id)!;
+  const getRun = (id: string) => runs.find(r => r.id === id)!;
+  const save = (item: PlanQueueItem) => Object.assign(getItem(item.id), item);
+  const store = { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], getItem, getRun, upsertItem: save,
+    listItems: (id: string) => items.filter(item => item.runId === id), listItemsWithKeptFolders: () => [],
+    waits: { prune: vi.fn(), started: vi.fn(), blocked: vi.fn(), explain: () => false, waitingSince: () => undefined } } as unknown as PlanQueueStore;
+  const remote = new PlanQueueRemoteTurns({ getItem, getRun, save, store, transition: (item, state, patch) => save({ ...item, ...patch, state }),
+    history: { recordEvent: vi.fn() } as never }, deps, async () => undefined);
+  const checklistTurns = new Set<string>();
+  const host: Parameters<typeof pumpPlanQueue>[0] = {
+    getRun, getItem, store, remote, loadAverage: () => [load.local, load.local], queueFolderLimit: () => 20, triage: null,
+    transition: vi.fn(), followParent: run => run, isShuttingDown: () => false, isControlling: () => false,
+    logItemError: (_, error) => { throw error; }, finishRun: vi.fn(), resolveRunParent: () => 'owner', notifyParent: vi.fn(), announceRun: vi.fn(),
+    flow: {
+      startItem: async (item, places) => {
+        const run = getRun(item.runId);
+        starts.push(item.id + '-' + remote.computerPlacement(item, run, places).kind);
+        item.state = 'preparing';
+        remote.reservePlace(item, run, places);
+      },
+      startVerification: async item => {
+        const route = remote.checkPlacement(item, getRun(item.runId));
+        starts.push('check-' + (route.kind === 'there' ? route.nodeName : route.kind));
+        checklistTurns.add(item.id);
+      },
+      computerPlacement: (item, run, places) => remote.computerPlacement(item, run, places),
+      checklistTurns, breaker: { canStart: () => true, started: vi.fn() } as never,
+      keptFolders: { retryDue: vi.fn() }, discardedRefs: { sweepDue: vi.fn() }, recoveryCopies: { sweepDue: vi.fn() },
+      landingRetries: { retryDue: vi.fn() }, finishLandingCleanup: vi.fn(), recheckLandingWait: vi.fn(),
+      isWaitingForUsage: () => false, isClaimed: () => false,
+    },
+  };
+  getWorkAdmission().setWorkloadLevel(5);
+  return { root, add, host, items, starts, load, remote, deps, computers };
+}
+
+describe('a scheduling pass across runs', () => {
+  it('reads shared settings once while comparing a backlog, then sees newly available computers', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    const { run, job } = f.add('ordinary');
+    for (let i = 1; i < 40; i++) f.items.push(newPlanQueueItem('job' + i, run.id, job.sourceRef, i, { state: 'queued' }));
+    for (const computer of f.computers) computer.paused = true;
+    const list = vi.fn(() => structuredClone(f.computers));
+    f.deps.computers = () => ({ list });
+    const accounts = vi.spyOn(f.deps, 'jobAccounts');
+    const runs = vi.spyOn(f.host.store, 'listActiveRuns');
+    const scans = vi.spyOn(f.host.store, 'listItems');
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    expect(f.items.every(item => item.detail?.includes('paused'))).toBe(true);
+    expect(runs).toHaveBeenCalledOnce();
+    expect(scans.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(list).toHaveBeenCalledOnce();
+    expect(accounts).toHaveBeenCalledOnce();
+
+    f.computers[1].paused = false;
+    f.computers[1].jobsAtOnce = 1;
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['ordinary-there']);
+    expect(f.items[1].detail).toContain('its limit');
+  });
+
+  it('keeps special worker choices separate and refreshes a preview after yielding and before reserving', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    const { run, job } = f.add('ordinary');
+    const other = f.add('other');
+    const places = f.remote.places();
+    let eligible = true;
+    f.deps.jobAccounts = (item, owner) => [{
+      provider: 'claude', profileId: eligible && owner === run && !item.steppedUpAt && !item.usageMove?.worker ? 'legacy' : 'other',
+    }];
+    const predict = (item: PlanQueueItem) => f.remote.computerPlacement(item, run, places).kind;
+    expect(predict(job)).toBe('there');
+    expect(predict({ ...job, steppedUpAt: 1 })).toBe('here');
+    expect(predict({ ...job, usageMove: { worker: { provider: 'claude' } } })).toBe('here');
+    expect(f.remote.computerPlacement(other.job, other.run, places).kind).toBe('here');
+    expect(predict(job)).toBe('there');
+    eligible = false;
+    await Promise.resolve();
+    expect(predict(job)).toBe('here');
+    eligible = true;
+    f.remote.reservePlace(job, run, places);
+    expect(places.jobs('pc')).toBe(1);
+    expect(predict(job)).toBe('there');
+  });
+
+  it('reads the queue again when a landing recheck allowed a waiting job to change', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    const { run, job } = f.add('ordinary');
+    f.items.push(newPlanQueueItem('landing', run.id, job.sourceRef, 2, { state: 'landing', landingWaitPaths: ['file'] }));
+    f.host.flow.recheckLandingWait = vi.fn(async () => {
+      f.items[0] = { ...job, state: 'skipped' };
+    });
+    await pumpPlanQueue(f.host);
+    expect(f.host.flow.recheckLandingWait).toHaveBeenCalledWith('landing');
+    expect(f.starts).toEqual([]);
+  });
+
+  it('starts a worker and one checklist on the test Mac above local load 54 with five copies waiting for review', async () => {
+    const f = fixture();
+    const { run } = f.add('ordinary');
+    for (let i = 0; i < 5; ++i) f.items.push(newPlanQueueItem('saved' + i, run.id, f.items[0].sourceRef, i, {
+      state: 'awaiting-slot', checkpointCommit: 'tip', remote: { nodeId: 'mac', label: 'test Mac', branch: 'job',
+        lastExchangedCommit: 'tip', turnStartCommit: 'tip', turnId: null },
+    }));
+    getWorkAdmission().setGlobalPhase('holding');
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    getWorkAdmission().setGlobalPhase('none');
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['ordinary-there', 'check-mac']);
+    expect(f.remote.jobsOn('mac')).toBe(1);
+    expect(f.remote.mayReview(f.items[1], run)).toBe(false);
+  });
+
+  it('starts once per reading across runs and moves immediately to the quieter machine', async () => {
+    const f = fixture();
+    f.add('first'); f.add('second'); f.add('third');
+    await pumpPlanQueue(f.host);
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['first-there']);
+    Object.assign(f.load, { pc: 40, mac: 60, at: 2 });
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['first-there', 'second-there', 'third-there']);
+    expect(f.remote.jobsOn('pc')).toBe(1);
+    expect(f.remote.jobsOn('mac')).toBe(2);
+  });
+
+  it('shares a single local place across five live runs and stops granting it after a drop', async () => {
+    const f = fixture();
+    for (let i = 0; i < 5; ++i) f.add('live' + i, 'livetests');
+    Object.assign(f.load, { local: 0, pc: 82, mac: 80 });
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    Object.assign(f.load, { at: 2, sustained: true });
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['live0-here']);
+    Object.assign(f.load, { at: 3, pc: 70, sustained: false });
+    f.add('portable');
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['live0-here', 'portable-there']);
+  });
+
+  it('keeps a waiting fix within a one-folder budget and lets it reuse its own folder', async () => {
+    const f = fixture();
+    f.host.queueFolderLimit = () => 1;
+    const { job } = f.add('fix');
+    Object.assign(job, { worktreePath: f.root, branchName: 'fix-branch', pendingInstruction: 'Resolve the finding' });
+    f.add('new');
+    f.host.flow.isWaitingForUsage = id => id === job.id;
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    f.host.flow.isWaitingForUsage = () => false;
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['fix-there']);
+    expect(job.pendingInstruction).toBe('Resolve the finding');
+  });
+
+  it('lets a later connection repair use the shared place before ordinary work in either run', async () => {
+    const f = fixture();
+    Object.assign(f.load, { local: 0, pc: 90, mac: 90, sustained: true });
+    f.add('old');
+    const { run } = f.add('ordinary');
+    const path = join(f.root, 'repair_plan.md');
+    writeFileSync(path, '# Repair\nReplace the worker transport.');
+    const repair = newPlanQueueItem('repair', run.id, path, 2, { state: 'queued' });
+    f.items.push(repair);
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['repair-here']);
+    repair.state = 'landed';
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['repair-here', 'old-here']);
+  });
+
+  it('gives finishing reviews priority over triage from an older run', async () => {
+    const f = fixture();
+    Object.assign(f.load, { local: 0, pc: 90, mac: 90, sustained: true });
+    f.add('old').job.state = 'discovered';
+    const { job, run } = f.add('review');
+    job.state = 'awaiting-slot';
+    run.config.verifierGates = [];
+    const maybeStart = vi.fn();
+    f.host.triage = { maybeStart, isStopping: () => false, hasActiveWork: () => maybeStart.mock.calls.length > 0 };
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toHaveLength(1);
+    expect(maybeStart).not.toHaveBeenCalled();
+    job.state = 'landed';
+    await pumpPlanQueue(f.host);
+    expect(maybeStart).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    'Fix pairing between this Mac and the Windows worker.',
+    'Restart the remote worker and reconnect it to the coordinator.',
+    'Re-pair the test Mac.',
+    'Replace the update process on the remote worker.',
+    'Repair the connection between the Windows PC and the coordinator.',
+  ])('never probes, transfers or starts elsewhere for %s', async instruction => {
+    const f = fixture();
+    Object.assign(f.load, { local: 0, pc: 40, mac: 60 });
+    const { job, run } = f.add('repair');
+    writeFileSync(job.sourceRef, '# Ordinary title\n- [ ] ' + instruction);
+    expect(f.remote.computerPlacement(job, run)).toEqual({ kind: 'here' });
+    for (const computer of f.computers) computer.projects = {};
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['repair-here']);
+    expect(f.deps.checkProject).not.toHaveBeenCalled();
+    expect(f.deps.jobs.send).not.toHaveBeenCalled();
+    expect(f.deps.jobs.prepare).not.toHaveBeenCalled();
+  });
+
+  it('keeps a link repair and its derived job here without probes or copies', async () => {
+    const f = fixture();
+    f.load.local = 0;
+    const { job } = f.add('repair');
+    job.sourceRef = join(f.root, 'repair_plan.md');
+    writeFileSync(job.sourceRef, '# Repair\nReplace the worker transport.');
+    const child = f.add('child');
+    child.run.config.capabilityRepairId = 'repair-id';
+    Object.assign(f.host.store, { capabilities: { origins: () => [{ itemId: job.id }] } });
+    for (const computer of f.computers) computer.projects = {};
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['repair-here']);
+    job.state = 'awaiting-slot';
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['repair-here', 'child-here']);
+    expect(f.deps.checkProject).not.toHaveBeenCalled();
+    expect(f.deps.jobs.send).not.toHaveBeenCalled();
+  });
+});
+
+
+function restrictedFixture() {
+  const f = fixture();
+  const caps = f.deps.nodes.capabilities;
+  f.deps.nodes.capabilities = id => ({ ...caps(id)!, queueReadOnly: 1 });
+  Object.assign(f.deps.jobs, { queueReadOnly: vi.fn(async () => 'answer') });
+  f.deps.readOnlyProfile = () => 'legacy';
+  return f;
+}
+
+describe('a session without coordinator tools', () => {
+  const route = { provider: 'claude', workingDirectory: '/job' } as const;
+  it('rechecks the sign-in, pause and place before sending and consumes one report for all roles', async () => {
+    const f = restrictedFixture();
+    const { run, job } = f.add('review');
+    job.state = 'verifying';
+    await f.remote.refreshProject(run);
+    const choose = () => f.remote.readOnlyDestination([job], run, route, 'review');
+    const selected = choose();
+    if (selected.kind !== 'there') throw new Error('No computer selected');
+    expect(selected.nodeId).toBe('mac');
+    f.computers[1].paused = true;
+    await expect(selected.send('input', 'binding')).rejects.toThrow();
+    f.computers[1].paused = false;
+    f.deps.sessions = () => 10;
+    expect(choose().kind).toBe('wait');
+    f.deps.sessions = () => 0;
+    f.deps.readOnlyProfile = () => 'other';
+    expect(choose().kind).toBe('wait');
+    f.deps.readOnlyProfile = () => 'legacy';
+    const pending = selected.send('input', 'binding');
+    expect(f.remote.jobsOn('mac')).toBe(1);
+    job.verifierInstanceId = 'queue-readonly-checker';
+    expect(f.remote.activity().find(row => row.nodeId === 'mac')).toMatchObject({ reviews: 1, workers: 0, checks: 0, percent: 65 });
+    expect(choose().kind).toBe('wait');
+    expect(f.remote.places().pending('mac')).toBe(1);
+    ++f.load.at;
+    f.deps.sessions = () => 1;
+    expect(f.remote.places().pending('mac')).toBe(0);
+    expect(f.remote.jobsOn('mac')).toBe(1);
+    expect(await pending).toBe('answer');
+    expect(f.remote.jobsOn('mac')).toBe(0);
+    expect(choose().kind).toBe('there');
+    await expect(selected.send('again', 'binding')).rejects.toThrow();
+    expect(f.deps.jobs.queueReadOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the checklist limit while saved checks await validation against a moved base', async () => {
+    const f = restrictedFixture();
+    const { job } = f.add('stale');
+    job.state = 'awaiting-slot';
+    job.verifiedMainCommit = 'old';
+    f.host.flow.hasSavedChecks = () => true;
+    const active = new Set(['other']);
+    Object.assign(f.host.flow, { checklistTurns: active });
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    active.clear();
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['check-mac']);
+  });
+
+  it('refreshes a missing project check for a review without waiting for another worker job', async () => {
+    const f = restrictedFixture();
+    const { run, job } = f.add('review');
+    job.state = 'awaiting-slot';
+    await f.remote.refreshProject(run);
+    for (const computer of f.computers) computer.projects['repo'].revision = 'old';
+    expect(f.remote.mayStartReview(job, run)).toBe(false);
+    await f.remote.projectChecksSettled();
+    expect(f.deps.checkProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the disposable worker and copy on one approved machine and sends no project folder', async () => {
+    const f = restrictedFixture();
+    const { run, job } = f.add('live', 'livetests');
+    job.sourceRef = join(f.root, 'fresh_livetest.md');
+    writeFileSync(job.sourceRef, QUEUE_LIVE_DOCUMENT);
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['live-there']);
+    expect(f.remote.isLiveReservation(job.id)).toBe(true);
+    const chosen = f.remote.readOnlyDestination([job], run, route, 'live');
+    expect(chosen).toMatchObject({ kind: 'there', nodeId: 'mac', nodeName: 'mac' });
+    if (chosen.kind !== 'there') throw new Error('No live destination');
+    writeFileSync(job.sourceRef, QUEUE_LIVE_DOCUMENT + 'Requires human sign-in.');
+    await expect(chosen.send('input', 'binding')).rejects.toThrow();
+    expect(f.deps.jobs.send).not.toHaveBeenCalled();
+    expect(f.deps.jobs.queueReadOnly).not.toHaveBeenCalled();
+  });
+
+  it('keeps a live review waiting for coordinator controls even when a remote reader is free', async () => {
+    const f = restrictedFixture();
+    const { run, job } = f.add('review-live', 'livetests');
+    job.state = 'awaiting-slot';
+    await f.remote.refreshProject(run);
+    expect(f.remote.mayStartReview(job, run)).toBe(false);
+    expect(f.remote.readOnlyDestination([job], run, route, 'review').kind).toBe('wait');
+    Object.assign(f.load, { pc: 90, mac: 90, sustained: true });
+    expect(f.remote.mayStartReview(job, run)).toBe(true);
+    expect(f.remote.readOnlyDestination([job], run, route, 'review').kind).toBe('here');
+  });
+
+  it('does not send a protected batch and never infers a sign-in from an installed tool', async () => {
+    const f = restrictedFixture();
+    const { run, job } = f.add('mixed');
+    await f.remote.refreshProject(run);
+    const repair = newPlanQueueItem('repair', run.id, join(f.root, 'repair_plan.md'), 2);
+    writeFileSync(repair.sourceRef, 'Fix the worker link.');
+    f.items.push(repair);
+    expect(f.remote.readOnlyDestination([job, repair], run, route, 'triage').kind).toBe('wait');
+    expect(f.remote.readOnlyDestination([repair], run, route, 'triage').kind).toBe('here');
+    expect(f.remote.readOnlyDestination([job], run, { ...route, accountPreferences: { avoid: ['legacy'], last: [] } }, 'triage').kind).toBe('wait');
+    f.deps.readOnlyProfile = () => null;
+    expect(f.remote.readOnlyDestination([job], run, route, 'triage').kind).toBe('wait');
+    expect(f.deps.jobs.queueReadOnly).not.toHaveBeenCalled();
+  });
+});

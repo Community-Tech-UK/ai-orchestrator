@@ -9,10 +9,10 @@
 #   argv <id>                                take a JSON list of the runner's own arguments on stdin; the run passes them on
 #   run <id> <commit> <ci> <no-cache>        run the suite, streaming output; last line is the result
 #   fetch <id>                               send the JSON report, gzipped, then tidy up
-#   devapp-start <port> <commit> [mode] [unlock] [fake-keys]
+#   devapp-start <port> <commit> [mode] [unlock] [fake-keys] [queue owner]
 #                                            start a live test's Harness copy (data folder on stdin); see below
 #   devapp-launch-env <port>                 the NAME=value lines a copy was launched with beyond its own (fake key names)
-#   devapp-hold|devapp-stop <port>           the tunnel's far end; stop a copy
+#   devapp-hold|devapp-stop <port> [owner]   the tunnel's far end; stop a copy
 #   devapp-probe <port>                      does the copy's debugging port answer here? (one result line)
 #   devapp-shell <port>                      run a script from stdin beside a copy
 #   devapp-extend <port> <hours>             keep a live copy longer, to 7 days after it started at most
@@ -979,12 +979,25 @@ devapp_ends_at() {
   if [ "$MAC" = 1 ]; then date -r "$at" +%H:%M; else date -d "@$at" +%H:%M; fi
 }
 
+# The launcher chooses a fresh identity per attempt. No queue action can adopt a copy found by port alone.
+devapp_queue_owner_ok() {
+  case "$1" in *[!a-f0-9-]*) return 1 ;; esac
+  [ "${#1}" = 36 ]
+}
+
+devapp_owned_by() {
+  [ ! -L "$1" ] && [ "$(cat "$1/queue-owner" 2>/dev/null)" = "$2" ] &&
+    [ "$(cat "$1/data" 2>/dev/null)" = "/tmp/aio-lt-queue-$2-${1##*/}" ]
+}
+
 # devapp-start <port> <commit>, with the copy's data folder on stdin. Starts the copy, or joins one already starting or
 # running from the same files for the same data folder, and streams its progress until it is ready or has failed. A
 # live copy for another data folder belongs to another live test, so it is left alone. The last line is the result.
 cmd_devapp_start() {
   local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" fake_keys="${5:-none}" data dir other running=0 tail_pid tree joining=0 worker=
   devapp_port_ok "$port" || { echo 'remote-run.sh: the debugging port must be a number from 1024 to 65535' >&2; exit 4; }
+  local owner="${6:-}"
+  [ -z "$owner" ] || devapp_queue_owner_ok "$owner" || exit 4
   case "$commit" in '' | *[!0-9a-f]*) echo 'remote-run.sh: not a commit' >&2; exit 4 ;; esac
   case "$mode" in dev | packaged | windows) ;; *) echo 'remote-run.sh: invalid copy mode' >&2; exit 4 ;; esac
   case "$unlock_signing:$mode" in 0:* | 1:packaged) ;; *) echo 'remote-run.sh: signing unlock requires an owned packaged build' >&2; exit 4 ;; esac
@@ -994,13 +1007,36 @@ cmd_devapp_start() {
   # A folder of its own under /tmp, as the runbook gives each job: nothing else here is ever a copy's data.
   case "$data" in /tmp/aio-lt-?*) ;; *) echo 'remote-run.sh: the data folder must start /tmp/aio-lt-' >&2; exit 4 ;; esac
   case "$data" in *..* | *[!A-Za-z0-9._/-]*) echo 'remote-run.sh: the data folder name has characters it cannot have' >&2; exit 4 ;; esac
+  if [ -n "$owner" ]; then
+    [ "$mode" = dev ] && [ "$data" = "/tmp/aio-lt-queue-$owner-$port" ] || exit 4
+  fi
   # Every send makes a new commit, even of the same files, so the files' tree is what says it is the same copy.
   tree="$(git -C "$REPO" rev-parse --verify --quiet "$commit^{tree}")" || { devapp_result failed 'the snapshot was not received'; return 0; }
 
   dir="$(devapp_dir "$port")"
   devapp_lock || { devapp_result busy 'another start here is taking too long'; return 0; }
-  devapp_tidy
+  if [ -n "$owner" ]; then
+    if [ -f "$DEVAPPS/cancel-$owner" ] || [ -e "$data" ] || [ -L "$data" ] || [ -e "$DEVAPPS/winworker-$port.remote" ]; then
+      devapp_unlock
+      devapp_result taken 'this queue launch was cancelled or its folder or port is in use'
+      return 0
+    fi
+    find "$DEVAPPS" -maxdepth 1 -name 'cancel-*' -type f -mtime +1 -delete 2>/dev/null
+    if [ -e "$dir" ] || [ -L "$dir" ]; then
+      devapp_unlock
+      devapp_result taken 'another copy is on this port'
+      return 0
+    fi
+  else
+    # A queue launch must not tidy another test's files or workers.
+    devapp_tidy
+  fi
   if devapp_alive "$dir"; then
+    if [ -f "$dir/queue-owner" ]; then
+      devapp_unlock
+      devapp_result taken 'this port belongs to a queue copy'
+      return 0
+    fi
     if [ "$(cat "$dir/data" 2>/dev/null)" != "$data" ]; then
       devapp_unlock
       devapp_result taken 'another live test already has a Harness copy on that debugging port'
@@ -1025,7 +1061,7 @@ cmd_devapp_start() {
     # is that test's earlier copy (a resumed job gets a new port), so it goes rather than block this one.
     for other in "$DEVAPPS"/apps/*; do
       if [ "$other" != "$dir" ] && devapp_alive "$other" && [ "$(cat "$other/data" 2>/dev/null)" = "$data" ]; then
-        if [ "$(cat "$other/mode" 2>/dev/null || echo dev)" != "$mode" ]; then
+        if [ -n "$owner" ] || [ -f "$other/queue-owner" ] || [ "$(cat "$other/mode" 2>/dev/null || echo dev)" != "$mode" ]; then
           devapp_unlock
           devapp_result taken 'the profile is already running in a different package mode'
           return 0
@@ -1046,6 +1082,9 @@ cmd_devapp_start() {
     if [ "$mode" = windows ] && ! windows_setup; then devapp_unlock; devapp_result failed 'a Windows desktop copy needs the Windows PC, and this computer is not it'; return 0; fi
     mkdir -p "$dir" "$DEVAPPS/installs" || { devapp_unlock; exit 1; }
     chmod 700 "$dir"
+    if [ -n "$owner" ]; then
+      printf '%s\n' "$owner" > "$dir/queue-owner" || { devapp_unlock; exit 1; }
+    fi
     printf '%s\n' "$data" > "$dir/data"
     printf '%s\n' "$commit" > "$dir/commit"
     printf '%s\n' "$tree" > "$dir/tree"
@@ -1070,7 +1109,9 @@ cmd_devapp_start() {
   sleep 1
   kill "$tail_pid" 2>/dev/null
   wait "$tail_pid" 2>/dev/null
-  if [ "$(devapp_state "$dir")" = ready ] && devapp_alive "$dir"; then
+  if [ -n "$owner" ] && ! devapp_owned_by "$dir" "$owner"; then
+    devapp_result taken 'this queue copy no longer owns that port'
+  elif [ "$(devapp_state "$dir")" = ready ] && devapp_alive "$dir"; then
     devapp_result ready ''
   else
     devapp_result failed "$(cat "$dir/reason" 2>/dev/null || echo 'the copy stopped while starting')"
@@ -1443,8 +1484,13 @@ cmd_devapp_hold() {
   local dir
   devapp_port_ok "$1" || exit 4
   dir="$(devapp_dir "$1")"
+  local owner="${2:-}"
+  [ -z "$owner" ] || { devapp_owned_by "$dir" "$owner" && devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; } || exit 4
   echo held
-  while devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; do sleep 5; done
+  while devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; do
+    [ -z "$owner" ] || devapp_owned_by "$dir" "$owner" || break
+    sleep 5
+  done
 }
 
 # devapp-probe <port>: says whether the copy's debugging port answers on this computer's loopback, which is where the tunnel's
@@ -1557,8 +1603,32 @@ cmd_devapp_reopen() {
 
 cmd_devapp_stop() {
   devapp_port_ok "$1" || exit 4
-  devapp_stop_dir "$(devapp_dir "$1")"
-  echo "stopped the Harness copy on port $1"
+  local owner="${2:-}" dir
+  dir="$(devapp_dir "$1")"
+  [ -z "$owner" ] || devapp_queue_owner_ok "$owner" || exit 4
+  # The identity check and stop share the lock with starts, including when the port has since been reused.
+  devapp_lock || exit 1
+  if [ -n "$owner" ]; then
+    # An interrupted start may still be waiting for this lock. Do not let it launch after cleanup.
+    touch "$DEVAPPS/cancel-$owner" || { devapp_unlock; exit 1; }
+    if [ -e "$dir" ] && ! devapp_owned_by "$dir" "$owner"; then
+      devapp_unlock
+      devapp_result refused 'that port belongs to a different copy'
+      return 0
+    fi
+  elif [ -f "$dir/queue-owner" ]; then
+    devapp_unlock
+    echo 'this queue copy needs its own stop command' >&2
+    exit 1
+  fi
+  devapp_stop_dir "$dir"
+  if [ -n "$owner" ]; then
+    if [ -e "$dir" ]; then devapp_result failed 'the queue copy could not be removed'
+    else devapp_result stopped ''; fi
+  else
+    echo "stopped the Harness copy on port $1"
+  fi
+  devapp_unlock
 }
 
 # devapp-sr <start|focus|log|stop> <port> [lines seen]: the Windows screen reader of the copy on <port>, which only a Windows desktop copy
@@ -2216,6 +2286,7 @@ winworker_tidy_remote() {
 # Removes a copy's Windows worker as the copy goes, if it made one. Says so plainly when that could not be confirmed.
 winworker_stop_for_copy() {
   local dir="$1" result
+  [ ! -f "$dir/queue-owner" ] || return 0
   rm -f -- "$DEVAPPS/winworker-${dir##*/}.node"
   [ -f "$dir/winworker" ] || return 0
   if ! winworker_available; then
@@ -2416,6 +2487,10 @@ cmd_devapp_worker_start() {
       || { echo 'remote-run.sh: the certificate authority must be exactly one certificate' >&2; exit 4; }
   fi
   dir="$(devapp_dir "$port")"
+  if [ -f "$dir/queue-owner" ]; then
+    devapp_result failed 'a queue copy cannot start a disposable Windows worker'
+    return 0
+  fi
   if [ -z "$tailnet" ] && ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
     devapp_result failed 'there is no running Harness copy on that debugging port here'
     return 0

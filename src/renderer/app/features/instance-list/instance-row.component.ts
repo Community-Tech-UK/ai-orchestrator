@@ -3,12 +3,15 @@
  */
 
 import {
+  afterRenderEffect,
   Component,
+  ElementRef,
   input,
   output,
   computed,
   inject,
   effect,
+  viewChild,
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { Instance, InstanceStore } from '../../core/state/instance.store';
@@ -67,6 +70,7 @@ export class InstanceRowComponent {
   parentChain = input<boolean[]>([]);
 
   // Selection state
+  private readonly row = viewChild.required<ElementRef<HTMLElement>>('row');
   isSelected = input<boolean>(false);
   lastActivityLabel = input<string | null>(null);
 
@@ -160,6 +164,14 @@ export class InstanceRowComponent {
   });
 
   constructor() {
+    // A banner can select a row outside the viewport or inside a closed project.
+    // Track selection alone so incoming messages don't pull the list back.
+    afterRenderEffect({ write: () => {
+      if (this.isSelected()) {
+        this.row().nativeElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    } });
+
     effect(() => {
       if (this.mobileProfileId()) void this.mobilePeople.ensureLoaded();
     });

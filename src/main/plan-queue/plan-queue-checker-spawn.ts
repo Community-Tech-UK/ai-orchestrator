@@ -15,7 +15,7 @@ import { isCopilotRoutingError } from '../instance/lifecycle/copilot-route-prefl
 import { parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, restoreVerifierTree } from './plan-queue-run-hold';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
-import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import { PlanQueueReviewWait, PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
 import { moveCheck } from './plan-queue-usage-move';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import type { PlanQueueFlowHost, PlanQueueInstanceRecord } from './plan-queue-host';
@@ -32,6 +32,8 @@ interface CheckerSpawnDeps {
   host: PlanQueueFlowHost;
   snapshots: Map<string, TreeSnapshot>;
   checkedBase(itemId: string): string;
+  holdOff?(itemId: string, ms: number): void;
+  reviewInput?(itemId: string): import('./remote/queue-review').QueueReviewEvidence;
   usageWaits: PlanQueueUsageWaits;
   prompt(item: PlanQueueItem, run: PlanQueueRun, baseBranch: string): Promise<string>;
   hold(item: PlanQueueItem): Promise<void>;
@@ -153,7 +155,7 @@ function accountCannotStart(error: unknown): boolean {
 
 /** Failures that say nothing about the reviewer's provider: the run, the folder, the ticket, the usage left, the account, James or a routing edit. */
 function notTheProvidersFault(error: unknown): boolean {
-  return isCopilotRoutingError(error) || isAccountRoutingError(error) || error instanceof PlanQueueSpawnRunPaused || error instanceof InvalidQueueCheckoutError || error instanceof PlanQueueSpawnRoutingChanged
+  return error instanceof PlanQueueReviewWait || isCopilotRoutingError(error) || isAccountRoutingError(error) || error instanceof PlanQueueSpawnRunPaused || error instanceof InvalidQueueCheckoutError || error instanceof PlanQueueSpawnRoutingChanged
     || error instanceof PlanQueueSpawnOutOfUsage || error instanceof PlanQueueTicketHeld || error instanceof PlanQueueProviderNotAllowed
     || error instanceof PlanQueueSpawnStoppedByUser;
 }
@@ -173,7 +175,8 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
     let item = waiting;
     try {
       const worktreePath = await requireOwnWorkFolder(item, run.workspaceCwd);
-      deps.snapshots.set(item.id, await snapshotTree(worktreePath));
+      const snapshot = await snapshotTree(worktreePath);
+      deps.snapshots.set(item.id, snapshot);
       const mainTip = deps.checkedBase(item.id);
       item = deps.host.save({ ...item, verifiedMainCommit: mainTip });
       const initialPrompt = await deps.prompt(item, run, baseBranch);
@@ -185,6 +188,8 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
           parentId: deps.host.liveParentId(run),
           workingDirectory: worktreePath,
           initialPrompt,
+          ...(deps.host.remote?.strictPlacement() && deps.reviewInput
+            ? { queueInput: { role: 'review' as const, snapshot, ...deps.reviewInput(item.id) } } : {}),
           provider: choice.provider as InstanceProvider,
           reasoningEffort: choice.reasoningEffort,
           ...(choice.modelOverride ? { modelOverride: choice.modelOverride } : {}),
@@ -201,7 +206,26 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       }
       deps.host.registerRole(instance.id, { role: 'verifier', runId: run.id, itemId: item.id });
       recordSessionStart(deps.host, item.id, 'checker', instance.id, choice.provider, choice.modelOverride ?? deps.host.instances.getInstance(instance.id)?.currentModel);
-      deps.host.save({ ...deps.host.getItem(item.id), verifierInstanceId: instance.id, heldAt: null, detail: null });
+      deps.host.save({ ...deps.host.getItem(item.id), verifierInstanceId: instance.id, heldAt: null,
+        detail: deps.host.remote?.strictPlacement() ? `Review on ${instance.queueComputer ?? 'this Mac'}.` : null });
+      if (instance.queueReadOnly) {
+        // There is no local process to watch. An incomplete read-only reply spends no round.
+        void instance.queueReadOnly().then(
+          () => deps.onVerifierOutcome(instance.id, { kind: 'turn-complete', lastAssistantOutput: null }),
+          () => deps.lock(item.id, async () => {
+            const current = deps.host.getItem(item.id);
+            if (current.state !== 'verifying' || current.verifierInstanceId !== instance.id) return;
+            await deps.stop(instance.id);
+            deps.holdOff?.(item.id, 30_000);
+            deps.snapshots.delete(item.id);
+            deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', {
+              verifierInstanceId: null, detail: 'Waiting for a fresh review. No round was used.',
+            });
+            deps.host.requestPump();
+          }),
+        ).catch(() => logger.warn('Could not finish a remote review', { itemId: item.id }));
+        return;
+      }
       // Registered before `track`: its first status check can already report the session failed, and only a pending start remembers that.
       deps.starts.begin(instance.id);
       deps.host.tracker.track(instance.id, initialPrompt);
@@ -224,6 +248,12 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
     } catch (error) {
       if (deps.host.tracker.isShuttingDown()) {
         deps.snapshots.delete(item.id);
+        return;
+      }
+      if (error instanceof PlanQueueReviewWait) {
+        deps.holdOff?.(item.id, 30_000);
+        deps.snapshots.delete(item.id);
+        deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', { detail: error.message });
         return;
       }
       if (error instanceof PlanQueueSpawnRunPaused) {

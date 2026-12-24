@@ -1,3 +1,5 @@
+import { QueueReaders } from './queue-jobs/queue-read-only';
+import type { ReadOnlyRequest } from '../main/remote-node/queue-read-only-rpc';
 import { EventEmitter } from 'events';
 import { getLogger } from '../main/logging/logger';
 import * as fs from 'fs';
@@ -236,16 +238,15 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     return anySessionInFolders([...this.instances.values()].map(i => i.spawnParams).concat([...this.pendingSpawnParams.values()]), folders);
   }
 
-  getInstanceCount(): number {
-    return this.instances.size;
-  }
+  private readonly readers = new QueueReaders();
+  getInstanceCount(): number { return this.instances.size + this.readers.size; }
+  getAllInstanceIds(): string[] { return [...this.instances.keys()]; }
+  getInstance(instanceId: string): ManagedInstance | undefined { return this.instances.get(instanceId); }
 
-  getAllInstanceIds(): string[] {
-    return [...this.instances.keys()];
-  }
-
-  getInstance(instanceId: string): ManagedInstance | undefined {
-    return this.instances.get(instanceId);
+  async queueReadOnly(request: ReadOnlyRequest) {
+    this.assertSpawnNotShuttingDown(request.requestId);
+    if (this.getInstanceCount() + this.pendingSpawns.size >= this.maxInstances) throw new Error('Worker at capacity');
+    return this.readers.run(request);
   }
 
   /** Resolve only this worker's own adapter PID, never a coordinator-supplied PID. */
@@ -306,7 +307,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     }
 
     // Enforce capacity limit, including async spawns that have not finished starting yet.
-    if (this.instances.size + this.pendingSpawns.size >= this.maxInstances) {
+    if (this.getInstanceCount() + this.pendingSpawns.size >= this.maxInstances) {
       throw new Error(`Worker at capacity (${this.maxInstances} instances)`);
     }
     this.pendingSpawns.add(params.instanceId);
@@ -684,6 +685,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     this.hibernatedInstances.clear();
     try {
       await Promise.allSettled([
+        ...this.readers.stopAll(),
         ...ids.map((id) => this.terminate(id)),
         ...pendingCompletions.map(async ([id, completion]) => {
           await completion;

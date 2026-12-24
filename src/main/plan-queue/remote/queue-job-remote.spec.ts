@@ -120,6 +120,14 @@ describe('RemoteQueueJobs', () => {
   });
 
   describe('projectCheck', () => {
+    it('requires support before sending any code and rejects an empty success', async () => {
+      vi.spyOn(far, 'supportsProjectCheck').mockReturnValueOnce(false);
+      const args = { computer: PC, repoRoot: root, baseBranch: 'main' };
+      expect(await remote.projectCheck(args)).toMatchObject({ ok: false, failure: 'unsupported' });
+      expect(far.calls).toEqual([]);
+      far.checkResult.steps = [];
+      expect(await remote.projectCheck(args)).toMatchObject({ ok: false, failure: 'failed' });
+    });
     it('sends the base tip and returns a plain summary', async () => {
       const result = await remote.projectCheck({ computer: PC, repoRoot: root, baseBranch: 'main' });
       expect(result).toMatchObject({ ok: true, problem: null, summary: "Checks took 43 s; a job folder's dependencies took 0.2 s." });

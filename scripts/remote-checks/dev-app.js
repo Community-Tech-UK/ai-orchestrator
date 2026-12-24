@@ -169,6 +169,9 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       --checked-tree sends the index only and refuses a tree mismatch before sending any files.
       --signing-password-stdin (packaged only) unlocks the signing keychain in that build's SSH session.
       Supply the password through a secure pipe; never a command argument, environment variable or file.
+  start | stop --queue-computer <paired name> --queue-run <unique copy id> --port <debugging port>
+      Only that computer can take this queue copy. Start makes its own data folder and returns if the computer is busy.
+      Stop needs the same computer, run and port, even after a restart.
   shell --port <debugging port> '<command>'
       Runs a shell command in the copy's checkout, on its computer, with its data folder in AIO_DEV_USER_DATA_PATH.
   stop --port <debugging port>
@@ -272,7 +275,12 @@ function parse(argv) {
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
-    if (arg === '--remote-only') {
+    if ((arg === '--queue-computer' || arg === '--queue-run') && (action === 'start' || action === 'stop')) {
+      const field = arg === '--queue-computer' ? 'queueComputer' : 'queueRun';
+      const value = rest[++at];
+      if (options[field] || !value || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(value)) throw new UsageError(`${arg} requires one plain name`);
+      options[field] = value;
+    } else if (arg === '--remote-only') {
       if (action !== 'start') throw new UsageError(`dev-app ${action} doesn't take ${arg}`);
       options.remoteOnly = true;
     } else if (arg === '--packaged' && action === 'start') {
@@ -347,6 +355,14 @@ function parse(argv) {
     const port = Number(options.port);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new UsageError('--port takes the debugging port, a number from 1024 to 65535');
     options.port = port;
+  }
+  if (options.queueComputer || options.queueRun) {
+    if (!options.queueComputer || !options.queueRun) throw new UsageError('--queue-computer and --queue-run go together');
+    if (options.data !== null || options.mode !== 'dev' || options.windows) throw new UsageError('a queue copy uses its own development data folder');
+    if (action === 'start') {
+      options.owner = crypto.randomUUID();
+      options.data = `/tmp/aio-lt-queue-${options.owner}-${options.port}`;
+    }
   }
   if (action === 'start' && (!options.data || !DATA_FOLDER.test(options.data) || options.data.includes('..'))) {
     throw new UsageError('--data takes the copy\'s own data folder, starting /tmp/aio-lt-');
@@ -630,37 +646,44 @@ function tunnelWaitMs(env) {
 /**
  * Opens the tunnel from this Mac's port to the copy's, as a process of its own that outlives this command. Its far end
  * (devapp-hold) says `held` once the forward is in place, and lasts as long as the copy. Its output and the reason for
- * any failure go to `logPath`, which is only ever added to. Resolves `{ pid }` once the far end has spoken, or
- * `{ pid: null, failure }`. A tunnel that did not speak in time is stopped here, so it cannot connect later and hold the
- * port against the next start; the process id is the one this call just made, never a recorded one.
+ * any failure go to `logPath`, which is only ever added to. Resolves `{ child }` once the far end has spoken, or
+ * `{ failure }`. A tunnel that did not speak in time is stopped here, so it cannot connect later and hold the
+ * port against the next start.
  */
-async function openTunnel(machine, script, port, logPath, waitMs) {
+async function openTunnel(machine, script, port, logPath, waitMs, owner) {
   const from = fs.statSync(logPath).size;
   const out = fs.openSync(logPath, 'a');
   const child = spawn(machine.ssh || 'ssh', [
     ...(machine.sshConfig ? ['-F', machine.sshConfig] : []), ...SSH_OPTIONS,
     '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${port}:127.0.0.1:${port}`,
-    machine.host, `bash ${script} devapp-hold ${port}`,
+    machine.host, `bash ${script} devapp-hold ${port}${owner ? ` ${owner}` : ''}`,
   ], { detached: true, stdio: ['ignore', out, out] });
   fs.closeSync(out);
   let exited = false;
   let spawnError = null;
   child.on('exit', () => { exited = true; });
   child.on('error', (err) => { exited = true; spawnError = err.message; });
-  child.unref();
   const printed = () => fs.readFileSync(logPath).subarray(from).toString('utf8').trim();
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
     const text = printed();
-    if (/^held$/m.test(text)) return { pid: child.pid };
+    if (/^held$/m.test(text)) return { child };
     if (exited) {
       const lastLine = text.split('\n').pop();
-      return { pid: null, failure: `the connection to the far end ended before it was ready${spawnError ? ` (${spawnError})` : lastLine ? ` (${lastLine})` : ''}` };
+      return { failure: `the connection to the far end ended before it was ready${spawnError ? ` (${spawnError})` : lastLine ? ` (${lastLine})` : ''}` };
     }
     await sleep(200);
   }
-  try { process.kill(child.pid); } catch { /* it ended at the last moment */ }
-  return { pid: null, failure: `the far end did not say it was ready within ${Math.round(waitMs / 1000)} seconds` };
+  await stopTunnel(child);
+  return { failure: `the far end did not say it was ready within ${Math.round(waitMs / 1000)} seconds` };
+}
+
+// Only signal the process we just spawned. Wait for Node to reap it before another attempt can claim the port.
+async function stopTunnel(child) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const closed = new Promise(resolve => child.once('close', resolve));
+  child.kill('SIGKILL');
+  await closed;
 }
 
 /** Asks the far computer whether the copy's debugging port answers there, where the tunnel's far end reaches it. */
@@ -678,7 +701,7 @@ async function probeFar(machine, script, port) {
  * `{ ok: false, why }` with every attempt's reason and what the far computer says of the copy itself; the same lines are
  * added to the tunnel's log, which stays for whoever reads it afterwards.
  */
-async function connectTunnel({ machine, script, port, env, answers, write, remember }) {
+async function connectTunnel({ machine, script, port, env, answers, write, remember, owner }) {
   fs.mkdirSync(stateDir(env), { recursive: true });
   const logPath = tunnelLogPath(env, port);
   fs.writeFileSync(logPath, '');
@@ -695,12 +718,17 @@ async function connectTunnel({ machine, script, port, env, answers, write, remem
         break;
       }
     }
-    const opened = await openTunnel(machine, script, port, logPath, tunnelWaitMs(env));
-    if (opened.pid) {
-      remember(opened.pid);
-      if (await answers(port)) return { ok: true };
-      // Stopped here so that the next try, or the next start, finds the port free.
-      try { process.kill(opened.pid); } catch { /* it had already ended */ }
+    const opened = await openTunnel(machine, script, port, logPath, tunnelWaitMs(env), owner);
+    if (opened.child) {
+      let connected = false;
+      try {
+        remember(opened.child.pid);
+        connected = await answers(port);
+      } finally {
+        if (connected) opened.child.unref();
+        else await stopTunnel(opened.child);
+      }
+      if (connected) return { ok: true };
       note(`attempt ${attempt}: the connection opened but nothing answered behind it on port ${port}`);
     } else {
       note(`attempt ${attempt}: ${opened.failure}`);
@@ -739,15 +767,60 @@ function sameFakeKeys(recorded, wanted) {
   return have.length === wanted.length && have.every((name, index) => name === wanted[index]);
 }
 
+// The paired name must have one configured destination. A host alias by itself is never a pairing.
+function queueMachine(config, name) {
+  const matches = config?.machines.filter(entry => entry.nodeName === name);
+  if (matches?.length !== 1) return null;
+  const [machine] = matches;
+  const host = machine.host.split('@').pop().toLowerCase();
+  if (/^(localhost\.?|127(?:\.\d+){0,3}|\[?::1\]?|0\.0\.0\.0)$/.test(host)) return null;
+  return machine;
+}
+
+function sameRoute(machine, record) {
+  return machine && machine.host === record.host && machine.ssh === record.ssh && machine.sshConfig === record.sshConfig
+    && machine.platform === record.platform && machine.nodeName === record.nodeName;
+}
+
+async function stopQueueCopy(options, env, write) {
+  const { port, queueRun, queueComputer } = options;
+  const record = readState(env, port);
+  const machine = queueMachine(readConfig(env), queueComputer);
+  // A pause stops new starts, but it must still be possible to clean up this computer's own copy.
+  if (record?.queueRun !== queueRun || record.port !== port || !sameRoute(machine, record)
+      || !/^[0-9a-f-]{36}$/.test(record.owner) || record.data !== `/tmp/aio-lt-queue-${record.owner}-${port}`
+      || (options.owner && options.owner !== record.owner)) {
+    write('dev-app: the saved queue copy does not match this run and computer. Nothing was stopped.\n');
+    return 1;
+  }
+  const { sent } = await sendScript(machine, `devapp-stop ${port} ${record.owner}`);
+  const answer = resultOf(sent.stdout);
+  if (sent.code !== 0 || sent.timedOut || answer?.status !== 'stopped') {
+    write('dev-app: could not confirm that the queue copy stopped. Its record was kept.\n');
+    return 1;
+  }
+  if (readState(env, port)?.owner === record.owner) {
+    fs.rmSync(tunnelLogPath(env, port), { force: true });
+    fs.rmSync(stateFile(env, port));
+  }
+  write(`AIO_DEV_APP_STOP ${JSON.stringify({ computer: queueComputer, port, queueRun })}\n`);
+  return 0;
+}
+
 /**
  * Starts the copy on one computer, its far script already sent. Resolves `{ code }` when that settles it, or
  * `{ busy: reason }` when the computer turned it away for being busy or out of reach, so the next one can be tried.
  */
 async function startOn({ machine, script, own, previous, root, snapshot, options, signingPassword, env, write, answers, evaluate, started }) {
-  const { port, data, mode, unlockSigning } = options;
+  const { port, data, mode, unlockSigning, owner, queueRun } = options;
   // The commits it already has, so only what is new travels.
   const bases = await sshCommand(machine, `bash ${script} bases`);
   if (bases.code !== 0 || bases.timedOut) return { busy: `${machine.label} could not be reached` };
+  const stillChosen = () => {
+    const current = queueMachine(readConfig(env), options.queueComputer);
+    return sameRoute(current, machine) && !current.paused;
+  };
+  if (owner && !stillChosen()) return { busy: 'the chosen computer changed or was paused' };
   write(`dev-app: sending this checkout to ${machine.label}\n`);
   const fault = await sendSnapshot(root, snapshot, machine, script, bases.stdout.split('\n').filter(Boolean), '');
   if (fault) return { busy: fault };
@@ -755,25 +828,48 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
   const receipt = {
     tree: snapshot.tree, root, startedAt: new Date(started).toISOString(), computer: computerName(machine), mode, needs: options.needs,
     fakeKeys: options.fakeKeys,
+    ...(owner ? { port, queueRun, data } : {}),
+  };
+  if (owner) {
+    if (!stillChosen()) return { busy: 'the chosen computer changed or was paused' };
+    // Claim the port before requesting the launch. A coordinator killed during the build can still stop it.
+    fs.mkdirSync(stateDir(env), { recursive: true });
+    try {
+      fs.writeFileSync(stateFile(env, port), JSON.stringify({ ...receipt, ...machine, owner }), { flag: 'wx' });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      return { busy: 'another copy has claimed this port' };
+    }
+  }
+  const cleanup = async () => {
+    if (owner) return await stopQueueCopy(options, env, write) === 0;
+    const stopped = await sshCommand(machine, `bash ${script} devapp-stop ${port}`);
+    return stopped.code === 0 && !stopped.timedOut;
   };
   write(`AIO_DEV_APP_START ${JSON.stringify(receipt)}\n`);
 
   const payload = signingPassword ? Buffer.concat([Buffer.from(`${data}\n`), signingPassword]) : data;
-  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'}`, payload, write);
+  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'}${owner ? ` ${owner}` : ''}`, payload, write);
   if (!result) {
+    if (owner) {
+      write('dev-app: the connection was lost during the queue launch. Checking cleanup.\n');
+      await cleanup();
+      return { code: 1, reason: 'the connection was lost' };
+    }
     write(`dev-app: the connection to ${machine.label} was lost while Harness started. Run the same command again: `
       + 'it joins the copy if it is still starting.\n');
     return { code: 1, reason: 'the connection was lost' };
   }
+  if (owner && ['taken', 'busy'].includes(result.status) && readState(env, port)?.owner === owner) fs.rmSync(stateFile(env, port));
   if (result.status === 'busy') return { busy: `${machine.label}: ${result.reason}` };
   if (result.status === 'taken') {
-    write(`dev-app: ${result.reason}, for another data folder, so it was left alone. Use the port you were given.\n`);
+    if (owner) write(`dev-app: ${result.reason}. No copy was started.\n`);
+    else write(`dev-app: ${result.reason}, for another data folder, so it was left alone. Use the port you were given.\n`);
     return { code: 1, reason: result.reason };
   }
   if (result.status !== 'ready') {
     write(`dev-app: Harness did not start on ${machine.label}: ${result.reason}. What it printed is above.\n`);
-    const cleanup = await sshCommand(machine, `bash ${script} devapp-stop ${port}`);
-    if (cleanup.code !== 0 || cleanup.timedOut) {
+    if (!await cleanup() && !owner) {
       write(`dev-app: cleanup of the failed copy could not be confirmed; run stop --port ${port} and check status.\n`);
     }
     return { code: 1, reason: result.reason };
@@ -783,22 +879,22 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
   const joined = own && previous.tree === snapshot.tree && previous.data === data && previous.mode === mode
     && sameFakeKeys(previous.fakeKeys, options.fakeKeys) && await answers(port, 2_000);
   // Written as soon as the tunnel exists, so a start cut off after this point can be run again and reuse it.
-  const remember = tunnelPid => fs.writeFileSync(stateFile(env, port), `${JSON.stringify({
+  const remember = tunnelPid => !owner && fs.writeFileSync(stateFile(env, port), `${JSON.stringify({
     host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, fakeKeys: options.fakeKeys, tunnelPid,
     startedAt: new Date(started).toISOString(),
   })}\n`);
   if (!joined) {
     if (!await waitForFreePort(port)) {
       write(`dev-app: port ${port} is in use on this Mac, perhaps by a copy started here. Stop that, then run this again.\n`);
-      await sshCommand(machine, `bash ${script} devapp-stop ${port}`);
+      await cleanup();
       return { code: 1, reason: 'the port was in use here' };
     }
-    const tunnel = await connectTunnel({ machine, script, port, env, answers, write, remember });
+    const tunnel = await connectTunnel({ machine, script, port, env, answers, write, remember, owner });
     if (!tunnel.ok) {
       write(`dev-app: Harness started on ${machine.label}, but the connection to it from here did not work: ${tunnel.why}. `
         + `The same is in ${tunnelLogPath(env, port)}.\n`);
-      await sshCommand(machine, `bash ${script} devapp-stop ${port}`);
-      fs.rmSync(stateFile(env, port), { force: true });
+      await cleanup();
+      if (!owner) fs.rmSync(stateFile(env, port), { force: true });
       return { code: 1, reason: 'the tunnel did not open' };
     }
   }
@@ -814,13 +910,14 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
     }
     if (typeof platform !== 'string' || !/^Win/.test(platform)) {
       write(`dev-app: the copy on ${machine.label} reports its platform as ${platform ?? 'nothing'}, not Windows, so it was stopped.\n`);
-      await sshCommand(machine, `bash ${script} devapp-stop ${port}`);
-      fs.rmSync(stateFile(env, port), { force: true });
+      await cleanup();
+      if (!owner) fs.rmSync(stateFile(env, port), { force: true });
       return { code: 1, reason: 'the copy did not report a Windows platform' };
     }
     write(`dev-app: the copy reports navigator.platform ${platform}.\n`);
   }
-  write(`dev-app: Harness is running on ${machine.label}, reached here at http://127.0.0.1:${port} (CDP). Its data `
+  if (owner && readState(env, port)?.owner !== owner) return { code: 1, reason: 'the queue launch was cancelled' };
+  if (!owner) write(`dev-app: Harness is running on ${machine.label}, reached here at http://127.0.0.1:${port} (CDP). Its data `
     + `folder there is ${data}; read it with dev-app shell. Stop it with: node ${__filename} stop --port ${port}\n`);
   write(`AIO_DEV_APP_RECEIPT ${JSON.stringify(receipt)}\n`);
   return { code: 0, reason: null };
@@ -863,6 +960,10 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
   // The port here may only be held by this checkout's own earlier copy's tunnel, which this start reuses or replaces.
   // Held by anything else, it is someone else's, and nothing is sent.
   const previous = readState(env, port);
+  if (previous?.queueRun || (options.queueRun && (previous || readWorkerRecord(env, port)))) {
+    write('dev-app: this port already belongs to another copy. Nothing was sent.\n');
+    return 1;
+  }
   const tunnelHere = previous?.root === root && isRunning(previous.tunnelPid);
   if (!tunnelHere && !await portIsFree(port)) {
     write(`dev-app: port ${port} is in use on this Mac, perhaps by a copy started here or another live test. Use the `
@@ -903,6 +1004,25 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
     for (;;) {
       // Read each time round, so pausing or unpausing a computer during the wait counts.
       const config = readConfig(env);
+      if (options.queueRun) {
+        const machine = queueMachine(config, options.queueComputer);
+        if (!machine || !copyMachines(config, only).includes(machine)) {
+          write('dev-app: the chosen computer needs one matching, unpaused test machine. Nothing was sent.\n');
+          return 1;
+        }
+        const { lacking, unasked } = await haveTools([machine], needs);
+        if (lacking.length || unasked.length) {
+          write(`dev-app: ${machine.label} ${lacking.length ? 'lacks ' + lacking[0].missing.join(' and ') : 'could not report which tools are installed'}.\n`);
+          return lacking.length ? TOOLS_MISSING : 1;
+        }
+        const look = await lookAt(machine, port);
+        const outcome = look.busy || look.copy
+          ? { busy: look.busy || 'the debugging port is already taken' }
+          : await startOn({ machine, script: look.script, root, snapshot, options, env, write, answers, evaluate, started });
+        if (outcome.busy) write(`dev-app: ${outcome.busy}. The queue must try again later.\n`);
+        logRun(env, started, machine, outcome.code ?? 1, outcome.busy ?? outcome.reason);
+        return outcome.code ?? 1;
+      }
       const reasons = config ? [] : ['no test machines are set up'];
       // Every unpaused computer is asked, so this test's copy is found even where this start can't go (a rerun with
       // --mac while it is on the PC); such a copy is stopped below, as its tunnel here would hold the port.
@@ -1034,6 +1154,11 @@ async function stopLinkedWorker(env, port, write) {
 }
 
 async function stop({ options, env, write }) {
+  if (options.queueRun) return stopQueueCopy(options, env, write);
+  if (readState(env, options.port)?.queueRun) {
+    write('dev-app: stopping this queue copy needs its computer and run.\n');
+    return 1;
+  }
   const workerCode = await stopLinkedWorker(env, options.port, write);
   const place = await machineFor(env, options.port);
   if (!place.machine) {

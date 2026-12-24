@@ -99,7 +99,7 @@ import type { FsEntry, FsProjectMatch } from '../../../../../shared/types/remote
             } @else {
               <div class="search-area">
                 <input
-                  type="text"
+                  type="search"
                   class="search-input"
                   aria-label="Search for a project folder"
                   placeholder="Search for a project folder…"

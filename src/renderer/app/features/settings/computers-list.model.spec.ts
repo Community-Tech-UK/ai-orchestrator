@@ -65,8 +65,9 @@ describe('the Computers list', () => {
     const spare = machine({ host: 'spare', label: 'the spare', nodeName: 'windows-pc' });
     const rows = buildComputerRows([node('windows-pc'), node('laptop')], [], [machine(), testMac, spare], ON);
     expect(rows.map(row => [row.id, row.testMachine?.host ?? null])).toEqual([
-      ['windows-pc', 'harness-checks'],
+      ['windows-pc', null],
       ['laptop', null],
+      [`${TEST_MACHINE}:harness-checks`, 'harness-checks'],
       [`${TEST_MACHINE}:ct-test-mac`, 'ct-test-mac'],
       [`${TEST_MACHINE}:spare`, 'spare'],
       [THIS_MAC, null],
@@ -251,6 +252,13 @@ describe('Plan Queue jobs, in words', () => {
   const NOW = new Date(2026, 10, 11, 15, 30).getTime();
   const REPO = { key: 'repo-aaaaaaaa', name: 'repo', repoRoot: '/work/repo' };
   const OTHER = { key: 'other-bbbbbbbb', name: 'other', repoRoot: '/work/other' };
+
+  it('distinguishes unsupported project checks from build failures', () => {
+    const [line] = describeQueueProjects([REPO], {
+      [REPO.key]: { ok: false, checkedAt: NOW, failure: 'unsupported', problem: null, summary: '' },
+    }, NOW);
+    expect(line?.text).toBe('This computer cannot check this project yet.');
+  });
 
   it('can take jobs only when a connected computer reports the ability, and is unknown while it is away', () => {
     const caps = node('pc').capabilities;

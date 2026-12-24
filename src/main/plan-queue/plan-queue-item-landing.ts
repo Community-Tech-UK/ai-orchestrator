@@ -429,7 +429,14 @@ export class PlanQueueItemLanding {
     if (!merged && !mergeCheckStillOwed(host, item)) return item;
     const covered = group && await gitExec(['rev-parse', `refs/heads/${baseBranch}`], repoRoot) === baseTip
       && groupRoundStillIntact(group, host);
-    const gate = covered ? { ok: true } as const : await timer.measure('mergeCheck', () => runPostMergeGate(run.config.postMergeGate, item.worktreePath!, signal));
+    const commands = run.config.postMergeGate;
+    const gate = covered ? { ok: true } as const : await timer.measure('mergeCheck', () =>
+      runPostMergeGate(commands, item.worktreePath!, signal, () => {
+        const route = host.remote?.checkPlacement(item, run, commands) ?? { kind: 'default' };
+        if (route.kind === 'default' || route.kind === 'wait') return route;
+        return host.checksAdmitted(run, route.kind === 'there', 'landing')
+          ? route : { kind: 'wait', reason: 'Checks are paused or the computer is busy.' };
+      }));
     if (gate.ok) return item;
     // Whatever happens next, the merged work hasn't passed this check; only a new verdict on it settles that.
     recordMergeCheckOwed(host, item);

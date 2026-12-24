@@ -2,7 +2,7 @@ import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
 import { workSourceFor } from './plan-queue-work-sources';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
-import { PlanQueueSpawnOutOfUsage, USAGE_RECHECK_MS } from './plan-queue-spawn';
+import { PlanQueueReviewWait, PlanQueueSpawnOutOfUsage, USAGE_RECHECK_MS } from './plan-queue-spawn';
 /** Batched, bounded readiness investigation. Failed starts do not spend a document's attempts. */
 import type { InstanceProvider } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
@@ -20,9 +20,10 @@ export const TRIAGE_BATCH_SIZE = 8;
 const MAX_ATTEMPTS = 2;
 const BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000];
 type TriageHost = Pick<PlanQueueFlowHost,
-  'instances' | 'transition' | 'registerRole' | 'tracker' | 'requestPump' | 'getItem' | 'getRun' | 'selectVerifier' | 'consumeUserClose'> & {
+  'remote' | 'instances' | 'transition' | 'registerRole' | 'tracker' | 'requestPump' | 'getItem' | 'getRun' | 'selectVerifier' | 'consumeUserClose'> & {
   liveParentId(run: PlanQueueRun): string | undefined;
   retireInstance(instanceId: string): void | Promise<void>;
+  save?(item: PlanQueueItem): PlanQueueItem;
   now(): number;
   breaker(): Pick<PlanQueueRunBreaker, 'note' | 'succeeded'>;
 };
@@ -47,6 +48,7 @@ export class PlanQueueTriage {
   private readonly triageByRun = new Map<string, Session>();
   private readonly attempts = new Map<string, Attempt>();
   private readonly spawnFailures = new Map<string, { count: number; notBefore: number }>();
+  private readonly reviewWaits = new Map<string, { runId: string; until: number }>();
   private readonly pendingSpawns = new Map<string, Promise<void>>();
   private readonly pendingStops = new Map<string, Set<string>>();
   private readonly pendingRetirements = new Map<string, Promise<void>>();
@@ -56,13 +58,17 @@ export class PlanQueueTriage {
   maybeStart(run: PlanQueueRun, items: readonly PlanQueueItem[]): void {
     if (this.host.tracker.isShuttingDown() || run.status !== 'running' || this.triageByRun.has(run.id) || this.pendingSpawns.has(run.id) || this.pendingStops.has(run.id)) return;
     if ((this.spawnFailures.get(run.id)?.notBefore ?? 0) > this.host.now()) return;
-    const undecided = items.filter((item) => item.state === 'discovered').sort((a, b) => a.createdAt - b.createdAt);
+    const now = this.host.now();
+    const undecided = items.filter(item => item.state === 'discovered' && (this.reviewWaits.get(item.id)?.until ?? 0) <= now).sort((a, b) => a.createdAt - b.createdAt);
     if (!undecided.length) return;
     // A batch that ended without answering could be one bad document, so each is then asked about alone.
-    const alone = undecided.find((item) => (this.attempts.get(item.id)?.unanswered ?? 0) >= MAX_ATTEMPTS);
+    const alone = undecided.find((item) => (this.attempts.get(item.id)?.unanswered ?? 0) >= MAX_ATTEMPTS)
+      ?? (this.reviewWaits.has(undecided[0].id) ? undecided[0] : undefined);
     const firstAttempt = this.attempts.get((alone ?? undecided[0]).id);
     // Keep retries with the same first provider together so every second attempt is diverse.
+    const local = (item: PlanQueueItem) => this.host.remote?.mayReview(item, run);
     const batch = alone ? [alone] : undecided.filter((item) => {
+      if (this.reviewWaits.has(item.id) || local(item) !== local(undecided[0])) return false;
       const attempt = this.attempts.get(item.id);
       return firstAttempt ? attempt?.provider === firstAttempt.provider : !attempt;
     }).slice(0, TRIAGE_BATCH_SIZE);
@@ -81,6 +87,10 @@ export class PlanQueueTriage {
       }
       this.triageByRun.delete(run.id);
       if (this.host.tracker.isShuttingDown() || error instanceof PlanQueueSpawnStoppedByUser || error instanceof PlanQueueSpawnRunPaused) return;
+      if (error instanceof PlanQueueReviewWait) {
+        this.defer(run.id, session);
+        return;
+      }
       if (error instanceof PlanQueueProviderNotAllowed) {
         // No session started: set the documents aside for James with the refusal, and count no failed try.
         for (const id of session.itemIds) this.setAsideForJames(id, error.message);
@@ -161,6 +171,8 @@ export class PlanQueueTriage {
     const instance = await this.host.instances.createInstance({
       displayName: 'Queue triage', isRenamed: true, parentId: this.host.liveParentId(run), workingDirectory: run.workspaceCwd,
       initialPrompt,
+      ...(this.host.remote?.strictPlacement()
+        ? { queueInput: { role: 'triage' as const, ids: [...session.itemIds] } } : {}),
       ...(session.provider ? { provider: session.provider as InstanceProvider } : {}),
       ...(choice ? { ...(choice.modelOverride ? { modelOverride: choice.modelOverride } : {}),
         reasoningEffort: choice.reasoningEffort,
@@ -180,7 +192,31 @@ export class PlanQueueTriage {
     session.provider = live?.provider ?? (session.provider || 'unknown provider');
     session.model = live?.currentModel ?? null;
     this.host.registerRole(instance.id, { role: 'triage', runId: run.id });
-    this.host.tracker.track(instance.id, initialPrompt);
+    if (instance.queueReadOnly) {
+      session.provider = instance.queueProvider ?? session.provider;
+      session.model = instance.queueModel ?? null;
+      void instance.queueReadOnly().then(
+        () => this.onOutcome(instance.id, run.id, { kind: 'turn-complete', lastAssistantOutput: null }),
+        () => {
+          if (this.triageByRun.get(run.id) !== session) return;
+          this.triageByRun.delete(run.id);
+          this.defer(run.id, session);
+          this.retire(run.id, instance.id);
+        },
+      ).catch(() => logger.warn('Could not finish remote triage', { runId: run.id }));
+    } else this.host.tracker.track(instance.id, initialPrompt);
+  }
+
+  private defer(runId: string, session: Session): void {
+    // A new pump follows every settlement. Do not loop immediately on an unavailable computer.
+    const until = this.host.now() + 30_000;
+    for (const id of session.itemIds) {
+      const item = this.host.getItem(id);
+      const detail = 'Waiting for a computer to check whether this document is ready.';
+      if (item.state !== 'discovered') continue;
+      this.reviewWaits.set(id, { runId, until });
+      if (!item.detail) this.host.save?.({ ...item, detail });
+    }
   }
 
   isTriageFor(runId: string, instanceId: string): boolean {
@@ -194,6 +230,7 @@ export class PlanQueueTriage {
   /** Rechecking is a fresh investigation; an old batch may no longer report this item. */
   recheckItem(runId: string, itemId: string): void {
     this.attempts.delete(itemId);
+    this.reviewWaits.delete(itemId);
     const session = this.triageByRun.get(runId);
     if (!session) return;
     session.itemIds = session.itemIds.filter(id => id !== itemId);
@@ -230,6 +267,7 @@ export class PlanQueueTriage {
       else this.backOff(runId, 'it ended without answering', 1);
     }
     for (const id of session.itemIds) {
+      this.reviewWaits.delete(id);
       if (this.host.getItem(id).state !== 'discovered') { this.attempts.delete(id); continue; }
       const attempt = this.attempts.get(id) ?? { runId, attempts: 0, unanswered: 0, provider: session.provider, model: session.model, causes: [] };
       attempt.attempts += 1;
@@ -287,6 +325,7 @@ export class PlanQueueTriage {
     if (session?.instanceId) this.retire(runId, session.instanceId);
     if (this.pendingSpawns.has(runId) || this.pendingStops.has(runId)) return false;
     this.spawnFailures.delete(runId);
+    for (const [id, wait] of this.reviewWaits) if (wait.runId === runId) this.reviewWaits.delete(id);
     for (const [id, attempt] of this.attempts) if (attempt.runId === runId) this.attempts.delete(id);
     return true;
   }

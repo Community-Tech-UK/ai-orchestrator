@@ -707,6 +707,12 @@ export interface InstanceCreateConfig extends AutomationAuthorityScope {
   /** Explicit native OpenCode 2 workspace context; existing sandbox and worker-root policies still apply. */
   additionalDirectories?: string[];
   initialPrompt?: string;
+  /** Main process only. Separate from personal prompt recall and never serialized or restored. */
+  agentOpeningPrompt?: {
+    text: string;
+    beforeDispatch(): void;
+    onDelivery(outcome: 'accepted' | 'failed' | 'uncertain'): void;
+  };
   /** A person typed `initialPrompt`. Trusted create-time ingress only; never restored or inferred. */
   initialPromptOrigin?: PersonInputOrigin;
   /** Trusted create-time ingress only; never restored or inferred from transcript buffers. */

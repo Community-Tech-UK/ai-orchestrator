@@ -30,7 +30,7 @@ const NOT_A_SESSION = new Set(['ipc/specialist-ipc-handler.ts']);
 
 /** Harness-started: every built config must resolve to the listed non-chat purpose. */
 const MACHINE_SITES: Record<string, SiteKind[]> = {
-  'plan-queue/plan-queue-item-flow.ts': ['plan-queue'],
+  'plan-queue/plan-queue-worker-launch.ts': ['plan-queue'],
   'plan-queue/plan-queue-checker-spawn.ts': ['plan-queue'],
   'plan-queue/plan-queue-triage.ts': ['plan-queue'],
   'plan-queue/plan-queue-livetest-child.ts': ['plan-queue'],
@@ -55,6 +55,8 @@ const MACHINE_SITES: Record<string, SiteKind[]> = {
 
 /** James's own actions: a chat he opens, phone, thin client, restore, fork, crash revival. */
 const PERSON_SITES: Record<string, SiteKind[]> = {
+  // Only a person turn can request these independent, continuing chats.
+  'app/start-project-session.ts': ['chat'],
   'chats/chat-service.ts': ['chat'],
   'event-bus/thin-client-instance-commands.ts': ['forwarded'],
   'history/archive-recoverable-sessions.ts': ['chat'],

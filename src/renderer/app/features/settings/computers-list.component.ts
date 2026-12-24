@@ -112,7 +112,21 @@ export class ComputersListComponent {
   private testMachineChanges = 0;
   /** The same for Plan Queue changes and project checks. */
   private queueJobChanges = 0;
-  private readonly queueView = signal<QueueJobsPageView>({ computers: [], projects: [] });
+  private readonly queueView = signal<QueueJobsPageView>({ computers: [], projects: [], queueLoadPair: null });
+  protected readonly queueLoadPair = computed(() => this.queueView().queueLoadPair);
+  protected readonly queuePairChoice = computed<[string, string] | null>(() => {
+    const approved = this.queueView().computers.filter(computer => computer.takesJobs);
+    return approved.length === 2 ? [approved[0]!.nodeId, approved[1]!.nodeId] : null;
+  });
+  protected readonly queuePairHint = computed(() => {
+    const pair = this.queueLoadPair() ?? this.queuePairChoice();
+    if (!pair) return 'Turn on Plan Queue jobs for exactly two computers to use this option.';
+    const [first, second] = pair.map(id => this.queueComputer(id));
+    if (!first?.takesJobs || !second?.takesJobs) {
+      return 'One of the chosen computers is missing or has Plan Queue jobs off. This Mac will wait for both.';
+    }
+    return `Plan Queue uses the quieter of ${first.label} and ${second.label} first. This Mac can take new jobs once both report at least 80% processor use twice in a row. This replaces the backup setting for queue sessions only.`;
+  });
   protected readonly queueLoadFailure = signal<string | null>(null);
   /** Projects being checked now, as `computer id|repository`. A check can take minutes. */
   private readonly checking = signal<ReadonlySet<string>>(new Set());
@@ -150,7 +164,15 @@ export class ComputersListComponent {
     return describeNow(row, this.now());
   }
 
+  protected queueActivity(row: ComputerRow) {
+    if (!this.queueLoadPair() || this.queueLoadFailure()) return;
+    return this.queueView().activity?.find(entry => entry.nodeId === (row.kind === 'this-mac' ? null : row.id));
+  }
+
   protected describeTakes(row: ComputerRow): string {
+    if (row.kind === 'this-mac' && this.queueLoadPair()) {
+      return this.useThisMac() ? 'Backs up tests and scheduled jobs.' : 'Tests and scheduled jobs have backup switched off.';
+    }
     return describeTakes(row, this.useThisMac());
   }
 
@@ -161,7 +183,7 @@ export class ComputersListComponent {
 
   /** Null for this Mac and test machines on their own, and until the settings have been read. */
   protected queue(row: ComputerRow): QueueRowView | null {
-    if (row.kind !== 'paired') return null;
+    if (row.kind !== 'paired' || this.queueLoadFailure()) return null;
     const view = this.queueView();
     const computer = view.computers.find(entry => entry.nodeId === row.id);
     if (!computer) return null;
@@ -315,6 +337,18 @@ export class ComputersListComponent {
     if (!result.ok) throw result.error;
     this.queueJobChanges += 1;
     this.queueView.update(view => ({ ...view, computers: result.computers }));
+  }
+
+  protected setQueueLoadRule(event: Event): Promise<void> {
+    const on = (event.target as HTMLInputElement).checked;
+    const pair = this.queuePairChoice();
+    return this.whileSaving(async () => {
+      if (on && !pair) throw new Error('Choose two computers for Plan Queue jobs first.');
+      const result = await this.ipc.setQueueLoadPair(on ? pair : null);
+      if (!result.ok) throw result.error;
+      this.queueJobChanges += 1;
+      this.queueView.update(view => ({ ...view, queueLoadPair: result.queueLoadPair }));
+    }, event, () => !!this.queueLoadPair());
   }
 
   protected setUseThisMac(event: Event): Promise<void> {

@@ -126,8 +126,8 @@ const logger = getLogger('OrchestratorToolsRpcServer');
 
 /** Per-surface tool scoping for spawn-depth defense-in-depth. */
 const ORCHESTRATOR_TOOLSETS = createToolsetRegistry([
-  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'exec_on_node', 'account_trial', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
-  { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial'] },
+  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', 'exec_on_node', 'account_trial', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
+  { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial', '!start_project_session'] },
 ]);
 
 const DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024;
@@ -164,6 +164,7 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   listRemoteNodes?: ListRemoteNodesFn | null;
   /** Backs `run_on_node`; injected to avoid importing instance/remote-node singletons. */
   spawnRemoteInstance?: SpawnRemoteInstanceFn | null;
+  startProjectSession?: OrchestratorToolRuntimeContext['startProjectSession'];
   /** Backs `exec_on_node`; service-scoped worker node.exec only. */
   execOnNode?: ExecOnNodeFn | null;
   readInstanceOutput?: ReadInstanceOutputFn | null;
@@ -203,8 +204,8 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   sessionMessagingService?: SessionMessagingToolService | null;
   /**
    * Returns whether the given instance may still spawn (i.e. is below the
-   * configured spawn-depth limit). When it returns false, the spawn-capable
-   * `run_on_node` tool is stripped from that instance's tool list (#18a). When
+   * configured spawn-depth limit). When it returns false, tools that start
+   * new work are stripped from that instance's tool list (#18a). When
    * omitted, every instance keeps the full toolset.
    */
   resolveSpawnEligibility?: (instanceId: string) => boolean;
@@ -236,6 +237,7 @@ export class OrchestratorToolsRpcServer {
   private readonly listRemoteNodes: ListRemoteNodesFn | null;
   private readonly fileTransferTools: FileTransferToolContext;
   private readonly spawnRemoteInstance: SpawnRemoteInstanceFn | null;
+  private readonly startProjectSession: OrchestratorToolRuntimeContext['startProjectSession'];
   private readonly execOnNode: ExecOnNodeFn | null;
   private readonly readInstanceOutput: ReadInstanceOutputFn | null;
   private readonly terminateNodeInstances: TerminateNodeInstancesFn | null;
@@ -310,6 +312,7 @@ export class OrchestratorToolsRpcServer {
       collectBrowserDownload: options.collectBrowserDownload ?? null,
     };
     this.spawnRemoteInstance = options.spawnRemoteInstance ?? null;
+    this.startProjectSession = options.startProjectSession;
     this.execOnNode = options.execOnNode ?? null;
     this.readInstanceOutput = options.readInstanceOutput ?? null;
     this.terminateNodeInstances = options.terminateNodeInstances ?? null;
@@ -521,6 +524,7 @@ export class OrchestratorToolsRpcServer {
       case 'orchestrator_tools.probe_test_browser_unshared_tab':
       case 'orchestrator_tools.stop_leftover_processes':
       case 'orchestrator_tools.account_trial':
+      case 'orchestrator_tools.start_project_session':
       case 'orchestrator_tools.connector_status':
       case 'orchestrator_tools.connector_sign_in':
       case 'orchestrator_tools.connector_sign_in_status':
@@ -791,6 +795,7 @@ export class OrchestratorToolsRpcServer {
         listRemoteNodes: this.listRemoteNodes,
         ...this.fileTransferTools,
         spawnRemoteInstance: this.spawnRemoteInstance,
+        startProjectSession: this.startProjectSession,
         execOnNode: this.execOnNode,
         readInstanceOutput: this.readInstanceOutput,
         terminateNodeInstances: this.terminateNodeInstances,
@@ -833,6 +838,7 @@ export class OrchestratorToolsRpcServer {
       listRemoteNodes: this.listRemoteNodes,
       ...this.fileTransferTools,
       spawnRemoteInstance: this.spawnRemoteInstance,
+      startProjectSession: this.startProjectSession,
       execOnNode: this.execOnNode,
       readInstanceOutput: this.readInstanceOutput,
       terminateNodeInstances: this.terminateNodeInstances,
@@ -877,7 +883,7 @@ export class OrchestratorToolsRpcServer {
   }
 
   /**
-   * Strip recursive node tools from instances that have reached
+   * Strip launch tools from instances that have reached
    * the spawn-depth limit (#18a/#19). No-op when no eligibility resolver is
    * wired or the instance is still allowed to spawn.
    */
@@ -888,8 +894,7 @@ export class OrchestratorToolsRpcServer {
     if (!this.resolveSpawnEligibility || this.resolveSpawnEligibility(instanceId)) {
       return tools;
     }
-    // Strip exactly the tools that the leaf toolset removes from the full set
-    // (run_on_node and exec_on_node) — never drop unrelated/future tools.
+    // Strip exactly the tools that the leaf toolset removes from the full set.
     const leaf = new Set(ORCHESTRATOR_TOOLSETS.resolve('orchestrator-tools-leaf'));
     const stripped = new Set(
       ORCHESTRATOR_TOOLSETS.resolve('orchestrator-tools-full').filter((t) => !leaf.has(t)),

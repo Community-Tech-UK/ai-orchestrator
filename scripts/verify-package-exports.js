@@ -15,7 +15,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = process.env.AIO_QUEUE_CHECK_NODE !== undefined ? process.cwd() : path.resolve(__dirname, '..');
 
 const SCAN_ROOTS = ['src', 'packages/contracts/src', 'packages/sdk/src'];
 const EXTENSIONS = new Set(['.ts', '.tsx']);

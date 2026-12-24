@@ -19,10 +19,7 @@ import type {
   SyncDeleteFileParams,
   SyncScanParams
 } from '../shared/types/sync.types';
-import {
-  COORDINATOR_TO_NODE,
-  RPC_ERROR_CODES
-} from '../main/remote-node/worker-node-rpc';
+import { COORDINATOR_TO_NODE, RPC_ERROR_CODES } from '../main/remote-node/worker-node-rpc';
 import {
   AuxiliaryModelListParamsSchema,
   AuxiliaryModelGenerateParamsSchema,
@@ -55,10 +52,7 @@ import {
   type NodeFilesystemHandler
 } from '../main/remote-node/node-filesystem-handler';
 import { createServiceManager } from './service/manager-factory';
-import type {
-  LocalInstanceManager,
-  SpawnParams
-} from './local-instance-manager';
+import type { LocalInstanceManager, SpawnParams } from './local-instance-manager';
 import {
   diagnoseProviderRuntime,
   isDiagnosableProvider
@@ -109,6 +103,7 @@ import {
 import { TestBrowserControlParamsSchema, TestBrowserControlResultSchema } from '../main/remote-node/test-browser-control-rpc';
 import type { WorkerTestBrowser } from './worker-test-browser';
 import type { QueueJobHostApi } from '../main/remote-node/queue-job-rpc-schemas';
+import { QueueReadOnlyRequest, QueueReadOnlyResponse } from '../main/remote-node/queue-read-only-rpc';
 import { runQueueJobCall } from './queue-jobs/queue-job-dispatch';
 
 interface WorkerRpcDispatcherDeps {
@@ -623,6 +618,13 @@ export class WorkerRpcDispatcher {
             LocalAiHealthRepairResultSchema,
             await this.localAiHealth.repair(validated),
           );
+          break;
+        }
+        case COORDINATOR_TO_NODE.QUEUE_READ_ONLY: {
+          if (!this.hasServiceScope(msg)) return;
+          const request = QueueReadOnlyRequest.parse(params);
+          if (request.nodeId !== this.deps.config.nodeId) throw new Error('The request names a different computer.');
+          result = QueueReadOnlyResponse.parse(await this.deps.instanceManager.queueReadOnly(request));
           break;
         }
         case COORDINATOR_TO_NODE.QUEUE_HAVE:

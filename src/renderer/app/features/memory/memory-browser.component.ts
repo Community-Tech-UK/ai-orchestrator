@@ -42,7 +42,7 @@ interface MemoryEntryWithType extends MemoryEntry {
         </div>
         <div class="header-actions">
           <input
-            type="text"
+            type="search"
             class="search-input"
             aria-label="Search memories"
             placeholder="Search memories..."

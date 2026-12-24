@@ -118,6 +118,23 @@ command for it.
 `native-host` are forwarder subcommands. Do not run them as interactive repair
 commands unless a human specifically asks you to debug the forwarder.
 
+When the user explicitly asks for local chats they can continue, use the
+`start_project_session` MCP tool. If hidden, call
+`orchestrator.tool_describe({"name":"start_project_session"})` and follow
+its invocation instructions. Use one call per chat. Put plans that change
+the same website in one prompt in order. Write a standalone prompt for the
+target folder. Leave out credentials, permissions and the current conversation.
+
+```json
+{"workingDirectory":"/tmp/example/site","title":"Website offers","prompt":"Read docs/offers.md first, then docs/prices.md.\nReport shared files. Make no changes.","requestId":"site-review-1"}
+```
+
+Report each folder's outcome and use the returned `navigation` to point the
+user to the session. Only `started` confirms the provider accepted the prompt.
+For `pending` or a lost reply, check again with identical arguments, including
+`requestId`. Retry only failed starts once the cause is fixed. Use a fresh ID
+for different inputs. Starting gives you no extra access to the chat.
+
 The `orchestrator-tools` forwarder exposes `request_doc_review` (args:
 `artifact_path`, `title`, `source_path?`) and `get_doc_review_result` (arg:
 `review_id`) as MCP tools. Use them to have James review a plan/spec/report:

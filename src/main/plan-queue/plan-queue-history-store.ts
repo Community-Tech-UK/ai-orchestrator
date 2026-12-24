@@ -142,6 +142,12 @@ export class PlanQueueHistoryStore {
     );
   }
 
+  /** Unlike a timeline page, a dispatch restriction cannot age out of the read window. */
+  requiresLocalLink(itemId: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM plan_queue_item_events
+      WHERE item_id = ? AND reason = 'requires-local-link' LIMIT 1`).get(itemId) !== undefined;
+  }
+
   recordChecklistRun(item: PlanQueueItem, memberItemIds: readonly string[], groupId?: string): void {
     const detail = JSON.stringify({ ...(groupId ? { groupId } : {}), memberItemIds });
     if (detail.length > DETAIL_HEAD_LIMIT) throw new Error('Checklist history exceeds its detail limit');

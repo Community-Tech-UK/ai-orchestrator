@@ -15,10 +15,12 @@ describe('orderComputers', () => {
 });
 
 describe('ownTestMachines', () => {
-  it('gives each machine to the first computer with its name and a computer at most one machine', () => {
+  it('keeps test machines separate when either side of the pairing is ambiguous', () => {
     const first = node('one', 'pc');
     const second = node('two', 'pc');
-    const owned = ownTestMachines([first, second], [{ nodeName: 'pc' }, { nodeName: 'pc' }, { nodeName: null }, { nodeName: 'nobody' }]);
-    expect([...owned.keys()]).toEqual([first, second]);
+    expect(ownTestMachines([first, second], [{ nodeName: 'pc' }]).size).toBe(0);
+    expect(ownTestMachines([first], [{ nodeName: 'pc' }, { nodeName: 'pc' }]).size).toBe(0);
+    const owned = ownTestMachines([first], [{ nodeName: 'pc' }, { nodeName: null }, { nodeName: 'nobody' }]);
+    expect([...owned.keys()]).toEqual([first]);
   });
 });

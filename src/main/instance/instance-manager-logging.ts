@@ -27,6 +27,7 @@ export function sanitizeCreateConfig(config: InstanceCreateConfig): Partial<Inst
     attachments,
     initialOutputBuffer,
     initialPrompt,
+    agentOpeningPrompt: _agentOpeningPrompt,
     modelRuntimeTarget,
     sessionId,
     historyThreadId,

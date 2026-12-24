@@ -41,6 +41,7 @@ export class QueueJobLinkError extends Error {
 export interface QueueJobLink {
   /** Connected and advertising `queueJobs: 1`. */
   supports(nodeId: string): boolean;
+  supportsProjectCheck(nodeId: string): boolean;
   have(nodeId: string, params: QueueHaveParams): Promise<QueueHaveResult>;
   receive(nodeId: string, params: QueueReceiveParams): Promise<QueueReceiveResult>;
   prepare(nodeId: string, params: QueuePrepareParams): Promise<QueuePrepareResult>;
@@ -86,6 +87,10 @@ export class RpcQueueJobLink implements QueueJobLink {
     const node = this.deps.getNode(nodeId);
     // Capabilities reach the registry unparsed: accept only the exact value, as the push guard check does.
     return node?.status === 'connected' && node.capabilities?.queueJobs === QUEUE_JOBS_PROTOCOL;
+  }
+
+  supportsProjectCheck(nodeId: string): boolean {
+    return this.supports(nodeId) && this.deps.getNode(nodeId)?.capabilities.queueProjectCheck === 2;
   }
 
   have(nodeId: string, params: QueueHaveParams) {

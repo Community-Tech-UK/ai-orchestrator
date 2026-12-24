@@ -1,4 +1,6 @@
 /** Machine checks, durable round memory and pinned criteria for the queue flow. */
+import { cleanCheckFolder, QueueCheckProgress } from './remote/queue-check-progress';
+import { PlanQueueReviewWait } from './plan-queue-spawn';
 import type { DocumentReview } from './plan-queue-document-review';
 import type { PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 import { gitExec } from '../workspace/git/git-exec';
@@ -34,9 +36,11 @@ export class PlanQueueVerification {
   private readonly receipts = new Map<string, PlanQueueGateReceipt[]>();
   /** Jobs whose checks were left out on purpose, so their reviewer's PASS is not turned into a FAIL for missing receipts. */
   private readonly checksLeftOut = new Set<string>();
+  hasSavedChecks(id: string): boolean { return this.receipts.has(id) && this.checkedBases.has(id); }
   private readonly checkedBases = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly checkedDocuments = new Map<string, DocumentReview>();
+  readonly progress = new QueueCheckProgress();
   readonly groups: PlanQueueCheckGroups;
   constructor(private readonly host: PlanQueueFlowHost, private readonly gates: PlanQueueGateRunner, flow: CheckGroupFlow) {
     this.groups = new PlanQueueCheckGroups(host, gates, flow);
@@ -45,7 +49,7 @@ export class PlanQueueVerification {
   cancel(itemId: string): void { this.groups.cancel(itemId); this.controllers.get(itemId)?.abort(); }
   /** Called under the item lock once its review has stopped. */
   forgetResults(head: string): void { this.gates.forgetCommit(head); }
-  forgetCheck(itemId: string): void { this.groups.forget(itemId); this.checkedBases.delete(itemId); this.checkedDocuments.delete(itemId); this.receipts.delete(itemId); this.checksLeftOut.delete(itemId); }
+  forgetCheck(itemId: string): void { this.progress.forget(itemId); this.groups.forget(itemId); this.checkedBases.delete(itemId); this.checkedDocuments.delete(itemId); this.receipts.delete(itemId); this.checksLeftOut.delete(itemId); }
   cancelAll(): void { this.groups.cancelAll(); for (const controller of this.controllers.values()) controller.abort(); }
 
   rememberWorkerClaim(item: PlanQueueItem, text: string): void {
@@ -64,6 +68,10 @@ export class PlanQueueVerification {
     const pin = await workSourceFor(item.sourceKind).readPin(item, Date.now());
     if (!pin) throw new Error('The source document could not be read before starting work');
     this.host.history.recordPinIfAbsent(pin);
+  }
+
+  reviewInput(id: string) {
+    return { receipts: this.receipts.get(id) ?? [], document: this.checkedDocuments.get(id) };
   }
 
   checkedBase(itemId: string): string {
@@ -86,6 +94,7 @@ export class PlanQueueVerification {
   }
 
   private async prepareChecks(item: PlanQueueItem, grouped: PlanQueueGateReceipt[] | undefined): Promise<Preparation> {
+    const previousDocument = this.checkedDocuments.get(item.id);
     this.checkedDocuments.delete(item.id);
     this.checksLeftOut.delete(item.id);
     const run = this.host.getRun(item.runId);
@@ -114,17 +123,50 @@ export class PlanQueueVerification {
       if (grouped && (grouped.some((receipt, index) => receipt.head !== head || receipt.command !== run.config.verifierGates[index])
         || !this.groups.pendingStillIntact(item.id))) return { kind: 'wait', detail: 'The work changed while checks ran; waiting to check it again.' };
       const baseSha = grouped?.[0]?.checkGroup?.baseTip ?? await gitExec(['rev-parse', `refs/heads/${run.config.baseBranch}`], run.workspaceCwd);
-      if (!this.host.checksAdmitted(run)) return { kind: 'wait', detail: 'Checks are paused or the computer is busy.' };
-      this.host.save({ ...this.host.getItem(item.id), detail: 'Running checks' });
+      const source = workSourceFor(item.sourceKind);
+      const document = this.host.remote?.strictPlacement() ? await source.reviewFingerprint(item) : undefined;
+      const fingerprintBefore = document && JSON.stringify(document);
+      if (document && !grouped && !await cleanCheckFolder(item.worktreePath!)) {
+        this.forgetCheck(item.id);
+        return { kind: 'wait', detail: 'The work folder has unsaved changes. Waiting for a clean copy before checks.' };
+      }
+      const previous = this.receipts.get(item.id);
+      if (!grouped && document && document.documentSha256 && previous && !previous[0]?.checkGroup
+        && previous.length === run.config.verifierGates.length && this.checkedBases.get(item.id) === baseSha
+        && fingerprintBefore === JSON.stringify(previousDocument)
+        && previous.every((receipt, index) => receipt.head === head && receipt.command === run.config.verifierGates[index])
+        && !blockingGateReceipts(previous).length) {
+        this.checkedDocuments.set(item.id, document);
+        return { kind: 'ready' };
+      }
+      this.receipts.delete(item.id);
+      const split = !grouped && this.progress.split(this.host, item, run);
+      const placement = this.host.remote?.checkPlacement(item, run, split ? this.progress.next(item, run) : undefined);
+      if (!grouped && placement?.kind === 'wait') return { kind: 'wait', detail: placement.reason };
+      if (!this.host.checksAdmitted(run, placement?.kind === 'there')) return { kind: 'wait', detail: 'Checks are paused or the computer is busy.' };
+      const destination = placement?.kind === 'there' ? placement.nodeName : placement?.kind === 'here' ? 'this Mac' : undefined;
+      if (destination && !grouped) this.host.remote?.checking?.set(item.id, placement?.kind === 'there' ? placement.nodeName : '');
+      this.host.save({ ...this.host.getItem(item.id), detail: destination && !grouped ? `Checks assigned to ${destination}.` : 'Running checks' });
       const input = { cwd: item.worktreePath!, head, commands: run.config.verifierGates,
-        signal: controller.signal, baseSha, scope: run.workspaceCwd,
+        signal: controller.signal, baseSha, documentKey: fingerprintBefore, scope: run.workspaceCwd,
+        extraEnv: placement?.kind === 'there' ? { AIO_QUEUE_CHECK_NODE: placement.nodeName } as Record<string, string>
+          : placement?.kind === 'here' ? { AIO_REMOTE_CHECKS: 'off' } as Record<string, string> : undefined,
         onExecution: () => this.host.history.recordChecklistRun(item, [item.id]),
         withBaseline: <T>(action: (cwd: string) => Promise<T>) => this.host.worktrees.withBaseline(run.workspaceCwd, baseSha, action) };
-      const receipts = grouped ?? this.gates.cached(input) ?? await this.groups.run(item, run, input) ?? await this.gates.run(input);
+      const receipts = split ? await this.progress.run(this.host, this.gates, item, run, input)
+        : grouped ?? this.gates.cached(input) ?? await this.groups.run(item, run, input) ?? await this.gates.run(input);
+      if (!Array.isArray(receipts)) return receipts;
       controller.signal.throwIfAborted();
+      if (fingerprintBefore && !grouped && (!await cleanCheckFolder(item.worktreePath!) || fingerprintBefore !== JSON.stringify(await source.reviewFingerprint(item))
+        || await gitExec(['rev-parse', `refs/heads/${run.config.baseBranch}`], run.workspaceCwd) !== baseSha)) {
+        this.progress.forget(item.id);
+        this.gates.forget(input);
+        return { kind: 'wait', detail: 'The plan or the base branch changed during checks. Waiting to check again.' };
+      }
       if (await gitExec(['rev-parse', 'HEAD'], item.worktreePath!) !== head) {
         return { kind: 'wait', detail: 'The work changed while checks ran; waiting to check it again.' };
       }
+      if (document && !grouped) this.checkedDocuments.set(item.id, document);
       if (grouped) {
         const documentReview = await this.groups.confirmPending(item.id, grouped);
         if (!documentReview) return { kind: 'wait', detail: 'The work changed while checks ran; waiting to check it again.' };
@@ -158,7 +200,7 @@ export class PlanQueueVerification {
     } catch (error) {
       if (controller.signal.aborted) return { kind: 'wait', detail: 'Checks were stopped.' };
       throw error;
-    } finally { this.controllers.delete(item.id); }
+    } finally { this.controllers.delete(item.id); this.host.remote?.checking?.delete(item.id); }
   }
 
   async record(item: PlanQueueItem, reported: PlanQueueVerdict): Promise<RecordedVerdict> {
@@ -210,7 +252,15 @@ export class PlanQueueVerification {
       if (!await this.groups.confirmPending(item.id, receipts)) {
         throw new Error('The work or source document changed before its reviewer started; it will be checked again.');
       }
-    } else this.checkedDocuments.set(item.id, await source.reviewFingerprint(item));
+    } else {
+      const current = await source.reviewFingerprint(item);
+      const checked = this.checkedDocuments.get(item.id);
+      if (checked && this.checkedBases.has(item.id) && JSON.stringify(current) !== JSON.stringify(checked)) {
+        this.forgetCheck(item.id);
+        throw new PlanQueueReviewWait('The source changed. Waiting for fresh checks.');
+      }
+      this.checkedDocuments.set(item.id, current);
+    }
     // "No code checks ran" is said only when this job's checks were left out; a documents-only job checked in a group did get receipts.
     const scope = run.kind === 'plans' ? await describeChangeScope(item.worktreePath!, baseBranch) : undefined;
     return source.checkerPrompt({ run, item, baseBranch, receipts,

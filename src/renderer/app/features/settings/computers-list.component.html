@@ -1,8 +1,7 @@
 <section class="computers" aria-labelledby="computers-order-title">
   <h4 id="computers-order-title" class="list-title">In order of use</h4>
   <p class="field-hint">
-    Harness sends work to the first computer that takes it and has room. This Mac takes what's left, and anything the
-    others can't do. Pausing a computer sends new work elsewhere and lets current work finish; a session sent to it by
+    Harness normally tries computers in this order. Pausing a computer sends new work elsewhere and lets current work finish. A session sent to it by
     name still goes there.
   </p>
 
@@ -50,10 +49,48 @@
           }
         </div>
 
+        @if (queueActivity(row); as activity) {
+          <p class="field-hint">
+            @if (activity.nodeId) {
+              @if (activity.percent !== undefined) { Processor {{ activity.percent }}% at the last update. }
+              @else { Waiting for a fresh processor reading. }
+            }
+            Plan Queue · {{ activity.starting }} starting · Workers {{ activity.workers }} · Checks {{ activity.checks }} · Reviews {{ activity.reviews }} · {{ activity.awaiting }} awaiting checks
+          </p>
+        }
+        @if (row.testMachine?.testRuns && queue(row)?.computer?.takesJobs === false) {
+          <p class="field-hint">Tests on, Plan Queue jobs off</p>
+        }
         @if (readOnly() || row.kind === 'this-mac') {
           <p class="field-hint">{{ describeTakes(row) }}</p>
           @if (readOnly() && describeQueueTakes(row); as queueTakes) {
             <p class="field-hint">Also takes {{ queueTakes }}.</p>
+          }
+          @if (row.kind === 'this-mac' && !queueLoadFailure() && (!readOnly() || queueLoadPair())) {
+            <div class="switches">
+              @if (!readOnly()) {
+                <label class="switch-row" for="queue-load-rule">
+                  <span>Use this Mac once both other computers reach 80%</span>
+                  <span class="toggle-label">
+                    <input
+                      id="queue-load-rule"
+                      type="checkbox"
+                      class="toggle-input"
+                      aria-describedby="queue-load-hint"
+                      [checked]="!!queueLoadPair()"
+                      [attr.aria-disabled]="!queueLoadPair() && !queuePairChoice() ? 'true' : null"
+                      [disabled]="saving()"
+                      (click)="queueLoadPair() || queuePairChoice() || $event.preventDefault()"
+                      (change)="setQueueLoadRule($event)"
+                    />
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  </span>
+                </label>
+              }
+              <p class="field-hint" id="queue-load-hint">
+                <strong>For testing only. Review and live trials are still under way.</strong> {{ queuePairHint() }}
+              </p>
+            </div>
           }
           @if (!readOnly() && row.kind === 'this-mac' && hasTestMachines()) {
             <div class="switches">

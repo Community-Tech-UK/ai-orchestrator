@@ -30,10 +30,10 @@ export function knownQueueProjects(runs: readonly { workspaceCwd: string }[]): Q
 }
 
 /**
- * Checks a project on a computer: sends the repository's current branch there and runs its quick checks. Resolves with
+ * Checks a run's base branch (the current branch for a manual check on the Computers page). Resolves with
  * the outcome, a failed check included. Rejects when the computer can't be reached or the check can't start.
  */
-export type QueueProjectChecker = (nodeId: string, repoRoot: string) => Promise<QueueJobProjectCheck>;
+export type QueueProjectChecker = (nodeId: string, repoRoot: string, runBaseBranch?: string) => Promise<QueueJobProjectCheck>;
 
 /** The checker backed by `RemoteQueueJobs.projectCheck`: it names the computer the way people do and the branch to send. */
 export function remoteProjectChecker(
@@ -41,11 +41,19 @@ export function remoteProjectChecker(
   computers: QueueJobComputerSource,
   currentBranchOf: (repoRoot: string) => Promise<string>,
 ): QueueProjectChecker {
-  return async (nodeId, repoRoot) => {
+  const pending = new Map<string, Promise<QueueJobProjectCheck>>();
+  return async (nodeId, repoRoot, runBaseBranch) => {
+    const baseBranch = runBaseBranch ?? await currentBranchOf(repoRoot);
     const computer = computers.list().find(entry => entry.nodeId === nodeId);
     if (!computer) throw new Error('That computer is not paired with this Mac.');
-    const baseBranch = await currentBranchOf(repoRoot);
+    if (computer.paused || !computer.takesJobs) throw new Error('Turn on Plan Queue jobs and resume that computer before checking this project.');
     if (!baseBranch) throw new Error(`${basename(repoRoot)} is not on a branch, so there is nothing to send.`);
-    return remote.projectCheck({ computer: { nodeId, label: computer.label }, repoRoot, baseBranch });
+    const key = JSON.stringify([nodeId, repoRoot, baseBranch]);
+    const running = pending.get(key);
+    if (running) return running;
+    const check = remote.projectCheck({ computer: { nodeId, label: computer.label }, repoRoot, baseBranch })
+      .finally(() => pending.delete(key));
+    pending.set(key, check);
+    return check;
   };
 }

@@ -63,7 +63,8 @@ function readRemoteJob(row: ItemRow): { remote?: PlanQueueRemoteJob } {
   try {
     const parsed = JSON.parse(row.remote_json) as Partial<PlanQueueRemoteJob>;
     if (typeof parsed.nodeId === 'string' && typeof parsed.label === 'string' && typeof parsed.branch === 'string') {
-      return { remote: { nodeId: parsed.nodeId, label: parsed.label, branch: parsed.branch, lastExchangedCommit: parsed.lastExchangedCommit ?? null,
+      const leftOut = Array.isArray(parsed.leftOut) && parsed.leftOut.every(file => typeof file === 'string') ? parsed.leftOut : undefined;
+      return { remote: { ...(leftOut ? { leftOut } : {}), ...(parsed.launchPending ? { launchPending: true } : {}), ...(parsed.returned === undefined ? {} : { returned: parsed.returned === true }), nodeId: parsed.nodeId, label: parsed.label, branch: parsed.branch, lastExchangedCommit: parsed.lastExchangedCommit ?? null,
         turnStartCommit: parsed.turnStartCommit ?? null, turnId: parsed.turnId ?? null, ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}), ...(parsed.awaySince ? { awaySince: parsed.awaySince } : {}) } };
     }
   } catch { /* handled below */ }
@@ -76,10 +77,11 @@ function readRemoteJob(row: ItemRow): { remote?: PlanQueueRemoteJob } {
 
 const invalidWorkerSessions = new Set<string>();
 const invalidRoundActivity = new Set<string>();
+const roundActivitySchema = PlanQueueRoundActivitySchema.array().max(100);
 /** A damaged measurement must not break every queue read; it simply counts as no activity. */
 function readRoundActivity(row: ItemRow): NonNullable<PlanQueueItem['roundActivity']> {
   if (!row.round_activity_json) return [];
-  try { return PlanQueueRoundActivitySchema.array().max(100).parse(JSON.parse(row.round_activity_json)); }
+  try { return roundActivitySchema.parse(JSON.parse(row.round_activity_json)); }
   catch {
     if (!invalidRoundActivity.has(row.id)) {
       invalidRoundActivity.add(row.id);

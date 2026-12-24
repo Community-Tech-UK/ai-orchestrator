@@ -51,7 +51,7 @@ export interface SavedQueryTemplate {
             <div class="query-form">
               <span class="form-label">Pattern (regex)</span>
               <input
-                type="text"
+                type="search"
                 class="query-input"
                 aria-label="Pattern (regex)"
                 placeholder="Search pattern..."
@@ -151,7 +151,7 @@ export interface SavedQueryTemplate {
             <div class="query-form">
               <span class="form-label">Search Query</span>
               <input
-                type="text"
+                type="search"
                 class="query-input"
                 aria-label="Search Query"
                 placeholder="Natural language search..."

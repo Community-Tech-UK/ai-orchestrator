@@ -278,6 +278,9 @@ async function runOnRemote({
   }
 
   try {
+    if (process.env.AIO_QUEUE_CHECK_TREE && snapshot.tree !== process.env.AIO_QUEUE_CHECK_TREE) {
+      return { ok: false, reason: 'the project changed before it could be checked' };
+    }
     const expected = {
       tree: snapshot.tree,
       node: snapshotFileText(root, snapshot, project?.nodeFile ?? '.nvmrc'),
@@ -344,6 +347,13 @@ async function runOnRemote({
  * this Mac is switched off, it keeps going round them instead: see runPatiently.
  */
 async function runOnMachines(machines, options) {
+  // The queue owns retries and rechecks permission and load before each one.
+  if (options.singleAttempt) {
+    const [machine] = machines;
+    if (!machine || machines.length !== 1) return { ok: false, reason: 'the queue needs one test machine' };
+    const result = await runOnRemote({ ...options, config: machine, waitForSlot: false, acceptEmpty: true });
+    return result.ok ? { ...result, machine } : result;
+  }
   if (options.patient) return runPatiently(machines, options);
   const reasons = [];
   for (const [at, machine] of machines.entries()) {

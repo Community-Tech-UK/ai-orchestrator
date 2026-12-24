@@ -225,11 +225,11 @@ export class PlanQueueCheckGroups {
             || (item.id !== leader.id && (item.state !== 'awaiting-slot' || this.flow.waiting(item.id)))
             || await gitExec(['rev-parse', 'HEAD'], item.worktreePath) !== member.head) return;
           group.controller.signal.throwIfAborted();
-          const memberInput = { ...input, cwd: item.worktreePath, head: member.head };
+          const memberInput = { ...input, documentKey: input.documentKey && JSON.stringify(member.documentReview), cwd: item.worktreePath, head: member.head };
           const ownReceipts = receipts.map(receipt => ({ ...receipt, head: member.head, checkGroup }));
           this.gates.seed(memberInput, ownReceipts); seeded.push(memberInput);
           if (this.pending.size >= 100) this.forget(this.pending.keys().next().value!);
-          this.pending.set(item.id, { input: { cwd: memberInput.cwd, head: memberInput.head, baseSha: memberInput.baseSha, commands: [...memberInput.commands] }, round: item.round,
+          this.pending.set(item.id, { input: { cwd: memberInput.cwd, head: memberInput.head, baseSha: memberInput.baseSha, commands: [...memberInput.commands], documentKey: memberInput.documentKey, extraEnv: memberInput.extraEnv }, round: item.round,
             sourceRef: item.sourceRef, documentReview: member.documentReview, workspaceCwd: run.workspaceCwd,
             baseBranch: run.config.baseBranch, memberItemIds: checkGroup.memberItemIds });
           if (item.id === leader.id) result = ownReceipts;
@@ -261,6 +261,8 @@ export class PlanQueueCheckGroups {
     let item = this.host.getItem(id);
     if (!this.eligibleClaimed(item) || !this.compatible(run, this.host.getRun(item.runId)) || !await hasCheckout(item.worktreePath!)) return;
     // A documents-only job runs no checks of its own; sharing a batch would give it code-check receipts and a full review.
+    const placement = this.host.remote?.checkPlacement(item, this.host.getRun(item.runId));
+    if (placement?.kind === 'wait' || (placement?.kind === 'there' ? placement.nodeName : undefined) !== input.extraEnv?.['AIO_QUEUE_CHECK_NODE']) return;
     if (await changesDocumentsOnly(item, this.host.getRun(item.runId))) return;
     let head = await gitExec(['rev-parse', 'HEAD'], item.worktreePath!);
     if (this.gates.cached({ ...input, cwd: item.worktreePath!, head }) || this.host.history.hasFailedCheckGroup(id, head)) return;

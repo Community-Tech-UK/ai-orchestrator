@@ -6,6 +6,7 @@ import { git, gitText, gitTry, GIT_LONG_TIMEOUT_MS } from './queue-git';
 import { QueueJobRefusal } from './queue-job-errors';
 import type { QueueJobEnv } from './queue-job-env';
 import { provisionJobFolderDependencies } from './queue-job-dependencies';
+import { copyNestedDependencies } from './queue-project-profile';
 import { currentBranch, isJobWorktree, pathPresent } from './queue-job-folder';
 import type { QueueInstalledCheckout } from './queue-installed-checkout';
 import { writePlanningFolder } from './queue-planning-folder';
@@ -44,6 +45,7 @@ async function prepareLocked(context: QueuePrepareContext, params: QueuePrepareP
   const checkout = await installed.use(project, start, async current => {
     if (branchExists) await reattach(env, { bare, folder, branch, commit, installedPath: current.path });
     else await createNew(env, { bare, folder, jobId, branch, commit, installedPath: current.path });
+    if (current.nested) await copyNestedDependencies(current.nested, current.path, folder);
     return current;
   });
 

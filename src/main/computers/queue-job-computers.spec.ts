@@ -40,6 +40,36 @@ function store(options: Partial<QueueJobComputersOptions> = {}): QueueJobCompute
 }
 
 describe('QueueJobComputers', () => {
+  it('keeps the two approved identities across restarts, changes of name and withdrawal of permission', () => {
+    const pc = 'windows-pc';
+    const computers = store({ testMachines: () => [machine()] });
+    computers.setTakesJobs('laptop', true);
+    expect(computers.getQueueLoadPair()).toBeNull();
+    expect(() => computers.setQueueLoadPair([pc, 'laptop'])).toThrow(/Turn on/);
+    computers.setTakesJobs(pc, true);
+    computers.setJobsAtOnce(pc, 1);
+    computers.recordProjectCheck(pc, 'repo', check());
+    expect(() => computers.setQueueLoadPair([pc, pc])).toThrow();
+    computers.setQueueLoadPair([pc, 'laptop']);
+    const replaced = store({ roster: () => [node('new', pc), node('laptop', 'renamed')] });
+    expect(replaced.getQueueLoadPair()).toEqual([pc, 'laptop']);
+    expect(replaced.list()[0]?.takesJobs).toBe(false);
+    expect(() => replaced.setQueueLoadPair([pc, 'laptop'])).toThrow(/Turn on/);
+    computers.setTakesJobs(pc, false);
+    expect(store().getQueueLoadPair()).toEqual([pc, 'laptop']);
+    computers.setQueueLoadPair(null);
+    expect(store().getQueueLoadPair()).toBeNull();
+    expect(store().list()[0]).toMatchObject({ takesJobs: false, jobsAtOnce: 1, projects: { repo: check() } });
+  });
+
+  it('refuses a corrupt policy instead of assuming shared backup', () => {
+    store().setTakesJobs('laptop', true);
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...saved, queueLoadPair: ['laptop', 'laptop'] }));
+    expect(() => store().getQueueLoadPair()).toThrow(/can't be read/);
+    expect(() => store().setQueueLoadPair(null)).toThrow(/can't be read/);
+  });
+
   it('starts off, two jobs at once, with nothing checked, and writes nothing until something changes', () => {
     expect(store().list()).toEqual([
       { nodeId: 'windows-pc', label: 'windows-pc', takesJobs: false, paused: false, jobsAtOnce: 2, projects: {} },
@@ -102,6 +132,13 @@ describe('QueueJobComputers', () => {
     const stored = store().list()[0]!.projects['repo-1']!;
     expect(stored.problem).toHaveLength(2000);
     expect(stored.summary).toHaveLength(1000);
+  });
+
+  it('keeps the checked revision and failure reason alongside older results', () => {
+    const result = check({ ok: false, failure: 'missing-script', revision: 'a'.repeat(40) });
+    store().recordProjectCheck('windows-pc', 'old', check());
+    store().recordProjectCheck('windows-pc', 'new', result);
+    expect(store().list()[0]?.projects).toEqual({ old: check(), new: result });
   });
 
   it('clears one project or all of a computer\'s results, and leaves its switch and other computers alone', () => {

@@ -52,6 +52,7 @@ const queueComputer = (nodeId: string, change: Partial<QueueJobComputer> = {}): 
 });
 /** Both paired computers' Plan Queue settings, the way the main process lists them. */
 const queueView = (change: Partial<Record<string, Partial<QueueJobComputer>>> = {}): QueueJobsPageView => ({
+  queueLoadPair: null,
   computers: ['windows-pc', 'laptop'].map(id => queueComputer(id, change[id])),
   projects: [REPO, OTHER],
 });
@@ -80,6 +81,7 @@ describe('ComputersListComponent', () => {
   };
   type QueueOutcome = { ok: true; computers: QueueJobComputer[] } | { ok: false; error: unknown };
   const queueIpc = {
+    setQueueLoadPair: vi.fn(async (queueLoadPair: [string, string] | null) => ({ ok: true, queueLoadPair })),
     getQueueJobs: vi.fn(async (): Promise<{ ok: true; view: QueueJobsPageView } | { ok: false; error: unknown }> => ({ ok: true, view: queueView() })),
     changeQueueJobs: vi.fn(async (_nodeId: string, _change: QueueJobsChange): Promise<QueueOutcome> => ({ ok: true, computers: [] })),
     checkQueueProject: vi.fn(async (_nodeId: string, _repoRoot: string): Promise<QueueOutcome> => ({ ok: true, computers: [] })),
@@ -491,12 +493,85 @@ describe('ComputersListComponent', () => {
 
     it('is off until it is switched on, and has no switch for this Mac', async () => {
       const element = await render([capable('windows-pc')]);
+      expect(element.textContent).toContain('Tests on, Plan Queue jobs off');
+      const rule = element.querySelector<HTMLInputElement>('#queue-load-rule')!;
+      expect(rule.getAttribute('aria-disabled')).toBe('true');
+      rule.click();
+      expect(rule.checked).toBe(false);
+      expect(queueIpc.setQueueLoadPair).not.toHaveBeenCalled();
       expect(switchOf(element, 'windows-pc')!.checked).toBe(false);
       expect(switchOf(element, 'windows-pc')!.disabled).toBe(false);
       expect(element.querySelectorAll('[id^="queue-jobs-"]')).toHaveLength(1);
       expect(element.querySelector('#queue-jobs-this-mac')).toBeNull();
       expect(element.querySelector('#queue-jobs-at-once-windows-pc')).toBeNull();
       expect(element.querySelector('.queue-projects')).toBeNull();
+    });
+
+    it('keeps the two permissions and the unavailable choice labelled and reachable by keyboard', async () => {
+      const element = await render([capable('windows-pc')]);
+      for (const [id, label, checked] of [
+        ['test-runs-windows-pc', 'Test runs', true],
+        ['queue-jobs-windows-pc', 'Plan Queue jobs', false],
+        ['queue-load-rule', 'Use this Mac once both other computers reach 80%', false],
+      ] as const) {
+        const control = element.querySelector<HTMLInputElement>('#' + id)!;
+        expect(control.type).toBe('checkbox');
+        expect(control.labels?.[0]?.textContent?.trim()).toBe(label);
+        expect(control.checked).toBe(checked);
+        expect(control.tabIndex).toBe(0);
+        control.focus();
+        expect(document.activeElement).toBe(control);
+      }
+      const rule = element.querySelector<HTMLInputElement>('#queue-load-rule')!;
+      expect(rule.getAttribute('aria-disabled')).toBe('true');
+      expect(element.querySelector('#' + rule.getAttribute('aria-describedby'))?.textContent).toContain('exactly two computers');
+      activateWithSpace(rule);
+      expect(rule.checked).toBe(false);
+      expect(queueIpc.setQueueLoadPair).not.toHaveBeenCalled();
+    });
+
+    // jsdom dispatches keys but leaves native keyboard activation to the test.
+    function activateWithSpace(input: HTMLInputElement): void {
+      const event = { key: ' ', code: 'Space', cancelable: true, bubbles: true };
+      expect(input.dispatchEvent(new KeyboardEvent('keydown', event))).toBe(true);
+      expect(input.dispatchEvent(new KeyboardEvent('keyup', event))).toBe(true);
+      input.click();
+    }
+
+    it('saves the two named computers independently of backup, with the explanation attached to the switch', async () => {
+      const view = queueView({ 'windows-pc': { takesJobs: true }, laptop: { takesJobs: true } });
+      queueIpc.getQueueJobs.mockResolvedValue({ ok: true, view });
+      const element = await render([capable('windows-pc'), capable('laptop')]);
+      const rule = element.querySelector<HTMLInputElement>('#queue-load-rule')!;
+      expect(rule.labels?.[0]?.textContent).toContain('Use this Mac once both other computers reach 80%');
+      expect(element.querySelector('#queue-load-hint')?.textContent).toContain('For testing only.');
+      expect(element.querySelector('#' + rule.getAttribute('aria-describedby'))?.textContent).toContain('windows-pc and laptop');
+      rule.focus();
+      expect(document.activeElement).toBe(rule);
+      expect(rule.hasAttribute('aria-disabled')).toBe(false);
+      activateWithSpace(rule);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(rule.checked).toBe(true);
+      expect(queueIpc.setQueueLoadPair).toHaveBeenCalledWith(['windows-pc', 'laptop']);
+      rule.click();
+      await fixture.whenStable();
+      expect(queueIpc.setQueueLoadPair).toHaveBeenLastCalledWith(null);
+      expect(ipc.setUseThisMac).not.toHaveBeenCalled();
+      expect(store.set).not.toHaveBeenCalled();
+    });
+
+    it('keeps a missing pair visible until the owner turns it off and restores the switch after a failed save', async () => {
+      queueIpc.getQueueJobs.mockResolvedValue({ ok: true, view: { ...queueView(), queueLoadPair: ['windows-pc', 'gone'] } });
+      queueIpc.setQueueLoadPair.mockRejectedValueOnce(new Error('Disk full'));
+      const element = await render([capable('windows-pc')]);
+      expect(element.textContent).toContain('This Mac will wait for both.');
+      const rule = element.querySelector<HTMLInputElement>('#queue-load-rule')!;
+      rule.click();
+      await fixture.whenStable();
+      expect(queueIpc.setQueueLoadPair).toHaveBeenCalledWith(null);
+      expect(rule.checked).toBe(true);
+      expect((await render([capable('windows-pc')], true)).querySelector('#queue-load-rule')).toBeNull();
     });
 
     it('switches on through the main process and then shows jobs at once and the projects', async () => {
@@ -555,7 +630,7 @@ describe('ComputersListComponent', () => {
     it('says in words which projects passed the check, which failed and why, and which have not been checked', async () => {
       const recent = Date.now();
       queueIpc.getQueueJobs.mockResolvedValue({ ok: true, view: {
-        projects: [REPO, OTHER, { key: 'third-cccccccc', name: 'third', repoRoot: '/work/third' }],
+        queueLoadPair: null, projects: [REPO, OTHER, { key: 'third-cccccccc', name: 'third', repoRoot: '/work/third' }],
         computers: [queueComputer('windows-pc', { takesJobs: true, projects: {
           [REPO.key]: { ok: true, checkedAt: recent, problem: null, summary: 'Checks took 43 s.' },
           [OTHER.key]: { ok: false, checkedAt: recent, problem: 'Linting failed on Windows: a path is too long.', summary: '' },
@@ -570,7 +645,7 @@ describe('ComputersListComponent', () => {
     });
 
     it('says when the queue has no projects yet', async () => {
-      queueIpc.getQueueJobs.mockResolvedValue({ ok: true, view: { projects: [], computers: [queueComputer('windows-pc', { takesJobs: true })] } });
+      queueIpc.getQueueJobs.mockResolvedValue({ ok: true, view: { queueLoadPair: null, projects: [], computers: [queueComputer('windows-pc', { takesJobs: true })] } });
       const element = await render([capable('windows-pc')]);
       expect(element.querySelector('.queue-projects')!.textContent).toContain('No projects yet.');
     });

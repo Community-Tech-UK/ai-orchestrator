@@ -12,6 +12,7 @@ vi.mock('../logging/logger', () => ({
 }));
 
 import { AutoTitleService } from './auto-title-service';
+import { DEFAULT_SETTINGS } from '../../shared/types/settings.types';
 import { AuxiliaryLlmService } from '../rlm/auxiliary-llm-service';
 import { subscribeCostAttribution, type CostAttributionRecord } from '../core/system/cost-attribution';
 
@@ -23,6 +24,12 @@ describe('title generation cost rows', () => {
     rows = [];
     unsubscribe = subscribeCostAttribution(record => { rows.push(record); });
     AuxiliaryLlmService._resetForTesting();
+    // Both cases need a fallback even when the test computer can generate titles locally.
+    AuxiliaryLlmService.getInstance().configure({
+      ...DEFAULT_SETTINGS,
+      auxiliaryLlmRoutingMode: 'manual-only',
+      auxiliaryLlmEndpointsJson: '[]',
+    });
     AutoTitleService._resetForTesting();
     mockCreateAdapter.mockReset();
   });

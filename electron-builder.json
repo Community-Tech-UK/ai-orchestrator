@@ -29,6 +29,17 @@
   ],
   "extraResources": [
     {
+      "from": "scripts",
+      "to": "scripts",
+      "filter": [
+        "run-tests-quiet.js", "check-node.js", "verify-package-exports.js",
+        "remote-checks/checks.js", "remote-checks/route.js", "remote-checks/run-remote.js",
+        "remote-checks/snapshot.js", "remote-checks/mac-turn.js", "remote-checks/mac-only.js",
+        "remote-checks/dev-app.js", "remote-checks/dev-app-seed.js", "remote-checks/queue-live.js",
+        "remote-checks/remote-run.sh"
+      ]
+    },
+    {
       "from": "config",
       "to": "config",
       "filter": ["**/*"]

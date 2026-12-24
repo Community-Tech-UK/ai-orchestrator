@@ -31,6 +31,7 @@ export type InternalInputSource =
   | 'browser-gateway'
   | 'provider-limit-resume'
   | 'orchestrator-response'
+  | 'project-session-agent'
   | 'parent-agent-message';
 
 export interface InternalInputMetadata {

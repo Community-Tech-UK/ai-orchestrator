@@ -258,10 +258,15 @@ export const ComputersQueueJobsChangeSchema = z.object({
   jobsAtOnce: z.number().int().min(1).max(8),
 }).partial().strict();
 
-export const ComputersChangeQueueJobsPayloadSchema = z.object({
-  nodeId: z.string().min(1).max(200),
-  change: ComputersQueueJobsChangeSchema,
-}).strict();
+const QueueNodeId = z.string().min(1).max(200);
+export const QueueLoadPairSchema = z.tuple([QueueNodeId, QueueNodeId]).refine(([a, b]) => a !== b, {
+  message: 'Choose two different computers.',
+});
+
+export const ComputersChangeQueueJobsPayloadSchema = z.union([
+  z.object({ nodeId: QueueNodeId, change: ComputersQueueJobsChangeSchema }).strict(),
+  z.object({ queueLoadPair: QueueLoadPairSchema.nullable() }).strict(),
+]);
 
 /** Check one of the Plan Queue's repositories on a paired computer. */
 export const ComputersCheckQueueProjectPayloadSchema = z.object({

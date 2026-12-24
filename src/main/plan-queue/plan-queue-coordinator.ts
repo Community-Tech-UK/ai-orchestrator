@@ -69,7 +69,7 @@ import { PlanQueueItemFlow } from './plan-queue-item-flow';
 import { UNDO_DIRECT_CHANGE_REFUSAL } from './plan-queue-direct-changes';
 import { PlanQueueSetAsideAgents, type PlanQueueSetAsideDeps } from './plan-queue-set-aside';
 import { hasPendingLandingCleanup } from './plan-queue-item-landing';
-import { spawnQueueInstance } from './plan-queue-spawn';
+import { QueueLocalReviews, spawnQueueInstance } from './plan-queue-spawn';
 import { PlanQueueRunControl } from './plan-queue-run-control';
 import { buildRunSummaryMessage, runToDto } from './plan-queue-messages';
 import { itemStages } from './plan-queue-item-stage';
@@ -153,6 +153,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
   private announcementScheduled = false;
   private readonly roles = new Map<string, PlanQueueRoleRecord>();
   private readonly answering = new Set<string>();
+  private readonly localReviews = new QueueLocalReviews();
   /** Checkers whose verdict was recorded: tells a late second report from a stranger's. */
   private readonly reportedVerifiers = new Set<string>();
   private triage: PlanQueueTriage | null = null;
@@ -248,7 +249,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     });
     deps.instances.on('instance:event', ({ event }) => { if (event.kind === 'created' || (event.kind === 'status_changed' && event.status === 'superseded')) this.parents?.followActiveRuns(); });
     this.triage = new PlanQueueTriage({
-      instances: this.instances, tracker: this.tracker,
+      instances: this.instances, tracker: this.tracker, remote: this.remote, save: item => this.save(item),
       getItem: (id) => this.getItem(id), getRun: (id) => this.getRun(id),
       selectVerifier: (input) => this.selectVerifier(input), now: () => this.requireDeps().now(),
       transition: (item, to, patch) => this.transition(item, to, patch),
@@ -320,24 +321,26 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     }
     this.flushAnnouncements();
   }
-  // ---------------------------------------------------------------------------
   // PlanQueueFlowHost
-  // ---------------------------------------------------------------------------
   get instances(): PlanQueueInstancePort {
     const inner = this.requireDeps().instances;
     const ready = (this.toolsReady ??= this.whenOrchestratorToolsListening());
     return {
       createInstance: (config) => spawnQueueInstance(config, {
-        ready, instances: inner, getRun: (id) => this.store.getRun(id),
+        ready, instances: inner, remote: this.remote, getRun: (id) => this.store.getRun(id),
         getItem: (id) => this.store.getItem(id),
         clearWorkerSession: (id) => { this.save({ ...this.getItem(id), workerSession: undefined }); },
         isShuttingDown: () => this.tracker.isShuttingDown(), userCloseEpoch: () => this.userCloseEpoch,
         isProviderExcluded: this.requireDeps().routing?.isProviderExcluded, routeUsage: this.requireDeps().routing?.routeUsage,
         readAccountRules: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).readAccountRules(),
+        claimReview: (run, batch) => this.localReviews.claim(this, run, batch),
         reportVerdict: (caller, args) => this.reportVerdict(caller, args),
+        reportTriage: (caller, args) => this.reportTriage(caller, args),
+        ownsRole: (id, role, runId) => this.roles.get(id)?.role === role && this.roles.get(id)?.runId === runId,
+        admitsRemoteReview: run => this.checksAdmitted(run, true),
       }),
       sendInput: (instanceId, message, attachments, options) => inner.sendInput(instanceId, message, attachments, options),
-      terminateInstance: (instanceId, graceful) => inner.terminateInstance(instanceId, graceful),
+      terminateInstance: (id, graceful) => this.localReviews.terminate(inner, id, graceful),
       restartFreshInstance: instanceId => inner.restartFreshInstance(instanceId),
       getInstance: (instanceId) => inner.getInstance(instanceId),
       getAllInstances: () => inner.getAllInstances(),
@@ -359,11 +362,12 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     const run = this.saveRun({ ...this.getRun(runId), holdReason });
     if (holdReason) this.notifyParent(run, `Plan Queue: ${holdReason}`);
   }
-  checksAdmitted(run: PlanQueueRun): boolean {
-    return this.getRun(run.id).status === 'running' && !this.tracker.isShuttingDown()
+  checksAdmitted(run: PlanQueueRun, otherComputer = false, phase?: 'landing'): boolean {
+    const status = this.getRun(run.id).status;
+    return (status === 'running' || phase === 'landing' && status === 'completed') && !this.tracker.isShuttingDown()
       // The pump already reserved this check's slot; recheck Hold and host load.
-      && getWorkAdmission().check('queue-check', { activeCount: 0 }).allowed
-      && this.requireDeps().loadAverage().slice(0, 2).every(load => load <= queueAdmission(run.config, 0, 0).maxLoadAverage);
+      && getWorkAdmission().check('queue-check', { activeCount: 0, otherComputer }).allowed
+      && (otherComputer || this.requireDeps().loadAverage().slice(0, 2).every(load => load <= queueAdmission(run.config, 0, 0).maxLoadAverage));
   }
   selectVerifier(input: VerifierSelectInput): Promise<VerifierSelection> {
     return this.requireDeps().selectVerifier(input);
@@ -390,7 +394,10 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     return this.save({ ...item, ...patch, state: to });
   }
   registerRole(instanceId: string, record: PlanQueueRoleRecord): void { this.roles.set(instanceId, record); }
-  unregisterRole(instanceId: string): void { this.roles.delete(instanceId); }
+  unregisterRole(instanceId: string): void {
+    this.roles.delete(instanceId);
+    this.localReviews.forgetIfGone(this.requireDeps().instances, instanceId);
+  }
   roleOf(instanceId: string): PlanQueueRoleRecord | undefined { return this.roles.get(instanceId); }
   /** James saved new account rules: running queue sessions take them now. */
   private async applyAccountRules(rules: PlanQueueAccountRules): Promise<void> {
@@ -430,9 +437,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         }
       });
   }
-  // ---------------------------------------------------------------------------
   // Public API (MCP tools and IPC)
-  // ---------------------------------------------------------------------------
   private runCreateHost() {
     return { ...this.requireDeps(), isQueueInstance: (id: string) => this.isQueueInstance(id),
       selectVerifier: (input: VerifierSelectInput) => this.selectVerifier(input), applyRelaxation: (run: PlanQueueRun) => this.applyRelaxation(run) };
@@ -673,6 +678,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         ? "This round's verdict was already recorded and the round is closed."
         : 'Only the verifier currently assigned to this item may report its verdict');
     }
+    if (this.reportedVerifiers.has(callerInstanceId)) throw new Error("This round's verdict was already recorded and the round is closed.");
     if (args.verdict === 'PASS') this.assertCanPass(item);
     this.requireFlow().recordVerdict(item, callerInstanceId, {
       verdict: args.verdict,
@@ -699,9 +705,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.requestPump();
     return result;
   }
-  // ---------------------------------------------------------------------------
   // Boot recovery
-  // ---------------------------------------------------------------------------
   /** Boot recovery; see plan-queue-recovery.ts. */
   async recover(): Promise<void> {
     for (const source of allWorkSources()) await source.recoverInterruptedMerges(this.store);
@@ -710,15 +714,13 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     for (const run of this.store.listActiveRuns()) for (const item of this.store.listItems(run.id)) if (item.remote?.awaySince && item.heldAt) this.requireFlow().watchAway(item.id);
     this.requestPump();
   }
-  // ---------------------------------------------------------------------------
   // Scheduler
-  // ---------------------------------------------------------------------------
   private async pump(): Promise<void> {
     void this.remoteTurns?.retryRemovals();
     await this.capabilities.reconcile();
     await endRunsPastTheirWindow({ listActiveRuns: () => this.store.listActiveRuns(), listItems: id => this.store.listItems(id), getItem: id => this.getItem(id), getRun: id => this.getRun(id), now: () => this.requireDeps().now(), cancelRun: (run, actor) => this.cancelRun(run, actor), discard: (id, actor) => this.requireFlow().discard(id, actor), lastCheckOfUnfinishedRepair: id => this.capabilities.lastCheckOfUnfinishedRepair(id) });
     await pumpPlanQueue({
-      store: this.store, flow: this.requireFlow(), triage: this.triage,
+      store: this.store, flow: this.requireFlow(), triage: this.triage, remote: this.remote,
       getRun: id => this.getRun(id), getItem: id => this.getItem(id),
       transition: (item, to, patch) => this.transition(item, to, patch),
       notifyParent: (run, message, questions) => this.notifyParent(run, message, questions),
@@ -745,9 +747,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       });
     }
   }
-  // ---------------------------------------------------------------------------
   // Runs
-  // ---------------------------------------------------------------------------
   private async cancelRun(run: PlanQueueRun, actor: string): Promise<void> {
     const flow = this.requireFlow();
     const detail = `Run cancelled by ${actor}.`;
@@ -831,9 +831,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     if (relaxation) relaxation.restore(run.relaxation);
     return this.saveRun({ ...run, relaxation: null });
   }
-  // ---------------------------------------------------------------------------
   // Helpers
-  // ---------------------------------------------------------------------------
   private authorizeControl(run: PlanQueueRun, action: PlanQueueControlPayload['action'], caller: string | undefined): string {
     this.resolveRunParent(run);
     return authorizePlanQueueControl(run, action, caller, {

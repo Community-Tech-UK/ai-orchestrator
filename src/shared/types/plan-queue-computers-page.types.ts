@@ -11,7 +11,21 @@ export interface QueueJobProject {
   repoRoot: string;
 }
 
+export interface QueueActivity {
+  nodeId: string | null;
+  percent?: number;
+  ageSeconds?: number;
+  workers: number;
+  starting: number;
+  checks: number;
+  reviews: number;
+  awaiting: number;
+}
+
 export interface QueueJobsPageView {
+  activity?: QueueActivity[];
+  /** The two approved computers for the 80% rule, or null to keep using shared backup. */
+  queueLoadPair: [string, string] | null;
   /** Every paired computer, in the Computers page's order. */
   computers: QueueJobComputer[];
   /** The repositories of the queue's runs, newest first. */

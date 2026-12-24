@@ -1,6 +1,8 @@
     <div
+      #row
       class="instance-row"
       [class.selected]="isSelected()"
+      [attr.aria-current]="isSelected() ? 'true' : null"
       [class.error]="instance().status === 'error'"
       [class.needs-attention]="needsAttention()"
       [class.yolo]="instance().yoloMode"
