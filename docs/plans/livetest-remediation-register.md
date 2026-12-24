@@ -141,6 +141,12 @@ remediation plan is not extended.
 | LT-1431 | **FIXED IN THE DEC-12 QUEUE WORKTREE 21 December 2026; re-run on James's real records; independent verification pending. Priority P2.** Claude transcript readers in `scripts/` split entries at U+2028 and U+2029, so whole entries were lost and the compression report answered with every test `NOT MEASURED`. [Detail](#lt-1431). |
 | LT-1432 | **FIXED IN THE DEC-12 QUEUE WORKTREE 21 December 2026; re-run on James's real records; independent verification pending. Priority P2.** One call with no result, or a few with no hook record, turned an observed failed test into `not measured`, which made the report answer `sessions-only` where the data said `off`. [Detail](#lt-1432). |
 
+### Worker install readiness, 21 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1426 | **FIXED + LIVE VERIFIED 21 and 22 December 2026. P1.** A freshly installed Mac worker never connected: its default working folder is the home folder, and it opened macOS-protected folders there before connecting. [Detail](#lt-1426). |
+
 ### GitHub device sign-in, 19 December 2026
 
 | ID | Current status |
@@ -1186,9 +1192,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | --- | --- | --- | --- | --- |
 | LT-1206 | P2 | **FIXED IN SOURCE 2026-12-07 (extension 0.2.64), unit-tested; NOT YET LIVE VERIFIED.** A selector click on a `javascript:` link now runs from the page's own world (fixed function, selector only, fixed result) and works on a protected tab; live check is in `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. The `uid` click was left alone: after a fill the cursor sits in the password box and Chrome probably refuses the debugger attach (LT-1174); that reason is now reported instead of the opaque code, to be confirmed live. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** An agent cannot submit the MultiQuote sign-in: its Login button is an `<a href="javascript:WebForm_DoPostBackWithOptions(...)">`, and `browser.click` by selector (synthetic events from the extension's isolated world) does nothing on it, with or without a password filled. `browser.click` by `uid` (CDP) does press it on a clean tab, but on a tab holding the filled password it fails with the opaque `secret_tainted_command_failed_or_may_have_applied...` code and nothing is submitted, so there is no route from fill to submit. | [LT-1206 detail](#lt-1206) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 1 |
 | LT-1207 | P2 | **FIXED IN SOURCE 2026-12-07 (extension 0.2.64), unit-tested; NOT YET LIVE VERIFIED.** The fill now finds its field's frame origin with a new secret-free `probe_field_origin` command that a protected tab answers, so it reaches the clean-up of idle locked tabs; an extension older than 0.2.64 keeps the old `read_control` probe. Live check is in `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** The Stage 3 clean-up before a fill never runs when it is needed. `browser.fill_credential` resolves the field's frame origin first (`resolveFillOrigin` → `read_control`), and `read_control` is refused on a protected tab because it is not one of the masked reads. A tab on a site that another tab still locks is itself protected, so the fill is denied (`resolve_field_origin:browser_secret_observation_blocked_for_tainted_origin`) before `closeIdleLockHolders` is reached. The agent-opened protected tab, idle for 17 minutes, stayed open. | [LT-1207 detail](#lt-1207) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 3 |
-| LT-1290 | P2 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (the worker there already runs a build with the repair, `77db75b6a`; the pending part is a fresh install, which needs James's approval to replace the live worker).** `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
-| LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; coordinator side checked live 14 December 2026 (the running Harness now offers the certificate's MagicDNS name first); a full worker re-pair on the test Mac is still pending.** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
-| LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (the worker there already runs a build with the repair; the pending part is a fresh install, which needs James's approval to replace the live worker).** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1290 | P2 | **FIXED + LIVE VERIFIED 21 December 2026.** A fresh `install-agent` on `ct-test-mac` (which has a Harness app owning the older Chrome link) left that link alone, turned the relay on and registered it, with no hand edit. Earlier: `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1291 | P1 | **FIXED + LIVE VERIFIED 21 December 2026.** A fresh pairing on `ct-test-mac` was given the certificate's name and connected with no edit. (The refusing-Tailscale-tool half was shown on 14 December; whether the tool still refused on 21 December was not recorded.) Earlier: When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1292 | P3 | **FIXED + LIVE VERIFIED 23 December 2026.** 21 December: a real fresh install and pairing on `ct-test-mac` saved the home folder and a session started on it (that call named a folder inside it). 23 December: on a fresh home on `ct-test-mac`, after the real `install-agent` and `pair` code, `run_on_node` with no `workingDirectory` started a session in that home folder. In the 23 December run the macOS job loader was stubbed, the home was a throwaway folder and the AI tool a scripted stand-in. The home-folder default caused LT-1426, fixed separately. Earlier: `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1300 | P2 | **FIXED, commit fb5171022; command-line save verified live 11 December 2026 in the rebuilt installed app (build d969e75e1); the page's pickers not yet looked at.** Linear's projects tool now names a project's `id` by its short name (P-ORC-26) and returns only the fields asked for, so the project list asked for `teams` alone got no `name` and failed, and no folder could be linked to a Linear project (Plan Queue page editor and `aio-mcp settings set planQueueLinearFolderLinks`). The list now asks for `uuid`, `name` and `teams` and offers projects by `uuid`. |
 | LT-1310 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness.** Spare time counted every model's own weekly limit as the account's week, so an account whose Fable allowance was spent (ClaudeAdapt-2: 80% of the week, Fable 100%) could never start a spare run, although the run's worker starts on James's default model (Opus). A model's own weekly limit now counts only for that model, as account selection already does. |
 | LT-1295 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude session whose main turn had ended was set back to busy by its background helper's own messages and stayed busy until the helper finished, although the main turn was over (no later result set it idle). This is what earlier runs of check 27.2 took for "the turn stays busy until the helper ends". [Detail](#lt-1295) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
@@ -19369,63 +19375,63 @@ A repair job's checker verdict is stored like any other round, and the prerequis
 
 ## LT-1290
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1290-archived-detail).
+
 ### LT-1290 — a fresh worker install on a Mac that has a Harness app cannot turn the browser relay on
 
-**Status: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (the worker there already runs a build with the repair, `77db75b6a`; the pending part is a fresh install, which needs James's approval to replace the live worker). `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026.**
-
-Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1290-archived-detail).
 
 ### Observed behaviour
 
-On the test Mac (which has `/Applications/Harness.app`), after moving `~/.orchestrator/worker-node.json` aside and running `node dist/worker-agent/index.js install-agent --name ct-test-mac`, the output said "Browser features turned on (Chrome found)" and then "The Chrome extension link was not set up: Refusing to overwrite existing Chrome native host manifest at .../NativeMessagingHosts/com.ai_orchestrator.browser_gateway.json; use --force ...". The "where to load the extension" line was not printed. `pair` printed the same refusal. After pairing, the roster showed `browserAutomation.enabled: true` but `hasExtensionRelay: false` and `extensionRelay.enabled: false`, so the test Mac stopped being a browser computer. The manifest in question belongs to the Harness app (its `path` is under `Application Support/harness`). The old worker had `extensionRelay.legacyNameRegistration: false` (hand set), which is why it was never blocked. Putting that one setting back (copying the old `extensionRelay` block) and running `install-agent` again printed the "Load the Chrome extension on this computer: chrome://extensions ..." line and the roster showed `hasExtensionRelay: true`, registration `ok`.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1290-archived-detail).
 
 ### Root cause
 
-`installExtensionRelay` (`src/worker-agent/cli/browser-setup.ts`) takes `legacyNameRegistration` as true for the default worker home (`src/worker-agent/worker-config.ts`, about line 264). It then calls `assertBrowserExtensionNativeHostManifestWritable` for the legacy host name, which throws for a manifest another install wrote, before the config is saved. `setUpBrowserFeatures` catches the throw and returns the refusal lines, so the relay stays off. The relay's own host name (`..._relay`) was never in conflict.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1290-archived-detail).
 
 ### Required behaviour and acceptance
 
-When only the legacy host name is owned by another install, set up the relay under its own host name alone (`legacyNameRegistration: false`), say so in one plain line, print the extension folder line, and leave the other install's manifest untouched; keep `--force` for an explicit takeover. Acceptance: on a Mac with the Harness app's manifest present, `install-agent` on a fresh home ends with `hasExtensionRelay: true` in the roster and the Harness app's manifest unchanged; a spec in `browser-setup.spec.ts` covers the foreign legacy manifest case.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1290-archived-detail).
 
 ## LT-1291
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1291-archived-detail).
+
 ### LT-1291 — pairing hands out addresses the coordinator's certificate rejects when the Tailscale tool will not run
 
-**Status: FIXED IN THE WORKTREE 10 December 2026, spec-tested; coordinator side checked live 14 December 2026 (the running Harness offers the certificate's name first); a full worker re-pair on the test Mac still needs James's approval to replace the live worker. When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026.**
-
-Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1291-archived-detail).
 
 ### Observed behaviour
 
-On 14 November 2026 `remote-nodes pair` gave `macbook-pro.tail4fc107.ts.net:4878` and the worker connected. On 10 December 2026 the same command gave `wss://100.68.10.5:4878` with `wss://[fd7a:115c:a1e0::bd01:a1d]:4878` and `wss://192.168.1.8:4878` as the others (no MagicDNS name). The worker's log showed "Connection to wss://100.68.10.5:4878 failed: Hostname/IP does not match certificate's altnames: IP: 100.68.10.5 is not in the cert's list" for each address, and its status file said `unreachable`, "No answer from 100.68.10.5:4878, [fd7a:115c:a1e0::bd01:a1d]:4878, 192.168.1.8:4878." The server had answered each time. Replacing the worker's `coordinatorUrl` by hand with `wss://macbook-pro.tail4fc107.ts.net:4878` connected it at once. On the main Mac `tailscale status --json --self` and `/Applications/Tailscale.app/Contents/MacOS/Tailscale status` both print "The Tailscale CLI failed to start: Permission denied: the Tailscale CLI is only available to users in the \"admin\" group.", and `dseditgroup -o checkmember -m suas admin` says the user is not a member. The installed Tailscale app file is dated 4 December 2026; whether that update or a group change caused the refusal was not established.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1291-archived-detail).
 
 ### Root cause
 
-`readCoordinatorReachableHosts` (`src/main/remote-node/coordinator-advertised-urls.ts`) gets the MagicDNS name only from `readTailscaleSelfStatus` (`src/main/util/network-addresses.ts`), which runs the CLI. When every candidate refuses, the name is null and `orderCoordinatorHosts` advertises only IPs, but the server still uses a TLS certificate issued for the name. Nothing connects the two, so the pairing looks fine and the worker cannot connect. The worker also words a certificate mismatch as "No answer from ...".
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1291-archived-detail).
 
 ### Required behaviour and acceptance
 
-Harness must not offer addresses its own certificate will refuse. Either read the name another way when the CLI is refused (the name on the configured TLS certificate is the one workers must use), or leave the pairing out until a name is known and say why; and the worker's status for a certificate mismatch must say the address answered but the certificate did not match, not "No answer". Acceptance: with the CLI refusing, `remote-nodes pair` lists the certificate's name first and a fresh worker connects with no edit; specs cover the fallback in `coordinator-advertised-urls.spec.ts` and the worker's message.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1291-archived-detail).
 
 ## LT-1292
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1292-archived-detail).
+
 ### LT-1292 — a worker set up with install-agent and pair cannot run any session
 
-**Status: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (the worker there already runs a build with the repair; the pending part is a fresh install, which needs James's approval to replace the live worker). `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026.**
-
-Origin: [worker install readiness checks 1 and 7](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1292-archived-detail).
 
 ### Observed behaviour
 
-After a fresh `install-agent` and `pair` the new worker's roster entry had `workingDirectories: []`, and `run_on_node` with `requiresIos: true` landed on it (routing worked) but then failed with `RPC error -32003: Working directory "/" is not in allowed working directories:` (and the same for `/Users/suas/work`), with nothing after the colon. After `workingDirectories` was set to `["/Users/suas/work"]` in the worker's config (as the old worker had it) and the worker restarted, the same call started a session.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1292-archived-detail).
 
 ### Root cause
 
-The default worker config has `workingDirectories: []` (`src/worker-agent/worker-config.ts`, about line 233) and the pairing configuration carries the empty list through (`src/worker-agent/cli/pairing-config.ts`). Nothing in `install-agent` or `pair` asks for a folder, and the refusal does not say the list is empty.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1292-archived-detail).
 
 ### Required behaviour and acceptance
 
-A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1292-archived-detail).
 
 ## LT-1300
 
@@ -21841,6 +21847,32 @@ to the start request, set only by the repair, with the worker's own signed-out c
 history, Round 13, finding 1). Read from that branch, not run here. When it lands, keep LT-1461's permission checks in
 `route-b-sign-in-executor.ts`, which both branches change, then repeat the live acceptance above before closing this.
 Checks 1 and 3 of the Route B live check already require a build that contains both branches.
+
+<a id="lt-1426"></a>
+
+## LT-1426
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1426-archived-detail).
+
+### LT-1426 — a freshly installed Mac worker never connects (it opens protected folders first)
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1426-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1426-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1426-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1426-archived-detail).
+
+### Fix
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1426-archived-detail).
 
 ## LT-1464
 

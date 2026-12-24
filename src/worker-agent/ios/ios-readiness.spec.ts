@@ -198,6 +198,15 @@ describe('ios-readiness', () => {
     expect(result?.signing.lastError?.seenAt).toBe(1_700_000_100_000);
   });
 
+  it('does not look inside guarded folders when the home folder is a working folder', async () => {
+    writeLog(path.join(home, 'work', 'proj', 'Logs', 'Build'), 'seen.xcactivitylog',
+      'requires a development team', new Date(1_700_000_000_000));
+    writeLog(path.join(home, 'Documents', 'proj', 'Logs', 'Build'), 'guarded.xcactivitylog',
+      'Program License Agreement', new Date(1_700_000_100_000));
+    const result = await probeIosAutomation({ workingDirectories: [home], configDir: path.join(home, 'cfg') }, deps(runner()));
+    expect(result?.signing.lastError?.kind).toBe('no_team');
+  });
+
   it('counts a project as resolved when its newest build log is clean', async () => {
     const dir = path.join(home, 'cfg', 'Logs', 'Build');
     writeLog(dir, 'old-error.xcactivitylog', 'Program License Agreement', new Date(1_000));

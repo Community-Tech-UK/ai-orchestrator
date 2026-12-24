@@ -218,3 +218,48 @@ describe('ProjectDiscovery scan logging', () => {
     );
   });
 });
+
+// Opening a folder macOS guards blocks until someone answers its privacy prompt.
+describe('ProjectDiscovery on a Mac home folder', () => {
+  const mockReaddir = vi.mocked(fs.readdir);
+  beforeEach(() => vi.clearAllMocks());
+
+  const GUARDED = ['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures'];
+  const home = path.join('/Users', 'sam');
+
+  function stubHome(): void {
+    mockReaddir.mockImplementation((async (dir: string) =>
+      dir === home ? [...GUARDED, 'work'].map(makeDir) : [makeFile('package.json')]) as never);
+  }
+
+  it('does not open the guarded folders while walking a Mac home folder', async () => {
+    stubHome();
+
+    const results = await new ProjectDiscovery({ homeDir: home, platform: 'darwin' }).scan([home]);
+
+    expect(results.map((project) => project.name)).toEqual(['work']);
+    expect(mockReaddir.mock.calls.map((call) => call[0])).toEqual([home, path.join(home, 'work')]);
+  });
+
+  it('still scans a guarded folder that was chosen as a working folder', async () => {
+    stubHome();
+    const documents = path.join(home, 'Documents');
+
+    const results = await new ProjectDiscovery({ homeDir: home, platform: 'darwin' }).scan([documents]);
+
+    expect(results.map((project) => project.path)).toEqual([documents]);
+  });
+
+  it('walks folders of those names on other platforms, and below the home folder', async () => {
+    stubHome();
+    const onLinux = await new ProjectDiscovery({ homeDir: home, platform: 'linux' }).scan([home]);
+    expect(onLinux).toHaveLength(GUARDED.length + 1);
+
+    mockReaddir.mockImplementation((async (dir: string) => {
+      if (dir === home) return [makeDir('work')];
+      return dir === path.join(home, 'work') ? [makeDir('Documents')] : [makeFile('package.json')];
+    }) as never);
+    const nested = await new ProjectDiscovery({ homeDir: home, platform: 'darwin' }).scan([home]);
+    expect(nested.map((project) => project.name)).toEqual(['Documents']);
+  });
+});

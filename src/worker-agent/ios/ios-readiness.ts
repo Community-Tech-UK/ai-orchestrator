@@ -11,6 +11,7 @@ import type {
   WorkerNodeIosAutomationSummary,
 } from '../../shared/types/worker-node.types';
 import { runProbeCommand, type ProbeCommandResult, type ProbeCommandRunner } from '../probe-command';
+import { SecurityFilter } from '../../main/remote-node/security-filter';
 
 const gunzipAsync = promisify(gunzip);
 
@@ -375,7 +376,7 @@ async function findBuildLogFolders(d: ResolvedDeps, input: IosReadinessInput): P
   }
   const roots = [...input.workingDirectories, input.configDir ?? path.join(d.homeDir, '.orchestrator')];
   for (const root of new Set(roots)) {
-    await walkForBuildLogFolders(root, folders);
+    await walkForBuildLogFolders(d, root, folders);
   }
   return [...folders];
 }
@@ -390,7 +391,7 @@ async function readDirectories(directory: string): Promise<string[]> {
 }
 
 /** Breadth-first so shallow folders are found first; symlinks are not followed. */
-async function walkForBuildLogFolders(root: string, found: Set<string>): Promise<void> {
+async function walkForBuildLogFolders(d: ResolvedDeps, root: string, found: Set<string>): Promise<void> {
   let queue: string[] = [root];
   let visited = 0;
   for (let depth = 0; depth <= MAX_WALK_DEPTH && queue.length > 0; depth += 1) {
@@ -402,7 +403,7 @@ async function walkForBuildLogFolders(root: string, found: Set<string>): Promise
         const child = path.join(directory, name);
         if (name === 'Logs') {
           found.add(path.join(child, 'Build'));
-        } else if (!SKIPPED_DIRECTORY_NAMES.has(name)) {
+        } else if (!SKIPPED_DIRECTORY_NAMES.has(name) && !SecurityFilter.isMacGuardedHomeFolder(child, d.homeDir, d.platform)) {
           next.push(child);
         }
       }

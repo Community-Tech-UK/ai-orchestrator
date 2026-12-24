@@ -39,6 +39,9 @@ const SKIP_DIRECTORIES = new Set([
   '.cache',
 ]);
 
+/** Folders in a home folder that macOS may only open after a person answers a privacy prompt. */
+const MAC_GUARDED_HOME_FOLDERS = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures']);
+
 export class SecurityFilter {
   static isRestricted(name: string): boolean {
     const normalized = name.toLowerCase();
@@ -90,5 +93,16 @@ export class SecurityFilter {
 
   static shouldSkipDirectory(name: string): boolean {
     return SKIP_DIRECTORIES.has(name);
+  }
+
+  /**
+   * Whether an automatic walk must stay out of this folder. Opening it blocks until someone at the screen answers,
+   * which left a freshly installed worker (whose default working folder is the home folder) unable to connect.
+   * A guarded folder that someone names as a working folder is still walked: this is for folders found on the way.
+   */
+  static isMacGuardedHomeFolder(dirPath: string, homeDir: string, platform: NodeJS.Platform): boolean {
+    return platform === 'darwin'
+      && MAC_GUARDED_HOME_FOLDERS.has(path.basename(dirPath))
+      && path.resolve(path.dirname(dirPath)) === path.resolve(homeDir);
   }
 }

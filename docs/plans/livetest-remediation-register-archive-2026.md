@@ -7775,6 +7775,120 @@ count as answered. Acceptance: isolate the cause from the coordinator's recorded
 an open pop-up (done, see Cause); then a focused test in the command-store specs for that cause (done); and live on windows-pc, ten snapshots and evaluates taken with
 the pop-up open leave `browser.health` at `fresh` for the whole run (met on 22 December 2026).
 
+<a id="lt-1290-archived-detail"></a>
+
+## LT-1290
+
+### LT-1290 — a fresh worker install on a Mac that has a Harness app cannot turn the browser relay on
+
+**Status: FIXED + LIVE VERIFIED 21 December 2026. A fresh `install-agent` on `ct-test-mac` (which has a Harness app owning the older Chrome link) left that link alone, turned the relay on and registered it, with no hand edit. Earlier history: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (the worker there already runs a build with the repair, `77db75b6a`; the pending part is a fresh install, which needs James's approval to replace the live worker). `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026.**
+
+Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+On the test Mac (which has `/Applications/Harness.app`), after moving `~/.orchestrator/worker-node.json` aside and running `node dist/worker-agent/index.js install-agent --name ct-test-mac`, the output said "Browser features turned on (Chrome found)" and then "The Chrome extension link was not set up: Refusing to overwrite existing Chrome native host manifest at .../NativeMessagingHosts/com.ai_orchestrator.browser_gateway.json; use --force ...". The "where to load the extension" line was not printed. `pair` printed the same refusal. After pairing, the roster showed `browserAutomation.enabled: true` but `hasExtensionRelay: false` and `extensionRelay.enabled: false`, so the test Mac stopped being a browser computer. The manifest in question belongs to the Harness app (its `path` is under `Application Support/harness`). The old worker had `extensionRelay.legacyNameRegistration: false` (hand set), which is why it was never blocked. Putting that one setting back (copying the old `extensionRelay` block) and running `install-agent` again printed the "Load the Chrome extension on this computer: chrome://extensions ..." line and the roster showed `hasExtensionRelay: true`, registration `ok`.
+
+### Root cause
+
+`installExtensionRelay` (`src/worker-agent/cli/browser-setup.ts`) takes `legacyNameRegistration` as true for the default worker home (`src/worker-agent/worker-config.ts`, about line 264). It then calls `assertBrowserExtensionNativeHostManifestWritable` for the legacy host name, which throws for a manifest another install wrote, before the config is saved. `setUpBrowserFeatures` catches the throw and returns the refusal lines, so the relay stays off. The relay's own host name (`..._relay`) was never in conflict.
+
+### Required behaviour and acceptance
+
+When only the legacy host name is owned by another install, set up the relay under its own host name alone (`legacyNameRegistration: false`), say so in one plain line, print the extension folder line, and leave the other install's manifest untouched; keep `--force` for an explicit takeover. Acceptance: on a Mac with the Harness app's manifest present, `install-agent` on a fresh home ends with `hasExtensionRelay: true` in the roster and the Harness app's manifest unchanged; a spec in `browser-setup.spec.ts` covers the foreign legacy manifest case.
+
+<a id="lt-1291-archived-detail"></a>
+
+## LT-1291
+
+### LT-1291 — pairing hands out addresses the coordinator's certificate rejects when the Tailscale tool will not run
+
+**Status: FIXED + LIVE VERIFIED 21 December 2026. A fresh pairing on `ct-test-mac` was given the certificate's name and connected with no edit. (The refusing-Tailscale-tool half was shown on 14 December; whether the tool still refused on 21 December was not recorded.) Earlier history: FIXED IN THE WORKTREE 10 December 2026, spec-tested; coordinator side checked live 14 December 2026 (the running Harness offers the certificate's name first); a full worker re-pair on the test Mac still needs James's approval to replace the live worker. When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026.**
+
+Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+On 14 November 2026 `remote-nodes pair` gave `macbook-pro.tail4fc107.ts.net:4878` and the worker connected. On 10 December 2026 the same command gave `wss://100.68.10.5:4878` with `wss://[fd7a:115c:a1e0::bd01:a1d]:4878` and `wss://192.168.1.8:4878` as the others (no MagicDNS name). The worker's log showed "Connection to wss://100.68.10.5:4878 failed: Hostname/IP does not match certificate's altnames: IP: 100.68.10.5 is not in the cert's list" for each address, and its status file said `unreachable`, "No answer from 100.68.10.5:4878, [fd7a:115c:a1e0::bd01:a1d]:4878, 192.168.1.8:4878." The server had answered each time. Replacing the worker's `coordinatorUrl` by hand with `wss://macbook-pro.tail4fc107.ts.net:4878` connected it at once. On the main Mac `tailscale status --json --self` and `/Applications/Tailscale.app/Contents/MacOS/Tailscale status` both print "The Tailscale CLI failed to start: Permission denied: the Tailscale CLI is only available to users in the \"admin\" group.", and `dseditgroup -o checkmember -m suas admin` says the user is not a member. The installed Tailscale app file is dated 4 December 2026; whether that update or a group change caused the refusal was not established.
+
+### Root cause
+
+`readCoordinatorReachableHosts` (`src/main/remote-node/coordinator-advertised-urls.ts`) gets the MagicDNS name only from `readTailscaleSelfStatus` (`src/main/util/network-addresses.ts`), which runs the CLI. When every candidate refuses, the name is null and `orderCoordinatorHosts` advertises only IPs, but the server still uses a TLS certificate issued for the name. Nothing connects the two, so the pairing looks fine and the worker cannot connect. The worker also words a certificate mismatch as "No answer from ...".
+
+### Required behaviour and acceptance
+
+Harness must not offer addresses its own certificate will refuse. Either read the name another way when the CLI is refused (the name on the configured TLS certificate is the one workers must use), or leave the pairing out until a name is known and say why; and the worker's status for a certificate mismatch must say the address answered but the certificate did not match, not "No answer". Acceptance: with the CLI refusing, `remote-nodes pair` lists the certificate's name first and a fresh worker connects with no edit; specs cover the fallback in `coordinator-advertised-urls.spec.ts` and the worker's message.
+
+<a id="lt-1292-archived-detail"></a>
+
+## LT-1292
+
+### LT-1292 — a worker set up with install-agent and pair cannot run any session
+
+**Status: FIXED + LIVE VERIFIED 23 December 2026. 21 December: a real fresh install and pairing on `ct-test-mac` saved the home folder and a session started on it (that call named a folder inside it). 23 December: on a fresh home on `ct-test-mac`, after the real `install-agent` and `pair` code, `run_on_node` with no `workingDirectory` started a session in that home folder. In the 23 December run the macOS job loader was stubbed, the home was a throwaway folder and the AI tool a scripted stand-in. The home-folder default caused LT-1426, fixed separately. Earlier history: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (the worker there already runs a build with the repair; the pending part is a fresh install, which needs James's approval to replace the live worker). `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026.**
+
+Origin: [worker install readiness checks 1 and 7](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+After a fresh `install-agent` and `pair` the new worker's roster entry had `workingDirectories: []`, and `run_on_node` with `requiresIos: true` landed on it (routing worked) but then failed with `RPC error -32003: Working directory "/" is not in allowed working directories:` (and the same for `/Users/suas/work`), with nothing after the colon. After `workingDirectories` was set to `["/Users/suas/work"]` in the worker's config (as the old worker had it) and the worker restarted, the same call started a session.
+
+### Root cause
+
+The default worker config has `workingDirectories: []` (`src/worker-agent/worker-config.ts`, about line 233) and the pairing configuration carries the empty list through (`src/worker-agent/cli/pairing-config.ts`). Nothing in `install-agent` or `pair` asks for a folder, and the refusal does not say the list is empty.
+
+### Required behaviour and acceptance
+
+A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.
+
+<a id="lt-1426-archived-detail"></a>
+
+## LT-1426
+
+### LT-1426 — a freshly installed Mac worker never connects (it opens protected folders first)
+
+**Status: FIXED + LIVE VERIFIED 21 and 22 December 2026. Priority P1.**
+
+Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 21 December 2026 evidence run.
+
+### Observed behaviour
+
+Build `f23ef176e`. `install-agent --name ct-test-mac`, then `pair`: both report success, and `pair` says the waiting worker
+connects now. It does not. The log stops after "Connecting to coordinator at ...", with no error; the process has no
+outgoing connection, the status file is gone (`pair` removes it and nothing rewrites it) and Harness lists no such computer
+(watched for over 3 minutes). Sampling the process showed one thread blocked in `scandir` > `open` of a folder. The system
+process that shows macOS pop-ups (`UserNotificationCenter`) started 12 seconds after the worker began connecting. The
+pop-up itself was not seen (no screen capture over SSH). The blocked process also ignored a normal stop, so running
+`install-agent` again could not start the job until the process was force-killed.
+
+### Root cause
+
+`a12cbec6c` (the LT-1292 repair) made the home folder the default working folder. `reportCapabilities` awaits a project
+search of the working folders before the worker connects (`src/worker-agent/capability-reporter.ts`,
+`ProjectDiscovery.scan`), and that search went into `Desktop`, `Documents`, `Downloads`, `Library` and the media folders,
+which macOS opens only after a person answers a prompt. The iOS signing-log search (`ios-readiness.ts`) walked the same
+folders in the background. With only the working folder changed to `/Users/suas/work`, the same build and computer
+connected in 3 seconds.
+
+### Required behaviour and acceptance
+
+A fresh install and pairing on a Mac connects without anyone answering a pop-up. Acceptance: specs that fail if either
+search opens a protected folder found under the home folder; live, a fresh install with the default folder registers.
+
+### Fix
+
+Both searches now stay out of `Desktop`, `Documents`, `Downloads`, `Library`, `Movies`, `Music` and `Pictures` when they
+find one directly in the home folder on macOS (`SecurityFilter.isMacGuardedHomeFolder`). A folder named with `--workdir`
+is still searched, so choosing one of these can still wait on the pop-up. Live on `ct-test-mac`: fresh install with the
+default home folder, paired, registered in 5 seconds, no blocked thread, session started. The unfixed build, run straight
+afterwards with the same config, stalled again.
+
+The 21 December job that made this repair was cut off by its end time before independent verification, so nothing landed.
+The same source change was carried onto a branch cut from the current base on 22 December. Live on `ct-test-mac` that day, a
+disposable worker whose working folder was a made-up Mac home folder connected to a disposable Harness copy and opened none of
+the seven protected folders; the same run with the repair reversed opened all seven. Evidence:
+[worker install readiness](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--22-december-2026).
+
 <a id="lt-1464-archived-detail"></a>
 
 ## LT-1464

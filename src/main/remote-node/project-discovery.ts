@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { SecurityFilter } from './security-filter';
 import type { DiscoveredProject } from '../../shared/types/remote-fs.types';
@@ -37,6 +38,10 @@ export class ProjectDiscovery {
   private cachedProjects: DiscoveredProject[] = [];
   private scanTimer: ReturnType<typeof setInterval> | null = null;
   private lastLoggedSignature: string | null = null;
+
+  constructor(
+    private readonly host: { homeDir: string; platform: NodeJS.Platform } = { homeDir: os.homedir(), platform: process.platform },
+  ) {}
 
   async scan(roots: string[]): Promise<DiscoveredProject[]> {
     const results: DiscoveredProject[] = [];
@@ -141,7 +146,11 @@ export class ProjectDiscovery {
       if (entry.name.startsWith('.')) {
         continue;
       }
-      await this.scanDirectory(path.join(dirPath, entry.name), depth + 1, results);
+      const child = path.join(dirPath, entry.name);
+      if (SecurityFilter.isMacGuardedHomeFolder(child, this.host.homeDir, this.host.platform)) {
+        continue;
+      }
+      await this.scanDirectory(child, depth + 1, results);
     }
   }
 }
