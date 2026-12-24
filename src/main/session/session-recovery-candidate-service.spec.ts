@@ -375,6 +375,22 @@ describe('SessionRecoveryCandidateService', () => {
     expect(deps.listContinuityMetadata).toHaveBeenCalledTimes(2);
   });
 
+  it('finishes a second close during an archive before showing the recovery list', async () => {
+    const records = [metadata('second', { parentId: null })];
+    const { service } = harness({ records });
+    const archiveSecond = vi.fn(async () => {
+      records.splice(0);
+      service.invalidate();
+    });
+    service.archiveBeforeNextList(async () => {
+      service.invalidate();
+      service.archiveBeforeNextList(archiveSecond);
+    });
+
+    await expect(Promise.all([service.listCandidates(), service.listCandidates()])).resolves.toEqual([[], []]);
+    expect(archiveSecond).toHaveBeenCalledOnce();
+  });
+
   it('does not let an invalidated in-flight scan repopulate the cache after live-key capture', async () => {
     const record = metadata('became-live-during-scan');
     const { service, deps } = harness({ records: [record] });
@@ -522,6 +538,16 @@ describe('SessionRecoveryCandidateService', () => {
       historyThreadId: 'thread-deleted',
       lastActivityAt: NOW - 1_000,
     }));
+  });
+
+  it.each(['deleted', 'reopened'])('rejects a cached manual recovery that was %s', async (change) => {
+    const record = metadata('old');
+    const { service, deps } = harness({ records: [record] });
+    expect(await service.listCandidates()).toHaveLength(1);
+    if (change === 'deleted') deps.isSuppressedByHistory = () => true;
+    else deps.getLiveRecoveryKeys = () => new Set([record.recoveryKey]);
+    await expect(service.resolveCandidate(record.recoveryKey)).rejects.toThrow('Recovery candidate is unavailable');
+    expect(await service.listCandidates()).toEqual([]);
   });
 
   it('holds listing callers behind a registered startup archive, even one that fails', async () => {

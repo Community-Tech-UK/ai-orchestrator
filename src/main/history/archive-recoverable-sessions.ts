@@ -15,6 +15,7 @@ import type {
 
 export interface ArchiveRecoverableSessionsDeps {
   candidates: Pick<SessionRecoveryCandidateService, 'listTopLevelCandidates' | 'resolveCandidate'>;
+  canArchive: (instance: Instance) => boolean;
   archiveInstance: (instance: Instance, options: ArchiveInstanceOptions) => Promise<ArchiveInstanceOutcome>;
   recordToolOutcome: (instanceId: string, message: OutputMessage) => void;
   clearToolOutcomes: (instanceId: string) => void;
@@ -22,7 +23,7 @@ export interface ArchiveRecoverableSessionsDeps {
 
 export interface ArchiveRecoverableSessionsResult {
   archived: number;
-  /** History declined the write: it already holds this runtime, or covers it. */
+  /** History already holds this runtime, covers it, or the user deleted it. */
   declined: number;
   skipped: number;
   failed: Array<{ instanceId: string; error: string }>;
@@ -48,6 +49,8 @@ export function buildArchiveInstanceFromRecovery(
   resolved: ResolvedRecoveryCandidate,
 ): PreparedArchive | null {
   const state = resolved.continuityState;
+  // A worker may have been adopted since the metadata was read.
+  if (state.parentId !== null) return null;
   const historyThreadId = state.historyThreadId?.trim() || resolved.candidate.historyThreadId?.trim();
   if (!historyThreadId) return null;
 
@@ -126,12 +129,18 @@ export async function archiveRecoverableSessionsToHistory(
   }
 
   for (const { instance, toolOutcomes, mergesHistory } of prepared) {
+    // Resolving the batch can take time. Check ownership again before
+    // touching either the live tool outcomes or History.
+    if (!deps.canArchive(instance)) {
+      result.skipped++;
+      continue;
+    }
     try {
       for (const outcome of toolOutcomes) deps.recordToolOutcome(instance.id, outcome);
       // History skips a runtime it already archived. Newer work from that same
       // runtime is only re-archived when the transcript was built on the
       // verified History copy as read at resolve time, so it adds to that copy.
-      const outcome = await deps.archiveInstance(instance, { allowSameInstanceRearchive: mergesHistory });
+      const outcome = await deps.archiveInstance(instance, { fromAutosave: true, allowSameInstanceRearchive: mergesHistory });
       if (outcome === 'archived') result.archived++;
       else result.declined++;
     } catch (error) {

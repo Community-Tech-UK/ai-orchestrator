@@ -25,7 +25,11 @@
     <div class="attach-strip" aria-label="Pending attachments">
       @for (attachment of attachments(); track attachment) {
         <div class="chip">
-          <img [src]="attachment.data" [alt]="attachment.name" />
+          @if (attachment.type.startsWith('image/')) {
+            <img [src]="attachment.data" [alt]="attachment.name" />
+          } @else {
+            <span class="chip-file"><app-mobile-icon name="file" /><span>{{ attachment.name }}</span></span>
+          }
           <button type="button" class="chip-x" (click)="removeAttachment(attachment)" [attr.aria-label]="'Remove ' + attachment.name">
             <app-mobile-icon name="close" />
           </button>
@@ -52,16 +56,9 @@
     </button>
   }
   <div class="composer-toolbar">
-    <div class="composer-toolbar__leading">
-      @if (canAttach) {
-        <button type="button" class="composer-tool" (click)="pickImages()" [disabled]="attachBusy() || sending()" aria-label="Add photo">
-          <app-mobile-icon name="plus" />
-        </button>
-        <button type="button" class="composer-tool" (click)="pasteImageFromClipboard()" [disabled]="attachBusy() || sending()" aria-label="Paste image from clipboard">
-          <app-mobile-icon name="clipboard" />
-        </button>
-      }
-    </div>
+    @if (canAttach) {
+      <app-attach-menu [disabled]="attachBusy() || sending()" (choose)="addAttachment($event)" />
+    }
     <span class="composer-status" role="status">
       {{ pendingAction() ? pendingAction() + '…' : interrupting() || stopping() ? 'Stopping…' : !online() ? headline() : '' }}
     </span>

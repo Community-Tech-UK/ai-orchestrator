@@ -14,9 +14,11 @@ import { DraftStore } from '../../core/draft-store';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
-import { ImageAttachmentService } from '../../core/image-attachment.service';
+import { AppLockService } from '../../core/app-lock.service';
+import { AttachmentService } from '../../core/attachment.service';
 import type { MobileQuotaStateDto, MobileSessionPlan } from '../../core/models';
 import { VoiceInputService } from '../../core/voice-input.service';
+import { AttachMenuComponent } from '../../shared/attach-menu.component';
 import { NewSessionComponent } from './new-session.component';
 import { UsageStore } from '../usage/usage.store';
 import { MobileGatewayQuotaHandlers } from '../../../../../../src/main/mobile-gateway/mobile-gateway-quota-handlers';
@@ -37,6 +39,16 @@ const RESOLVED_PLAN: MobileSessionPlan = {
   reasoningEffort: 'high',
   reasoningEffortLabel: 'High',
 };
+
+/** jsdom has no top layer. */
+function stubDialog(): () => void {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } });
+  return () => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  };
+}
 
 function buttonContaining(root: HTMLElement, text: string): HTMLButtonElement {
   const button = [...root.querySelectorAll('button')]
@@ -61,13 +73,12 @@ describe('NewSessionComponent structure', () => {
     expect(source).not.toContain('class="cta"');
   });
 
-  it('progressively discloses directory, settings, and attachment sheets', () => {
+  it('progressively discloses directory and settings sheets, and the attach menu', () => {
     expect(source).toContain('label="Folder"');
     expect(source).toContain('label="Session settings"');
-    expect(source).toContain('label="Add attachment"');
+    expect(source).toContain('<app-attach-menu');
     expect(source).toContain('directorySheetOpen');
     expect(source).toContain('settingsSheetOpen');
-    expect(source).toContain('attachmentSheetOpen');
   });
 
   it('keeps errors next to the composer and starts through form submission', () => {
@@ -111,7 +122,7 @@ describe('NewSessionComponent provider settings', () => {
         { provide: UsageStore, useValue: { isExhausted: () => false } },
         { provide: HostStore, useValue: { activeHost: signal(null) } },
         {
-          provide: ImageAttachmentService,
+          provide: AttachmentService,
           useValue: { available: false },
         },
         {
@@ -190,17 +201,18 @@ async function setupSession(options: { quota?: () => MobileQuotaStateDto; recent
   };
   const drafts = { load: vi.fn().mockResolvedValue(options.legacyText ?? ''), save: vi.fn(), clear: vi.fn(),
     loadNewSession: options.draftLoad ?? vi.fn().mockResolvedValue(options.draft ? JSON.parse(options.draft) : null), saveNewSession: vi.fn(), clearNewSession: vi.fn(), claimNewSession: vi.fn(() => Symbol()), completeNewSession: vi.fn().mockResolvedValue(true), recoverLegacyNewSession: vi.fn().mockResolvedValue(true), attachments: vi.fn().mockReturnValue([]), saveAttachments: vi.fn() };
-  const images = { available: true, pickImages: vi.fn().mockRejectedValue(new Error('Photo permission denied')), pasteImageFromClipboard: vi.fn().mockResolvedValue(null) };
+  const images = { available: true, add: vi.fn().mockRejectedValue(new Error('Photo permission denied')) };
   const voice = { available: true, listening: signal(false), text: signal(''), start: vi.fn().mockResolvedValue(false), stop: vi.fn().mockResolvedValue(undefined) };
   const activeHost = signal({ id: options.hostId ?? 'host-a', name: 'Host A' });
   const exhaustedProvider = signal<string | null>(null);
   const usage = { isExhausted: (provider: string) => activeHost().id === 'host-a' && provider === exhaustedProvider() };
-  TestBed.overrideComponent(NewSessionComponent, { set: { template: NEW_SESSION_TEMPLATE, templateUrl: undefined, imports: [FormsModule], schemas: [NO_ERRORS_SCHEMA], styleUrls: [] } });
+  TestBed.overrideComponent(NewSessionComponent, { set: { template: NEW_SESSION_TEMPLATE, templateUrl: undefined, imports: [FormsModule, AttachMenuComponent], schemas: [NO_ERRORS_SCHEMA], styleUrls: [] } });
   await TestBed.configureTestingModule({ imports: [NewSessionComponent], providers: [
+    { provide: AppLockService, useValue: { locked: signal(false) } },
     { provide: GatewayClient, useValue: gateway },
     options.quota ? UsageStore : { provide: UsageStore, useValue: usage },
     { provide: HostStore, useValue: { activeHost } },
-    { provide: DraftStore, useValue: options.realDrafts ?? drafts }, { provide: ImageAttachmentService, useValue: images },
+    { provide: DraftStore, useValue: options.realDrafts ?? drafts }, { provide: AttachmentService, useValue: images },
     { provide: VoiceInputService, useValue: voice },
     { provide: HapticsService, useValue: { tap: vi.fn(), success: vi.fn(), error: vi.fn() } },
     { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: () => options.historyReentry ? null : ({ extras: { state: options.navigationState ?? { mobileNewSessionPreset: { hostId: 'host-a', directory: '/work/a' } } } }) } },
@@ -389,8 +401,8 @@ describe('New Session folder and submission behavior', () => {
     const { fixture, root, images } = await setupSession({ realDrafts: store });
     await vi.waitFor(() => { fixture.detectChanges(); expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false); });
     let finishPick!: (value: unknown[]) => void;
-    images.pickImages.mockImplementation(() => new Promise((resolve) => { finishPick = resolve; }));
-    const picking = (fixture.componentInstance as unknown as { pickImages(): Promise<void> }).pickImages();
+    images.add.mockImplementation(() => new Promise((resolve) => { finishPick = resolve; }));
+    const picking = (fixture.componentInstance as unknown as { addAttachment(source: string): Promise<void> }).addAttachment('photos');
     fixture.destroy();
     const replacement = TestBed.createComponent(NewSessionComponent);
     Object.defineProperty(replacement.componentInstance, 'dir', { value: signal('/work/a') });
@@ -417,8 +429,8 @@ describe('New Session folder and submission behavior', () => {
     await vi.waitFor(() => { fixture.detectChanges(); expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false); });
     type('Original host draft');
     let finishPick!: (value: unknown[]) => void;
-    images.pickImages.mockImplementation(() => new Promise((resolve) => { finishPick = resolve; }));
-    const picking = (fixture.componentInstance as unknown as { pickImages(): Promise<void> }).pickImages();
+    images.add.mockImplementation(() => new Promise((resolve) => { finishPick = resolve; }));
+    const picking = (fixture.componentInstance as unknown as { addAttachment(source: string): Promise<void> }).addAttachment('photos');
     fixture.destroy(); activeHost.set({ id: 'host-b', name: 'Host B' });
     const picked = { name: 'late.jpg', type: 'image/jpeg', size: 1, data: 'late-image-placeholder' };
     finishPick([picked]); await picking;
@@ -434,8 +446,8 @@ describe('New Session folder and submission behavior', () => {
     const { fixture, root, images } = await setupSession({ realDrafts: store });
     await vi.waitFor(() => { fixture.detectChanges(); expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false); });
     let finishPick!: (value: unknown[]) => void;
-    images.pickImages.mockImplementation(() => new Promise((resolve) => { finishPick = resolve; }));
-    const picking = (fixture.componentInstance as unknown as { pickImages(): Promise<void> }).pickImages();
+    images.add.mockImplementation(() => new Promise((resolve) => { finishPick = resolve; }));
+    const picking = (fixture.componentInstance as unknown as { addAttachment(source: string): Promise<void> }).addAttachment('photos');
     fixture.destroy();
     let finishLoad!: (value: { text: string; directory: string; provider: string }) => void;
     vi.spyOn(store, 'loadNewSession').mockImplementationOnce(() => new Promise((resolve) => { finishLoad = resolve; }));
@@ -605,10 +617,29 @@ describe('New Session folder and submission behavior', () => {
     expect(drafts.recoverLegacyNewSession).toHaveBeenCalledWith('host-a', expect.any(Symbol), expect.objectContaining({ text: 'Current host draft\n\nOlder unscoped draft' }), 'Older unscoped draft');
   });
 
+  it('shows a chosen file by name and refuses more than a message can carry', async () => {
+    const { fixture, root, images, settle } = await setupSession();
+    const page = fixture.componentInstance as unknown as { addAttachment(source: string): Promise<void> };
+    const report = { name: 'report.pdf', type: 'application/pdf', size: 3, data: 'data:application/pdf;base64,UERG' };
+    images.add.mockResolvedValue([report]);
+    await page.addAttachment('files'); await settle();
+    expect(images.add).toHaveBeenLastCalledWith('files');
+    expect(root.querySelector('.composer-attachment__file')?.textContent).toContain('report.pdf');
+    expect(root.querySelector('.composer-attachment img')).toBeNull();
+
+    images.add.mockResolvedValue(Array.from({ length: 10 }, () => report));
+    await page.addAttachment('files'); await settle();
+    expect(root.textContent).toContain('A message can have up to 10 attachments');
+    expect(root.querySelectorAll('.composer-attachment')).toHaveLength(1);
+  });
+
   it('shows attachment and dictation failures beside the composer', async () => {
-    const { root, settle } = await setupSession();
+    const restoreDialog = stubDialog();
+    const { root, settle, images } = await setupSession();
     root.querySelector<HTMLButtonElement>('button[aria-label="Add attachment"]')!.click(); await settle();
-    buttonContaining(root, 'Photo Library').click(); await settle();
+    buttonContaining(root, 'Photos').click(); await settle();
+    restoreDialog();
+    expect(images.add).toHaveBeenCalledExactlyOnceWith('photos');
     expect(root.textContent).toContain('Photo permission denied');
     root.querySelector<HTMLButtonElement>('button[aria-label="Dictate message"]')!.click(); await settle();
     expect(root.textContent).toContain('Dictation');

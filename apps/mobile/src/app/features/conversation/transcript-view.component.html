@@ -73,7 +73,7 @@
           [innerHTML]="item.html"
         ></div>
         @if (item.message.hasAttachments) {
-          <span class="attach-flag"><app-mobile-icon name="attachment" /> Photo attached</span>
+          <span class="attach-flag"><app-mobile-icon name="attachment" /> Attachment included</span>
         }
         @if (item.message.type !== 'system' && item.message.content) {
           <app-copy-button [text]="item.message.content" />

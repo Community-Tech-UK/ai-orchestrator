@@ -68,7 +68,11 @@
       <div class="composer-attachments" aria-label="Attachments">
         @for (attachment of attachments(); track attachment) {
           <figure class="composer-attachment">
-            <img [src]="attachment.data" [alt]="attachment.name" />
+            @if (attachment.type.startsWith('image/')) {
+              <img [src]="attachment.data" [alt]="attachment.name" />
+            } @else {
+              <span class="composer-attachment__file"><app-mobile-icon name="file" /><span>{{ attachment.name }}</span></span>
+            }
             <button
               type="button"
               (click)="removeAttachment(attachment)"
@@ -112,19 +116,9 @@
     }
 
     <div class="composer-toolbar">
-      <div class="composer-toolbar__leading">
-        @if (canAttach) {
-          <button
-            class="composer-tool"
-            type="button"
-            (click)="attachmentSheetOpen.set(true)"
-            [disabled]="attachBusy() || busy()"
-            aria-label="Add attachment"
-          >
-            <app-mobile-icon name="plus" />
-          </button>
-        }
-      </div>
+      @if (canAttach) {
+        <app-attach-menu [disabled]="attachBusy() || busy()" (choose)="addAttachment($event)" />
+      }
 
       <button
         class="composer-plan mobile-pressable"
@@ -283,21 +277,6 @@
             @if (accountProfileId() === option.id) { <app-mobile-icon name="check" /> }
           </button>
         }
-      </div>
-    </app-mobile-sheet>
-  }
-
-  @if (attachmentSheetOpen()) {
-    <app-mobile-sheet label="Add attachment" (dismiss)="attachmentSheetOpen.set(false)">
-      <div class="sheet-list">
-        <button class="sheet-row" type="button" (click)="pickImages()" [disabled]="attachBusy()">
-          <app-mobile-icon name="attachment" />
-          <span><strong>Photo Library</strong><small>Select up to five images</small></span>
-        </button>
-        <button class="sheet-row" type="button" (click)="pasteImageFromClipboard()" [disabled]="attachBusy()">
-          <app-mobile-icon name="clipboard" />
-          <span><strong>Paste image</strong><small>Use an image from the clipboard</small></span>
-        </button>
       </div>
     </app-mobile-sheet>
   }

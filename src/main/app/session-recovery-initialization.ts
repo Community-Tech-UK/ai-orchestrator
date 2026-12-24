@@ -54,8 +54,19 @@ export async function initializeSessionRecoveryRuntime(
   wireSessionRecoveryCandidateInvalidation(recoveryCandidates, instanceManager);
   const lastStopIngest = ingestMissingLastStopHistory(sessions, continuity);
   // Registered before the first await so no renderer listing can start ahead of it.
-  const startupArchive = lastStopIngest.then(() => archiveAutosavesToHistory(recoveryCandidates));
+  const startupArchive = lastStopIngest.then(() => archiveAutosavesToHistory(recoveryCandidates, instanceManager, 'startup'));
   setSessionRecoveryStartupArchive(startupArchive);
+  // A later dashboard visit can discover a session that closed after startup.
+  // Give it the same automatic recovery before asking for manual review.
+  instanceManager.on('instance:removed', () => {
+    recoveryCandidates.archiveBeforeNextList(async () => {
+      await startupArchive;
+      await continuity.waitForFinalSaves();
+      // A listing during shutdown may have cached the pre-save metadata.
+      recoveryCandidates.invalidate();
+      await archiveAutosavesToHistory(recoveryCandidates, instanceManager, 'refresh');
+    });
+  });
   await lastStopIngest;
   void startupArchive
     .then(() => recoveryCandidates.listCandidates())
@@ -73,16 +84,22 @@ export async function initializeSessionRecoveryRuntime(
  */
 async function archiveAutosavesToHistory(
   recoveryCandidates: SessionRecoveryCandidateService,
+  instanceManager: InstanceManager,
+  trigger: 'startup' | 'refresh',
 ): Promise<void> {
   try {
     const result = await archiveRecoverableSessionsToHistory({
       candidates: recoveryCandidates,
+      canArchive: (instance) => !instanceManager.getInstance(instance.id) && recoveryCandidates.isAvailable({
+        provider: instance.provider, historyThreadId: instance.historyThreadId,
+        sessionId: instance.sessionId, sourceInstanceId: instance.id, lastActivityAt: instance.lastActivity,
+      }),
       archiveInstance: (instance, options) => getHistoryManager().archiveInstance(instance, 'completed', options),
       recordToolOutcome,
       clearToolOutcomes,
     });
     if (result.archived > 0 || result.declined > 0 || result.failed.length > 0) {
-      logger.info('Startup autosave archive finished', {
+      logger.info(trigger === 'startup' ? 'Startup autosave archive finished' : 'Autosave archive finished on refresh', {
         archived: result.archived,
         declined: result.declined,
         skipped: result.skipped,

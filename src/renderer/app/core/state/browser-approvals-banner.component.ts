@@ -10,6 +10,8 @@ import { NoticeSlotService } from '../notices/notice-slot.service';
  *
  * Grantable requests can be allowed here with a duration dropdown (once,
  * session, unattended, or forever). Payment and identity-secret scopes still go to review.
+ * Restoring access to a protected site and signing in an AI tool are allowed here too, with the
+ * session page's full wording beside the button.
  * Deny stays available for every pending request.
  */
 
@@ -25,14 +27,11 @@ import {
   computed,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { providerName } from '../../../../shared/display-names';
 import { SessionNavigator } from '../services/session-navigator.service';
-import type {
-  BrowserApprovalRequest,
-  BrowserGrantProposal,
-} from '@contracts/types/browser';
+import type { BrowserApprovalRequest } from '@contracts/types/browser';
 import { BrowserGatewayIpcService } from '../services/ipc/browser-gateway-ipc.service';
 import { BrowserApprovalsStore } from './browser-approvals.store';
+import { InstanceStateService } from './instance/instance-state.service';
 import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directive';
 import { presentError } from '../../../../shared/present-error';
 import {
@@ -52,8 +51,8 @@ import {
   bannerModeLabel,
   buildBannerGrant,
   browserApprovalFailureText,
-  secretRecoverySites,
 } from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
+import { presentBrowserApproval } from '../../../../shared/browser-approvals/browser-approval-request.rules';
 
 @Component({
   selector: 'app-browser-approvals-banner',
@@ -98,6 +97,12 @@ import {
                   <span class="banner-error">{{ credentialError(access.operationError) }}</span>
                 }
               }
+              @if (oneTime(); as view) {
+                @for (fact of view.facts; track fact.label) {
+                  <span class="credential-access-detail">{{ fact.label }}: {{ fact.value }}</span>
+                }
+                <span class="credential-access-detail">{{ view.note }}</span>
+              }
               <span class="request-identity">New request · Request 1 of {{ pendingRequests().length }} · #{{ shortRequestId(approval) }} · received {{ receivedAt(approval) }}</span>
               @if (errorMessage(); as err) {
                 <span class="banner-error">{{ err }}</span>
@@ -105,7 +110,7 @@ import {
             </span>
           </button>
           <div class="banner-actions">
-            @if (canQuickApprove(approval)) {
+            @if (canQuickApprove(approval) || oneTime()) {
               @if (approval.credentialAccess) {
                 <select
                   class="banner-scope credential-access-duration"
@@ -159,11 +164,12 @@ import {
             }
             <button
               type="button"
-              class="banner-btn danger"
+              class="banner-btn"
+              [class.danger]="!approval.secretRecovery"
               [disabled]="working() !== null"
-              aria-label="Deny the oldest pending browser request"
+              [attr.aria-label]="approval.secretRecovery ? null : 'Deny the oldest pending browser request'"
               (click)="deny(approval)"
-            >Deny</button>
+            >{{ oneTime()?.denyLabel ?? 'Deny' }}</button>
             @if (!approval.credentialAccess) {
             <button
               type="button"
@@ -418,6 +424,7 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
   private readonly approvals = inject(BrowserApprovalsStore);
   private readonly router = inject(Router);
   private readonly sessionNavigator = inject(SessionNavigator);
+  private readonly instances = inject(InstanceStateService);
 
   readonly pendingRequests = this.approvals.pendingRequests;
   readonly oldestPending = this.approvals.oldestPending;
@@ -431,6 +438,17 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
   /** The raw diagnostic behind a failure sentence, shown only under Details. */
   readonly errorDetail = signal<string | null>(null);
   private readonly boundRequestId = signal('');
+  private readonly sessionName = computed(() => this.instances.getInstance(this.oldestPending()?.instanceId ?? '')?.displayName
+    || this.oldestPending()?.deviceLogin?.sessionName || 'A session');
+  /** The session page's card for a request that allows one operation only: a recovery or an AI tool's sign-in. */
+  readonly oneTime = computed(() => {
+    const approval = this.oldestPending();
+    if (!approval?.secretRecovery && !approval?.deviceLogin) return null;
+    const name = approval.secretRecovery?.computerName;
+    const view = presentBrowserApproval(approval, { localName: name, node: () => ({ name }) });
+    const facts = view.facts.filter((fact) => fact.label !== 'Session');
+    return { ...view, facts: [{ label: 'Session', value: this.sessionName() }, ...facts] };
+  });
 
   protected readonly slot = inject(NoticeSlotService).register('browser-approvals', computed(() => this.oldestPending() !== null), inject(DestroyRef));
 
@@ -462,8 +480,8 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
   }
 
   describe(approval: BrowserApprovalRequest): string {
-    if (approval.deviceLogin) return `Review ${providerName(approval.deviceLogin.origin === 'https://github.com' ? 'copilot' : 'codex')} sign-in for ${approval.deviceLogin.expectedIdentity}`;
-    if (approval.secretRecovery) return `Review restoring browser access for ${secretRecoverySites(approval.secretRecovery)}`;
+    const oneTime = this.oneTime();
+    if (oneTime) return oneTime.headline;
     if (approval.credentialAccess) return isNewLoginRequest(approval) ? 'New-login permission requested' : 'Saved-login permission requested';
     const action = approval.toolName.replace(/^browser\./, '').replaceAll('_', ' ');
     const where = this.displayHost(approval.origin ?? approval.url ?? approval.profileId);
@@ -485,6 +503,8 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
 
   approveLabel(approval: BrowserApprovalRequest): string {
     if (approval.credentialAccess) return 'Approve';
+    const oneTime = this.oneTime();
+    if (oneTime) return oneTime.choices[0].label;
     return this.modesFor(approval).length > 1 ? 'Approve' : this.modeLabel(this.selectedMode());
   }
 
@@ -535,7 +555,7 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
 
   needsConfirmation(approval: BrowserApprovalRequest): boolean {
     if (approval.credentialAccess) return false;
-    const grant = this.quickGrant(approval, this.selectedMode());
+    const grant = buildBannerGrant(approval, this.selectedMode());
     return grant !== null && bannerGrantRequiresConfirmation(grant);
   }
 
@@ -548,16 +568,14 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
       return;
     }
     const mode = this.selectedMode();
-    const grant = approval.credentialAccess ? approval.proposedGrant : this.quickGrant(approval, mode);
+    const grant = approval.credentialAccess || approval.secretRecovery || approval.deviceLogin
+      ? approval.proposedGrant : buildBannerGrant(approval, mode);
     if (!grant) {
       this.errorMessage.set('This request needs review before it can be allowed.');
       return;
     }
     const phrase = this.confirmationPhrase(approval);
-    if (
-      !approval.credentialAccess && bannerGrantRequiresConfirmation(grant) &&
-      this.confirmation().trim() !== phrase
-    ) {
+    if (this.needsConfirmation(approval) && this.confirmation().trim() !== phrase) {
       this.errorMessage.set(
         `Type ${phrase} to allow publishing or deleting without another prompt.`,
       );
@@ -572,6 +590,12 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
         ...(approval.credentialAccess ? {
           credentialAccess: credentialAccessChoice(this.credentialDuration()),
           reason: 'Saved-login access approved from permission banner',
+        } : approval.secretRecovery ? {
+          secretRecovery: { permission: 'operation' as const },
+          reason: 'Approved restoring browser access from permission banner',
+        } : approval.deviceLogin ? {
+          deviceLogin: { permission: 'operation' as const },
+          reason: 'Approved one AI tool sign-in from permission banner',
         } : { reason: this.approveReason(mode) }),
       });
       if (!response.success || response.data?.decision !== 'allowed' || response.data.outcome !== 'succeeded') {
@@ -645,13 +669,6 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
       hour: '2-digit',
       minute: '2-digit',
     });
-  }
-
-  private quickGrant(
-    approval: BrowserApprovalRequest,
-    mode: BannerGrantMode,
-  ): BrowserGrantProposal | null {
-    return buildBannerGrant(approval, mode);
   }
 
   private approveReason(mode: BannerGrantMode): string {

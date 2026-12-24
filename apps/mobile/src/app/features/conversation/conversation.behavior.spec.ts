@@ -5,7 +5,7 @@ import { GatewayClient } from '../../core/gateway-client.service';
 import { HostStore } from '../../core/host-store';
 import { DraftStore } from '../../core/draft-store';
 import { VoiceInputService } from '../../core/voice-input.service';
-import { ImageAttachmentService } from '../../core/image-attachment.service';
+import { AttachmentService } from '../../core/attachment.service';
 import { HapticsService } from '../../core/haptics.service';
 import { ConversationComposerComponent } from './conversation-composer.component';
 
@@ -23,7 +23,7 @@ function setup(load: (key: string) => Promise<string> = async () => '', voiceOve
     { provide: HostStore, useValue: { activeHost: host } },
     { provide: DraftStore, useValue: { load, save: vi.fn(), attachments: () => [], saveAttachments: vi.fn() } },
     { provide: VoiceInputService, useValue: voiceOverride ?? { available: false, listening: signal(false), text: signal(''), stop: vi.fn() } },
-    { provide: ImageAttachmentService, useValue: { available: false } },
+    { provide: AttachmentService, useValue: { available: false } },
     { provide: HapticsService, useValue: { tap: vi.fn(), error: vi.fn(), heavyTap: vi.fn(), success: vi.fn() } },
   ] });
   const fixture = TestBed.createComponent(ConversationComposerComponent);

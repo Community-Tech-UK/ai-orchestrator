@@ -90,6 +90,7 @@ export interface HistoryRecoverySuppressionQuery {
 
 interface CandidateRecord {
   candidate: SessionRecoveryCandidate;
+  sessionId?: string;
   historyEntryId?: string;
   shutdownLive: boolean;
   /** The autosave positively records a top-level session (not a legacy record). */
@@ -153,13 +154,43 @@ function compareCandidateRecords(left: CandidateRecord, right: CandidateRecord):
 export class SessionRecoveryCandidateService {
   private cachedRecords: CandidateRecord[] | null = null;
   private discoveryEpoch = 0;
+  private pendingArchive: (() => Promise<void>) | null = null;
+  private runningArchive: Promise<void> | null = null;
 
   constructor(private readonly deps: SessionRecoveryCandidateDependencies) {}
 
+  /** Coalesce closes until the next recovery check, avoiding a disk scan per worker. */
+  archiveBeforeNextList(archive: () => Promise<void>): void {
+    this.pendingArchive = archive;
+  }
+
+  isAvailable(
+    identity: HistoryRecoverySuppressionQuery & { sourceInstanceId: string; recoveryKey?: string },
+    liveKeys = this.deps.getLiveRecoveryKeys(),
+  ): boolean {
+    return !getRecoveryIdentityKeys(identity).some(key => liveKeys.has(key))
+      && !this.deps.isSuppressedByHistory(identity);
+  }
+
   /** What the user is offered to recover. Internal sessions are never listed. */
   async listCandidates(): Promise<SessionRecoveryCandidate[]> {
-    const records = await this.getCandidateRecords();
+    // A second close can invalidate discovery while the first batch is being
+    // saved. Share one wait budget across all batches for this listing.
+    const deadline = Date.now() + SESSION_RECOVERY_STARTUP_ARCHIVE_WAIT_MS;
+    let records: CandidateRecord[];
+    do {
+      if (this.pendingArchive && !this.runningArchive) {
+        const archive = this.pendingArchive;
+        this.pendingArchive = null;
+        this.runningArchive = archive().finally(() => { this.runningArchive = null; });
+      }
+      if (this.runningArchive) await waitForArchive(this.runningArchive, deadline - Date.now());
+      records = await this.getCandidateRecords();
+    } while ((this.pendingArchive || this.runningArchive) && Date.now() < deadline);
+    if (!records.length) return [];
+    const liveKeys = this.deps.getLiveRecoveryKeys();
     return records.filter((record) => !record.hidden
+      && this.isAvailable({ ...record.candidate, sessionId: record.sessionId }, liveKeys)
       && ![record.candidate.sourceInstanceId, record.candidate.historyThreadId]
         .some((identity) => identity && globalPauseHoldsAutomaticInput(identity)))
       .map((record) => record.candidate);
@@ -192,6 +223,18 @@ export class SessionRecoveryCandidateService {
     const historyConversation = record.historyEntryId
       ? await this.deps.loadHistoryConversation(record.historyEntryId)
       : null;
+
+    // A cached listing isn't authority to restore a worker that has since
+    // been adopted, or a conversation the user has reopened or deleted.
+    if (typeof continuityState.parentId === 'string' || !this.isAvailable({
+      ...record.candidate,
+      provider: continuityState.provider ?? record.candidate.provider,
+      historyThreadId: continuityState.historyThreadId ?? record.candidate.historyThreadId,
+      sessionId: continuityState.sessionId ?? record.sessionId,
+    })) {
+      this.cachedRecords = this.cachedRecords?.filter(item => item !== record) ?? null;
+      throw new Error('Recovery candidate is unavailable');
+    }
 
     return { candidate: record.candidate, continuityState, historyConversation };
   }
@@ -256,10 +299,9 @@ export class SessionRecoveryCandidateService {
       // Children are never archived to History by design, so their absence
       // from it is not a loss.
       && typeof record.parentId !== 'string'
-      && !getRecoveryIdentityKeys(record).some((key) => liveKeys.has(key))
       && record.messageCount > 0
       && (record.hasUserPrompt || record.hasAssistantOutput)
-      && !this.deps.isSuppressedByHistory(record))
+      && this.isAvailable(record, liveKeys))
       .sort(compareMetadata);
     const visible = eligible.filter((record) => record.hideFromProjectRail !== true);
     const coverageRecords = [
@@ -311,6 +353,7 @@ export class SessionRecoveryCandidateService {
           reason,
           nativeResumeAvailable: record.nativeResumeAvailable,
         },
+        sessionId: record.sessionId,
         historyEntryId: history?.historyEntryId,
         shutdownLive: shutdownLiveKeys.has(record.recoveryKey),
         topLevel: record.parentId === null,
@@ -364,12 +407,17 @@ export const SESSION_RECOVERY_STARTUP_ARCHIVE_WAIT_MS = 30_000;
 export function waitForSessionRecoveryStartupArchive(
   timeoutMs = SESSION_RECOVERY_STARTUP_ARCHIVE_WAIT_MS,
 ): Promise<void> {
+  return waitForArchive(startupArchive, timeoutMs);
+}
+
+function waitForArchive(archive: Promise<void>, timeoutMs: number): Promise<void> {
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, timeoutMs);
-    void startupArchive.then(() => {
+    const finish = (): void => {
       clearTimeout(timer);
       resolve();
-    });
+    };
+    void archive.then(finish, finish);
   });
 }
 

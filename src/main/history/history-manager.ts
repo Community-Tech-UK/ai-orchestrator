@@ -100,28 +100,10 @@ export class HistoryManager {
   private archiveQueue = new KeyedSerialTaskQueue();
 
   /**
-   * Serializes writes to a single conversation file.
-   *
-   * Six paths write `<entryId>.json.gz`: archiveInstance, archiveEntry,
-   * markNativeResumeFailed and setEntryAiTitle (the last three via
-   * updateConversation), loadConversation's historyThreadId self-heal, and the
-   * startup backfill — and nothing awaits startup before the IPC handlers are
-   * reachable. All but archiveInstance read the file first, so interleaved, the
-   * stale copy lands last and takes a freshly archived thread's messages with
-   * it; the `O_TRUNC` window in the same overlap is what produced the
-   * intermittent "written as 0 bytes" CI failure (run 34112463720).
-   *
-   * Two more writers are deliberately outside the queue. recoverOrphans only
-   * writes entry ids that are NOT yet in the index, and every queued writer only
-   * targets ids that are, so the two sets cannot overlap. The
-   * importNativeClaudeTranscripts repair paths are a pre-existing hazard this
-   * change neither closes nor widens.
-   *
-   * Keyed by entry id and held for exactly one file rewrite. Waiting on the whole
-   * `startupTasks` chain instead would be wrong: archiveInstance runs on the quit
-   * path under the 8s `terminate-instances` budget, which does not cancel its
-   * handler, so blocking it behind the unbounded `importNativeClaudeTranscripts`
-   * scan would trade this race for silently dropping a user's conversation.
+   * Serialize each entry's archive, updates, identity repairs and startup
+   * backfill so a stale read cannot overwrite newer messages. Orphan recovery
+   * handles unindexed files separately. Native import repairs remain outside
+   * this queue. Waiting for the full import would risk the 8s quit deadline.
    */
   private conversationWrites = new KeyedSerialTaskQueue();
 
@@ -338,11 +320,18 @@ export class HistoryManager {
         messages: archived,
       };
 
-      // Save conversation to disk. Queued so the startup backfill cannot write
-      // its pre-archive copy of this file on top of the messages just archived.
-      await this.conversationWrites.run(entry.id, () =>
-        this.saveConversation(entry.id, conversationData)
-      );
+      const suppressed = () => options.fromAutosave && this.isRecoverySuppressed({
+        provider: instance.provider, historyThreadId: instance.historyThreadId,
+        sessionId: instance.sessionId, lastActivityAt: instance.lastActivity,
+      });
+      if (suppressed()) return 'suppressed';
+      await this.conversationWrites.run(entry.id, () => this.saveConversation(entry.id, conversationData));
+      // A delete or clear can finish during the write. Leaving an unindexed
+      // file would bring it back through orphan recovery on the next launch.
+      if (suppressed()) {
+        await fs.promises.rm(this.getConversationPath(entry.id), { force: true });
+        return 'suppressed';
+      }
 
       // Update index (synchronous — safe since JS is single-threaded)
       this.index.entries = [
@@ -702,7 +691,8 @@ export class HistoryManager {
       });
     }
 
-    // Delete all conversation files
+    // Suppress older autosaves before the first unlink, including any in flight.
+    this.index.recoverySuppressedThrough = Date.now();
     for (const entry of this.index.entries) {
       const conversationPath = this.getConversationPath(entry.id);
       try {

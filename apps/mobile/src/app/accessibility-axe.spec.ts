@@ -11,7 +11,7 @@ import { DraftStore } from './core/draft-store';
 import { GatewayClient } from './core/gateway-client.service';
 import { HapticsService } from './core/haptics.service';
 import { HostStore } from './core/host-store';
-import { ImageAttachmentService } from './core/image-attachment.service';
+import { AttachmentService } from './core/attachment.service';
 import type { MobileSnapshot } from './core/models';
 import { VoiceInputService } from './core/voice-input.service';
 import { ConversationComponent } from './features/conversation/conversation.component';
@@ -154,7 +154,7 @@ async function mount<T>(component: Type<T>, prepare?: (fixture: ComponentFixture
       { provide: ApprovalPresentationStore, useValue: { requests: signal([]), open: vi.fn() } },
       { provide: DraftStore, useValue: { load: async () => '', save: vi.fn(), attachments: () => [], saveAttachments: vi.fn() } },
       { provide: VoiceInputService, useValue: { available: false, listening: signal(false), text: signal(''), stop: vi.fn() } },
-      { provide: ImageAttachmentService, useValue: { available: false } },
+      { provide: AttachmentService, useValue: { available: false } },
       { provide: HapticsService, useValue: { tap: vi.fn(), error: vi.fn(), heavyTap: vi.fn(), success: vi.fn() } },
     ],
   });

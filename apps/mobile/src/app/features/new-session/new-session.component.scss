@@ -125,6 +125,22 @@
   object-fit: cover;
 }
 
+.composer-attachment:has(.composer-attachment__file) { width: 160px; flex-basis: 160px; }
+
+.composer-attachment__file {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--separator-strong);
+  border-radius: var(--radius-md);
+  padding: 0 40px 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.composer-attachment__file app-mobile-icon { flex: none; font-size: 1.25rem; }
+.composer-attachment__file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .composer-attachment button {
   position: absolute;
   top: -5px;
@@ -138,6 +154,13 @@
   background: var(--surface-2);
   color: var(--text);
   font-size: 0.8rem;
+}
+
+.composer-attachment__file + button {
+  top: 10px;
+  right: 2px;
+  border: 0;
+  background: transparent;
 }
 
 .composer-error,
@@ -161,12 +184,6 @@
   min-height: var(--control-size);
   align-items: center;
   gap: var(--space-2);
-}
-
-.composer-toolbar__leading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 .composer-tool,

@@ -46,9 +46,11 @@ export type ArchiveInstanceDecisionReason =
   | 'empty-transcript-over-history';
 
 /** What `HistoryManager.archiveInstance` did with an instance it was handed. */
-export type ArchiveInstanceOutcome = 'archived' | 'already-archived' | 'covered';
+export type ArchiveInstanceOutcome = 'archived' | 'already-archived' | 'covered' | 'suppressed';
 
 export interface ArchiveInstanceOptions {
+  /** Recovery must respect deletions made while reading or writing the transcript. */
+  fromAutosave?: boolean;
   /**
    * Re-archive even though History already holds an entry from this runtime.
    * Only for a transcript built on that entry as read moments earlier (startup

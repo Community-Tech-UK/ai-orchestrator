@@ -120,7 +120,7 @@ describe('archiveRecoverableSessionsToHistory', () => {
     const archiveInstance = vi.fn((instance: Instance, options: ArchiveInstanceOptions) =>
       history.archiveInstance(instance, 'completed', options));
     const run = () => archiveRecoverableSessionsToHistory({
-      candidates: service, archiveInstance, recordToolOutcome, clearToolOutcomes,
+      candidates: service, canArchive: () => true, archiveInstance, recordToolOutcome, clearToolOutcomes,
     });
     return { history, service, run, archiveInstance };
   }
@@ -364,7 +364,7 @@ describe('archiveRecoverableSessionsToHistory', () => {
 
     expect(await run()).toEqual({ archived: 1, declined: 0, skipped: 0, failed: [] });
 
-    expect(archiveInstance).toHaveBeenCalledWith(expect.anything(), { allowSameInstanceRearchive: true });
+    expect(archiveInstance).toHaveBeenCalledWith(expect.anything(), { fromAutosave: true, allowSameInstanceRearchive: true });
     const entries = history.getEntries();
     expect(entries).toHaveLength(1);
     expect(entries[0]?.originalInstanceId).toBe('samerun');
@@ -388,7 +388,7 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect((await service.listCandidates()).map((item) => [item.sourceInstanceId, item.reason]))
       .toEqual([['damaged', 'unarchived']]);
     expect(await run()).toEqual({ archived: 0, declined: 1, skipped: 0, failed: [] });
-    expect(archiveInstance).toHaveBeenCalledWith(expect.anything(), { allowSameInstanceRearchive: false });
+    expect(archiveInstance).toHaveBeenCalledWith(expect.anything(), { fromAutosave: true, allowSameInstanceRearchive: false });
     const [kept] = history.getEntries();
     const conversation = await history.loadConversation(kept!.id);
     expect(conversation?.messages.map((item) => item.id)).toEqual(['damaged-u1', 'damaged-x']);
@@ -562,6 +562,35 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect(history.getEntries()).toEqual([]);
     expect(await service.listCandidates()).toEqual([]);
   });
+
+  it.each(['reading messages', 'saving the conversation'])(
+    'respects a History clear while %s and leaves no file to recover on restart', async (stage) => {
+      const { history, service, run } = await setup([continuityState('clearing')]);
+      const { getOutputStorageManager } = await import('../memory/output-storage');
+      const rename = fs.promises.rename;
+      const clear = vi.spyOn(history, 'clearAll');
+      const pause = stage === 'reading messages'
+        ? vi.spyOn(getOutputStorageManager(), 'loadMessages').mockImplementationOnce(async () => {
+          await history.clearAll();
+          return [];
+        })
+        : vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+          if (String(to).endsWith('.json.gz')) await history.clearAll();
+          return rename(from, to);
+        });
+      try {
+        const result = await run();
+        expect(clear).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({ archived: 0, failed: [] });
+        expect(history.getEntries()).toEqual([]);
+        expect(fs.readdirSync(history.getStoragePath()).filter(file => file.endsWith('.json.gz'))).toEqual([]);
+        expect(await service.listCandidates()).toEqual([]);
+      } finally {
+        pause.mockRestore();
+        clear.mockRestore();
+      }
+    },
+  );
 
   it('counts a candidate that fails validation and still archives the rest', async () => {
     const broken = continuityState('broken');

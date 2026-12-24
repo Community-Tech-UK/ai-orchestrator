@@ -19,7 +19,7 @@ import { ConversationDraftRecoveryService, joinDraftText } from '../../core/conv
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
-import { ImageAttachmentService } from '../../core/image-attachment.service';
+import { assertAttachmentsFit, AttachmentService, type AttachmentSource } from '../../core/attachment.service';
 import type {
   MobileAttachmentDto,
   MobileModelCatalog,
@@ -29,6 +29,7 @@ import type {
   MobileSessionPlan,
 } from '../../core/models';
 import { VoiceInputService } from '../../core/voice-input.service';
+import { AttachMenuComponent } from '../../shared/attach-menu.component';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
@@ -61,6 +62,7 @@ const MEMBER_PROVIDERS: readonly (typeof PROVIDERS)[number][] = ['claude', 'code
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
+    AttachMenuComponent,
     MobileHeaderComponent,
     MobileIconComponent,
     MobileSheetComponent,
@@ -73,7 +75,7 @@ export class NewSessionComponent implements OnInit {
   private readonly gateway = inject(GatewayClient);
   private readonly usage = inject(UsageStore);
   private readonly hostStore = inject(HostStore);
-  private readonly images = inject(ImageAttachmentService);
+  private readonly files = inject(AttachmentService);
   private readonly drafts = inject(DraftStore);
   private readonly draftRecovery = inject(ConversationDraftRecoveryService);
   private readonly lastChoice = inject(LastSessionChoiceService);
@@ -104,10 +106,9 @@ export class NewSessionComponent implements OnInit {
   protected readonly settingsReturnFocus = signal<HTMLElement | null>(null);
   protected readonly accountSheetOpen = signal(false);
   protected readonly accountReturnFocus = signal<HTMLElement | null>(null);
-  protected readonly attachmentSheetOpen = signal(false);
   protected readonly attachments = signal<MobileAttachmentDto[]>([]);
   protected readonly attachBusy = signal(false);
-  protected readonly canAttach = this.images.available;
+  protected readonly canAttach = this.files.available;
   protected readonly canDictate = this.voice.available;
   protected readonly listening = this.voice.listening;
   protected readonly provider = signal<(typeof PROVIDERS)[number]>('auto');
@@ -256,7 +257,6 @@ export class NewSessionComponent implements OnInit {
         && !this.directoryReturnFocus()
         && !this.settingsSheetOpen()
         && !this.accountSheetOpen()
-        && !this.attachmentSheetOpen()
         && !this.modelSheetOpen();
       if (composer && ready && !this.composerAutofocused) {
         this.composerAutofocused = true;
@@ -464,55 +464,26 @@ export class NewSessionComponent implements OnInit {
     }
   }
 
-  protected async pickImages(): Promise<void> {
-    if (this.attachBusy() || this.busy()) return;
-    this.attachBusy.set(true);
-    this.inputError.set(null);
-    try {
-      const picked = await this.images.pickImages();
-      if (picked.length && this.draftHostId) await this.draftRecovery.recover(`new-session:${this.draftHostId}`, '', picked);
-      if (!this.isCurrentHost()) return;
-      this.attachmentSheetOpen.set(false);
-    } catch (err) {
-      if (!this.isCurrentHost()) return;
-      if (!/cancel(?:led|ed)?/i.test(this.errorMessage(err))) this.inputError.set(this.errorMessage(err));
-      this.attachmentSheetOpen.set(false);
-    } finally {
-      if (this.isCurrentHost()) this.attachBusy.set(false);
-    }
-  }
-
-  protected async pasteImageFromClipboard(): Promise<void> {
-    if (this.attachBusy() || this.busy()) return;
-    this.attachBusy.set(true);
-    this.inputError.set(null);
-    try {
-      const pasted = await this.images.pasteImageFromClipboard();
-      if (pasted && this.draftHostId) await this.draftRecovery.recover(`new-session:${this.draftHostId}`, '', [pasted]);
-      if (!this.isCurrentHost()) return;
-      if (!pasted) this.inputError.set('No image was added. Copy an image and allow clipboard access, then try again.');
-      this.attachmentSheetOpen.set(false);
-    } catch (err) {
-      if (!this.isCurrentHost()) return;
-      this.inputError.set(this.errorMessage(err));
-      this.attachmentSheetOpen.set(false);
-    } finally {
-      if (this.isCurrentHost()) this.attachBusy.set(false);
-    }
+  protected async addAttachment(source: AttachmentSource): Promise<void> {
+    await this.attach(() => this.files.add(source));
   }
 
   protected async onPaste(event: ClipboardEvent): Promise<void> {
+    await this.attach(() => this.files.attachmentsFromPasteEvent(event));
+  }
+
+  private async attach(pick: () => Promise<MobileAttachmentDto[]>): Promise<void> {
     if (this.attachBusy() || this.busy()) return;
     this.attachBusy.set(true);
     this.inputError.set(null);
     try {
-      const pasted = await this.images.attachmentsFromPasteEvent(event);
-      if (pasted.length && this.draftHostId) await this.draftRecovery.recover(`new-session:${this.draftHostId}`, '', pasted);
-      if (!this.isCurrentHost()) return;
-      if (!pasted.length && event.defaultPrevented) this.inputError.set('The pasted image could not be added. Try another image.');
+      const attachments = await pick();
+      if (this.isCurrentHost()) assertAttachmentsFit(this.attachments(), attachments);
+      if (attachments.length && this.draftHostId) {
+        await this.draftRecovery.recover(`new-session:${this.draftHostId}`, '', attachments);
+      }
     } catch (err) {
-      if (!this.isCurrentHost()) return;
-      this.inputError.set(this.errorMessage(err));
+      if (this.isCurrentHost()) this.inputError.set(this.errorMessage(err));
     } finally {
       if (this.isCurrentHost()) this.attachBusy.set(false);
     }

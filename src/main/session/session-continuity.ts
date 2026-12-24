@@ -151,6 +151,7 @@ export class SessionContinuityManager extends EventEmitter {
   /** In-flight stopped-helper persistence per instance, so a take can wait out a late write. */
   private stoppedHelperWrites = new Map<string, Promise<void>>();
   private readyPromise: Promise<void>;
+  private readonly finalSaves = new Set<Promise<void>>();
   /** Actual initialization settlement; recovery discovery must not use the startup timeout race. */
   private initializationPromise: Promise<void>;
   /** D12: true when initAsync did not complete within INIT_TIMEOUT_MS. */
@@ -581,13 +582,23 @@ export class SessionContinuityManager extends EventEmitter {
     return this.gateManager.runGates(state);
   }
 
-  /**
-   * Stop tracking a session.
-   *
-   * Runs registered termination gates before finalising teardown.
-   * Gates are advisory (fail-open) — they emit events but never block shutdown.
-   */
-  async stopTracking(instanceId: string, archive = false): Promise<void> {
+  /** Removal and the dashboard refresh can both run before the final save finishes. */
+  async waitForFinalSaves(): Promise<void> {
+    await Promise.allSettled(this.finalSaves);
+  }
+
+  stopTracking(instanceId: string, archive = false): Promise<void> {
+    const stop = this.finishTracking(instanceId, archive);
+    if (archive) {
+      this.finalSaves.add(stop);
+      void stop.finally(() => this.finalSaves.delete(stop)).catch((error: unknown) => {
+        logger.warn('Failed to finish session tracking', { instanceId, ...errorDiagnostic(error) });
+      });
+    }
+    return stop;
+  }
+
+  private async finishTracking(instanceId: string, archive: boolean): Promise<void> {
     await this.readyPromise;
     this.autoSave.clearPendingAutoSaveTimer(instanceId);
 
@@ -740,6 +751,9 @@ export class SessionContinuityManager extends EventEmitter {
     this.appendSessionEvent(instanceId, 'state_updated', normalizedUpdates as Record<string, unknown>);
 
     this.emit('state:updated', { instanceId, updates: normalizedUpdates });
+    // Adoption and detachment change whether History owns this transcript.
+    // Write through even if a save of the old parent is already in flight.
+    if (normalizedUpdates.parentId !== undefined) await this.saveStateAsync(instanceId);
   }
 
   /** Content loss is permanent for this capture; a shorter retained tail cannot prove completeness. */

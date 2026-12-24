@@ -13,15 +13,16 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { assertAttachmentsFit, AttachmentService, type AttachmentSource } from '../../core/attachment.service';
 import { connectionHeadline } from '../../core/connection-status';
 import { ConversationDraftRecoveryService, joinDraftText } from '../../core/conversation-draft-recovery.service';
 import { DraftStore } from '../../core/draft-store';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
-import { ImageAttachmentService } from '../../core/image-attachment.service';
 import type { MobileAttachmentDto, MobileQueuedMessageDto } from '../../core/models';
 import { VoiceInputService } from '../../core/voice-input.service';
+import { AttachMenuComponent } from '../../shared/attach-menu.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
 import { ComposerQueueComponent } from './composer-queue.component';
@@ -36,14 +37,14 @@ function errorText(error: unknown): string {
   standalone: true,
   selector: 'app-conversation-composer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ComposerQueueComponent, MobileIconComponent, MobileSheetComponent],
+  imports: [FormsModule, AttachMenuComponent, ComposerQueueComponent, MobileIconComponent, MobileSheetComponent],
   host: { '[style.margin-bottom.px]': 'keyboardInset()' },
   templateUrl: './conversation-composer.component.html',
   styleUrls: ['./conversation-composer.component.scss'],
 })
 export class ConversationComposerComponent {
   private readonly gateway = inject(GatewayClient);
-  private readonly images = inject(ImageAttachmentService);
+  private readonly files = inject(AttachmentService);
   private readonly drafts = inject(DraftStore);
   private readonly recovery = inject(ConversationDraftRecoveryService);
   private readonly haptics = inject(HapticsService);
@@ -63,7 +64,7 @@ export class ConversationComposerComponent {
   protected readonly legacyDraftAvailable = signal(false);
   protected readonly attachments = signal<MobileAttachmentDto[]>([]);
   protected readonly attachBusy = signal(false);
-  protected readonly canAttach = this.images.available;
+  protected readonly canAttach = this.files.available;
   protected readonly canDictate = this.voice.available;
   protected readonly listening = this.voice.listening;
   protected readonly pendingAction = signal<'Sending' | 'Steering' | 'Queuing' | null>(null);
@@ -196,20 +197,12 @@ export class ConversationComposerComponent {
     return this.draft().trim().length > 0 || this.attachments().length > 0;
   }
 
-  protected async pickImages(): Promise<void> {
-    await this.attach(async () => this.images.pickImages());
-  }
-
-  protected async pasteImageFromClipboard(): Promise<void> {
-    await this.attach(async () => {
-      const pasted = await this.images.pasteImageFromClipboard();
-      if (!pasted) this.showNotice('No image was found. Copy an image first or use Add photo.', true);
-      return pasted ? [pasted] : [];
-    });
+  protected async addAttachment(source: AttachmentSource): Promise<void> {
+    await this.attach(() => this.files.add(source));
   }
 
   protected async onPaste(event: ClipboardEvent): Promise<void> {
-    await this.attach(() => this.images.attachmentsFromPasteEvent(event));
+    await this.attach(() => this.files.attachmentsFromPasteEvent(event));
   }
 
   protected removeAttachment(attachment: MobileAttachmentDto): void {
@@ -340,6 +333,8 @@ export class ConversationComposerComponent {
     this.attachBusy.set(true);
     try {
       const attachments = await pick();
+      // After moving to another conversation, attachments() is that one's; a late pick still goes to its own draft.
+      if (current()) assertAttachmentsFit(this.attachments(), attachments);
       if (attachments.length) await this.restoreDraft(key, '', attachments);
     } catch (error) {
       if (current()) this.showNotice(errorText(error), true);

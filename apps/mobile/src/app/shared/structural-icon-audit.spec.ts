@@ -47,7 +47,7 @@ describe('structural icon audit', () => {
   it('expresses attachment state with icon plus text', () => {
     const source = componentSource('features/conversation/transcript-view.component.ts');
     expect(source).toContain('<app-mobile-icon name="attachment" />');
-    expect(source).toContain('Photo attached');
+    expect(source).toContain('Attachment included');
     expect(source).not.toContain('📎');
   });
 });

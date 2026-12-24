@@ -1,5 +1,8 @@
-import { afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, output } from '@angular/core';
+import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Injector, input, output, signal } from '@angular/core';
 import { AppLockService } from '../core/app-lock.service';
+
+/** How far an anchored menu reaches past the control it covers: the composer's own padding. */
+const MENU_OVERHANG = 12;
 
 export function mobileSheetDismissLabel(label: string): string {
   return `Close ${label}`;
@@ -11,16 +14,22 @@ export function mobileSheetDismissLabel(label: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'mobile-sheet-host' },
   template: `
-    <dialog class="mobile-sheet__dialog" [attr.aria-label]="label()" tabindex="-1"
+    <dialog class="mobile-sheet__dialog" [class.mobile-sheet__dialog--menu]="anchor()" [attr.aria-label]="label()" tabindex="-1"
       (cancel)="cancel($event)" (keydown)="keydown($event)" (click)="backdrop($event)">
-      <section class="mobile-sheet">
-        <header class="mobile-sheet__header">
-          <h2>{{ label() }}</h2>
-          <button type="button" class="mobile-sheet__close" autofocus
-            [disabled]="!dismissible()" [attr.aria-label]="dismissLabel()"
-            (click)="requestDismiss()">{{ closeLabel() }}</button>
-        </header>
+      <section class="mobile-sheet" [style.--menu-left.px]="menuCorner()?.left" [style.--menu-bottom.px]="menuCorner()?.bottom">
+        @if (!anchor()) {
+          <header class="mobile-sheet__header">
+            <h2>{{ label() }}</h2>
+            <button type="button" class="mobile-sheet__close" autofocus
+              [disabled]="!dismissible()" [attr.aria-label]="dismissLabel()"
+              (click)="requestDismiss()">{{ closeLabel() }}</button>
+          </header>
+        }
         <ng-content />
+        @if (anchor()) {
+          <!-- A menu has no visible Close; VoiceOver cannot tap the backdrop, so it gets this one. -->
+          <button type="button" class="sr-only" tabindex="-1" [attr.aria-label]="dismissLabel()" (click)="requestDismiss()"></button>
+        }
       </section>
     </dialog>
   `,
@@ -66,6 +75,32 @@ export function mobileSheetDismissLabel(label: string): string {
         overscroll-behavior: contain;
       }
 
+      .mobile-sheet__dialog--menu { outline: 0; }
+      .mobile-sheet__dialog--menu::backdrop { background: transparent; }
+
+      .mobile-sheet__dialog--menu .mobile-sheet {
+        right: auto;
+        bottom: var(--menu-bottom, 0);
+        left: var(--menu-left, 0);
+        min-width: 14rem;
+        max-width: calc(100% - var(--menu-left, 0px) - 16px);
+        max-height: calc(100% - var(--menu-bottom, 0px) - env(safe-area-inset-top) - 16px);
+        border: 1px solid var(--separator-strong);
+        border-radius: 28px;
+        background: var(--surface-2);
+        padding: var(--space-2);
+        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35);
+        transform-origin: bottom left;
+        animation-name: mobile-menu-in;
+      }
+
+      @keyframes mobile-menu-in {
+        from {
+          transform: scale(0.85);
+          opacity: 0;
+        }
+      }
+
       .mobile-sheet__header {
         display: flex;
         align-items: center;
@@ -104,6 +139,9 @@ export class MobileSheetComponent {
   readonly closeLabel = input('Close');
   readonly dismissible = input(true);
   readonly returnFocusTo = input<HTMLElement | null>(null);
+  /** Float as a menu over this control instead of filling the bottom of the screen. */
+  readonly anchor = input<HTMLElement | null>(null);
+  protected readonly menuCorner = signal<{ left: number; bottom: number } | null>(null);
   readonly dismiss = output<void>();
   private opener: HTMLElement | null = null;
 
@@ -117,14 +155,36 @@ export class MobileSheetComponent {
       if (this.appLock.locked()) {
         if (dialog.open) dialog.close();
       } else if (!dialog.open) {
-        this.opener ??= this.returnFocusTo() ??
+        this.opener ??= this.returnFocusTo() ?? this.anchor() ??
           (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         dialog.showModal();
+        if (this.anchor()) {
+          this.placeMenu();
+          // Start on the menu itself: focusing its first row would draw a ring around it after a tap.
+          dialog.focus({ preventScroll: true });
+        }
       }
     });
+    // Opening a menu puts the keyboard away, which moves the control it floats over.
+    const injector = inject(Injector);
+    const follow = () => { if (this.anchor()) afterNextRender(() => this.placeMenu(), { injector }); };
+    window.addEventListener('resize', follow);
+    window.visualViewport?.addEventListener('resize', follow);
     inject(DestroyRef).onDestroy(() => {
+      window.removeEventListener('resize', follow);
+      window.visualViewport?.removeEventListener('resize', follow);
       this.element.nativeElement.querySelector('dialog')?.close();
       if (!this.appLock.locked() && this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+    });
+  }
+
+  /** Cover the control, with the menu's corner just outside it. */
+  private placeMenu(): void {
+    const control = this.anchor()?.getBoundingClientRect();
+    if (!control) return;
+    this.menuCorner.set({
+      left: Math.max(8, control.left - MENU_OVERHANG),
+      bottom: Math.max(8, window.innerHeight - control.bottom - MENU_OVERHANG),
     });
   }
 

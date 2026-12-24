@@ -1,6 +1,7 @@
 import UIKit
 import Capacitor
 import Security
+import UniformTypeIdentifiers
 import UserNotifications
 #if canImport(ActivityKit)
 import ActivityKit
@@ -63,7 +64,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 /// The window comes from `UISceneStoryboardFile` (Main.storyboard, whose initial
-/// view controller is `CAPBridgeViewController`). URL opens and universal-link
+/// view controller is `HarnessBridgeViewController`). URL opens and universal-link
 /// activities are forwarded to Capacitor's `ApplicationDelegateProxy`, as the
 /// app delegate did before the scene lifecycle.
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -104,6 +105,65 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
     }
 
+}
+
+/// Capacitor only loads the npm plugins listed in the generated
+/// capacitor.config.json, so a plugin defined in this file has to be registered here.
+class HarnessBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(FilePickerPlugin())
+    }
+}
+
+/// Opens the Files picker straight away. A web file input would first show iOS's
+/// own Photo Library / Take Photo / Choose File menu on top of the app's menu.
+@objc(FilePickerPlugin)
+public class FilePickerPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
+    public let identifier = "FilePickerPlugin"
+    public let jsName = "FilePicker"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var pending: CAPPluginCall?
+
+    @objc func pick(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.pending == nil, let presenter = self.bridge?.viewController else {
+                call.reject("Files could not be opened. Try again.")
+                return
+            }
+            // `.data` leaves out folders, which cannot be sent. Copies stay readable after the picker closes.
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
+            picker.allowsMultipleSelection = true
+            picker.delegate = self
+            self.pending = call
+            presenter.present(picker, animated: true)
+        }
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish(with: urls)
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(with: [])
+    }
+
+    private func finish(with urls: [URL]) {
+        let files: [JSObject] = urls.compactMap { url in
+            guard let webPath = bridge?.portablePath(fromLocalURL: url)?.absoluteString,
+                  let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            return ["name": url.lastPathComponent, "type": type, "size": size, "webPath": webPath]
+        }
+        if files.count == urls.count {
+            pending?.resolve(["files": files])
+        } else {
+            pending?.reject("A file could not be read. Try choosing it again.")
+        }
+        pending = nil
+    }
 }
 
 @objc(SecureHostStoragePlugin)

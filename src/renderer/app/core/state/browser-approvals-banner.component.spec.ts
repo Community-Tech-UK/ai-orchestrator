@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserApprovalRequest } from '@contracts/types/browser';
 import { BrowserApprovalsBannerComponent } from './browser-approvals-banner.component';
 import { BrowserApprovalsStore } from './browser-approvals.store';
+import { InstanceStateService } from './instance/instance-state.service';
+import type { Instance } from './instance/instance.types';
 import { BrowserGatewayIpcService } from '../services/ipc/browser-gateway-ipc.service';
 
 function makeApproval(overrides: Partial<BrowserApprovalRequest> = {}): BrowserApprovalRequest {
@@ -120,6 +122,140 @@ describe('BrowserApprovalsBannerComponent', () => {
     expect(gateway.approveRequest).toHaveBeenCalledWith(expect.objectContaining({
       requestId: pending.requestId, credentialAccess: { permission: 'task' },
     }));
+  });
+
+  describe('restoring access to a protected site', () => {
+    const site = 'https://login.example.com';
+    const pending = makeApproval({
+      toolName: 'browser.recover_secret_observation', action: 'recover_secret_observation', actionClass: 'credential',
+      origin: site, filePath: undefined, requestReason: 'Finish the requested report',
+      secretRecovery: {
+        operationId: '00000000-0000-4000-8000-000000000001', ownerSessionId: 'instance-1', nodeId: 'node-win',
+        computerName: 'Windows PC', targetId: 'target-1', origins: [site],
+        affectedTabCount: 1, writeGeneration: 'generation-test-only', expiresAt: 2_000,
+      },
+      proposedGrant: {
+        ...makeApproval().proposedGrant, allowedActionClasses: ['read'],
+        allowedOrigins: [{ scheme: 'https', hostPattern: 'login.example.com', includeSubdomains: false }],
+      },
+    });
+    const button = (element: HTMLElement, label: string) => Array.from(element.querySelectorAll<HTMLButtonElement>('.banner-btn'))
+      .find((candidate) => candidate.textContent?.trim() === label);
+
+    async function show(): Promise<{ fixture: ReturnType<typeof setup>; element: HTMLElement }> {
+      const fixture = setup([pending]);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return { fixture, element: fixture.nativeElement };
+    }
+
+    it('recovers access in one click, sending the unchanged proposal and the exact recovery choice', async () => {
+      const { fixture, element } = await show();
+      button(element, 'Recover access')!.click();
+      await fixture.whenStable();
+      expect(gateway.approveRequest).toHaveBeenCalledExactlyOnceWith({
+        requestId: pending.requestId, grant: pending.proposedGrant,
+        reason: 'Approved restoring browser access from permission banner',
+        secretRecovery: { permission: 'operation' },
+      });
+    });
+
+    it('says who asks, what happened, what is allowed and the risk beside the button, with no length to pick', async () => {
+      const { fixture, element } = await show();
+      TestBed.inject(InstanceStateService).setInstances(new Map([
+        ['instance-1', { id: 'instance-1', displayName: 'Monthly report' } as Instance],
+      ]));
+      fixture.detectChanges();
+      const text = element.querySelector('.banner-copy')?.textContent ?? '';
+      expect(text).toContain('Resume browser access for login.example.com on Windows PC');
+      expect(text).toContain('Session: Monthly report');
+      expect(text).toContain('Reason: Finish the requested report');
+      expect(text).toContain('What happened: A saved password was entered on this site');
+      expect(text).toContain('Reply before:');
+      expect(text).toContain('If you allow it: Harness stops protecting this site');
+      expect(text).toContain('Risk: The site may still hold the password');
+      expect(text).toContain('This does not allow sending, paying or submitting anything else.');
+      expect(element.querySelector('.banner-scope')).toBeNull();
+      expect(button(element, 'More options')).toBeTruthy();
+    });
+
+    it('calls refusing "Keep protected", as the session page does', async () => {
+      const { fixture, element } = await show();
+      const keep = button(element, 'Keep protected')!;
+      expect(keep.hasAttribute('aria-label')).toBe(false);
+      expect(keep.classList.contains('danger')).toBe(false);
+      keep.click();
+      await fixture.whenStable();
+      expect(gateway.denyRequest).toHaveBeenCalledWith(expect.objectContaining({ requestId: pending.requestId }));
+      expect(gateway.approveRequest).not.toHaveBeenCalled();
+    });
+
+    it('keeps the request waiting with a plain sentence when the recovery is refused', async () => {
+      const { fixture, element } = await show();
+      gateway.approveRequest.mockResolvedValueOnce({ success: true, data: {
+        decision: 'denied', outcome: 'not_run', reason: 'secret_recovery_approval_not_applied', auditId: 'placeholder-audit',
+      } } as never);
+      button(element, 'Recover access')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(element.querySelector('.banner-error')?.textContent).toContain("Harness couldn't record this decision.");
+      expect(element.querySelector('.banner-details')?.textContent).toContain('secret_recovery_approval_not_applied');
+      expect(button(element, 'Recover access')).toBeTruthy();
+    });
+  });
+
+  describe('signing in an AI tool', () => {
+    const signIn = (origin: 'https://auth.openai.com' | 'https://github.com', expectedIdentity: string) => makeApproval({
+      toolName: 'browser.fill_device_login', action: 'fill_device_login', actionClass: 'credential', origin, filePath: undefined,
+      proposedGrant: {
+        ...makeApproval().proposedGrant, allowedActionClasses: ['credential'],
+        allowedOrigins: [{ scheme: 'https', hostPattern: new URL(origin).hostname, includeSubdomains: false }],
+      },
+      deviceLogin: {
+        operationHandle: 'operation-placeholder', ownerSessionId: 'instance-1', ownerGeneration: 'generation-placeholder',
+        nativeNodeId: 'native-node', nativeProfileId: 'native-profile', nativeComputerName: 'Test Mac',
+        browserNodeId: 'browser-node', browserProfileId: 'browser-profile', browserComputerName: 'Test PC', targetId: 'target-1',
+        origin, expectedIdentity, sessionName: 'Name when asked',
+        extensionInstanceId: 'extension-placeholder', extensionGeneration: 'extension-generation', documentId: 'document-placeholder',
+        expiresAt: 2_000,
+      },
+    });
+
+    it.each([
+      ['Codex', 'https://auth.openai.com', 'account@example.test'],
+      ['Copilot', 'https://github.com', 'octo-account'],
+    ] as const)('allows one %s sign-in with its account and computers shown beside the button', async (tool, origin, account) => {
+      const pending = signIn(origin, account);
+      const fixture = setup([pending]);
+      TestBed.inject(InstanceStateService).setInstances(new Map([
+        ['instance-1', { id: 'instance-1', displayName: 'Monthly report' } as Instance],
+      ]));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const element: HTMLElement = fixture.nativeElement;
+      const text = element.querySelector('.banner-copy')?.textContent ?? '';
+      expect(text).toContain(`Sign in to ${tool} as ${account}`);
+      expect(text).toContain('Session: Monthly report');
+      expect(text.match(/Session:/g)).toHaveLength(1);
+      expect(text).toContain(`Account: ${account}`);
+      expect(text).toContain(`${tool} computer: Test Mac`);
+      expect(text).toContain(`${tool} profile: native-profile`);
+      expect(text).toContain('Browser computer: Test PC');
+      expect(text).toContain(`Website: ${new URL(origin).hostname}`);
+      expect(text).toContain('Only this sign-in is allowed.');
+      expect(element.querySelector('.banner-scope')).toBeNull();
+      expect(element.querySelector('.banner-btn.danger')?.textContent?.trim()).toBe('Deny');
+
+      const allow = element.querySelector<HTMLButtonElement>('.banner-btn.primary')!;
+      expect(allow.textContent?.trim()).toBe('Allow this sign-in');
+      allow.click();
+      await fixture.whenStable();
+      expect(gateway.approveRequest).toHaveBeenCalledExactlyOnceWith({
+        requestId: pending.requestId, grant: pending.proposedGrant,
+        reason: 'Approved one AI tool sign-in from permission banner',
+        deviceLogin: { permission: 'operation' },
+      });
+    });
   });
 
   it('shows the complete saved-login request with this-session permission selected', async () => {

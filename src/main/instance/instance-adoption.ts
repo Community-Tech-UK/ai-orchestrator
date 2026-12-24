@@ -7,7 +7,7 @@
  * parent comes back later, under a new id (history restore), than the
  * workers recovery respawns. Adoption gives those workers the same parent
  * links creation would have: the instance pair and depth, the supervisor
- * tree, the orchestration registry, and the renderer (via the next state
+ * tree, the autosave, the orchestration registry, and the renderer (via the next state
  * update).
  *
  * A session has lost its parent when it has none, its parent is gone, or its
@@ -18,7 +18,9 @@
 
 import type { Instance } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
+import { errorDiagnostic } from '../logging/source-diagnostics';
 import { getSupervisorTree } from '../process';
+import { getSessionContinuityManagerIfInitialized } from '../session/session-continuity';
 
 const logger = getLogger('InstanceAdoption');
 
@@ -39,6 +41,12 @@ export function adoptInstance(deps: InstanceAdoptionDeps, childId: string, paren
 
   if (previous) previous.childrenIds = previous.childrenIds.filter((id) => id !== childId);
   child.parentId = parentId;
+  // Tracking started before the parent returned. On close History skips the
+  // child, so recovery must know it no longer has a standalone conversation.
+  void getSessionContinuityManagerIfInitialized()?.updateState(childId, { parentId })
+    .catch((error: unknown) => {
+      logger.warn('Could not save the adopted session’s parent', { childId, ...errorDiagnostic(error) });
+    });
   shiftSubtreeDepth(deps, child, parent.depth + 1 - child.depth);
   if (!parent.childrenIds.includes(childId)) parent.childrenIds.push(childId);
   getSupervisorTree().reparentInstance(childId, parentId);

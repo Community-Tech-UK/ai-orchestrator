@@ -7,7 +7,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>harness uses Face ID to unlock the app and protect your agent sessions.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>harness uses the camera to scan the pairing QR code shown on your Mac.</string>
+	<string>harness uses the camera to scan the pairing QR code shown on your Mac and to take photos you send to an agent.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>harness does not save photos to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>harness lets you attach photos from your library to send to an agent.</string>
 	<key>NSLocalNetworkUsageDescription</key>

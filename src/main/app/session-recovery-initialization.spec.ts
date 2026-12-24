@@ -59,6 +59,7 @@ function lastStopSession(id: string): RecoverableSessionSelectionInput {
 function continuityWith(states: Record<string, Partial<SessionState> | Error>) {
   return {
     waitForRecoveryDiscoveryReady: vi.fn(async () => undefined),
+    waitForFinalSaves: vi.fn(async () => undefined),
     listContinuityRecoveryMetadata: vi.fn(async (): Promise<ContinuityRecoveryMetadata[]> => []),
     loadRecoveryState: vi.fn(async (id: string) => {
       const state = states[id];
@@ -69,7 +70,10 @@ function continuityWith(states: Record<string, Partial<SessionState> | Error>) {
 }
 
 function instanceManager() {
-  return Object.assign(new EventEmitter(), { getLiveRecoveryKeys: () => new Set<string>() });
+  return Object.assign(new EventEmitter(), {
+    getLiveRecoveryKeys: () => new Set<string>(),
+    getInstance: vi.fn((): Instance | undefined => undefined),
+  });
 }
 
 describe('initializeSessionRecoveryRuntime', () => {
@@ -87,12 +91,14 @@ describe('initializeSessionRecoveryRuntime', () => {
     service._resetSessionRecoveryCandidateServiceForTesting();
   });
 
-  async function initialize(continuity: ReturnType<typeof continuityWith>): Promise<void> {
+  async function initialize(continuity: ReturnType<typeof continuityWith>) {
     const { initializeSessionRecoveryRuntime } = await import('./session-recovery-initialization');
+    const manager = instanceManager();
     await initializeSessionRecoveryRuntime(
       continuity as unknown as Parameters<typeof initializeSessionRecoveryRuntime>[0],
-      instanceManager() as unknown as Parameters<typeof initializeSessionRecoveryRuntime>[1],
+      manager as unknown as Parameters<typeof initializeSessionRecoveryRuntime>[1],
     );
+    return manager;
   }
 
   it('ingests last-stop top-level sessions but not children or threads the user deleted', async () => {
@@ -204,11 +210,41 @@ describe('initializeSessionRecoveryRuntime', () => {
     expect(archived).toMatchObject({ id: 'crashed', historyThreadId: 'thread-crashed', status: 'idle' });
     expect(archived.outputBuffer.map((item) => item.id)).toEqual(['u1', 'a1']);
     // No History copy to build on, so History may not replace an entry from this runtime.
-    expect([status, options]).toEqual(['completed', { allowSameInstanceRearchive: false }]);
+    expect([status, options]).toEqual(['completed', { fromAutosave: true, allowSameInstanceRearchive: false }]);
     expect(logger.info).toHaveBeenCalledWith('Startup autosave archive finished', {
       archived: 1, declined: 0, skipped: 0, failed: 0,
     });
   });
+
+  it.each(['adopted', 'reopened', 'deleted', 'still managed'] as const)(
+    'skips a session that was %s when its autosave is resolved', async (change) => {
+      const { getSessionRecoveryCandidateServiceIfInitialized, waitForSessionRecoveryStartupArchive } =
+        await import('../session/session-recovery-candidate-service');
+      const continuity = continuityWith({});
+      const manager = await initialize(continuity);
+      await waitForSessionRecoveryStartupArchive();
+      const service = getSessionRecoveryCandidateServiceIfInitialized()!;
+      await service.listCandidates();
+      const record = crashedMetadata();
+      continuity.listContinuityRecoveryMetadata.mockResolvedValue([record]);
+      continuity.loadRecoveryState.mockImplementationOnce(async () => {
+        const state = crashedState();
+        if (change === 'adopted') state.parentId = 'parent';
+        if (change === 'reopened') manager.getLiveRecoveryKeys = () => new Set([record.recoveryKey]);
+        if (change === 'deleted') history.isRecoverySuppressed.mockReturnValue(true);
+        if (change === 'still managed') manager.getInstance.mockReturnValue({ id: state.instanceId } as Instance);
+        return state;
+      });
+      manager.emit('instance:removed', record.sourceInstanceId);
+      const offered = await service.listCandidates();
+      expect(continuity.loadRecoveryState).toHaveBeenCalledOnce();
+      expect(history.archiveInstance).not.toHaveBeenCalled();
+      if (change !== 'still managed') {
+        expect(offered).toEqual([]);
+        await expect(service.resolveCandidate(record.recoveryKey)).rejects.toThrow('Recovery candidate is unavailable');
+      }
+    },
+  );
 
   it('reports a write History declined instead of counting it as saved', async () => {
     const { waitForSessionRecoveryStartupArchive } = await import('../session/session-recovery-candidate-service');

@@ -7,7 +7,7 @@ import { DraftStore } from '../../core/draft-store';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
-import { ImageAttachmentService } from '../../core/image-attachment.service';
+import { AttachmentService } from '../../core/attachment.service';
 import { VoiceInputService } from '../../core/voice-input.service';
 import { ConversationComposerComponent } from './conversation-composer.component';
 
@@ -30,7 +30,7 @@ function setup() {
       messageStateFor: () => ({ status: 'loaded', error: null }),
     } },
     { provide: HapticsService, useValue: { tap: vi.fn(), error: vi.fn(), success: vi.fn() } },
-    { provide: ImageAttachmentService, useValue: { available: false } },
+    { provide: AttachmentService, useValue: { available: false } },
     { provide: VoiceInputService, useValue: { available: false, listening: signal(false), text: signal(''), stop: vi.fn().mockResolvedValue(undefined) } },
   ] });
   const create = () => {

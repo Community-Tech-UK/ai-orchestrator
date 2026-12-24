@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -20,7 +21,9 @@ vi.mock('../core/config/settings-manager', () => ({
   getSettingsManager: () => ({ get: () => true }),
 }));
 
-import { HistoryManager } from '../history/history-manager';
+import { initializeSessionRecoveryRuntime } from '../app/session-recovery-initialization';
+import { getHistoryManager, HistoryManager } from '../history/history-manager';
+import { adoptInstance } from '../instance/instance-adoption';
 import { ContinuityRecoveryCoordinator } from '../instance/lifecycle/continuity-recovery-coordinator';
 import { reviveContinuitySession } from '../instance/lifecycle/continuity-revival';
 import { createHarnessShutdownOperations } from '../process/harness-shutdown-operations';
@@ -36,13 +39,16 @@ import {
 import {
   SessionRecoveryCandidateService,
   _resetSessionRecoveryCandidateServiceForTesting,
+  getSessionRecoveryCandidateServiceIfInitialized,
   initializeSessionRecoveryCandidateService,
+  waitForSessionRecoveryStartupArchive,
 } from './session-recovery-candidate-service';
 import {
   SessionContinuityManager,
   getSessionContinuityManagerIfInitialized,
 } from './session-continuity';
 import { _resetSessionPersistenceQueueForTesting } from './session-persistence-queue';
+import * as continuityModule from './session-continuity';
 
 const BASE_TIME = Date.UTC(2026, 7, 30, 12);
 const HISTORY_THREAD_ID = 'fixture-history-thread';
@@ -188,6 +194,7 @@ describe('abrupt restart recovery integration', () => {
     tempRoots.push(fixtureRuntime.userDataRoot);
     _resetLastStopSnapshotForTesting();
     _resetSessionRecoveryCandidateServiceForTesting();
+    HistoryManager._resetForTesting();
     _resetSessionPersistenceQueueForTesting();
     GracefulShutdownManager._resetForTesting();
   });
@@ -195,6 +202,7 @@ describe('abrupt restart recovery integration', () => {
   afterEach(async () => {
     _resetLastStopSnapshotForTesting();
     _resetSessionRecoveryCandidateServiceForTesting();
+    HistoryManager._resetForTesting();
     GracefulShutdownManager._resetForTesting();
     for (const manager of managers.splice(0)) manager.shutdown();
     vi.useRealTimers();
@@ -206,6 +214,101 @@ describe('abrupt restart recovery integration', () => {
   afterAll(() => {
     getSessionContinuityManagerIfInitialized()?.shutdown();
     _resetSessionPersistenceQueueForTesting();
+  });
+
+  it('files a detached chat missing from History after startup, without launching a session', async () => {
+    const continuity = new SessionContinuityManager({ autoSaveEnabled: false });
+    managers.push(continuity);
+    const manager = Object.assign(new EventEmitter(), {
+      getLiveRecoveryKeys: () => new Set<string>(),
+      getInstance: () => undefined,
+    });
+    await initializeSessionRecoveryRuntime(continuity, manager as unknown as Parameters<typeof initializeSessionRecoveryRuntime>[1]);
+    await waitForSessionRecoveryStartupArchive();
+    const recovery = getSessionRecoveryCandidateServiceIfInitialized()!;
+    await expect(recovery.listCandidates()).resolves.toEqual([]);
+    const chat = instance({ parentId: 'old-parent', outputBuffer: [
+      output('user', 'user', 'Question', BASE_TIME - 1),
+      output('reply', 'assistant', 'Answer', BASE_TIME),
+    ] });
+    await continuity.startTracking(chat);
+    await continuity.updateState(chat.id, { parentId: null });
+    await continuity.stopTracking(chat.id, true);
+    manager.emit('instance:removed', chat.id);
+    const history = getHistoryManager();
+    expect(history.getEntries()).toEqual([]);
+    const archive = vi.spyOn(history, 'archiveInstance');
+    expect(await Promise.all([recovery.listCandidates(), recovery.listCandidates()])).toEqual([[], []]);
+    expect(archive).toHaveBeenCalledOnce();
+    const [entry] = history.getEntries();
+    expect(entry).toMatchObject({ originalInstanceId: chat.id, historyThreadId: chat.historyThreadId });
+    expect((await history.loadConversation(entry.id))?.messages.map(message => message.id)).toEqual(['user', 'reply']);
+  });
+
+  it('waits for the first autosave when the dashboard opens during close', async () => {
+    const continuity = new SessionContinuityManager({ autoSaveEnabled: false });
+    managers.push(continuity);
+    const manager = Object.assign(new EventEmitter(), {
+      getLiveRecoveryKeys: () => new Set<string>(),
+      getInstance: () => undefined,
+    });
+    await initializeSessionRecoveryRuntime(continuity, manager as unknown as Parameters<typeof initializeSessionRecoveryRuntime>[1]);
+    await waitForSessionRecoveryStartupArchive();
+    const recovery = getSessionRecoveryCandidateServiceIfInitialized()!;
+    await recovery.listCandidates();
+    const chat = instance({ outputBuffer: [output('last', 'assistant', 'Finished', BASE_TIME)] });
+    await continuity.startTracking(chat);
+    const release = deferred();
+    continuity.registerTerminationGate({
+      name: 'hold-final-save',
+      validate: async () => { await release.promise; return { pass: true }; },
+    });
+    const scan = vi.spyOn(continuity, 'listContinuityRecoveryMetadata');
+    const closing = continuity.stopTracking(chat.id, true);
+    manager.emit('instance:removed', chat.id);
+    const listing = recovery.listCandidates();
+    await vi.advanceTimersByTimeAsync(0);
+    const scansBeforeSave = scan.mock.calls.length;
+    release.resolve();
+    await closing;
+    expect(await listing).toEqual([]);
+    expect(scansBeforeSave).toBe(0);
+    const history = getHistoryManager();
+    const [entry] = history.getEntries();
+    expect((await history.loadConversation(entry.id))?.messages.map(message => message.id)).toEqual(['last']);
+  });
+
+  it('keeps an adopted queue worker out of recovery after it closes and after a restart', async () => {
+    const continuity = new SessionContinuityManager({ autoSaveEnabled: false });
+    managers.push(continuity);
+    const worker = instance({ outputBuffer: [output('reply', 'assistant', 'Finished', BASE_TIME)] });
+    const parent = instance({ id: 'restored-parent' });
+    await continuity.startTracking(worker);
+    await continuity.writeThroughIdentity(worker.id, { sessionId: worker.sessionId });
+    const snapshot = new LastStopSnapshotManager(path.join(fixtureRuntime.userDataRoot, 'session-continuity'));
+    const history = new HistoryManager();
+    const recovery = candidateService(continuity, history, snapshot, () => new Set());
+    expect(await recovery.listTopLevelCandidates()).toHaveLength(1);
+
+    const manager = vi.spyOn(continuityModule, 'getSessionContinuityManagerIfInitialized').mockReturnValue(continuity);
+    try {
+      expect(adoptInstance({
+        getInstance: id => [worker, parent].find(item => item.id === id),
+        reparentOrchestration: vi.fn(),
+        queueUpdate: vi.fn(),
+      }, worker.id, parent.id)).toBe(true);
+      await continuity.stopTracking(worker.id, true);
+    } finally {
+      manager.mockRestore();
+    }
+    recovery.invalidate();
+    expect(await recovery.listCandidates()).toEqual([]);
+    const restarted = new SessionContinuityManager({ autoSaveEnabled: false });
+    managers.push(restarted);
+    expect(await candidateService(restarted, history, snapshot, () => new Set()).listTopLevelCandidates()).toEqual([]);
+    expect(await restarted.loadRecoveryState(worker.id)).toMatchObject({
+      parentId: parent.id, conversationHistory: [expect.objectContaining({ id: 'reply' })],
+    });
   });
 
   it.each(['v1', 'missing'] as const)(
