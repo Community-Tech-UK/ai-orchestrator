@@ -486,6 +486,30 @@ describe('PlanQueueWorktreeService', () => {
         creator: WorktreeManager.getInstance(), saveItem: (item) => saved.push(item) });
     });
 
+    it('links packages on resume when the project opts in, keeping workspace code and setup separate', async () => {
+      writeFileSync(join(repo, '.worktreeinclude'), 'node_modules/\noptional.txt\n');
+      writeFileSync(join(repo, 'optional.txt'), 'root only');
+      const parked = await service.checkpoint(await service.prepare(makeItem(), repo), 'park');
+      expect(await service.removeWithProof(parked, repo)).toEqual({ removed: true });
+
+      const resumed = await provisioning.reattach(saved.at(-1)!, repo);
+      const wt = resumed.worktreePath!;
+      expect(realpathSync(join(wt, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
+      mkdirSync(join(wt, 'packages/contracts'), { recursive: true });
+      expect(realpathSync(join(wt, 'node_modules/@ai-orchestrator/contracts'))).toBe(join(wt, 'packages/contracts'));
+      expect(existsSync(join(wt, 'optional.txt'))).toBe(false);
+      expect((await provisioning.checkpoint(resumed, 'after resume')).checkpointCommit).toBe(parked.checkpointCommit);
+    });
+
+    it('repairs a partially copied folder even when the project normally links packages', async () => {
+      writeFileSync(join(repo, '.worktreeinclude'), 'node_modules\n');
+      const item = await interrupted();
+      const modules = join(item.worktreePath!, 'node_modules');
+      writeFileSync(join(modules, 'partial'), 'unfinished');
+      await provisioning.finishPreparation(item, repo);
+      expect(readFileSync(join(modules, 'left-pad/index.js'), 'utf8')).toBe('whole\n');
+    });
+
     it.each(['finishPreparation', 'reattach'] as const)('%s completes them and keeps the set-up files out of the job', async (step) => {
       const item = await interrupted();
       const wt = item.worktreePath!;

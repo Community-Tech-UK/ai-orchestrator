@@ -47,7 +47,8 @@ export class QueueWorkerPlaces {
       const reserved = item.state === 'preparing' || item.workerInstanceId?.startsWith('queue-readonly-') ? reservations.get(item.id) : undefined;
       const node = reserved ?? item.remote?.nodeId;
       if (node) {
-        if (reserved || !safelyReturned(item)) this.add(item.id, node, !item.remote?.instanceId);
+        // A retained copy can still name its previous session until preparation finishes.
+        if (reserved || !safelyReturned(item)) this.add(item.id, node, !!reserved || !item.remote?.instanceId);
       } else if (item.workerInstanceId || ['preparing', 'working', 'fixing'].includes(item.state)) {
         this.local.add(item.id);
       }

@@ -1,4 +1,4 @@
-import { fork } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,8 +41,9 @@ async function observe(cwd: string, copy: Copy, current: () => boolean, confirm:
   const bundled = process.resourcesPath && join(process.resourcesPath, file);
   const script = bundled && existsSync(bundled) ? bundled : join(__dirname, '../../../..', file);
   const env = buildCliEnv();
-  const child = fork(script, [copy.computer, String(copy.port), copy.queueRun, copy.tree], {
-    cwd, execPath: 'node', execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  // The launcher uses Node's IPC disconnect event to cancel and clean up the copy.
+  const child = spawn('node', [script, copy.computer, String(copy.port), copy.queueRun, copy.tree], {
+    cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     env: { PATH: env['PATH'], HOME: env['HOME'], SSH_AUTH_SOCK: env['SSH_AUTH_SOCK'],
       AIO_REMOTE_CHECKS_DIR: remoteChecksDir(), AIO_QUEUE_CHECK_NODE: copy.computer },
   });

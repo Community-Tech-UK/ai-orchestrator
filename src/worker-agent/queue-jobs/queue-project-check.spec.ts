@@ -125,7 +125,7 @@ describe('revision-specific project checks', () => {
   it.each([
     { name: 'lantern-hq', install: 'install:all', folders: ['server', 'web', 'website'] },
     { name: 'communitytech-work-finding', install: 'setup:desk:checks',
-      folders: ['packages/contracts', 'apps/runner', 'apps/desk', 'apps/desk/web', 'apps/radar'] },
+      folders: ['packages/contracts', 'apps/desk', 'apps/runner', 'apps/desk/web', 'apps/radar'] },
   ])('installs and checks each package in $name, including a new install after changing a lock', async ({ name, install, folders }) => {
     const runner = vi.fn<QueueProcessRunner>(async (_, args, { cwd }) => {
       if (args[1] === install) {

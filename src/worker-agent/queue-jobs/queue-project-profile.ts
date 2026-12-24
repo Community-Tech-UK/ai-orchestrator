@@ -6,7 +6,8 @@ import { passesThroughLink } from './queue-job-folder';
 const nested = {
   'lantern-hq': { setup: 'install:all', folders: ['server', 'web', 'website'] },
   'communitytech-work-finding': {
-    setup: 'setup:desk:checks', folders: ['packages/contracts', 'apps/runner', 'apps/desk', 'apps/desk/web', 'apps/radar'],
+    // Desk's type check generates the Prisma client that Runner imports.
+    setup: 'setup:desk:checks', folders: ['packages/contracts', 'apps/desk', 'apps/runner', 'apps/desk/web', 'apps/radar'],
   },
 };
 

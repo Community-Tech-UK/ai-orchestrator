@@ -10,7 +10,7 @@ const computer = (change: Partial<QueueJobComputer> = {}): QueueJobComputer => (
   projects: { [KEY]: { ok: true, checkedAt: 1, problem: null, summary: 'fine' } }, ...change,
 });
 const caps = (change: Partial<WorkerNodeCapabilities> = {}): WorkerNodeCapabilities => ({
-  queueJobs: 1, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }], ...change,
+  queueJobs: 1, maxConcurrentInstances: 10, signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-in' }], ...change,
 } as WorkerNodeCapabilities);
 
 function input(change: { computers?: QueueJobComputer[]; connected?: Record<string, boolean>; capabilities?: Record<string, WorkerNodeCapabilities>;
@@ -24,6 +24,7 @@ function input(change: { computers?: QueueJobComputer[]; connected?: Record<stri
       capabilities: id => change.capabilities?.[id] ?? caps(),
     },
     jobsOn: id => change.jobs?.[id] ?? 0,
+    sessions: () => 0,
     projectKey: KEY,
     ...(change.useThisMac === undefined ? {} : { useThisMac: change.useThisMac }),
   };

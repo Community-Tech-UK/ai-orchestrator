@@ -337,9 +337,9 @@ export class PlanQueueRemoteTurns {
         new Set(accounts.flatMap(a => a.provider === 'claude' && a.profileId ? [a.profileId] : [])));
       const placement = placeJob({ run: { ...run, workerProvider }, item, computers, nodes: nodesFor(this.deps.nodes, accounts),
         jobsOn: node => places.jobs(node, item.id), projectKey, useThisMac: pair ? false : this.deps.useThisMac(),
+        sessions: node => (this.deps.sessions?.(node) ?? Infinity) + places.pending(node, item.id),
         load: pair ? {
           pair, sample: node => this.deps.processor?.(node), started: (node, at) => this.justStarted(item.id, node, at),
-          sessions: node => (this.deps.sessions?.(node) ?? Infinity) + places.pending(node, item.id),
           localBusy: places.localBusy(item.id), retained: safelyReturned(item) ? undefined : item.remote?.nodeId,
           requiresCoordinator: mayLeave && (!live || liveComputer) ? undefined : 'This live check needs the test controls on this Mac',
         } : undefined });

@@ -9,6 +9,8 @@
  *  5. Singleton behaviour and _resetForTesting
  */
 
+import { promises as fs, type Stats } from 'node:fs';
+import { basename } from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   RepoMapService,
@@ -319,6 +321,40 @@ describe('RepoMapService', () => {
   // ── filesystem-walk fallback ───────────────────────────────────────────────
 
   describe('filesystem-walk fallback', () => {
+    it('checks sizes in bounded groups and keeps ignore rules, ranking and per-file failures independent', async () => {
+      const names = Array.from({ length: 65 }, (_, i) => `file${String(i).padStart(2, '0')}.ts`);
+      const entries = (files: string[], folders: string[] = []) =>
+        [...files, ...folders].map(name => ({
+          name,
+          isDirectory: () => folders.includes(name),
+          isFile: () => files.includes(name),
+        })) as unknown as Awaited<ReturnType<typeof fs.readdir>>;
+      vi.spyOn(fs, 'readFile').mockResolvedValue('src/*.tmp\n!src/keep.tmp');
+      const read = vi.spyOn(fs, 'readdir')
+        .mockResolvedValueOnce(entries(['.gitignore', 'README.md'], ['node_modules', 'src']))
+        .mockResolvedValueOnce(entries([...names, 'index.ts', 'drop.tmp', 'keep.tmp', 'missing.ts', 'large.ts']));
+      let pending = 0;
+      let peak = 0;
+      const stat = vi.spyOn(fs, 'stat').mockImplementation(async file => {
+        peak = Math.max(peak, ++pending);
+        await Promise.resolve();
+        pending--;
+        const name = basename(String(file));
+        if (name === 'missing.ts') throw new Error('ENOENT');
+        return { size: name === 'large.ts' ? 11 * 1024 * 1024 : 1 } as Stats;
+      });
+
+      const svc = new RepoMapService({ storeAccessor: null });
+      const result = await svc.buildRepoMap({ projectPath: '/repo', tokenBudget: 10_000 });
+
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(stat).toHaveBeenCalledTimes(names.length + 5);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(16);
+      expect(result.paths).toEqual(['src/index.ts', 'README.md', ...names.map(name => `src/${name}`), 'src/keep.tmp']);
+      expect(result.stats.filesConsidered).toBe(result.paths.length);
+    });
+
     it('produces fallback=true output for an empty directory', async () => {
       const { promises: fsMock } = await import('node:fs');
       vi.spyOn(fsMock, 'readdir').mockResolvedValue(

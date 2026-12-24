@@ -30,6 +30,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import ignore from 'ignore';
 import { DEFAULT_CODE_INDEX_IGNORES } from '../codemem/code-index-watcher';
 import { workspaceHashForPath } from '../codemem/symbol-id';
@@ -45,6 +46,8 @@ const MAX_FILES_IN_MAP = 120;
 
 /** Absolute file-size ceiling for filesystem-walk fallback. */
 const MAX_FILE_BYTES_WALK = 10 * 1024 * 1024;
+const STAT_BATCH_SIZE = 16;
+const ENTRIES_PER_YIELD = 128;
 
 // ─── path-bonus lookup table ─────────────────────────────────────────────────
 
@@ -263,66 +266,51 @@ export class RepoMapService {
       // No .gitignore — fine.
     }
 
-    const files = await this.walkFiles(projectPath, projectPath, ig);
+    const files: string[] = [];
+    await this.walkFiles(projectPath, '', ig, files);
+    // Preserve the original tie order for paths that localeCompare considers equal.
+    files.sort();
 
     const ranked: RankedFile[] = [];
-    for (const absolutePath of files) {
-      const relativePath = path
-        .relative(projectPath, absolutePath)
-        .split(path.sep)
-        .join('/');
-      try {
-        const stat = await fs.stat(absolutePath);
-        if (stat.size > MAX_FILE_BYTES_WALK) continue;
-      } catch {
-        continue;
+    for (let start = 0; start < files.length; start += STAT_BATCH_SIZE) {
+      const batch = files.slice(start, start + STAT_BATCH_SIZE);
+      const stats = await Promise.allSettled(batch.map(file => fs.stat(path.join(projectPath, file))));
+      for (const [index, stat] of stats.entries()) {
+        if (stat.status === 'rejected' || stat.value.size > MAX_FILE_BYTES_WALK) continue;
+        const relativePath = batch[index];
+        ranked.push({ relativePath, score: pathBonus(relativePath), symbols: [] });
       }
-      ranked.push({
-        relativePath,
-        score: pathBonus(relativePath),
-        symbols: [],
-      });
     }
 
     return this.renderMap(ranked, tokenBudget, true);
   }
 
   private async walkFiles(
-    rootPath: string,
     dirPath: string,
+    prefix: string,
     ig: ReturnType<typeof ignore>,
-  ): Promise<string[]> {
+    files: string[],
+  ): Promise<void> {
     let entries: { name: string; isDirectory(): boolean; isFile(): boolean }[];
     try {
       entries = await fs.readdir(dirPath, { withFileTypes: true });
     } catch {
-      return [];
+      return;
     }
 
-    const files: string[] = [];
-    for (const entry of entries) {
-      const absolutePath = path.join(dirPath, entry.name);
-      const relativePath = path
-        .relative(rootPath, absolutePath)
-        .split(path.sep)
-        .join('/');
-      const candidate = entry.isDirectory() ? `${relativePath}/` : relativePath;
-
-      if (relativePath && ig.ignores(candidate)) {
-        continue;
-      }
-
+    for (const [index, entry] of entries.entries()) {
+      // A single large directory can otherwise hold the main process in ignore matching.
+      if (index > 0 && index % ENTRIES_PER_YIELD === 0) await yieldToEventLoop();
+      const relativePath = prefix + entry.name;
       if (entry.isDirectory()) {
-        files.push(...(await this.walkFiles(rootPath, absolutePath, ig)));
-        continue;
-      }
-
-      if (entry.isFile()) {
-        files.push(absolutePath);
+        const folder = relativePath + '/';
+        if (!ig.ignores(folder)) {
+          await this.walkFiles(path.join(dirPath, entry.name), folder, ig, files);
+        }
+      } else if (entry.isFile() && !ig.ignores(relativePath)) {
+        files.push(relativePath);
       }
     }
-
-    return files.sort();
   }
 
   // ── rendering ─────────────────────────────────────────────────────────────

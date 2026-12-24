@@ -21,6 +21,8 @@ export interface PlacementInput {
   nodes: QueueJobNodeView;
   /** Jobs now holding a place on this computer (the caller counts them). */
   jobsOn(nodeId: string): number;
+  /** Includes starts still in preparation, without counting a running session twice. */
+  sessions(nodeId: string): number;
   /** The key this project's check result is stored under. */
   projectKey: string;
   /**
@@ -31,8 +33,6 @@ export interface PlacementInput {
   load?: {
     pair: readonly [string, string];
     sample(nodeId: string): QueueProcessorSample | undefined;
-    /** Includes starts still in preparation, without counting a running session twice. */
-    sessions(nodeId: string): number;
     started(nodeId: string, at: number): boolean;
     localBusy: boolean;
     /** A retained copy stays with its computer until a proven handoff. */
@@ -65,21 +65,24 @@ export function refusalFor(computer: QueueJobComputer, input: PlacementInput): s
  * could never take the job doesn't make it wait. An away computer's report is usually gone, and then only "away" is known.
  */
 function refusalDetail(computer: QueueJobComputer, input: PlacementInput): Refusal | null {
-  const lasting = lastingProblem(computer, input);
+  const capabilities = input.nodes.capabilities(computer.nodeId);
+  const lasting = lastingProblem(computer, input, capabilities);
   if (lasting) return { text: lasting, soon: false };
   if (computer.paused) return { text: `${computer.label} is paused`, soon: true };
   if (!input.nodes.isConnected(computer.nodeId)) return { text: `${computer.label} is away`, soon: true };
   if (input.jobsOn(computer.nodeId) >= computer.jobsAtOnce) {
     return { text: `${computer.label} already has ${computer.jobsAtOnce} job${computer.jobsAtOnce === 1 ? '' : 's'} (its limit)`, soon: true };
   }
+  if (!capabilities?.maxConcurrentInstances || input.sessions(computer.nodeId) >= capabilities.maxConcurrentInstances) {
+    return { text: `${computer.label} has no free session`, soon: true };
+  }
   return null;
 }
 
-function lastingProblem(computer: QueueJobComputer, input: PlacementInput): string | null {
+function lastingProblem(computer: QueueJobComputer, input: PlacementInput, capabilities: WorkerNodeCapabilities | undefined): string | null {
   const provider = input.run.workerProvider ?? undefined;
   const named = provider && provider !== 'auto' ? provider : null;
   if (named && !REMOTE_TOOLS.has(named)) return `${computer.label} only runs Claude and Codex jobs, and this one uses ${named}`;
-  const capabilities = input.nodes.capabilities(computer.nodeId);
   const reported = capabilities !== undefined || input.nodes.isConnected(computer.nodeId);
   if (reported) {
     if (capabilities?.queueJobs !== QUEUE_JOBS_PROTOCOL) return `${computer.label} needs the newer Harness before it can take jobs`;
@@ -148,7 +151,7 @@ function placeByLoad(input: PlacementInput, load: NonNullable<PlacementInput['lo
     const sample = load.sample(nodeId);
     if (!sample) { reasons.push(label + ' needs a fresh processor reading'); continue; }
     if (sample.percent >= 80) {
-      const setup = !load.requiresCoordinator && lastingProblem(computer, input);
+      const setup = !load.requiresCoordinator && lastingProblem(computer, input, input.nodes.capabilities(nodeId));
       if (setup) { reasons.push(setup); continue; }
       if (sample.sustained) hot.add(nodeId);
       reasons.push(label + (sample.sustained ? ' is at or above 80%' : ' needs another reading at or above 80%'));
@@ -158,8 +161,6 @@ function placeByLoad(input: PlacementInput, load: NonNullable<PlacementInput['lo
     if (load.retained && nodeId !== load.retained) { reasons.push(label + ' does not hold this copy'); continue; }
     const refused = refusalFor(computer, input);
     if (refused) { reasons.push(refused); continue; }
-    const limit = input.nodes.capabilities(nodeId)?.maxConcurrentInstances;
-    if (!limit || load.sessions(nodeId) >= limit) { reasons.push(label + ' has no free session'); continue; }
     if (load.started(nodeId, sample.at)) { reasons.push(label + ' has just started a job'); continue; }
     // Strict comparison preserves the saved order on a tie.
     if (!best || sample.percent < best.percent) best = { computer: { nodeId, label }, percent: sample.percent };

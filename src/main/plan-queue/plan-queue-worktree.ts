@@ -21,6 +21,7 @@ import { getLogger } from '../logging/logger';
 import { gitExec, WORKTREE_CHECKOUT_TIMEOUT_MS } from '../workspace/git/git-exec';
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { provisionWorktreeDependencies } from '../workspace/git/worktree-deps';
+import { applyWorktreeIncludes, readWorktreeIncludes, worktreeHasDependencies } from '../workspace/git/worktree-include';
 import {
   deleteLocalBranchIfPresent,
   pathCompareKey,
@@ -235,7 +236,7 @@ export class PlanQueueWorktreeService {
     if (!await retainedQueuePathExists(pending)) return;
     const before = await untrackedPaths(worktreePath);
     if (!this.deps.skipInstall) {
-      await provisionWorktreeDependencies(repoRoot, worktreePath, { unfinished: true }).catch((error: unknown) => {
+      await resumePackages(repoRoot, worktreePath).catch((error: unknown) => {
         logger.warn('Plan queue: dependency provisioning failed for a reattached worktree', {
           itemId: item.id,
           message: error instanceof Error ? error.message : String(error),
@@ -436,6 +437,17 @@ export class PlanQueueWorktreeService {
       this.deps.saveItem({ ...item, branchName: null });
     });
   }
+}
+
+/** Use the project's normal package links for an empty checkout. An interrupted copy needs repair,
+ * and other include entries could overwrite or hide the worker's own files on resume. */
+async function resumePackages(repoRoot: string, worktreePath: string): Promise<void> {
+  if (!await retainedQueuePathExists(path.join(worktreePath, 'node_modules'))
+    && (await readWorktreeIncludes(repoRoot)).includes('node_modules')) {
+    const result = await applyWorktreeIncludes(repoRoot, worktreePath, ['node_modules']);
+    if (result.ok && await worktreeHasDependencies(worktreePath)) return;
+  }
+  await provisionWorktreeDependencies(repoRoot, worktreePath, { unfinished: true });
 }
 
 /**

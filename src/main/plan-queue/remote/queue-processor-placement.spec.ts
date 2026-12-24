@@ -10,11 +10,11 @@ function job(pc: number, mac: number, sustained = false): PlacementInput {
   const load: NonNullable<PlacementInput['load']> = {
     pair: ['pc', 'mac'],
     sample: node => ({ at: 20, intervalMs: 10_000, percent: node === 'pc' ? pc : mac, sustained }),
-    sessions: () => 0, started: () => false, localBusy: false,
+    started: () => false, localBusy: false,
   };
   return {
     item: { id: 'new' }, run: { kind: 'plans', workerProvider: 'claude', config: DEFAULT_PLAN_QUEUE_CONFIG.plans },
-    projectKey: 'repo', jobsOn: () => 0, useThisMac: false, load,
+    projectKey: 'repo', jobsOn: () => 0, sessions: () => 0, useThisMac: false, load,
     computers: load.pair.map(nodeId => ({ nodeId, label: nodeId, paused: false, takesJobs: true, jobsAtOnce: 5,
       projects: { repo: { ok: true, checkedAt: 1, summary: '', problem: null } } })),
     nodes: { isConnected: () => true, capabilities: () => ({ queueJobs: 1, maxConcurrentInstances: 10,
@@ -53,9 +53,9 @@ describe('two approved computers', () => {
     input.load!.started = () => true;
     expect(placeJob(input).kind).toBe('wait');
     input.load!.started = () => false;
-    input.load!.sessions = () => 10;
+    input.sessions = () => 10;
     expect(placeJob(input).kind).toBe('wait');
-    input.load!.sessions = () => 0;
+    input.sessions = () => 0;
     input.jobsOn = () => 5;
     expect(placeJob(input).kind).toBe('wait');
     input.jobsOn = () => 0;

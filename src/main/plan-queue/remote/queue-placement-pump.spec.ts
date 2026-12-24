@@ -91,6 +91,40 @@ function fixture() {
 }
 
 describe('a scheduling pass across runs', () => {
+  it('keeps a resumed job’s reservation across passes even if the saved copy names the previous session', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    f.deps.sessions = () => 9;
+    const { job } = f.add('resumed');
+    job.remote = { nodeId: 'pc', label: 'pc', branch: 'job', turnId: null, instanceId: 'previous',
+      lastExchangedCommit: 'saved', turnStartCommit: 'saved', returned: true };
+    await pumpPlanQueue(f.host);
+    f.add('new');
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('pc')).toBe(1);
+    expect(f.remote.jobsOn('mac')).toBe(1);
+  });
+
+  it('uses the next approved computer when active sessions and pending starts fill earlier ones', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    f.computers.push({ ...f.computers[0], nodeId: 'extra', label: 'extra' });
+    f.deps.sessions = node => node === 'pc' ? 10 : 9;
+    f.add('first'); f.add('second');
+    const waiting = f.add('third');
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('pc')).toBe(0);
+    expect(f.remote.jobsOn('mac')).toBe(1);
+    expect(f.remote.jobsOn('extra')).toBe(1);
+    expect(waiting.job.state).toBe('queued');
+    expect(waiting.job.detail).toContain('no free session');
+
+    f.deps.sessions = () => 9;
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('pc')).toBe(1);
+    expect(waiting.job.state).toBe('preparing');
+  });
+
   it('reads shared settings once while comparing a backlog, then sees newly available computers', async () => {
     const f = fixture();
     f.deps.loadPair = () => null;
