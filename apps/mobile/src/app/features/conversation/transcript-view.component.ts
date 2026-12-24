@@ -14,6 +14,8 @@ import type { MobileLoadState } from '../../core/gateway-request-state';
 import type { MobileMessageDto } from '../../core/models';
 import { CodeCopyDirective } from '../../shared/code-copy.directive';
 import { CopyButtonComponent } from '../../shared/copy-button.component';
+import { LinkHoldDirective, type HeldLink } from '../../shared/link-hold.directive';
+import { LinkSheetComponent } from '../../shared/link-sheet.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { renderMobileMarkdown } from '../../shared/mobile-markdown';
 import {
@@ -36,7 +38,7 @@ interface TranscriptAnchor {
   standalone: true,
   selector: 'app-transcript-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CodeCopyDirective, CopyButtonComponent, MobileIconComponent],
+  imports: [CodeCopyDirective, CopyButtonComponent, LinkHoldDirective, LinkSheetComponent, MobileIconComponent],
   templateUrl: './transcript-view.component.html',
   styleUrls: ['./transcript-view.component.scss'],
 })
@@ -93,6 +95,7 @@ export class TranscriptViewComponent {
   protected readonly atTop = signal(true);
   protected readonly atBottom = signal(true);
   protected readonly hasNewOutput = signal(false);
+  protected readonly heldLink = linkedSignal<string, HeldLink | null>({ source: this.transcriptKey, computation: () => null });
 
   private readonly scrollEl = viewChild<ElementRef<HTMLDivElement>>('scrollEl');
   private stickToBottom = true;

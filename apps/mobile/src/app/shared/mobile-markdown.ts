@@ -1,5 +1,7 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { linkFileNames } from './link-file-names';
+import { transcriptHref } from './link-target';
 
 const renderer = new marked.Renderer();
 
@@ -7,7 +9,7 @@ renderer.link = ({ href, title, text }) => {
   const isExternal = href.startsWith('http://') || href.startsWith('https://');
   const target = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
   const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
-  return `<a href="${escapeHtml(href)}"${titleAttr}${target}>${text}</a>`;
+  return `<a href="${escapeHtml(transcriptHref(href))}"${titleAttr}${target}>${text}</a>`;
 };
 
 renderer.image = ({ href, title, text }) => {
@@ -38,9 +40,9 @@ renderer.code = ({ text, lang, escaped }) => {
 };
 
 renderer.table = ({ header, rows }) => {
-  const headerHtml = header.map((cell) => `<th>${cell.text}</th>`).join('');
+  const headerHtml = header.map((cell) => `<th>${renderer.parser.parseInline(cell.tokens)}</th>`).join('');
   const bodyHtml = rows
-    .map((row) => `<tr>${row.map((cell) => `<td>${cell.text}</td>`).join('')}</tr>`)
+    .map((row) => `<tr>${row.map((cell) => `<td>${renderer.parser.parseInline(cell.tokens)}</td>`).join('')}</tr>`)
     .join('');
 
   return `<div class="md-table-wrap"><table><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
@@ -102,8 +104,12 @@ export function renderMobileMarkdown(content: string): string {
       'type',
       'value',
     ],
+    RETURN_DOM_FRAGMENT: true,
   });
-  return sanitized;
+  const root = document.createElement('div');
+  root.append(sanitized);
+  linkFileNames(root);
+  return root.innerHTML;
 }
 
 function escapeHtml(text: string): string {

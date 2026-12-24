@@ -99,7 +99,7 @@
       { "id": "preview-message-1", "timestamp": 1758787000000, "type": "user", "content": "Show the mobile preview." },
       { "id": "preview-message-2", "timestamp": 1758787010000, "type": "assistant", "content": "Opening the deterministic fixture now." },
       { "id": "preview-message-3", "timestamp": 1758787020000, "type": "tool_use", "content": "Inspecting the preview state." },
-      { "id": "preview-message-4", "timestamp": 1758787030000, "type": "assistant", "content": "The preview is ready at all supported phone widths." }
+      { "id": "preview-message-4", "timestamp": 1758787030000, "type": "assistant", "content": "The preview is ready at all supported phone widths. See the [layout notes](/preview/april%20farm/layout-notes.md:12) and the [guide](https://example.com/guide). Changes are in myfile.md and `src/app.config.ts`." }
     ],
     "preview-busy": [
       { "id": "preview-busy-message-1", "timestamp": 1758787100000, "type": "assistant", "content": "The regression suite is still running." }

@@ -281,6 +281,8 @@ code {
       max-width: 88%; border-radius: 18px; background: var(--surface-2);
       color: var(--text); padding: var(--space-2) var(--space-3);
     }
+    /* The link blue is too faint on the bubble; the underline still marks a link. */
+    &.user .content a { color: inherit; }
     &.system { align-items: center; color: var(--text-secondary); text-align: center; }
     &.system .content, .role { font-size: var(--font-size-sm); }
     &.error { color: var(--accent-error); }
@@ -358,6 +360,12 @@ code {
 .markdown-body a {
   color: var(--accent-action);
   text-decoration: underline;
+  /* Holding a link opens the app's own copy sheet, not the iOS preview. */
+  -webkit-touch-callout: none;
+}
+
+.markdown-body a code {
+  color: inherit;
 }
 
 .markdown-body code {

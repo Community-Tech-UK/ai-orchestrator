@@ -37,6 +37,9 @@ test('mobile project tree, keyboard and touch navigation, and rendered contrast'
   const host = await createPreviewHost({ scenario: 'family', port: 0, upstreamOrigin });
   t.after(() => host.close());
   const page = await browser.newPage();
+  const tabCount = () => browser.targets().filter(target => target.type() === 'page').length;
+  const tabs = tabCount();
+  await browser.defaultBrowserContext().overridePermissions(host.baseUrl, ['clipboard-read', 'clipboard-sanitized-write']);
   page.setDefaultTimeout(6000);
   await page.setViewport({ width: 375, height: 812, hasTouch: true });
   const { token, hostName } = await fetch(host.baseUrl + '/pair', { method: 'POST', body: host.pairingCode }).then(r => r.json());
@@ -126,6 +129,45 @@ test('mobile project tree, keyboard and touch navigation, and rendered contrast'
     const response = await fetch(host.baseUrl + '/__preview/scenario?scenario=' + name);
     assert.equal((await response.json()).scenario, name);
   };
+  const fileLink = '.markdown-body a[href*="layout-notes"]';
+  const webLink = '.markdown-body a[href^="https:"]';
+  const copyButton = 'dialog[open] .link-sheet__copy';
+  const hold = async (selector, milliseconds) => {
+    await page.waitForSelector(selector, { visible: true });
+    await page.$eval(selector, node => node.scrollIntoView({ block: 'center' }));
+    const { x, y } = await (await page.$(selector)).clickablePoint();
+    const touch = await page.touchscreen.touchStart(x, y);
+    await new Promise(resolve => setTimeout(resolve, milliseconds));
+    await touch.end();
+  };
+  await tap('.session-row[aria-label^="Open Improve mobile preview"]');
+  const sessionUrl = await page.waitForSelector(fileLink).then(() => page.url());
+  for (const [selector, target, label] of [
+    [fileLink, '/preview/april farm/layout-notes.md', 'Copy path'],
+    [webLink, 'https://example.com/guide', 'Copy link'],
+    ['.markdown-body a[href$="myfile.md"]', 'myfile.md', 'Copy path'],
+    ['.markdown-body a[href$="app.config.ts"] code', 'src/app.config.ts', 'Copy path'],
+  ]) {
+    await hold(selector, 650);
+    await page.waitForSelector(copyButton);
+    // The finger has lifted. That must neither follow the link nor close the sheet.
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(await page.$eval('dialog[open] .link-sheet__target', node => node.innerText), target);
+    assert.equal(await page.$eval(copyButton, node => node.innerText.trim()), label);
+    assert.equal(page.url(), sessionUrl);
+    assert.equal(tabCount(), tabs);
+    await checkContrast(page, 'dialog[open] .link-sheet__target');
+    await checkContrast(page, copyButton);
+    await tap(copyButton);
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), target);
+  }
+  await page.tap(fileLink);
+  await page.waitForSelector(copyButton);
+  assert.equal(page.url(), sessionUrl);
+  await tap(later);
+  await page.waitForSelector('dialog[open]', { hidden: true });
+  await tap('[aria-label="Back to projects"]');
   await scenario('transcript-1000');
   await tap('.session-row[aria-label^="Open Improve mobile preview"]');
   await page.waitForFunction(() => document.body.innerText.includes('Preview transcript message 1000'));

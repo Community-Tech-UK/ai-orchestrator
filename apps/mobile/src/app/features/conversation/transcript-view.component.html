@@ -2,6 +2,8 @@
   #scrollEl
   class="transcript mobile-transcript"
   appCodeCopy
+  appLinkHold
+  (linkHeld)="heldLink.set($event)"
   (scroll)="onScroll()"
   (touchstart)="onTouchStart()"
   (touchend)="onTouchEnd()"
@@ -108,4 +110,8 @@
       </button>
     }
   </div>
+}
+
+@if (heldLink(); as link) {
+  <app-link-sheet [link]="link" (dismiss)="heldLink.set(null)" />
 }
