@@ -542,3 +542,49 @@ Applied retirement batches are listed below.
 | docs/plans/2026-11-04-pq-a2-planning-files_plan_livetest_completed.md | 2026-11-14 | Planning files never reach a landing commit (step 1.1): live checks |
 | docs/plans/2026-11-05-cyntia-mobile-profile_plan_history_7cb7e5008f96fc1e3bc169a5bf287df066c1885ce100332e070c28729d512656_completed.md | 2026-11-14 | Snapshot of 2026-11-05-cyntia-mobile-profile_history.md |
 | docs/plans/2026-11-08-plan-queue-jobs-on-other-computers_plan_history_80ad979cbd21ae9235a91ab18390dc1a621ae45379981dfdf919be32ac503152_completed.md | 2026-11-14 | Snapshot of 2026-11-08-plan-queue-jobs-on-other-computers_history.md |
+
+## Batch 2026-12-23
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-02-session-sidechats_livetest_completed.md | 2026-11-21 | Session-linked sidechats — Live Test |
+| docs/plans/2026-10-16-host-process-tools-and-fence-switch_livetest_completed.md | 2026-11-18 | Host process tools and signal-fence off switch — Live Test |
+| docs/plans/2026-10-17-browser-gateway-http-auth_plan_completed.md | 2026-10-24 | Browser Gateway: answer HTTP Basic/Digest sign-in prompts from the vault |
+| docs/plans/2026-10-26-restart-pause-stall_plan_completed.md | 2026-11-07 | Restart pause stall repair |
+| docs/plans/2026-10-27-fresh-profile-migration-race_plan_completed.md | 2026-11-03 | Fresh-profile context-worker migration failure |
+| docs/plans/2026-10-27-mimo-campaign-settings-navigation_plan_completed.md | 2026-11-15 | Settings navigation exception found during MiMo live testing |
+| docs/plans/2026-10-27-phase0-livetest-remediation_livetest_completed.md | 2026-11-15 | Phase 0 remediation: full desktop integration checks |
+| docs/plans/2026-10-27-phase0-livetest-remediation_livetest_history_f39492ca4fb2472ea4f3f7a373657ec6a55d75e81f4d82a5b04be186e349920a_completed.md | 2026-11-15 | Snapshot of 2026-10-27-phase0-livetest-remediation_history.md |
+| docs/plans/2026-10-27-queue-repair-application_plan_completed.md | 2026-11-07 | Apply the prepared Queue repair |
+| docs/plans/2026-11-04-pq-b3-report-ready_plan_completed.md | 2026-11-08 | Plan Queue programme: workers report completion — implementation plan |
+| docs/plans/2026-11-04-pq-d1-work-source-layer_plan_completed.md | 2026-11-09 | Plan Queue programme: the work-source layer (Phase 6) — implementation plan |
+| docs/plans/2026-11-08-agent-sessions-on-other-computers_plan_history_f9f5e7a0a10944d50f939ccb2d4f6683f939dce0decd632d9d3e7acd08cce862_completed.md | 2026-11-19 | Snapshot of 2026-11-08-agent-sessions-on-other-computers_history.md |
+| docs/plans/2026-11-08-plan-queue-jobs-on-other-computers_plan_completed.md | 2026-11-14 | Plan: Plan Queue jobs on other computers |
+| docs/plans/2026-11-09-review-followups_plan_livetest_completed.md | 2026-11-18 | Review follow-ups (only typed words unlock another session): live check |
+| docs/plans/2026-11-15-set-aside-agent-merges-itself_plan_completed.md | 2026-11-15 | Set aside agent merges what it can, without bouncing it to James |
+| docs/plans/capability-09b0612e-2176-4617-8bc8-ed36d6dcb0ec_plan_completed.md | 2026-11-21 | Capability repair 09b0612e-2176-4617-8bc8-ed36d6dcb0ec |
+| docs/plans/capability-09b0612e-2176-4617-8bc8-ed36d6dcb0ec_plan_history_5757a59a48d3eb8e52a00a46f7928316c4b3d132c05664a40c03a2c90fb0756c_completed.md | 2026-11-21 | Snapshot of capability-09b0612e-2176-4617-8bc8-ed36d6dcb0ec_history.md |
+| docs/plans/capability-0f3a1c36-aa2e-4e47-81eb-d3495a8f9a33_plan_completed.md | 2026-11-21 | Capability repair 0f3a1c36-aa2e-4e47-81eb-d3495a8f9a33 |
+| docs/plans/capability-0f3a1c36-aa2e-4e47-81eb-d3495a8f9a33_plan_history_3fee17e70c8113659fef97a6f67800dbf53285552542f46f7f15875e376eec04_completed.md | 2026-11-21 | Snapshot of capability-0f3a1c36-aa2e-4e47-81eb-d3495a8f9a33_history.md |
+| docs/plans/capability-289cd23b-6d9a-453e-b548-e8cafccfdd23_plan_completed.md | 2026-11-20 | Capability repair 289cd23b-6d9a-453e-b548-e8cafccfdd23 |
+| docs/plans/capability-289cd23b-6d9a-453e-b548-e8cafccfdd23_plan_history_8eb17776f4ded437841e6fc5680d68c9cc758b4584c8bfe5dec1a7fb2d3ff842_completed.md | 2026-11-20 | Snapshot of capability-289cd23b-6d9a-453e-b548-e8cafccfdd23_history.md |
+| docs/plans/capability-361d6ecb-7f7e-4eff-94bd-8a91347eeff5_plan_completed.md | 2026-11-18 | Capability repair 361d6ecb-7f7e-4eff-94bd-8a91347eeff5 |
+| docs/plans/capability-361d6ecb-7f7e-4eff-94bd-8a91347eeff5_plan_history_abcf8f8309aff9e0d15a484a343b899620481e4240bdf14286ba56ae1570e3b5_completed.md | 2026-11-18 | Snapshot of capability-361d6ecb-7f7e-4eff-94bd-8a91347eeff5_history.md |
+| docs/plans/capability-5197615a-ec72-4741-8938-0fd24e274e9b_plan_completed.md | 2026-11-18 | Capability repair 5197615a-ec72-4741-8938-0fd24e274e9b |
+| docs/plans/capability-5197615a-ec72-4741-8938-0fd24e274e9b_plan_history_7d085e79bb62cd93db530c3f7977c51b8f6162865a6fbc32c4e3853536d19502_completed.md | 2026-11-18 | Snapshot of capability-5197615a-ec72-4741-8938-0fd24e274e9b_history.md |
+| docs/plans/capability-713b20a8-163a-4f9a-a877-1dfbf70cfc53_plan_completed.md | 2026-11-20 | Capability repair 713b20a8-163a-4f9a-a877-1dfbf70cfc53 |
+| docs/plans/capability-713b20a8-163a-4f9a-a877-1dfbf70cfc53_plan_history_19b1c95e6dd5de41240708bd361f25cb6eaaabeb827b4db9aa5fb335868dcda7_completed.md | 2026-11-20 | Snapshot of capability-713b20a8-163a-4f9a-a877-1dfbf70cfc53_history.md |
+| docs/plans/capability-85431796-b689-495c-9938-7d9b838e4d9e_plan_completed.md | 2026-11-18 | Capability repair 85431796-b689-495c-9938-7d9b838e4d9e |
+| docs/plans/capability-85431796-b689-495c-9938-7d9b838e4d9e_plan_history_e7ce93fe13ac9ed683de8a7aa3e8e9bc3ea06ee43c0b9b027572f920abf6e9fe_completed.md | 2026-11-18 | Snapshot of capability-85431796-b689-495c-9938-7d9b838e4d9e_history.md |
+| docs/plans/capability-9b9514ca-72a1-4f4e-8254-f47363876913_plan_history_cac2a5f37a4f6440bc08c08d9edc6aeaad8385d12a3c4edabe46bd2a37daacd1_completed.md | 2026-11-18 | Snapshot of capability-9b9514ca-72a1-4f4e-8254-f47363876913_history.md |
+| docs/plans/capability-b15674a2-920c-4a5a-9ead-ec6b5324c22b_plan_completed.md | 2026-11-22 | Capability repair b15674a2-920c-4a5a-9ead-ec6b5324c22b |
+| docs/plans/capability-b15674a2-920c-4a5a-9ead-ec6b5324c22b_plan_history_5c46b6187cf01a1689aee1539984394a74da8af7369ecaf968ab60729858e955_completed.md | 2026-11-22 | Snapshot of capability-b15674a2-920c-4a5a-9ead-ec6b5324c22b_history.md |
+| docs/plans/capability-bfef7fff-1a20-4a5a-b4a6-c7413217a268_plan_completed.md | 2026-11-18 | Capability repair bfef7fff-1a20-4a5a-b4a6-c7413217a268 |
+| docs/plans/capability-bfef7fff-1a20-4a5a-b4a6-c7413217a268_plan_history_91e28ca0a92cd63a996828fdefb3741b0cfa710733a1654f6cb164d289976432_completed.md | 2026-11-18 | Snapshot of capability-bfef7fff-1a20-4a5a-b4a6-c7413217a268_history.md |
+| docs/plans/capability-c531968f-2d00-415b-b18e-9f727b5f0e88_plan_completed.md | 2026-11-18 | Capability repair c531968f-2d00-415b-b18e-9f727b5f0e88 |
+| docs/plans/capability-c531968f-2d00-415b-b18e-9f727b5f0e88_plan_history_74e118e4c1a9f949e0bacc28a862e200cc47f459aa66cbadaa5baca898e0a071_completed.md | 2026-11-18 | Snapshot of capability-c531968f-2d00-415b-b18e-9f727b5f0e88_history.md |
+| docs/plans/capability-d7663a38-f593-4e8c-aee1-4a6b1e1f5417_plan_completed.md | 2026-11-20 | Capability repair d7663a38-f593-4e8c-aee1-4a6b1e1f5417 |
+| docs/plans/capability-d7663a38-f593-4e8c-aee1-4a6b1e1f5417_plan_history_a4068586782533ea7abf96e65b11678485142b52e6e23b9e00445fba73b0c683_completed.md | 2026-11-20 | Snapshot of capability-d7663a38-f593-4e8c-aee1-4a6b1e1f5417_history.md |
+| docs/plans/capability-dea14c95-a3cf-4110-b916-c83f9a80eee8_plan_history_d20fbc7bc417c886be12cfbff57deb5e1d752273f9536bd4b335e4e1cc3fc6e4_completed.md | 2026-11-17 | Snapshot of capability-dea14c95-a3cf-4110-b916-c83f9a80eee8_history.md |
+| docs/plans/capability-df6fa124-0b22-4efc-ae38-25f643b40cba_plan_completed.md | 2026-11-18 | Capability repair df6fa124-0b22-4efc-ae38-25f643b40cba |
+| docs/plans/capability-df6fa124-0b22-4efc-ae38-25f643b40cba_plan_history_f68396ba4960da40328c7a2fd3440f26128aa8f4ab57319187bd71711081afc5_completed.md | 2026-11-18 | Snapshot of capability-df6fa124-0b22-4efc-ae38-25f643b40cba_history.md |
