@@ -99,6 +99,9 @@ const FINDING_ITEMS = {
     confidence: { type: 'integer', minimum: 0, maximum: 100, description: 'How sure you are that this is a real defect.' },
     file: { type: 'string', description: 'Evidence location, normally file:line.' },
     evidence: { type: 'string', description: 'What shows the defect is real.' },
+    // The lengths are stated because a value outside them refuses the whole verdict.
+    fault: { type: 'string', description: 'Two or three words for the kind of mistake (3 to 80 characters).' },
+    lesson: { type: 'string', description: 'One general sentence a later worker could act on (20 to 400 characters). Omit for a one-off.' },
   },
   required: ['severity', 'summary', 'confidence'],
   additionalProperties: false,

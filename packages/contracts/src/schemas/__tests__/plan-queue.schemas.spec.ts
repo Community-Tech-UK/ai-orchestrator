@@ -99,6 +99,17 @@ describe('Plan Queue finding kinds and deferred checks', () => {
     expect(PlanQueueReportVerdictArgsSchema.safeParse({ ...base, findings: [{ ...finding, kind: 'unknown' }] }).success).toBe(false);
   });
 
+  it('accepts a finding with or without a kind of fault and a lesson, and refuses a kind of fault over 80 characters', () => {
+    const labelled = { ...finding, fault: '  missing test  ', lesson: 'Add a test for every retry path.' };
+    expect(PlanQueueReportVerdictArgsSchema.parse({ ...base, findings: [finding] }).findings[0]).toEqual(finding);
+    expect(PlanQueueReportVerdictArgsSchema.parse({ ...base, findings: [labelled] }).findings[0])
+      .toEqual({ ...labelled, fault: 'missing test' });
+    expect(PlanQueueReportVerdictArgsSchema.safeParse({ ...base, findings: [{ ...finding, fault: 'x'.repeat(80) }] }).success).toBe(true);
+    for (const bad of [{ fault: 'x'.repeat(81) }, { fault: 'ab' }, { lesson: 'x'.repeat(401) }, { lesson: 'Too short.' }]) {
+      expect(PlanQueueReportVerdictArgsSchema.safeParse({ ...base, findings: [{ ...finding, ...bad }] }).success).toBe(false);
+    }
+  });
+
   it('has a park reason for each way a non-code stop can end', () => {
     expect(PlanQueueParkReasonSchema.safeParse('needs-setup').success).toBe(true);
     expect(PlanQueueParkReasonSchema.safeParse('needs-james').success).toBe(true);

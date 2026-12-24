@@ -23,7 +23,8 @@ describe('verifier verdict receipts through the coordinator', { timeout: 30_000 
       verifications += 1;
       const first = verifications === 1;
       coordinator.reportVerdict(instance.id, { item_id: itemIdOf(instance), ...base, verdict: first ? 'FAIL' : 'PASS',
-        findings: first ? [{ severity: 'high', confidence: 85, summary: 'Missing retry test.', file: 'a.txt:1' }] : [] });
+        findings: first ? [{ severity: 'high', confidence: 85, summary: 'Missing retry test.', file: 'a.txt:1',
+          fault: 'missing test', lesson: 'Add a test for every retry path.' }] : [] });
     };
     const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans' });
     await waitForRun(run.id);
@@ -38,6 +39,9 @@ describe('verifier verdict receipts through the coordinator', { timeout: 30_000 
       [1, 'matches', 'FAIL', 'FAIL'], [2, 'matches', 'PASS', 'PASS']]);
     expect(rounds.map(entry => entry.receipt?.checkerSessionId)).toEqual(verifierIds);
     expect(rounds[0].stored?.findings).toEqual([{ severity: 'high', summary: 'Missing retry test.', file: 'a.txt:1' }]);
+    // The kind of fault and the lesson are stored with the verdict, though this evidence view does not show them.
+    expect(coordinator.history.listVerdicts(itemId)[0].findings).toMatchObject([
+      { fault: 'missing test', lesson: 'Add a test for every retry path.' }]);
   });
 
   it('leaves no receipt for a call that was refused (wrong session, then a late repeat)', async () => {

@@ -188,7 +188,10 @@ describe('what each ticket prompt asks of its reader', () => {
     expect(prompt).toContain('<diff_stat>');
     expect(prompt).toContain('<worker_deferred_checks>\n[]\n</worker_deferred_checks>');
     const example = JSON.parse(prompt.slice(prompt.lastIndexOf('\n{') + 1)) as unknown;
-    expect(PlanQueueReportVerdictArgsSchema.safeParse(example).success).toBe(true);
+    expect(PlanQueueReportVerdictArgsSchema.parse(example).findings[0])
+      .toMatchObject({ fault: 'counter not reset', lesson: 'Reset a retry counter on success as well as on failure.' });
+    expect(prompt).toContain('Give every `code` finding a `fault`: two or three plain words for the kind of mistake, not the file or the feature (`missing test`, `unhandled error`, `plan step skipped`).');
+    expect(prompt).toContain('Add `lesson` when a later worker in this repository could make the same mistake: one sentence that tells a worker what to do, with no file name, date or plan name (`Run the type check on spec files before reporting.`). Leave it out for a one-off, a setup problem or a tool that failed.');
     expect(prompt).not.toContain('document_complete');
   });
 

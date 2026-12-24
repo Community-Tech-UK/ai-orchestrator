@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() } }));
 vi.mock('../operator/operator-database', () => ({ defaultOperatorDbPath: () => '/tmp/never-opened.db' }));
+import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueReportVerdictArgs } from '@contracts/schemas/plan-queue';
+import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
+import { runLoopMigrations } from '../orchestration/loop-schema';
+import { newPlanQueueItem } from '../plan-queue/plan-queue-state';
+import { PlanQueueStore } from '../plan-queue/plan-queue-store';
 import { CAPABILITY_TOOL_SPECS } from './plan-queue-capability-tools';
 import { capabilityRules } from '../plan-queue/plan-queue-capability-prompts';
 import { OrchestratorToolsRpcServer } from './orchestrator-tools-rpc-server';
@@ -243,6 +248,36 @@ describe('plan queue MCP tools', () => {
     });
     expect(ops.calls[0][2]).toMatchObject({ criteria_total: 4, deferred_checks: [{ title: 'Each provider calls the tool' }], findings: [{ kind: 'environment', missing: 'Node 22 on the PATH' }] });
     await expect(call(s, WORKER, 'plan_queue_report_verdict', { item_id: 'item-1', verdict: 'PASS', not_checked: [], findings: [{ severity: 'low', confidence: 80, summary: 'x', kind: 'maybe' }] })).rejects.toThrow();
+  });
+
+  it('advertises a finding\'s kind of fault and lesson, and both are read back from the stored verdict', async () => {
+    await initSqliteWasm();
+    const db = createSqliteWasmDatabase(':memory:');
+    runLoopMigrations(db);
+    const store = new PlanQueueStore(db);
+    store.upsertRun({
+      id: 'run', parentInstanceId: PARENT, parentHistoryThreadId: null, kind: 'plans', workspaceCwd: '/repo',
+      status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null,
+      workerProvider: 'claude', workerModel: null, startedAt: 1, endedAt: null,
+    });
+    store.upsertItem(newPlanQueueItem('item-1', 'run', '/repo/item_plan.md', 1));
+    const ops = fakeOps();
+    ops.reportVerdict = (_caller: string, args: PlanQueueReportVerdictArgs) => {
+      store.history.recordVerdict({ itemId: args.item_id, runId: 'run', round: 1, verdict: args.verdict, findings: args.findings,
+        gatesRun: args.gates_run, notChecked: args.not_checked, worktreeHead: null, documentSha256: null });
+      return { accepted: true };
+    };
+
+    const tool = createPlanQueueToolDefinitions({ instanceId: WORKER, planQueueTools: ops }).find((t) => t.name === 'plan_queue_report_verdict')!;
+    const findings = (tool.inputSchema['properties'] as Record<string, { items?: { properties?: Record<string, unknown> } }>)['findings'];
+    expect(findings.items!.properties).toMatchObject({ fault: { type: 'string' }, lesson: { type: 'string' } });
+    await call(server(ops), WORKER, 'plan_queue_report_verdict', {
+      item_id: 'item-1', verdict: 'FAIL', not_checked: [],
+      findings: [{ severity: 'high', confidence: 90, summary: 'No test covers the retry.', fault: 'missing test', lesson: 'Add a test for every retry path.' }],
+    });
+
+    expect(store.history.listVerdicts('item-1')[0].findings).toMatchObject([{ fault: 'missing test', lesson: 'Add a test for every retry path.' }]);
+    db.close();
   });
 
   it('refuses plan_queue_start from a queue-spawned instance at dispatch', async () => {

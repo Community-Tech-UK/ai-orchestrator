@@ -13,6 +13,12 @@ const FINDING_KIND_RULES = [
   'A FAIL whose findings are all `environment` or `needs-human` starts no new worker round. A plan job whose checks passed and whose findings are all `environment` lands, and each finding is written down as a live check; any `needs-human` finding still sets a plan job aside and shows James what is missing. Any `code` finding keeps the normal fix round. Do not label a code problem `environment` to avoid a fix round; a worker can fix it, and the label is shown to James.',
 ];
 
+/** The labels on a finding that let Harness count kinds of fault and keep lessons. Live-check runs do neither. */
+const FINDING_FAULT_RULES = [
+  'Give every `code` finding a `fault`: two or three plain words for the kind of mistake, not the file or the feature (`missing test`, `unhandled error`, `plan step skipped`).',
+  'Add `lesson` when a later worker in this repository could make the same mistake: one sentence that tells a worker what to do, with no file name, date or plan name (`Run the type check on spec files before reporting.`). Leave it out for a one-off, a setup problem or a tool that failed.',
+];
+
 const PLAN_DEFERRAL_RULES = [
   'A passing plan is always closed. `document_complete` is not a choice for a plan: PASS with `document_complete: false` is refused. If something still fails, report FAIL with findings.',
   'A criterion that can only be proved in a rebuilt or restarted app, by a person or by an outside service is a deferred check, and the PASS can still stand:',
@@ -27,16 +33,20 @@ const STEP_CLOSING_RULE = 'A step of a plan that runs one job per step never clo
 /** The rules that follow the criteria. `step` is true for a job that covers one step of a plan. */
 export function verdictRules(kind: PlanQueueKind, step = false): string[] {
   const plan = step ? [STEP_CLOSING_RULE, ...PLAN_DEFERRAL_RULES.slice(1)] : PLAN_DEFERRAL_RULES;
-  return [...FINDING_KIND_RULES, ...(kind === 'plans' ? ['', ...plan] : [])];
+  return [...FINDING_KIND_RULES, ...(kind === 'livetests' ? [] : FINDING_FAULT_RULES), ...(kind === 'plans' ? ['', ...plan] : [])];
 }
 
-/** A FAIL with one finding of each kind a checker may give, as the call arguments. */
-function failExample(itemId: string, firstGate: string) {
+/**
+ * A FAIL with one finding of each kind a checker may give, as the call arguments. `labelled` shows the `fault` and
+ * `lesson` on the code finding, for the runs whose checker is asked for them.
+ */
+function failExample(itemId: string, firstGate: string, labelled: boolean) {
+  const labels = labelled ? { fault: 'counter not reset', lesson: 'Reset a retry counter on success as well as on failure.' } : {};
   return {
     item_id: itemId,
     verdict: 'FAIL',
     findings: [
-      { severity: 'high', kind: 'code', confidence: 90, summary: 'The retry path never resets the attempt counter.', file: 'src/main/example/retry.ts:42', evidence: 'attempts is incremented on line 42 and never cleared on success.' },
+      { severity: 'high', kind: 'code', confidence: 90, summary: 'The retry path never resets the attempt counter.', file: 'src/main/example/retry.ts:42', evidence: 'attempts is incremented on line 42 and never cleared on success.', ...labels },
       { severity: 'high', kind: 'environment', confidence: 95, summary: 'The signing gate cannot run on this computer.', missing: 'The CODESIGN_IDENTITY environment variable and the certificate it names', evidence: 'npm run sign exits 1 with "no identity found".' },
     ],
     gates_run: [{ command: firstGate, exitCode: 0 }],
@@ -47,14 +57,14 @@ function failExample(itemId: string, firstGate: string) {
 /** The example call arguments of a ticket checker: a ticket has no plan to close, so there is no `document_complete` and no deferral. */
 export function ticketVerdictExamples(itemId: string, firstGate: string): string[] {
   const pass = { item_id: itemId, verdict: 'PASS', findings: [], gates_run: [{ command: firstGate, exitCode: 0 }], not_checked: [] };
-  return ['A ticket that passes:', JSON.stringify(pass, null, 2), '', 'A ticket that fails, with a code finding and an environment finding:', JSON.stringify(failExample(itemId, firstGate), null, 2)];
+  return ['A ticket that passes:', JSON.stringify(pass, null, 2), '', 'A ticket that fails, with a code finding and an environment finding:', JSON.stringify(failExample(itemId, firstGate, true), null, 2)];
 }
 
 /** The example call arguments: the last JSON object in the prompt, which must always be a valid call. */
 export function verdictExamples(kind: PlanQueueKind, itemId: string, firstGate: string, step = false): string[] {
   const livetest = kind === 'livetests';
   const fail = {
-    ...failExample(itemId, firstGate),
+    ...failExample(itemId, firstGate, !livetest),
     ...(livetest ? { document_complete: false, need_james: [{ check: 'Check 3: Face ID unlock', classification: 'real', reason: 'Needs a physical iPhone with enrolled biometrics.' }] } : {}),
   };
   if (livetest) return [JSON.stringify(fail, null, 2)];

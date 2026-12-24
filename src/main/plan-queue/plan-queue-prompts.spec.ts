@@ -269,6 +269,23 @@ describe('plan queue prompts', () => {
     expect(example.need_james).toHaveLength(1);
   });
 
+  it('asks a plan verifier for the kind of fault and a lesson, and a live-check verifier for neither', () => {
+    const prompt = (kind: 'plans' | 'livetests') => buildVerifierPrompt({ item, kind, repoRoot: '/repo', worktreePath: '/w', baseBranch: 'main', gates: [] });
+    const rules = [
+      'Give every `code` finding a `fault`: two or three plain words for the kind of mistake, not the file or the feature (`missing test`, `unhandled error`, `plan step skipped`).',
+      'Add `lesson` when a later worker in this repository could make the same mistake: one sentence that tells a worker what to do, with no file name, date or plan name (`Run the type check on spec files before reporting.`). Leave it out for a one-off, a setup problem or a tool that failed.',
+    ];
+    for (const rule of rules) {
+      expect(prompt('plans')).toContain(rule);
+      expect(prompt('livetests')).not.toContain(rule);
+    }
+    const example = PlanQueueReportVerdictArgsSchema.parse(lastJsonBlock(prompt('plans')));
+    expect(example.findings[0]).toMatchObject({ fault: 'counter not reset', lesson: 'Reset a retry counter on success as well as on failure.' });
+    expect(example.findings[1]).not.toHaveProperty('fault');
+    expect(prompt('livetests')).not.toContain('"fault"');
+    expect(prompt('livetests')).not.toContain('"lesson"');
+  });
+
   it('marks a non-code finding for the worker, and leaves a code finding as before', () => {
     const fix = buildFixPrompt(1, 3, [
       { severity: 'high', kind: 'code', confidence: 90, summary: 'Reset the counter.' },

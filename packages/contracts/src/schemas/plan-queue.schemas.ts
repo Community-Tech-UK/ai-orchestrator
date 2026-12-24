@@ -104,6 +104,9 @@ export const PlanQueueFindingSchema = z.object({
   confidence: z.number().int().min(0).max(100),
   file: z.string().max(4000).optional(),
   evidence: z.string().max(8000).optional(),
+  // Loose on purpose: a long label must never cost a verdict.
+  fault: z.string().trim().min(3).max(80).optional(), // the kind of mistake, in two or three words
+  lesson: z.string().trim().min(20).max(400).optional(), // what a later worker should do; absent for a one-off
 });
 
 export const PlanQueueGateRunSchema = z.object({
