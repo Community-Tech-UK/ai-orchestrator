@@ -59,6 +59,7 @@ const exactAliases: Record<string, string> = {
   '@contracts/schemas/loop-view-focus':          path.join(baseContracts, 'schemas', 'loop-view-focus.schemas'),
   '@contracts/schemas/campaign':                 path.join(baseContracts, 'schemas', 'campaign.schemas'),
   '@contracts/schemas/plan-queue':               path.join(baseContracts, 'schemas', 'plan-queue.schemas'),
+  '@contracts/schemas/since-last-looked':        path.join(baseContracts, 'schemas', 'since-last-looked.schemas'),
   '@contracts/schemas/doc-review':               path.join(baseContracts, 'schemas', 'doc-review.schemas'),
   '@contracts/schemas/storage':                  path.join(baseContracts, 'schemas', 'storage.schemas'),
   '@contracts/schemas/rlm-maintenance':          path.join(baseContracts, 'schemas', 'rlm-maintenance.schemas'),

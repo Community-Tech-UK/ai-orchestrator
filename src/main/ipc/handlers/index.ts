@@ -88,6 +88,7 @@ export { registerPlanQueueHandlers } from './plan-queue-handlers';
 export { registerPlanQueueLinearHandlers } from './plan-queue-linear-handlers';
 export { registerRlmMaintenanceHandlers } from './rlm-maintenance-handlers';
 export { registerNotificationHandlers } from './notification-handlers';
+export { registerSinceLastLookedHandlers } from './since-last-looked-handlers';
 export { registerSkillAttributionHandlers } from './skill-attribution-handlers';
 export { registerContextEvidenceHandlers } from './context-evidence.handlers';
 export { registerRendererTelemetryHandlers } from './renderer-telemetry-handlers';

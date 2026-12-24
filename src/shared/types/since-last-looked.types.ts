@@ -3,6 +3,7 @@
  */
 
 import type { PlanQueueItemDto } from '@contracts/schemas/plan-queue';
+import type { NeedsYouKind } from '../attention/needs-you';
 import type { AwayRunCard } from './away-recap-summary';
 
 /** One thing Harness did, shown under "Other things Harness did". Add one with `addSinceLastLookedLine`. */
@@ -40,4 +41,20 @@ export interface SinceLastLookedSummary {
   lines: SinceLastLookedStoredLine[];
   /** Loop runs that ended since then. */
   loops: AwayRunCard[];
+}
+
+/**
+ * One entry of the window's Needs you list, as it is sent to main. The lengths allowed are in
+ * `SinceLastLookedNeedsYouPayloadSchema`.
+ */
+export interface NeedsYouMirrorEntry {
+  key: string;
+  source: string;
+  kind: NeedsYouKind;
+  title: string;
+  detail?: string;
+  instanceId?: string;
+  /** The sessions a `sidechat` entry stands for. */
+  sessionIds?: string[];
+  since: number;
 }

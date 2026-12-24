@@ -77,6 +77,7 @@
       "@contracts/schemas/loop-view-focus":  ["./packages/contracts/src/schemas/loop-view-focus.schemas"],
       "@contracts/schemas/campaign":         ["./packages/contracts/src/schemas/campaign.schemas"],
       "@contracts/schemas/plan-queue":       ["./packages/contracts/src/schemas/plan-queue.schemas"],
+      "@contracts/schemas/since-last-looked": ["./packages/contracts/src/schemas/since-last-looked.schemas"],
       "@contracts/schemas/doc-review":       ["./packages/contracts/src/schemas/doc-review.schemas"],
       "@contracts/schemas/storage": ["./packages/contracts/src/schemas/storage.schemas"],
       "@contracts/schemas/rlm-maintenance":  ["./packages/contracts/src/schemas/rlm-maintenance.schemas"],

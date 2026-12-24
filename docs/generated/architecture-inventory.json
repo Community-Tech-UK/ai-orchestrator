@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generatedBy": "scripts/generate-architecture-inventory.js",
   "ipc": {
-    "channelCount": 1262,
+    "channelCount": 1265,
     "channels": [
       {
         "name": "INSTANCE_CREATE",
@@ -6313,11 +6313,26 @@
         "name": "SPARE_TIME_CHANGED",
         "value": "spare-time:changed",
         "line": 1718
+      },
+      {
+        "name": "SINCE_LAST_LOOKED_GET",
+        "value": "since-last-looked:get",
+        "line": 1720
+      },
+      {
+        "name": "SINCE_LAST_LOOKED_MARK",
+        "value": "since-last-looked:mark",
+        "line": 1721
+      },
+      {
+        "name": "SINCE_LAST_LOOKED_SET_NEEDS_YOU",
+        "value": "since-last-looked:set-needs-you",
+        "line": 1722
       }
     ]
   },
   "preload": {
-    "domainCount": 55,
+    "domainCount": 56,
     "domains": [
       "automation.preload.ts",
       "auxiliary-llm.preload.ts",
@@ -6368,6 +6383,7 @@
       "runtime-plugin.preload.ts",
       "session-watcher.preload.ts",
       "session.preload.ts",
+      "since-last-looked.preload.ts",
       "spare-time.preload.ts",
       "terminal.preload.ts",
       "voice.preload.ts",

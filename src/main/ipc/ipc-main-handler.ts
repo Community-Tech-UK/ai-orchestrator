@@ -132,6 +132,7 @@ import {
   registerPlanQueueLinearHandlers,
   registerRlmMaintenanceHandlers,
   registerNotificationHandlers,
+  registerSinceLastLookedHandlers,
   registerSkillAttributionHandlers,
   registerContextEvidenceHandlers,
   registerLocalAiGuardHandlers,
@@ -378,6 +379,7 @@ export class IpcMainHandler {
     registerStorageHandlers({ getLiveIds: () => new Set(this.instanceManager.getAllInstances().flatMap(instance => [instance.id, instance.providerSessionId, instance.sessionId])), ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerWorktreeLeftoverHandlers({ getLiveSessions: () => this.instanceManager.getAllInstances().filter(instance => instance.executionLocation?.type !== 'remote').map(instance => ({ id: instance.id, cwd: instance.workingDirectory, status: instance.status })), ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerNotificationHandlers({ windowManager: this.windowManager });
+    registerSinceLastLookedHandlers({ windowManager: this.windowManager, ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerSkillAttributionHandlers({
       windowManager: this.windowManager,
       instanceEvents: this.instanceManager,

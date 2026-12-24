@@ -47,6 +47,7 @@ export const aliases = {
   '@contracts/schemas/loop-view-focus': resolve(configDir, './packages/contracts/src/schemas/loop-view-focus.schemas'),
   '@contracts/schemas/campaign': resolve(configDir, './packages/contracts/src/schemas/campaign.schemas'),
   '@contracts/schemas/plan-queue': resolve(configDir, './packages/contracts/src/schemas/plan-queue.schemas'),
+  '@contracts/schemas/since-last-looked': resolve(configDir, './packages/contracts/src/schemas/since-last-looked.schemas'),
   '@contracts/schemas/doc-review': resolve(configDir, './packages/contracts/src/schemas/doc-review.schemas'),
   '@contracts/schemas/storage': resolve(configDir, './packages/contracts/src/schemas/storage.schemas'),
   '@contracts/schemas/rlm-maintenance': resolve(configDir, './packages/contracts/src/schemas/rlm-maintenance.schemas'),

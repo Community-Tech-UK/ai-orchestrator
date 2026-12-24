@@ -105,6 +105,25 @@ describe('IpcMainHandler.registerHandlers Phase 1 registrations', () => {
     expect(stub('registerInstanceQuickAskHandlers')).toHaveBeenCalledWith(instanceManager);
   });
 
+  it('registers the since-last-looked handlers with the window manager and the main-window check', () => {
+    const windows = {
+      getMainWindow: () => ({ isDestroyed: () => false, webContents: { id: 7 } }),
+    } as unknown as WindowManager;
+    new IpcMainHandler(instanceManager, windows).registerHandlers();
+    expect(stub('registerSinceLastLookedHandlers')).toHaveBeenCalledExactlyOnceWith({
+      windowManager: windows,
+      ensureTrustedSender: expect.any(Function),
+    });
+
+    const [{ ensureTrustedSender }] = stub('registerSinceLastLookedHandlers').mock.calls[0] as [
+      { ensureTrustedSender: (event: unknown, channel: string) => unknown },
+    ];
+    const from = (id: number) => ({ sender: { id }, senderFrame: { url: 'file:///index.html' } });
+    expect(ensureTrustedSender(from(7), 'since-last-looked:set-needs-you')).toBeNull();
+    expect(ensureTrustedSender(from(8), 'since-last-looked:set-needs-you'))
+      .toMatchObject({ success: false, error: { code: 'IPC_TRUST_FAILED' } });
+  });
+
   it('registers the plan-handoff handlers with the instance manager', () => {
     new IpcMainHandler(instanceManager, windowManager).registerHandlers();
     expect(stub('registerPlanHandoffHandlers')).toHaveBeenCalledTimes(1);
