@@ -48,6 +48,7 @@ import { IPC_CHANNELS } from '@contracts/channels';
 import type { SessionWatcher } from '../session-watcher/session-watcher';
 import { getWatcherAttention } from '../session-watcher/watcher-attention';
 import { createSessionWatcherExternals } from '../session-watcher/watcher-wiring';
+import { createSecondOpinionFollowUpExternals } from '../orchestration/second-opinion-follow-up-wiring';
 import { initializeInstanceAsyncWorkPublisher } from '../instance/instance-async-work-publisher';
 import { initializeInstanceAnnounceThenHaltContinuation } from '../instance/instance-announce-then-halt-continuation';
 import { initializeInstanceCrashTurnContinuation } from '../instance/instance-crash-turn-continuation';
@@ -187,13 +188,14 @@ export function createContinuationRuntimeInitializationStep(
   initialize: typeof initializeInstanceContinuationRuntime = initializeInstanceContinuationRuntime,
   getActiveLoops: () => Pick<LoopState, 'chatId' | 'status' | 'endedAt'>[] =
     () => getLoopCoordinator().getActiveLoops(),
+  secondOpinionExternals: typeof createSecondOpinionFollowUpExternals = createSecondOpinionFollowUpExternals,
 ): AppInitializationStep {
   return {
     name: 'Provider turn-ending continuation',
     fn: () => {
       initialize(instanceManager, (instanceId) => sessionHostsActiveLoop(instanceId, getActiveLoops), undefined, createSessionWatcherExternals(
         (instanceId) => instanceManager.getOrchestrationHandler().getPendingUserActionsForInstance(instanceId),
-      ));
+      ), secondOpinionExternals());
     },
   };
 }

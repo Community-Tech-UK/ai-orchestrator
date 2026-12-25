@@ -264,13 +264,14 @@ export const REVIEW_TAB_HELP: HelpEntry = {
         'Choose review depth (Structured for a standard pass, Tiered to escalate complex work).',
         'Set how many reviewers run per check.',
         'Add reviewer CLIs in priority order, or leave empty to auto-pick.',
+        'Leave "Send concerns to the agent automatically" on to have each session fix what a second opinion finds without you opening it.',
       ],
     },
     {
       kind: 'callout',
       variant: 'warning',
       heading: 'Reviews cost time and quota',
-      body: 'Each review is a separate model call. Start with one reviewer and expand only if it earns its keep.',
+      body: 'Each review is a separate model call. Start with one reviewer and expand only if it earns its keep. Sending concerns automatically adds an agent turn and another second opinion each round, and keeps going until a second opinion finds nothing or the agent changes no files.',
     },
     {
       kind: 'recommend',

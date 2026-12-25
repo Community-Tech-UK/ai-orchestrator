@@ -63,9 +63,10 @@ describe('InstanceDetailComponent cross-model review panel', () => {
   const sessionId = signal<string | null>('session-1');
   const settings = signal<AppSettings>({ ...DEFAULT_SETTINGS });
   const dismiss = vi.fn();
+  const review = signal<{ id: string; reviews: never[] } | null>({ id: 'review-1', reviews: [] });
 
   beforeEach(async () => {
-    dismiss.mockClear(); identity.set('session-1'); sessionId.set('session-1'); selected.set(instance('session-1'));
+    dismiss.mockClear(); review.set({ id: 'review-1', reviews: [] }); identity.set('session-1'); sessionId.set('session-1'); selected.set(instance('session-1'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const instanceStore = {
       selectedInstance: selected,
@@ -106,7 +107,7 @@ describe('InstanceDetailComponent cross-model review panel', () => {
         { provide: RecentDirectoriesIpcService, useValue: { selectFolderAndTrack: vi.fn() } },
         { provide: ProviderIpcService, useValue: { listModelsForProvider: vi.fn(), onModelsCatalogUpdated: vi.fn(() => () => undefined) } },
         { provide: NewSessionDraftService, useValue: { setWorkingDirectory: vi.fn(), activeKey: signal('__default__') } },
-        { provide: CrossModelReviewIpcService, useValue: { getReviewForInstance: vi.fn(() => ({ id: 'review-1', reviews: [] })), dismiss } },
+        { provide: CrossModelReviewIpcService, useValue: { getReviewForInstance: () => review(), dismiss } },
         { provide: QuickActionDispatcherService, useValue: { dispatch: vi.fn() } },
         { provide: TodoStore, useValue: {
           setSession: vi.fn(), hasTodos: signal(false), currentSessionId: signal(null),
@@ -145,6 +146,21 @@ describe('InstanceDetailComponent cross-model review panel', () => {
     component.onReviewAction({ reviewId: 'review-1', instanceId: 'session-1', action });
 
     expect(dismiss).toHaveBeenCalledWith({ reviewId: 'review-1', instanceId: 'session-1' });
+    expect(component.showCrossModelReviewPanel()).toBe(false);
+  });
+
+  it('closes the panel when its review goes away, so the next second opinion does not open it unasked', async () => {
+    const component = await render();
+    component.toggleCrossModelReviewPanel();
+    expect(component.showCrossModelReviewPanel()).toBe(true);
+
+    // Harness sent the concerns to the agent itself, so the window stopped offering them.
+    review.set(null);
+    fixture.detectChanges();
+    expect(component.showCrossModelReviewPanel()).toBe(false);
+
+    review.set({ id: 'review-2', reviews: [] });
+    fixture.detectChanges();
     expect(component.showCrossModelReviewPanel()).toBe(false);
   });
 

@@ -207,6 +207,12 @@ describe('MessageFormatService', () => {
       );
     });
 
+    it('explains second-opinion concerns sent automatically in plain words, without the internal source name', () => {
+      const sentence = service.describeMessageSender({ metadata: { internalInput: { actor: 'harness', source: 'second-opinion-follow-up' } } });
+      expect(sentence).toBe('Harness sent a second opinion\'s concerns to the agent, because "Send concerns to the agent automatically" is on. This is not a message from you.');
+      expect(sentence).not.toContain('second-opinion-follow-up');
+    });
+
     it('explains an automatic carry-on in plain words, without the internal source name', () => {
       const sentence = service.describeMessageSender({ metadata: { internalInput: { actor: 'harness', source: 'session-watcher' } } });
       expect(sentence).toBe('Harness told the agent to carry on, because "Keep sessions going without me" is on. This is not a message from you.');

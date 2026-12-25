@@ -19,6 +19,13 @@ import { _resetReviewDispatchLedgerForTesting } from './review-dispatch-ledger';
 import { _resetAutomationProviderExclusionsForTesting } from '../providers/automation-provider-exclusions';
 import { CLAUDE_REVIEWER_MAX_TURNS } from '../cli/adapters/claude-machine-session-policy';
 import { subscribeCostAttribution, type CostAttributionRecord } from '../core/system/cost-attribution';
+import type { Instance } from '../../shared/types/instance.types';
+import { InstanceAsyncWorkRegistry } from '../instance/instance-async-work-registry';
+import type { InstanceAnnounceThenHaltContinuationHost } from '../instance/instance-announce-then-halt-continuation';
+import { InstanceContinuationDispatch } from '../instance/instance-continuation-dispatch';
+import { InstanceSecondOpinionFollowUp } from '../instance/instance-second-opinion-follow-up';
+import { createSecondOpinionFollowUpExternals } from './second-opinion-follow-up-wiring';
+import { attachReviewStalenessAbort } from './review-staleness-abort';
 
 /**
  * `CliAdapter` is a large union of concrete adapter classes, and
@@ -59,7 +66,7 @@ type TestReviewService = Omit<CrossModelReviewService, PrivateReviewMembers> & {
   parseReviewResponse: (reviewerId: string, rawResponse: string, reviewDepth: 'structured' | 'tiered', durationMs: number) => ReviewResult | null;
   collectSuccessfulReviews: (request: ReviewDispatchRequest, checkers: CheckerCandidate[], timeoutSeconds: number, signal: AbortSignal) => Promise<ReviewResult[]>;
   executeOneReview: (request: ReviewDispatchRequest, cliType: string, timeoutSeconds: number, signal: AbortSignal) => Promise<ReviewResult | null>;
-  executeReviews: (request: ReviewDispatchRequest, reviewerClis: string[], timeoutSeconds: number) => Promise<void>;
+  executeReviews: (request: ReviewDispatchRequest, reviewerClis: CheckerCandidate[], timeoutSeconds: number) => Promise<void>;
   detectDisagreement: (reviews: ReviewResult[]) => boolean;
 };
 
@@ -638,6 +645,17 @@ describe('CrossModelReviewService', () => {
         else process.env['AIO_COST_ATTRIBUTION'] = previous;
       }
     }
+
+    it('announces concerns sent to the agent, records that Harness sent them, and announces a dismissal', async () => collectRows(async rows => {
+      const service = CrossModelReviewService.getInstance();
+      const sent = vi.fn(); const dismissed = vi.fn();
+      service.on('review:follow-up-sent', sent); service.on('review:dismissed', dismissed);
+      service.markFollowUpSent('main', 'review-1');
+      service.dismissReview('main', 'review-2');
+      expect(sent).toHaveBeenCalledWith({ instanceId: 'main', reviewId: 'review-1' });
+      expect(dismissed).toHaveBeenCalledWith({ instanceId: 'main', reviewId: 'review-2' });
+      expect(rows).toEqual([expect.objectContaining({ reviewLifecycle: true, correlationId: 'review-1', instanceId: 'main', reviewAction: 'auto-ask-primary' })]);
+    }));
 
     it('records initial paid and repair zero receipts as separate review dispatches', async () => collectRows(async rows => {
       const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
@@ -1259,6 +1277,84 @@ describe('CrossModelReviewService', () => {
     });
   });
 
+  it('sends concerns to the reviewed session, reviews the fix it makes, and stops when a reply changes no files', async () => {
+    const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
+    const ok = { reasoning: 'ok', score: 4, issues: [] };
+    let note = 'Retry counter never resets';
+    mockCreateAdapter(() => ({
+      sendMessage: async () => ({ content: JSON.stringify({
+        correctness: { reasoning: 'bug', score: 2, issues: [note] }, completeness: ok, security: ok, consistency: ok,
+        overall_verdict: 'CONCERNS', summary: 'One bug',
+      }) }),
+      terminate: vi.fn().mockResolvedValue(undefined),
+    }));
+    const instance = { id: 'main', displayName: 'Main chat', parentId: null, launchMode: 'orchestrated', provider: 'claude', sessionId: 'session',
+      adapterGeneration: 1, status: 'idle', requestCount: 1, workingDirectory: process.cwd(), executionLocation: { type: 'local' },
+      outputBuffer: [{ id: 'user-1', timestamp: 1, type: 'user', content: 'Add a retry counter' }] } as unknown as Instance;
+    const turn = { seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[] };
+    service.setInstanceManager({ getInstance: (id: string) => (id === 'main' ? instance : undefined), getTurnFileChanges: () => turn } as never);
+    const events = new EventEmitter();
+    // What the instance manager does with an automatic Harness message: announce it, then record it as a system message.
+    const sendInput = vi.fn<InstanceAnnounceThenHaltContinuationHost['sendInput']>(async (_id, prompt, _attachments, options) => {
+      events.emit('instance:input-started', { instanceId: 'main', autoContinuation: options?.autoContinuation === true });
+      options?.beforeProviderDispatch?.();
+      instance.requestCount += 1;
+      instance.outputBuffer.push({ id: `harness-${instance.requestCount}`, timestamp: Date.now(), type: 'system', content: prompt,
+        metadata: { internalInput: { actor: 'harness', source: 'second-opinion-follow-up' } } });
+    });
+    const detachStaleness = attachReviewStalenessAbort(events, service);
+    const host: InstanceAnnounceThenHaltContinuationHost = { on: events.on.bind(events), off: events.off.bind(events),
+      getInstance: (id) => (id === 'main' ? instance : undefined), waitForInstanceSettled: async () => instance, sendInput };
+    const dispatch = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), host);
+    const followUp = new InstanceSecondOpinionFollowUp(host, dispatch,
+      createSecondOpinionFollowUpExternals(service as unknown as CrossModelReviewService, () => true,
+        { isParked: () => false, accountMoveSettled: () => null }));
+    const started = vi.fn<(event: { instanceId: string; reviewId: string }) => void>();
+    const sent = vi.fn<(event: { instanceId: string; reviewId: string }) => void>();
+    service.on('review:started', started);
+    service.on('review:follow-up-sent', sent);
+    // Each agent turn ends well after the last second opinion started, as it does in use.
+    const realNow = Date.now.bind(Date);
+    let later = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later);
+    const agentTurnEnds = async (changedPaths: string[]): Promise<void> => {
+      later += 60_000;
+      turn.seq += 1;
+      turn.changedPaths = changedPaths;
+      service.bufferMessage('main', 'assistant', REVIEWABLE_CONTENT);
+      await service.onInstanceIdle('main');
+    };
+    dispatch.start();
+    followUp.start();
+    try {
+      await agentTurnEnds(['src/a.ts']);
+      await vi.waitFor(() => expect(sent).toHaveBeenCalledOnce());
+      expect(sent).toHaveBeenLastCalledWith({ instanceId: 'main', reviewId: started.mock.calls[0][0].reviewId });
+      expect(sendInput.mock.calls[0][1]).toContain('- Retry counter never resets');
+      expect(sendInput.mock.calls[0][3]).toMatchObject({ internalSource: 'second-opinion-follow-up', autoContinuation: true });
+
+      // The automatic message is not a person's turn, so the agent's fix gets its own second opinion.
+      note = 'Counter is not reset after a success';
+      await agentTurnEnds(['src/a.ts']);
+      await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+      expect(started).toHaveBeenCalledTimes(2);
+      expect(started.mock.calls[1][0].reviewId).not.toBe(started.mock.calls[0][0].reviewId);
+      expect(sent).toHaveBeenLastCalledWith({ instanceId: 'main', reviewId: started.mock.calls[1][0].reviewId });
+      expect(sendInput.mock.calls[1][1]).toContain('- Counter is not reset after a success');
+
+      // A reply that changes no files gets no second opinion, which is what ends the chain.
+      await agentTurnEnds([]);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(started).toHaveBeenCalledTimes(2);
+      expect(sendInput).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+      detachStaleness();
+      followUp.stop();
+      dispatch.stop();
+    }
+  });
+
   it('emits all-unavailable when every reviewer response is unusable', async () => {
     const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
     const allUnavailable = vi.fn();
@@ -1274,7 +1370,7 @@ describe('CrossModelReviewService', () => {
       id: 'review-2',
       instanceId: 'inst-2',
       timestamp: 123,
-    }), ['antigravity'], 30);
+    }), [{ provider: 'antigravity', rationale: 'unchanged' }], 30);
 
     expect(allUnavailable).toHaveBeenCalledWith({
       instanceId: 'inst-2',
@@ -1312,7 +1408,7 @@ describe('CrossModelReviewService', () => {
       sourceUserMessageId: 'user-1',
       sourceUserMessageTimestamp: 1,
       timestamp: 123,
-    }), ['antigravity'], 30);
+    }), [{ provider: 'antigravity', rationale: 'unchanged' }], 30);
 
     expect(result).not.toHaveBeenCalled();
     expect(allUnavailable).not.toHaveBeenCalled();
@@ -1447,7 +1543,7 @@ describe('CrossModelReviewService', () => {
         endpointId: 'ollama',
         modelId: 'qwen',
       },
-    }), ['codex'], 30);
+    }), [{ provider: 'codex', rationale: 'unchanged' }], 30);
 
     expect(localReviewer.review).not.toHaveBeenCalled();
     await expect(result).resolves.toMatchObject({

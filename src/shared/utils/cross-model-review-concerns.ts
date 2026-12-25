@@ -1,4 +1,4 @@
-import type { ReviewDimensionScore, ReviewResult } from '../types/cross-model-review.types';
+import type { AggregatedReview, ReviewDimensionScore, ReviewResult } from '../types/cross-model-review.types';
 
 const SCORE_LABELS: Record<string, string> = {
   correctness: 'Correctness',
@@ -74,4 +74,9 @@ export function reviewResultHasConcerns(result: ReviewResult): boolean {
 
 export function countReviewResultsWithConcerns(results: readonly ReviewResult[]): number {
   return results.filter(reviewResultHasConcerns).length;
+}
+
+/** A local model's review is advice only, so it never counts as a concern by itself. */
+export function reviewHasRemoteConcerns(review: Pick<AggregatedReview, 'reviews'>): boolean {
+  return countReviewResultsWithConcerns(review.reviews.filter(result => result.source !== 'local')) > 0;
 }

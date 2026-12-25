@@ -888,6 +888,9 @@ export function createOrchestrationDomain(ipcRenderer: IpcRenderer, ch: typeof I
     crossModelReviewOnSkipped: (callback: (data: unknown) => void) =>
       ipcRenderer.on(ch.CROSS_MODEL_REVIEW_SKIPPED, (_e, data) => callback(data)),
 
+    crossModelReviewOnFollowUpSent: (callback: (data: unknown) => void) =>
+      ipcRenderer.on(ch.CROSS_MODEL_REVIEW_FOLLOW_UP_SENT, (_e, data) => callback(data)),
+
     crossModelReviewOnResult: (callback: (data: unknown) => void) =>
       ipcRenderer.on('cross-model-review:result', (_e, data) => callback(data)),
 

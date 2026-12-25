@@ -11,6 +11,13 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
     category: 'review',
   },
   {
+    key: 'crossModelReviewAutoSendConcerns',
+    label: 'Send concerns to the agent automatically',
+    description: 'When a second opinion raises concerns in a regular session, send them to that session\'s agent to check and fix. This repeats after each fix until a second opinion finds nothing or the agent changes no files, so it uses more agent turns and more second opinions. Turn it off to send concerns yourself from the second-opinion panel.',
+    type: 'boolean',
+    category: 'review',
+  },
+  {
     key: 'crossModelReviewDailyLimit',
     label: 'Automatic reviews per day',
     description: 'Daily automatic review limit across regular sessions. Manual reviews count toward usage and remain available after the limit.',

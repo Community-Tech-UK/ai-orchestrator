@@ -7,6 +7,8 @@ import type { ProviderAccountPools, ProviderAccountProfile } from './provider-ac
 export interface ReviewSettings {
   // Cross-Model Review
   crossModelReviewEnabled: boolean;
+  /** Send a second opinion's concerns to the reviewed session's agent without a click. No limit on rounds (James, 25 Dec 2026). */
+  crossModelReviewAutoSendConcerns: boolean;
   crossModelReviewDailyLimit: number;
   crossModelReviewDepth: 'structured' | 'tiered';
   crossModelReviewMaxReviewers: number;

@@ -291,6 +291,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   // Cross-Model Review
   crossModelReviewEnabled: true,
+  crossModelReviewAutoSendConcerns: true,
   crossModelReviewDailyLimit: 100,
   crossModelReviewDepth: 'structured',
   crossModelReviewMaxReviewers: 2,

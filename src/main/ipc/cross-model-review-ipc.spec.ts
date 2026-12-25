@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getStatus: vi.fn(() => ({ enabled: true })),
   getReviewHistory: vi.fn((): unknown[] => []),
   getReviewContext: vi.fn(),
+  dismissReview: vi.fn(),
   startDebate: vi.fn(),
 }));
 
@@ -26,6 +27,7 @@ vi.mock('../orchestration/cross-model-review-service', () => ({
     getStatus: mocks.getStatus,
     getReviewHistory: mocks.getReviewHistory,
     getReviewContext: mocks.getReviewContext,
+    dismissReview: mocks.dismissReview,
   }),
 }));
 
@@ -82,6 +84,12 @@ describe('cross-model review IPC handlers', () => {
       success: true,
       data: { action: 'ask-primary', concerns: [] },
     });
+  });
+
+  it('tells the service a review was dismissed, so its concerns are never sent later', async () => {
+    await expect(invoke(IPC_CHANNELS.CROSS_MODEL_REVIEW_DISMISS, { reviewId: 'review-1', instanceId: 'instance-1' }))
+      .resolves.toEqual({ success: true });
+    expect(mocks.dismissReview).toHaveBeenCalledWith('instance-1', 'review-1');
   });
 
   it('returns structured validation failures', async () => {

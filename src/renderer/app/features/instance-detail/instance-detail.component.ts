@@ -22,7 +22,7 @@ import {
   untracked
 } from '@angular/core';
 import { SessionStatusDockComponent } from './session-status-dock.component';
-import { buildSecondOpinionFollowUp } from './second-opinion-followup';
+import { buildSecondOpinionFollowUp } from '../../../../shared/utils/second-opinion-follow-up';
 import { Router } from '@angular/router';
 import { ContextWarningComponent } from './context-warning.component';
 import { IdleCacheHintComponent } from './idle-cache-hint.component';
@@ -265,6 +265,12 @@ export class InstanceDetailComponent {
 
   // Cross-model review panel visibility (the strip's chips live in SessionStatusDockComponent)
   showCrossModelReviewPanel = signal(false);
+
+  // The review the panel was showing has gone (Harness sent its concerns to the agent, or a newer check began),
+  // so the next second opinion must not open the panel unasked.
+  private reviewGoneSync = effect(() => {
+    if (!this.currentReview()) this.showCrossModelReviewPanel.set(false);
+  });
 
   // Reset view state on instance or provider-session change
   private instanceChangeSync = effect(() => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../../shared/types/settings.types';
+import { REVIEW_NETWORK_SETTINGS_METADATA } from '../../../shared/types/settings-metadata-review-network';
 import { coerceWritableSettingValue } from './settings-control-policy';
 
 describe('reviewer settings control policy', () => {
@@ -29,6 +30,17 @@ describe('reviewer settings control policy', () => {
 
   it('accepts Grok as the ping-pong reviewer provider', () => {
     expect(coerceWritableSettingValue('pingPongReviewerProvider', 'grok').value).toBe('grok');
+  });
+
+  it('sends second-opinion concerns to the agent by default, says what that costs, and takes only a switch', () => {
+    expect(DEFAULT_SETTINGS.crossModelReviewAutoSendConcerns).toBe(true);
+    expect(coerceWritableSettingValue('crossModelReviewAutoSendConcerns', false).value).toBe(false);
+    expect(() => coerceWritableSettingValue('crossModelReviewAutoSendConcerns', 'yes')).toThrow(/Invalid value for crossModelReviewAutoSendConcerns/);
+    const row = REVIEW_NETWORK_SETTINGS_METADATA.find(entry => entry.key === 'crossModelReviewAutoSendConcerns');
+    expect(row).toMatchObject({ label: 'Send concerns to the agent automatically', type: 'boolean', category: 'review' });
+    expect(row?.description).toContain('uses more agent turns and more second opinions');
+    expect(REVIEW_NETWORK_SETTINGS_METADATA.findIndex(entry => entry.key === 'crossModelReviewAutoSendConcerns'))
+      .toBe(REVIEW_NETWORK_SETTINGS_METADATA.findIndex(entry => entry.key === 'crossModelReviewEnabled') + 1);
   });
 
   it('provides defaults for local review settings', () => {

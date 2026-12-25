@@ -15,6 +15,7 @@ export function forwardCrossModelReviewEvents(
     'review:reviewer-rate-limited': IPC_CHANNELS.CROSS_MODEL_REVIEW_REVIEWER_RATE_LIMITED,
     'review:reviewer-rate-limit-cleared': IPC_CHANNELS.CROSS_MODEL_REVIEW_REVIEWER_RATE_LIMIT_CLEARED,
     'review:skipped': IPC_CHANNELS.CROSS_MODEL_REVIEW_SKIPPED,
+    'review:follow-up-sent': IPC_CHANNELS.CROSS_MODEL_REVIEW_FOLLOW_UP_SENT,
   };
   for (const [event, channel] of Object.entries(channels)) {
     review.on(event, (data) => renderer.sendToRenderer(channel, data));

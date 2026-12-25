@@ -192,12 +192,14 @@ describe('Shared continuation runtime initialization', () => {
   it('starts one composed runtime with the active loop predicate', () => {
     const instanceManager = {} as InstanceManager;
     const initialize = vi.fn();
+    const secondOpinionExternals = { reviews: new EventEmitter(), enabled: () => true, sent: vi.fn(), heldByProviderLimit: () => false };
     createContinuationRuntimeInitializationStep(instanceManager, initialize, () => [
       { chatId: 'active', status: 'running', endedAt: null },
       { chatId: 'closed', status: 'completed', endedAt: 1 },
-    ]).fn();
+    ], () => secondOpinionExternals).fn();
     expect(initialize).toHaveBeenCalledOnce();
     expect(initialize.mock.calls[0]?.[0]).toBe(instanceManager);
+    expect(initialize.mock.calls[0]?.[4]).toBe(secondOpinionExternals);
     const isManaged = initialize.mock.calls[0]?.[1] as (instanceId: string) => boolean;
     expect(isManaged('active')).toBe(true);
     expect(isManaged('closed')).toBe(false);

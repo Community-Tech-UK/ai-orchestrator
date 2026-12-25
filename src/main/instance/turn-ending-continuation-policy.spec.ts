@@ -79,4 +79,9 @@ describe('turn-ending notice table', () => {
   it('leaves the automatic-continuation budgets as they were', () => {
     expect(CONTINUATION_DISPATCH_POLICY.cutoff.limit).toBe(2);
   });
+
+  it('puts no limit on second-opinion rounds, in main sessions only', () => {
+    expect(CONTINUATION_DISPATCH_POLICY['second-opinion']).toEqual(
+      { rootOnly: true, allowWake: true, allowInhibitor: false, priority: 0, budget: undefined, limit: undefined });
+  });
 });

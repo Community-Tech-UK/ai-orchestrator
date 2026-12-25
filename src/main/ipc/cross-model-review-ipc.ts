@@ -41,6 +41,7 @@ export function registerCrossModelReviewIpcHandlers(
     ReviewDismissPayloadSchema,
     (payload) => {
       recordReviewLifecycle({ reviewId: payload.reviewId, instanceId: payload.instanceId, action: 'dismiss' });
+      getCrossModelReviewService().dismissReview(payload.instanceId, payload.reviewId);
       logger.debug('Review dismissed', { reviewId: payload.reviewId });
     },
     deps,

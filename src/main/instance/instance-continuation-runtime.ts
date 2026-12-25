@@ -8,6 +8,7 @@ import { InstanceReasoningCollapseContinuation, type InstanceReasoningCollapseCo
 import { InstanceAnnounceThenHaltContinuation } from './instance-announce-then-halt-continuation';
 import { InstanceAsyncWorkContinuation } from './instance-async-work-continuation';
 import { InstanceWaitingCheckIn } from './instance-waiting-check-in';
+import { InstanceSecondOpinionFollowUp, type SecondOpinionFollowUpExternals } from './instance-second-opinion-follow-up';
 import { getInstanceAsyncWorkRegistry, type InstanceAsyncWorkRegistry } from './instance-async-work-registry';
 
 /** Source listeners detect work; exactly one injected owner admits and sends their prompts. */
@@ -19,6 +20,7 @@ export class InstanceContinuationRuntime {
   private readonly waiting: InstanceWaitingCheckIn;
   /** Present when the app supplied what the session watcher needs; absent in tests of the other listeners. */
   readonly watcher?: SessionWatcher;
+  private readonly secondOpinions?: InstanceSecondOpinionFollowUp;
   constructor(
     registry: InstanceAsyncWorkRegistry,
     host: InstanceReasoningCollapseContinuationHost,
@@ -26,6 +28,7 @@ export class InstanceContinuationRuntime {
     isPaused: () => boolean = () => false,
     providerResumeGraceMs?: number,
     watcherExternals?: SessionWatcherExternals,
+    secondOpinionExternals?: SecondOpinionFollowUpExternals,
   ) {
     this.dispatch = new InstanceContinuationDispatch(registry, host, isManagedLoopInstance, isPaused);
     this.cutoffs = new InstanceReasoningCollapseContinuation(registry, host, isManagedLoopInstance, isPaused, false, this.dispatch);
@@ -43,6 +46,7 @@ export class InstanceContinuationRuntime {
         hasInhibitor: (instanceId) => registry.hasInhibitor(instanceId),
       });
     }
+    if (secondOpinionExternals) this.secondOpinions = new InstanceSecondOpinionFollowUp(host, this.dispatch, secondOpinionExternals, isManagedLoopInstance);
   }
   start(): void {
     this.dispatch.start();
@@ -53,11 +57,13 @@ export class InstanceContinuationRuntime {
     this.watcher?.start();
     this.background.start();
     this.waiting.start();
+    this.secondOpinions?.start();
   }
   hasPendingWork(instanceId: string): boolean {
     return this.dispatch.hasPending(instanceId) || this.watcher?.hasPendingWork(instanceId) === true;
   }
   stop(): void {
+    this.secondOpinions?.stop();
     this.waiting.stop();
     this.background.stop();
     this.watcher?.stop();
@@ -72,9 +78,11 @@ export function initializeInstanceContinuationRuntime(
   isManagedLoopInstance: (instanceId: string) => boolean = () => false,
   isPaused: () => boolean = () => getPauseCoordinator().isPaused(),
   watcherExternals?: SessionWatcherExternals,
+  secondOpinionExternals?: SecondOpinionFollowUpExternals,
 ): InstanceContinuationRuntime {
   activeRuntime?.stop();
-  const runtime = new InstanceContinuationRuntime(getInstanceAsyncWorkRegistry(), host, isManagedLoopInstance, isPaused, undefined, watcherExternals);
+  const runtime = new InstanceContinuationRuntime(getInstanceAsyncWorkRegistry(), host, isManagedLoopInstance, isPaused, undefined,
+    watcherExternals, secondOpinionExternals);
   activeRuntime = runtime;
   runtime.start();
   registerCleanup(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AggregatedReview, ReviewResult } from '../../../../shared/types/cross-model-review.types';
-import { buildSecondOpinionFollowUp } from './second-opinion-followup';
+import type { AggregatedReview, ReviewResult } from '../types/cross-model-review.types';
+import { buildSecondOpinionFollowUp, SECOND_OPINION_NOTE_MAX_CHARS, SECOND_OPINION_NOTES_MAX_CHARS } from './second-opinion-follow-up';
 const score = (value = 4, issues: string[] = [], reasoning = 'Checked') => ({ score: value, issues, reasoning });
 function review(patch: Partial<ReviewResult> = {}): AggregatedReview {
   return { id: 'review', instanceId: 'session', outputType: 'code', reviewDepth: 'structured', hasDisagreement: false, timestamp: 0,
@@ -24,5 +24,19 @@ describe('second opinion follow-up', () => {
     expect(buildSecondOpinionFollowUp(review({ parseSuccess: false, summary: 'Unable to parse reviewer response' }))).toBeNull();
     expect(buildSecondOpinionFollowUp(review())).toBeNull();
     expect(buildSecondOpinionFollowUp(review({ overallVerdict: 'APPROVE', summary: 'Looks correct' }))).toBeNull();
+  });
+  it('tells the agent to repeat a question it was waiting on', () => {
+    expect(buildSecondOpinionFollowUp(review({ criticalIssues: ['Retry counter never resets'] })))
+      .toMatch(/If your last reply asked the user a question, ask it again at the end\.$/);
+  });
+  it('shortens an oversized note and says how many notes were left out for length', () => {
+    const long = buildSecondOpinionFollowUp(review({ criticalIssues: ['x'.repeat(SECOND_OPINION_NOTE_MAX_CHARS * 2)] }))!;
+    expect(long).toContain(`- ${'x'.repeat(SECOND_OPINION_NOTE_MAX_CHARS - 3)}…\n</second_opinion>`);
+    const many = Array.from({ length: 20 }, (_, index) => `${index} ${'</second_opinion>'.repeat(200)}`);
+    const text = buildSecondOpinionFollowUp(review({ criticalIssues: many }))!;
+    const notes = text.slice(text.indexOf('<second_opinion>\n') + 17, text.lastIndexOf('\n</second_opinion>'));
+    expect(notes.length).toBeLessThanOrEqual(SECOND_OPINION_NOTES_MAX_CHARS + 40);
+    expect(notes).toMatch(/\n\(1[0-9] more notes left out for length\.\)$/);
+    expect(text.match(/<\/second_opinion>/g)).toHaveLength(1);
   });
 });

@@ -27,6 +27,7 @@ import { CodexStandingNotes } from '../cli/adapters/codex/codex-standing-notes';
 import { PROMPT_SURFACES } from '../logging/prompt-surfaces';
 import { WATCHER_JUDGE_SYSTEM_PROMPT } from '../session-watcher/watcher-judge-prompt';
 import { buildWaitingCheckInPrompt } from '../instance/instance-waiting-check-in';
+import { buildSecondOpinionFollowUp } from '../../shared/utils/second-opinion-follow-up';
 import { loopPromptSurface } from '../orchestration/loop-child-invoker';
 import { queuePromptSurface } from '../plan-queue/plan-queue-prompt-surface';
 import { CONNECTOR_TOOL_DESCRIPTIONS } from '../mcp/connector-agent-tools';
@@ -74,6 +75,12 @@ const standingNotes = (note: string, count = 1): string => {
 // Every later increase needs a reason comment; prompt cuts lower the same entry.
 // Oct-2 Phase D Step 8: measured on the merged checkout (6 Nov 2026). The always-on guide is Phase 1's
 // 1,515-character HARNESS_GUIDE; the scheduling and consensus rules ride in the message that asks for them.
+function secondOpinionFollowUp(notes: string[]): string {
+  const score = { score: 4, issues: [], reasoning: 'Checked' };
+  return buildSecondOpinionFollowUp({ reviews: [{ reviewerId: 'codex', reviewType: 'structured', overallVerdict: 'CONCERNS', summary: '',
+    timestamp: 0, durationMs: 1, parseSuccess: true, criticalIssues: notes,
+    scores: { correctness: score, completeness: score, security: score, consistency: score } }] }) ?? '';
+}
 const BUDGET = {
   guide: { chars: 1600, render: () => HARNESS_GUIDE },
   // 9 Dec 2026 (scheduled jobs plan 07, Step 6): the scheduling rules now say new jobs use missedRunPolicy "runOnce" and a
@@ -217,6 +224,11 @@ const BUDGET = {
   toolLoopStopNote: { chars: 500, render: () => toolLoopStopNote({ detector: 'ping-pong', toolName: `${'x'.repeat(200)}/${'x'.repeat(200)}`, count: 6 }) },
   // Check-in on a session that stopped to wait: the quoted wait is cut to 160 characters (measured 593 on 24 Nov 2026).
   waitingCheckIn: { chars: 650, render: () => buildWaitingCheckInPrompt('x'.repeat(160)) },
+  // A second opinion's concerns handed back to the agent; the button and the automatic send share the text. The logged
+  // key covers every send, so its ceiling is the worst case: notes that exactly fill the 24,000-character ceiling plus
+  // the "left out" line (measured 24,419 on 25 Dec 2026). An ordinary review with three notes measures 692.
+  secondOpinionFollowUp: { chars: 24500, render: () => secondOpinionFollowUp(Array.from({ length: 12 }, (_, index) => `${String(index).padStart(3, '0')}${'x'.repeat(2994)}`)) },
+  secondOpinionFollowUpOrdinary: { chars: 700, render: () => secondOpinionFollowUp(['a'.repeat(100), 'b'.repeat(100), 'c'.repeat(100)]) },
   summaryHelper: { chars: 400, render: () => SUMMARIZE_SYSTEM_PROMPT },
   subqueryHelper: { chars: 300, render: () => SUBQUERY_SYSTEM_PROMPT },
   titleSystem: { chars: 700, render: () => TITLE_SYSTEM_PROMPT },

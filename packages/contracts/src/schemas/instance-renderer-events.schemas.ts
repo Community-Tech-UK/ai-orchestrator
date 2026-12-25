@@ -20,6 +20,12 @@ export const CrossModelReviewSkippedEventSchema = z.object({
   }).strict(),
 }).strict();
 
+/** `cross-model-review:follow-up-sent`: the review's concerns were sent to the session's agent without a click. */
+export const CrossModelReviewFollowUpSentEventSchema = z.object({
+  instanceId: z.string(),
+  reviewId: z.string(),
+}).strict();
+
 export const CrossModelReviewStartedEventSchema = z.object({
   instanceId: z.string(),
   reviewId: z.string(),

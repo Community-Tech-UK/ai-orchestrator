@@ -84,7 +84,7 @@ export function turnNoticeMetadata(policy: Pick<TurnContinuationPolicy, 'source'
 }
 
 /** Source-specific admission rules; all prompt delivery goes through one owner. */
-export type ContinuationTrigger = 'cutoff' | 'cursor-transport' | 'announce' | 'async-result' | 'async-check-in' | 'waiting-check-in' | 'watcher';
+export type ContinuationTrigger = 'cutoff' | 'cursor-transport' | 'announce' | 'async-result' | 'async-check-in' | 'waiting-check-in' | 'watcher' | 'second-opinion';
 export const CONTINUATION_DISPATCH_POLICY = {
   cutoff: { rootOnly: true, allowWake: false, allowInhibitor: false, priority: 4, budget: 'cutoff', limit: 2 },
   'cursor-transport': { rootOnly: true, allowWake: true, allowInhibitor: false, priority: 2, budget: 'transport', limit: 2 },
@@ -94,4 +94,7 @@ export const CONTINUATION_DISPATCH_POLICY = {
   'waiting-check-in': { rootOnly: true, allowWake: true, allowInhibitor: false, priority: 0, budget: undefined, limit: undefined },
   // The session watcher never wakes a sleeping session, and hands back to the user after ten replies in a row.
   watcher: { rootOnly: true, allowWake: false, allowInhibitor: false, priority: 0, budget: 'watcher', limit: 10 },
+  // A second opinion's concerns go back to the agent every round, with no limit (James, 25 Dec 2026: correct over
+  // cheap). A chain ends when a second opinion finds nothing or the agent's reply changes no files.
+  'second-opinion': { rootOnly: true, allowWake: true, allowInhibitor: false, priority: 0, budget: undefined, limit: undefined },
 } as const;

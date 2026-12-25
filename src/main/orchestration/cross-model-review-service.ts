@@ -828,6 +828,15 @@ export class CrossModelReviewService extends EventEmitter {
     return this.reviewContexts.get(reviewId) ?? null;
   }
 
+  /** The person dismissed these concerns, so they are never sent to the agent later. */
+  dismissReview(instanceId: string, reviewId: string): void { this.emit('review:dismissed', { instanceId, reviewId }); }
+
+  /** The concerns went to the agent without a click, so the window stops offering them. */
+  markFollowUpSent(instanceId: string, reviewId: string): void {
+    recordReviewLifecycle({ reviewId, instanceId, action: 'auto-ask-primary' });
+    this.emit('review:follow-up-sent', { instanceId, reviewId });
+  }
+
   private isReviewRequestCurrent(request: ReviewSource): boolean {
     return reviewSourceIsCurrent(request, this.instanceManager?.getInstance(request.instanceId), this.userTurnEpoch.get(request.instanceId) ?? 0);
   }

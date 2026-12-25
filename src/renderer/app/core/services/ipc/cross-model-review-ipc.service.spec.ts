@@ -17,6 +17,8 @@ class FakeApi {
   onStarted?: Cb<{ instanceId: string; reviewId: string; reviewStartedAt?: number }>;
   onResult?: Cb<AggregatedReview>;
   onDiscarded?: Cb<{ instanceId: string; reviewId: string; reason: 'superseded' }>;
+  onFollowUpSent?: Cb<{ instanceId: string; reviewId: string }>;
+  crossModelReviewOnFollowUpSent = (cb: FakeApi['onFollowUpSent']): void => { this.onFollowUpSent = cb; };
   onAllUnavailable?: Cb<{ instanceId: string; reviewId: string }>;
   onReviewerUnavailable?: Cb<{ dropped: { cli: string; error?: string }[] }>;
   onReviewerRateLimited?: Cb<{ instanceId?: string; cliType: string }>;
@@ -148,6 +150,16 @@ describe('CrossModelReviewIpcService — reviewer notices', () => {
     expect(service.getReviewForInstance('inst-1')).toEqual(result);
     expect(service.pendingInstances().has('inst-1')).toBe(false);
     expect(service.skippedInstances().has('inst-1')).toBe(false);
+  });
+
+  it('stops offering concerns that Harness already sent to the agent, but keeps a different review', () => {
+    const result: AggregatedReview = { id: 'review-1', instanceId: 'inst-1', outputType: 'code', reviewDepth: 'structured', reviews: [], hasDisagreement: false, timestamp: 1 };
+    ipc.api.onStarted?.({ instanceId: 'inst-1', reviewId: 'review-1' });
+    ipc.api.onResult?.(result);
+    ipc.api.onFollowUpSent?.({ instanceId: 'inst-1', reviewId: 'an-older-review' });
+    expect(service.getReviewForInstance('inst-1')).toEqual(result);
+    ipc.api.onFollowUpSent?.({ instanceId: 'inst-1', reviewId: 'review-1' });
+    expect(service.getReviewForInstance('inst-1')).toBeUndefined();
   });
 
   it('clears pending state quietly when a superseded review is discarded', () => {

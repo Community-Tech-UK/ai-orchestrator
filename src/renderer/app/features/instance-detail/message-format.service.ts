@@ -82,6 +82,9 @@ export class MessageFormatService {
     if (this.isKeepGoingReply(message)) {
       return 'Harness told the agent to carry on, because "Keep sessions going without me" is on. This is not a message from you.';
     }
+    if (internal.source === 'second-opinion-follow-up') {
+      return 'Harness sent a second opinion\'s concerns to the agent, because "Send concerns to the agent automatically" is on. This is not a message from you.';
+    }
     return `Sent to the agent automatically by Harness (${internal.source}). This is not a message from you.`;
   }
 

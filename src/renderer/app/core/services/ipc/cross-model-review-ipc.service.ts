@@ -38,6 +38,7 @@ interface CrossModelReviewApi {
     callback: (data: { instanceId: string; reviewId: string; reviewStartedAt?: number }) => void,
   ) => void;
   crossModelReviewOnResult?: (callback: (data: AggregatedReview) => void) => void;
+  crossModelReviewOnFollowUpSent?: (callback: (data: { instanceId: string; reviewId: string }) => void) => void;
   crossModelReviewOnDiscarded?: (
     callback: (data: { instanceId: string; reviewId: string; reviewStartedAt?: number; reason: 'superseded' }) => void,
   ) => void;
@@ -122,6 +123,16 @@ export class CrossModelReviewIpcService {
         const map = new Map(this.latestReview());
         map.set(data.instanceId, data);
         this.latestReview.set(map);
+      });
+    });
+
+    // Harness sent these concerns to the agent itself, so there is nothing left to offer for this review.
+    api.crossModelReviewOnFollowUpSent?.((data) => {
+      this.zone.run(() => {
+        if (this.latestReview().get(data.instanceId)?.id !== data.reviewId) return;
+        const reviews = new Map(this.latestReview());
+        reviews.delete(data.instanceId);
+        this.latestReview.set(reviews);
       });
     });
 
