@@ -101,6 +101,28 @@ export const PLAN_QUEUE_LINEAR_TICKET_MIGRATION = {
   `,
 };
 
+/** Migration 056: a job that runs on another computer records which one and the last commit both sides hold. */
+export const PLAN_QUEUE_REMOTE_MIGRATION = {
+  version: 56,
+  name: '056_plan_queue_item_remote',
+  up: (db: SqliteDriver): void => {
+    if (!db.prepare('PRAGMA table_info(plan_queue_items)').all<{ name: string }>().some(column => column.name === 'remote_json')) db.exec('ALTER TABLE plan_queue_items ADD COLUMN remote_json TEXT;');
+  },
+};
+
+/**
+ * Migration 070: what Harness's automatic retries and the Set aside agent keep with a job (`autoRetries`), and when
+ * Harness last started a Set aside agent in a folder.
+ */
+export const PLAN_QUEUE_AUTO_STATE_MIGRATION = {
+  version: 70,
+  name: '070_plan_queue_auto_state',
+  up: (db: SqliteDriver): void => {
+    if (!db.prepare('PRAGMA table_info(plan_queue_items)').all<{ name: string }>().some(column => column.name === 'auto_json')) db.exec('ALTER TABLE plan_queue_items ADD COLUMN auto_json TEXT;');
+    db.exec('CREATE TABLE IF NOT EXISTS plan_queue_set_aside_starts (folder TEXT PRIMARY KEY, started_at INTEGER NOT NULL);');
+  },
+};
+
 /**
  * Migration 040: the debugging port a livetest item's dev app uses, checked free when its worker starts and kept so a
  * restart or resume reuses it. A local build recorded this column at version 31 before Phase C took 31 for its history

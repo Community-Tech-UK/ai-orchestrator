@@ -23,7 +23,7 @@ import type {
 import { upgradePlanQueueRouting, type StoredPlanQueueRouting } from '../../shared/utils/plan-queue-routing-upgrade';
 import { isRetiredGeminiProviderId, migrateRetiredProviderChoice } from '../../shared/utils/retired-gemini-provider';
 import { getLogger } from '../logging/logger';
-import type { PlanQueueItem, PlanQueueRelaxationSnapshot, PlanQueueRun, PlanQueueSpendEntry } from './plan-queue.types';
+import type { PlanQueueAutoCount, PlanQueueAutoStatePatch, PlanQueueItem, PlanQueueRelaxationSnapshot, PlanQueueRun, PlanQueueSpendEntry } from './plan-queue.types';
 import { PlanQueueHistoryStore, PLAN_QUEUE_CHECK_SUMMARIES_SQL } from './plan-queue-history-store';
 import { readQueueHealth } from './plan-queue-health';
 import { PlanQueueSlotWaits } from './plan-queue-timings';
@@ -254,8 +254,8 @@ export class PlanQueueStore {
         base_commit, checkpoint_commit, verified_main_commit, landed_commit,
         worker_instance_id, verifier_instance_id, question_json, answer, park_reason, detail,
         verdict_json, created_at, updated_at, held_at, pending_instruction, worker_provider, worker_model, stepped_up_at, worker_session_json, livetest_port, base_conflicts, discarded_at, discarded_by, discard_ref_expires_at,
-        landing_wait_since, landing_wait_paths, landing_automatic, worker_report_json, round_activity_json, section, planning_note, remote_json, close_it, usage_move_json, land_anyway_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        landing_wait_since, landing_wait_paths, landing_automatic, worker_report_json, round_activity_json, section, planning_note, remote_json, close_it, usage_move_json, land_anyway_json, auto_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         state                = excluded.state,
         round                = excluded.round,
@@ -344,7 +344,36 @@ export class PlanQueueStore {
       item.closeIt ? 1 : 0,
       item.usageMove ? JSON.stringify(item.usageMove) : null,
       item.state === 'landing' && item.landAnyway ? JSON.stringify(item.landAnyway) : null,
+      // Not in the update list above: a save from an older copy of the item must not undo a counted try.
+      item.autoRetries ? JSON.stringify(item.autoRetries) : null,
     );
+  }
+
+  /** Counts one more automatic try and returns the new total; call it before the try, so that a try which fails is counted. */
+  bumpAutoRetry(itemId: string, key: PlanQueueAutoCount): number {
+    const row = this.db.prepare(`UPDATE plan_queue_items
+      SET auto_json = json_set(COALESCE(auto_json, '{}'), '$.' || ?, COALESCE(json_extract(auto_json, '$.' || ?), 0) + 1)
+      WHERE id = ? RETURNING json_extract(auto_json, '$.' || ?) AS count`).get<{ count: number }>(key, key, itemId, key);
+    if (!row) throw new Error('No queue job to count an automatic retry on');
+    return row.count;
+  }
+
+  /** A null anywhere in the patch, nested ones included, removes that key (SQLite `json_patch`). */
+  patchAutoState(itemId: string, patch: PlanQueueAutoStatePatch): void {
+    const { changes } = this.db.prepare(`UPDATE plan_queue_items SET auto_json = json_patch(COALESCE(auto_json, '{}'), ?) WHERE id = ?`)
+      .run(JSON.stringify(patch), itemId);
+    if (!changes) throw new Error('No queue job to keep automatic retry state on');
+  }
+
+  /** When Harness last started a Set aside agent in this project folder by itself. */
+  lastSetAsideStart(folder: string): number | null {
+    return this.db.prepare('SELECT started_at FROM plan_queue_set_aside_starts WHERE folder = ?')
+      .get<{ started_at: number }>(folder)?.started_at ?? null;
+  }
+
+  recordSetAsideStart(folder: string, at: number): void {
+    this.db.prepare(`INSERT INTO plan_queue_set_aside_starts (folder, started_at) VALUES (?, ?)
+      ON CONFLICT(folder) DO UPDATE SET started_at = excluded.started_at`).run(folder, at);
   }
 
   getItem(itemId: string): PlanQueueItem | null {

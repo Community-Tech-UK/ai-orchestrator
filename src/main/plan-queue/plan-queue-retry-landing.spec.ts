@@ -196,6 +196,19 @@ describe('verified retry landing', () => {
     });
   });
 
+  it('keeps the automatic retry counts through a Resume, which resets the round counters', async () => {
+    const test = fixture({ landedCommit: null });
+    test.store.bumpAutoRetry('item-1', 'mergeConflict');
+    test.store.bumpAutoRetry('item-1', 'agentResumes');
+    test.store.patchAutoState('item-1', { lookedAt: 5_000 });
+    expect(test.get().autoRetries).toBeUndefined(); // The copy the flow holds is older than the counts.
+
+    await test.flow.resume('item-1', undefined, 'James');
+
+    expect(test.store.getItem('item-1')).toMatchObject({ state: 'queued', round: 0,
+      autoRetries: { mergeConflict: 1, agentResumes: 1, lookedAt: 5_000 } });
+  });
+
   it('takes the parked note off on Resume, so a checker never reviews it', async () => {
     const test = fixture({ landedCommit: null });
     await appendParkedNote(test.get().sourceRef, { branchName: 'queue/item-1', reason: 'round-limit', commitCount: 1 });

@@ -26,6 +26,37 @@ export interface PlanQueueUsageMove {
   avoidCheckers?: string[];
 }
 
+/**
+ * What Harness's automatic retries and the Set aside agent keep with a job, apart from the round counters that a Resume
+ * resets. Each count is the number of tries already made.
+ */
+export interface PlanQueueAutoState {
+  /** Tries after a merge conflict. */
+  mergeConflict?: number;
+  /** Tries after whatever blocked a landing cleared. */
+  blockerCleared?: number;
+  /** Tries after a reviewer that would not start. */
+  reviewerStart?: number;
+  /** Resumes a Set aside agent has made. */
+  agentResumes?: number;
+  /** When a Set aside agent or the hourly sweep last looked at the job. */
+  lookedAt?: number;
+  /** The paths with uncommitted edits that got a landing set aside. */
+  blockedPaths?: string[];
+  /** The stronger worker chosen by default at the hand-over; a run's own choice is not copied here. */
+  stepUp?: PlanQueueRouteChoice;
+  /** The provider of a reviewer that would not start. */
+  failedReviewer?: string;
+  /** The provider the job's next review leaves out, for one try. */
+  leftOutReviewer?: string;
+}
+
+/** The counts in `PlanQueueAutoState` that the store raises by one. */
+export type PlanQueueAutoCount = 'mergeConflict' | 'blockerCleared' | 'reviewerStart' | 'agentResumes';
+
+/** A change to some of a job's `PlanQueueAutoState`: `null` removes a key, and keys left out stay as they are. */
+export type PlanQueueAutoStatePatch = { [Key in keyof PlanQueueAutoState]?: PlanQueueAutoState[Key] | null };
+
 /** Settings the run overrode, with the value to put back and the value applied. */
 export interface PlanQueueRelaxationSnapshot {
   entries: { key: string; original: unknown; applied: unknown }[];
@@ -173,6 +204,11 @@ export interface PlanQueueItem {
   steppedUpAt?: number | null;
   /** Set after two hours of waiting for usage: the worker route the job starts on from then on, and the checker providers its review stays off. */
   usageMove?: PlanQueueUsageMove;
+  /**
+   * Changed only by the store's `bumpAutoRetry` and `patchAutoState`: saving an existing job leaves it alone, so a copy
+   * held in memory can be behind. Read the job again before acting on it.
+   */
+  autoRetries?: PlanQueueAutoState;
   question: PlanQueueQuestion | null;
   answer: string | null;
   parkReason: PlanQueueParkReason | null;

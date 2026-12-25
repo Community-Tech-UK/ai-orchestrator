@@ -25,8 +25,8 @@ const OUTBOX_COLUMNS = ['id', 'claim_id', 'linear_id', 'identifier', 'team_id', 
 describe('migration 061, the spare-time claims and outbox', () => {
   it('is registered under its own number and name, before migrations 062 and 063', () => {
     expect(SPARE_TIME_CLAIM_MIGRATION).toMatchObject({ version: 61, name: '061_spare_time_claims_and_outbox' });
-    expect(LOOP_SCHEMA_VERSION).toBe(69);
-    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 9]).toBe(SPARE_TIME_CLAIM_MIGRATION);
+    expect(LOOP_SCHEMA_VERSION).toBe(70);
+    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 10]).toBe(SPARE_TIME_CLAIM_MIGRATION);
   });
 
   it('creates both tables with every column of the plan', () => {
@@ -78,7 +78,7 @@ describe('migration 061, the spare-time claims and outbox', () => {
 
     runLoopMigrations(db);
 
-    expect(rowsOf(tableCounts(db))).toEqual({ ...rowsOf(before), plan_queue_checker_health: 0, plan_queue_step_landings: 0, since_last_looked_lines: 0, since_last_looked_state: 0, spare_time_claims: 0, spare_time_outbox: 0 });
+    expect(rowsOf(tableCounts(db))).toEqual({ ...rowsOf(before), plan_queue_checker_health: 0, plan_queue_set_aside_starts: 0, plan_queue_step_landings: 0, since_last_looked_lines: 0, since_last_looked_state: 0, spare_time_claims: 0, spare_time_outbox: 0 });
     expect(db.prepare('SELECT version, name, applied_at FROM loop_migrations WHERE version <= 60 ORDER BY version').all()).toEqual(receipts);
     expect(db.prepare('SELECT name FROM loop_migrations WHERE version = 61').get<{ name: string }>()?.name).toBe('061_spare_time_claims_and_outbox');
   });

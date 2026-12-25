@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { LOOP_SCHEMA_VERSION, runLoopMigrations, runLoopMigrationsUpTo } from '../orchestration/loop-schema';
+import { PLAN_QUEUE_AUTO_STATE_MIGRATION } from './plan-queue-migrations';
 import { claimDocumentsAndCreateItems } from './plan-queue-run-start';
 import { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -272,7 +273,7 @@ describe('PlanQueueStore', () => {
       .all<{ name: string }>()
       .map((r) => r.name)
       .sort();
-    expect(tables).toEqual(['plan_queue_capability_origins', 'plan_queue_capability_repairs', 'plan_queue_checker_health', 'plan_queue_item_events', 'plan_queue_item_pins', 'plan_queue_items', 'plan_queue_linear_tickets', 'plan_queue_runs', 'plan_queue_spend', 'plan_queue_step_landings', 'plan_queue_triage_decisions', 'plan_queue_verdicts']);
+    expect(tables).toEqual(['plan_queue_capability_origins', 'plan_queue_capability_repairs', 'plan_queue_checker_health', 'plan_queue_item_events', 'plan_queue_item_pins', 'plan_queue_items', 'plan_queue_linear_tickets', 'plan_queue_runs', 'plan_queue_set_aside_starts', 'plan_queue_spend', 'plan_queue_step_landings', 'plan_queue_triage_decisions', 'plan_queue_verdicts']);
     expect(old.prepare('SELECT COUNT(*) AS n FROM loop_runs').get<{ n: number }>()?.n).toBe(1);
     old.close();
   });
@@ -379,7 +380,7 @@ describe('PlanQueueStore', () => {
 
       runLoopMigrations(old);
       expect(old.prepare('SELECT * FROM plan_queue_runs').get()).toEqual({ ...runBefore, unpriced_tokens: 0, hold_reason: null });
-      expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...itemBefore, source_kind: 'markdown', sort_key: '', held_at: null, pending_instruction: null, worker_provider: null, worker_model: null, stepped_up_at: null, worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null });
+      expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...itemBefore, source_kind: 'markdown', sort_key: '', held_at: null, pending_instruction: null, worker_provider: null, worker_model: null, stepped_up_at: null, worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null, auto_json: null });
       const upgraded = new PlanQueueStore(old);
       expect(upgraded.getItem('legacy-item')).toMatchObject({ heldAt: null, pendingInstruction: null, state: 'fixing', round: 2 });
 
@@ -430,7 +431,7 @@ describe('PlanQueueStore', () => {
         VALUES ('item-23', 'run-23', '/repo/a_plan.md', 'awaiting-slot', 1, 0, 2, 2)`).run();
       const before = old.prepare('SELECT * FROM plan_queue_items').get<Record<string, unknown>>();
       runLoopMigrations(old);
-      expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...before, source_kind: 'markdown', sort_key: '', worker_provider: null, worker_model: null, stepped_up_at: null, worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null });
+      expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...before, source_kind: 'markdown', sort_key: '', worker_provider: null, worker_model: null, stepped_up_at: null, worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null, auto_json: null });
       const upgraded = new PlanQueueStore(old);
       expect(upgraded.getItem('item-23')).not.toHaveProperty('workerProvider');
       expect(() => runLoopMigrations(old)).not.toThrow();
@@ -459,7 +460,7 @@ describe('PlanQueueStore', () => {
       const before = old.prepare('SELECT * FROM plan_queue_items').get<Record<string, unknown>>();
       expect(Object.keys(before!)).not.toContain('stepped_up_at');
       runLoopMigrations(old);
-      expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...before, source_kind: 'markdown', sort_key: '', stepped_up_at: null, worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null });
+      expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...before, source_kind: 'markdown', sort_key: '', stepped_up_at: null, worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null, auto_json: null });
       const upgraded = new PlanQueueStore(old);
       expect(upgraded.getItem('item-24')).toMatchObject({ state: 'parked', round: 3, workerProvider: 'claude', workerModel: 'haiku' });
       expect(upgraded.getItem('item-24')).not.toHaveProperty('steppedUpAt');
@@ -650,7 +651,7 @@ it('upgrades v25 with existing queue work to worker-session storage and repeats 
     expect(itemBefore).not.toHaveProperty('worker_session_json');
     runLoopMigrations(old);
     expect(old.prepare('SELECT * FROM plan_queue_runs').get()).toEqual({ ...runBefore, unpriced_tokens: 0, hold_reason: null });
-    expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...itemBefore, source_kind: 'markdown', sort_key: '', worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null });
+    expect(old.prepare('SELECT * FROM plan_queue_items').get()).toEqual({ ...itemBefore, source_kind: 'markdown', sort_key: '', worker_session_json: null, unpriced_tokens: 0, livetest_port: null, base_conflicts: 0, discarded_at: null, discarded_by: null, discard_ref_expires_at: null, landing_wait_since: null, landing_wait_paths: null, landing_automatic: 0, worker_report_json: null, round_activity_json: null, section: null, planning_note: null, remote_json: null, close_it: 0, usage_move_json: null, land_anyway_json: null, auto_json: null });
     const upgraded = new PlanQueueStore(old);
     const item = upgraded.getItem('item-25')!;
     expect(item).toMatchObject({ state: 'queued', round: 2, erroredRounds: 1, heldAt: 180,
@@ -666,8 +667,90 @@ it('upgrades v25 with existing queue work to worker-session storage and repeats 
     expect(old.prepare('SELECT COUNT(*) AS n FROM loop_migrations WHERE version = ?')
       .get<{ n: number }>(LOOP_SCHEMA_VERSION)?.n).toBe(1);
     expect(old.prepare('SELECT name FROM loop_migrations WHERE version = ?')
-      .get<{ name: string }>(LOOP_SCHEMA_VERSION)?.name).toBe('069_since_last_looked');
+      .get<{ name: string }>(LOOP_SCHEMA_VERSION)?.name).toBe('070_plan_queue_auto_state');
   } finally { old.close(); }
+});
+
+describe('what automatic retries keep with a job', () => {
+  beforeEach(() => store.upsertRun(makeRun()));
+  const saved = (id = 'item-1') => new PlanQueueStore(driver).getItem(id)?.autoRetries;
+
+  it('starts with nothing, counts each try and keeps each count and job apart', () => {
+    store.upsertItem(makeItem({ state: 'parked' }));
+    store.upsertItem(makeItem({ id: 'item-2', sourceRef: '/repo/docs/plans/b_plan.md', state: 'parked' }));
+    expect(store.getItem('item-1')).not.toHaveProperty('autoRetries');
+
+    expect(store.bumpAutoRetry('item-1', 'mergeConflict')).toBe(1);
+    expect(store.bumpAutoRetry('item-1', 'mergeConflict')).toBe(2);
+    expect(store.bumpAutoRetry('item-1', 'agentResumes')).toBe(1);
+
+    expect(saved()).toEqual({ mergeConflict: 2, agentResumes: 1 });
+    expect(saved('item-2')).toBeUndefined();
+  });
+
+  it('is left alone by a later save of an older copy of the job', () => {
+    store.upsertItem(makeItem({ state: 'parked' }));
+    const beforeAnyTry = store.getItem('item-1')!;
+    store.bumpAutoRetry('item-1', 'reviewerStart');
+    const afterOneTry = store.getItem('item-1')!;
+    store.bumpAutoRetry('item-1', 'reviewerStart');
+
+    store.upsertItem({ ...beforeAnyTry, state: 'queued' });
+    expect(saved()).toEqual({ reviewerStart: 2 });
+    store.upsertItem({ ...afterOneTry, state: 'working' });
+    expect(saved()).toEqual({ reviewerStart: 2 });
+    expect(store.getItem('item-1')?.state).toBe('working');
+  });
+
+  it('changes only the keys it is given, and takes off a key given as null', () => {
+    store.upsertItem(makeItem({ state: 'parked' }));
+    store.patchAutoState('item-1', { blockedPaths: ['a.ts', 'b.ts'], failedReviewer: 'codex' });
+    store.bumpAutoRetry('item-1', 'blockerCleared');
+    const stepUp = { provider: 'claude' as const, model: 'opus', accountProfileIds: ['acct'] };
+    store.patchAutoState('item-1', { blockedPaths: ['c.ts'], lookedAt: 5_000, stepUp });
+    expect(saved()).toEqual({ blockedPaths: ['c.ts'], failedReviewer: 'codex', blockerCleared: 1, lookedAt: 5_000, stepUp });
+
+    store.patchAutoState('item-1', { failedReviewer: null, leftOutReviewer: null });
+    expect(saved()).toEqual({ blockedPaths: ['c.ts'], blockerCleared: 1, lookedAt: 5_000, stepUp });
+  });
+
+  it('refuses to count or keep anything for a job that is not there', () => {
+    expect(() => store.bumpAutoRetry('nobody', 'mergeConflict')).toThrow('No queue job');
+    expect(() => store.patchAutoState('nobody', { lookedAt: 1 })).toThrow('No queue job');
+  });
+
+  it('remembers when a Set aside agent last started in each folder', () => {
+    expect(store.lastSetAsideStart('/repo')).toBeNull();
+    store.recordSetAsideStart('/repo', 100);
+    store.recordSetAsideStart('/other', 200);
+    store.recordSetAsideStart('/repo', 300);
+    const fresh = new PlanQueueStore(driver);
+    expect([fresh.lastSetAsideStart('/repo'), fresh.lastSetAsideStart('/other')]).toEqual([300, 200]);
+  });
+
+  it('adds the column and table to an older database, and is safe to run twice', () => {
+    const old = new Database(':memory:') as unknown as SqliteDriver;
+    try {
+      runLoopMigrationsUpTo(old, 69);
+      old.prepare(`INSERT INTO plan_queue_runs (id, parent_instance_id, kind, workspace_cwd, status, config_json, started_at, updated_at)
+        VALUES ('run-old', 'parent', 'plans', '/repo', 'running', '{}', 1, 1)`).run();
+      old.prepare(`INSERT INTO plan_queue_items (id, run_id, document_path, state, created_at, updated_at) VALUES ('old', 'run-old', '/repo/a_plan.md', 'parked', 1, 1)`).run();
+      const columns = () => old.prepare('PRAGMA table_info(plan_queue_items)').all<{ name: string }>().filter(column => column.name === 'auto_json');
+      expect(columns()).toHaveLength(0);
+      expect(old.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plan_queue_set_aside_starts'").get()).toBeUndefined();
+
+      runLoopMigrations(old);
+      const upgraded = new PlanQueueStore(old);
+      expect(upgraded.getItem('old')).not.toHaveProperty('autoRetries');
+      expect(upgraded.bumpAutoRetry('old', 'mergeConflict')).toBe(1);
+      upgraded.recordSetAsideStart('/repo', 10);
+
+      PLAN_QUEUE_AUTO_STATE_MIGRATION.up(old);
+      expect(columns()).toHaveLength(1);
+      expect(upgraded.getItem('old')?.autoRetries).toEqual({ mergeConflict: 1 });
+      expect(upgraded.lastSetAsideStart('/repo')).toBe(10);
+    } finally { old.close(); }
+  });
 });
 
 describe('which attempt at a document is newest', () => {
