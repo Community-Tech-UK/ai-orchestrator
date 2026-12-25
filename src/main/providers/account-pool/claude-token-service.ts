@@ -21,6 +21,7 @@ import { SIGN_IN_NEEDS_YOU_NOTIFICATION_KIND, type SignInRepairExecutor, type Si
 import type { ProviderSignInAudit } from './provider-sign-in-audit';
 import { claudeTokenDueForRemint } from './claude-one-year-token';
 import type { ClaudeMintInput, ClaudeMintResult } from './claude-token-mint';
+import { isLiveTestStandInAccountId } from './live-test-stand-in-accounts';
 
 const logger = getLogger('ClaudeTokenService');
 const HOUR_MS = 60 * 60_000;
@@ -141,7 +142,9 @@ export class ClaudeTokenService {
   /** Mint (or replace) the token for one account. Refuses an account without the standing approval or outside the pool rules. */
   async mintFor(profileId: string, preferredNodeId: string | undefined, startedBy: { kind: 'repair'; id: string }): Promise<ClaudeMintResult> {
     const profile = this.deps.getProfile(profileId);
-    if (!profile || profile.isLegacy || !profile.enabled || profile.automationPolicy !== 'allow-routed' || profile.signInApprovedAt === undefined) {
+    if (!profile || profile.isLegacy || !profile.enabled || profile.automationPolicy !== 'allow-routed' || profile.signInApprovedAt === undefined
+      // A minted token is a real sign-in made by the real CLI, which a live-test stand-in account never gets.
+      || isLiveTestStandInAccountId(profile.id)) {
       return { outcome: 'failed', reason: 'not_approved' };
     }
     if (this.running.has(profileId)) return { outcome: 'failed', reason: 'already_running' };

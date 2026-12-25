@@ -32,6 +32,7 @@ import type {
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
 import { BINDING_CHECK_TIMEOUT, opencodeAccountProviderName } from '../../../shared/types/provider-account.types';
+import { resolveLiveTestClaudeStandIn } from '../../app/live-test-context';
 import { buildCliSpawnOptions } from '../../cli/cli-environment';
 import { resolveAccountProfileHome, type AccountProfileHome } from '../../cli/adapters/account-pool/provider-account-home-resolver';
 import { CLAUDE_STRIPPED_AUTH_ENV_VARS } from '../../cli/adapters/adapter-spawn-helpers';
@@ -40,6 +41,7 @@ import { parseOpenCodeAuthCredentialNames, parseOpenCodeAuthList, openCodeAuthNa
 import { getSafeEnvForTrustedProcess } from '../../security/env-filter';
 import { getLogger } from '../../logging/logger';
 import { emitProviderAccountEvent } from './provider-account-events';
+import { isLiveTestStandInAccountId } from './live-test-stand-in-accounts';
 
 const logger = getLogger('ProviderAccountBinding');
 
@@ -79,10 +81,10 @@ function sameIdentity(a: string | null | undefined, b: string | null | undefined
   return Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
 }
 
-function defaultRunClaudeAuthStatus(env: NodeJS.ProcessEnv): Promise<ClaudeAuthStatusResult> {
+function runClaudeAuthStatusWith(command: string, env: NodeJS.ProcessEnv): Promise<ClaudeAuthStatusResult> {
   return new Promise((resolve) => {
     execFile(
-      'claude',
+      command,
       ['auth', 'status', '--json'],
       { timeout: CLAUDE_AUTH_STATUS_TIMEOUT_MS, maxBuffer: 256 * 1024, ...buildCliSpawnOptions(env) },
       (error, stdout) => {
@@ -95,6 +97,16 @@ function defaultRunClaudeAuthStatus(env: NodeJS.ProcessEnv): Promise<ClaudeAuthS
       },
     );
   });
+}
+
+function defaultRunClaudeAuthStatus(env: NodeJS.ProcessEnv): Promise<ClaudeAuthStatusResult> {
+  return runClaudeAuthStatusWith('claude', env);
+}
+
+/** A live-test stand-in account asks the stand-in or nothing: with it gone the account is simply not signed in. */
+function runStandInAuthStatus(env: NodeJS.ProcessEnv): Promise<ClaudeAuthStatusResult> {
+  const standIn = resolveLiveTestClaudeStandIn();
+  return standIn ? runClaudeAuthStatusWith(standIn, env) : Promise.resolve({ exitCode: 1, stdout: '', timedOut: false });
 }
 
 async function defaultReadCodexAuthHead(home: string): Promise<string | null> {
@@ -291,7 +303,10 @@ export class ProviderAccountBindingService {
     for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS) delete env[key];
     if (home.kind === 'derived') env['CLAUDE_CONFIG_DIR'] = home.home;
 
-    const result = await (this.deps.runClaudeAuthStatus ?? defaultRunClaudeAuthStatus)(env);
+    const run = isLiveTestStandInAccountId(profile.id)
+      ? runStandInAuthStatus
+      : this.deps.runClaudeAuthStatus ?? defaultRunClaudeAuthStatus;
+    const result = await run(env);
     if (result.timedOut) {
       return this.build(profile, nodeId, 'unavailable', { errorCode: BINDING_CHECK_TIMEOUT });
     }

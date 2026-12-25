@@ -148,6 +148,9 @@ export function createCommunicationDomain(
     /** Live-test copy only: hold a Claude usage snapshot, for example one model's weekly window spent. See the live-test capability runbook. */
     liveTestQuotaSnapshot: (payload: unknown): Promise<unknown> =>
       ipcRenderer.invoke(ch.LIVE_TEST_QUOTA_SNAPSHOT, payload),
+    /** Live-test copy only: make stand-in pooled Claude accounts and hold their usage. See the live-test capability runbook. */
+    liveTestPooledAccount: (payload: unknown): Promise<unknown> =>
+      ipcRenderer.invoke(ch.LIVE_TEST_POOLED_ACCOUNT, payload),
 
     remoteNodeRepairDiagnose: (nodeId: string): Promise<unknown> =>
       ipcRenderer.invoke(ch.REMOTE_NODE_REPAIR_DIAGNOSE, { nodeId }),

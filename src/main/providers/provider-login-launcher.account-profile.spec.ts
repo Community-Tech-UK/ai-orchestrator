@@ -25,6 +25,7 @@ import {
   buildCodexProfileLoginCommand,
   claudeLoginEmailFlag,
   copyAccountProfileLoginCommand,
+  launchProviderLogin,
   readClaudeOauthEmail,
 } from './provider-login-launcher';
 
@@ -45,6 +46,17 @@ describe('account-profile login commands', () => {
     expect(existsSync(join(home, '.claude.json'))).toBe(true);
     expect(buildClaudeProfileLoginCommand('max-b', 'win32').command)
       .toBe(`set "CLAUDE_CONFIG_DIR=${home}" && claude auth login`);
+  });
+
+  it('gives a live-test stand-in account no sign-in command to copy, run or open', async () => {
+    const profileId = 'livetest-stand-in--a1';
+    expect(() => buildClaudeProfileLoginCommand(profileId, 'darwin', 'replay')).toThrow(/stand-in test account/);
+    const copy = vi.fn();
+    await expect(copyAccountProfileLoginCommand({ provider: 'claude', profileId }, copy)).rejects.toThrow(/stand-in test account/);
+    expect(copy).not.toHaveBeenCalled();
+    // Refused before a terminal is chosen, so this opens nothing.
+    await expect(launchProviderLogin('claude', undefined, { provider: 'claude', profileId })).rejects.toThrow(/stand-in test account/);
+    expect(existsSync(join(stateRoot.current, 'claude-cli-profiles', profileId))).toBe(false);
   });
 
   it('clears CLAUDE_CONFIG_DIR for the legacy profile so login cannot land in a pool home', () => {

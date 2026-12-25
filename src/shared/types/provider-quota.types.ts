@@ -126,6 +126,11 @@ export interface ProviderQuotaSnapshot {
    * The UI hides the provider entirely, the same as `cliNotInstalled`.
    */
   notApplicable?: true;
+  /**
+   * True on a pushed update when the account has left the pool and its figures are no longer held: a view that caches
+   * snapshots drops its entry instead of storing this one.
+   */
+  accountRemoved?: true;
   /** May be empty if the probe ran but found no useful windows. */
   windows: ProviderQuotaWindow[];
   /**

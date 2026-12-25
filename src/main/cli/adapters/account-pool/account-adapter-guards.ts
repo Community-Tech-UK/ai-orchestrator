@@ -24,6 +24,7 @@ import {
 import { getProviderAccountStore, isAccountPoolActive } from '../../../providers/account-pool/provider-account-store';
 import { seedClaudeProfileHome } from '../../../providers/account-pool/claude-profile-seed';
 import { seedCodexProfileHome } from '../../../providers/account-pool/codex-profile-seed';
+import { liveTestStandInCommand } from '../../../providers/account-pool/live-test-stand-in-accounts';
 import {
   openCodeAccountProviderDef,
   type OpenCodeAccountProviderDef,
@@ -60,6 +61,8 @@ export function requireAccountRoute(
         `A ${route.provider} account route was attached to a ${provider} spawn (${where}). This is an internal routing error.`,
       );
     }
+    // Refuses a live-test stand-in account on another computer. A local spawn takes its command from the same rule.
+    if (provider === 'claude' && where === 'remote') liveTestStandInCommand(route.profileId, where);
     return route;
   }
   if (poolIsActive(provider)) {
@@ -76,6 +79,8 @@ export interface ClaudeAccountSpawnEnv {
   env: Record<string, string>;
   /** Variables removed after the ambient-env merge. */
   envRemove: readonly string[];
+  /** Set only for a live-test stand-in account: the one executable the session may start. */
+  standInCommand?: string;
 }
 
 /**
@@ -99,14 +104,18 @@ export function resolveClaudeAccountSpawnEnv(options: UnifiedSpawnOptions, where
   if (options.bare) {
     throw new Error('A profile-routed Claude spawn cannot use --bare: bare mode skips subscription sign-in.');
   }
+  const standInCommand = liveTestStandInCommand(route.profileId, where);
   const resolved = resolveAccountProfileHome({ provider: 'claude', profileId: route.profileId });
   if (resolved.kind !== 'derived') {
     throw new Error(`Claude account profile ${route.profileId} did not resolve to a profile home.`);
   }
-  seedClaudeProfileHome(resolved.home, { continuation: continuationFor('claude') });
+  // A stand-in account's home stays empty: seeding would link this computer's own Claude settings, session history and
+  // MCP servers into a disposable test profile, and the stand-in needs none of them.
+  if (!standInCommand) seedClaudeProfileHome(resolved.home, { continuation: continuationFor('claude') });
   return {
     env: { CLAUDE_CONFIG_DIR: resolved.home },
     envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS.filter((key) => key !== 'CLAUDE_CONFIG_DIR'),
+    ...(standInCommand ? { standInCommand } : {}),
   };
 }
 

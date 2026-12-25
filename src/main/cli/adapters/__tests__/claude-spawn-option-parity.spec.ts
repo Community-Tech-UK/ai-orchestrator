@@ -22,6 +22,7 @@ const transport = {
   betas: 'local: not exposed through UnifiedSpawnOptions or createClaudeAdapter',
   accountProfileId: 'local: derived on the executing worker from the account route that does travel (the one-year token is handed to the worker separately)',
   livePermissionPrompts: 'local: the in-turn permission channel is not sent to workers; a remote session keeps the held-approval flow',
+  standInCommand: 'local: a live-test stand-in account is refused on another computer, so there is nothing to send',
 } satisfies Record<keyof ClaudeCliSpawnOptions, string>;
 
 describe('local and remote Claude spawn option parity', () => {

@@ -39,6 +39,17 @@ describe('ProviderQuotaStore account snapshots', () => {
     expect(store.accountSnapshots().map((entry) => entry.plan)).toEqual(['max-b-newer']);
   });
 
+  it('drops the cached row of an account that has left the pool, and no other', async () => {
+    const store = TestBed.inject(ProviderQuotaStore);
+    await store.initialize();
+    pushed?.(snapshot({ plan: 'legacy' }));
+    pushed?.(snapshot({ plan: 'max-b', accountProfileId: 'max-b' }));
+    pushed?.(snapshot({ plan: 'max-c', accountProfileId: 'max-c' }));
+    pushed?.(snapshot({ ok: false, accountProfileId: 'max-b', accountRemoved: true }));
+    expect(store.snapshots().claude?.plan).toBe('legacy');
+    expect(store.accountSnapshots().map((entry) => entry.plan)).toEqual(['max-c']);
+  });
+
   it('treats a hotter pool account as the most constrained window', async () => {
     const store = TestBed.inject(ProviderQuotaStore);
     await store.initialize();

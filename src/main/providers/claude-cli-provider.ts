@@ -138,6 +138,7 @@ export class ClaudeCliProvider extends BaseProvider {
       noSessionPersistence: options.noSessionPersistence,
       systemPrompt: options.systemPrompt,
       yoloMode: options.yoloMode,
+      standInCommand: accountEnv.standInCommand,
       ...(Object.keys(accountEnv.env).length > 0 ? { env: accountEnv.env } : {}),
       ...(accountEnv.envRemove.length > 0 ? { envRemove: accountEnv.envRemove } : {}),
     });

@@ -70,6 +70,8 @@ export const ProviderQuotaSnapshotEventSchema = z.object({
   cliNotInstalled: z.boolean().optional(),
   /** Replaces a stale snapshot when quota is not applicable under the current config. */
   notApplicable: z.literal(true).optional(),
+  /** The account has left the pool: cached views drop its entry. */
+  accountRemoved: z.literal(true).optional(),
   windows: z.array(ProviderQuotaWindowSchema).max(100),
   usageAccess: z.object({
     ordinaryUsageAllowed: z.boolean().nullable(),
@@ -139,5 +141,17 @@ export const LiveTestQuotaSnapshotPayloadSchema = z.discriminatedUnion('action',
   z.object({ action: z.literal('clear') }).strict(),
 ]);
 
+/**
+ * Live-test copy only: manage the stand-in pooled Claude accounts the copy owns. `profileId` must be an id this control
+ * made (the handler refuses any other); the label is the account's display name.
+ */
+export const LiveTestPooledAccountPayloadSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('create'), label: z.string().trim().min(1).max(80) }).strict(),
+  z.object({ action: z.literal('set-usage'), profileId: z.string().min(1).max(128), usage: LiveTestClaudeUsageSchema }).strict(),
+  z.object({ action: z.literal('remove'), profileId: z.string().min(1).max(128) }).strict(),
+  z.object({ action: z.literal('status') }).strict(),
+]);
+
 export type LiveTestClaudeUsage = z.infer<typeof LiveTestClaudeUsageSchema>;
 export type LiveTestQuotaSnapshotPayload = z.infer<typeof LiveTestQuotaSnapshotPayloadSchema>;
+export type LiveTestPooledAccountPayload = z.infer<typeof LiveTestPooledAccountPayloadSchema>;

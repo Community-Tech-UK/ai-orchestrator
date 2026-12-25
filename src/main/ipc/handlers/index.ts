@@ -60,6 +60,7 @@ export { registerComputersHandlers } from './computers-handlers';
 export { registerLiveTestTestMacHandlers } from './live-test-test-mac-handlers';
 export { registerLiveTestLinearStandInHandlers } from './live-test-linear-stand-in-handlers';
 export { registerLiveTestQuotaSnapshotHandlers } from './live-test-quota-snapshot-handlers';
+export { registerLiveTestPooledAccountHandlers } from './live-test-pooled-account-handlers';
 export { registerPairBothHandlers } from './pair-both-handlers';
 export { registerMobileGatewayHandlers } from './mobile-gateway-handlers';
 export { registerImageHandlers } from './image-handlers';

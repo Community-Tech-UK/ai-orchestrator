@@ -12,6 +12,11 @@ vi.mock('../../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 vi.mock('./provider-account-events', () => ({ emitProviderAccountEvent: vi.fn() }));
+let liveStandIn: string | null = null;
+vi.mock('../../app/live-test-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../app/live-test-context')>(),
+  resolveLiveTestClaudeStandIn: () => liveStandIn,
+}));
 
 import { ProviderAccountBindingService, type ClaudeAuthStatusResult } from './provider-account-binding-service';
 import { emitProviderAccountEvent } from './provider-account-events';
@@ -74,6 +79,7 @@ beforeEach(() => {
   now = 1000;
   seenEnv.length = 0;
   openCodeAuthList = null;
+  liveStandIn = null;
   process.env['ANTHROPIC_API_KEY'] = 'ambient-placeholder';
 });
 
@@ -328,5 +334,27 @@ describe('ProviderAccountBindingService checks running side by side', () => {
     expect(pending).toHaveLength(2);
     pending[1]!(signedIn);
     expect(await joined).toBe(await newer);
+  });
+});
+
+describe('live-test stand-in sign-in check (live-test copies only)', () => {
+  const standInAccount = profile('claude', 'livetest-stand-in--a1');
+
+  it('asks the stand-in, and never the real CLI, about a stand-in account', async () => {
+    liveStandIn = '/tmp/aio-lt-x/live-test-overrides/claude';
+    mockExecFile.mockImplementation((_file, _args, _options, callback) => {
+      queueMicrotask(() => callback!(null, JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }), ''));
+      return {} as ChildProcess;
+    });
+    expect(await service().checkBinding(standInAccount)).toMatchObject({ state: 'authenticated' });
+    expect(mockExecFile.mock.calls.map(([file, args]) => [file, args])).toEqual([[liveStandIn, ['auth', 'status', '--json']]]);
+    expect(seenEnv).toHaveLength(0);
+  });
+
+  it('runs nothing and reads not signed in once the stand-in is gone', async () => {
+    claudeResult = claudeJson({ loggedIn: true, authMethod: 'claude.ai' });
+    expect(await service().checkBinding(standInAccount)).toMatchObject({ state: 'unauthenticated', errorCode: 'not-logged-in' });
+    expect(mockExecFile).not.toHaveBeenCalled();
+    expect(seenEnv).toHaveLength(0);
   });
 });

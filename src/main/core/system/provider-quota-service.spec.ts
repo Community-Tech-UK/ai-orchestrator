@@ -47,6 +47,13 @@ function makeSnapshot(
   };
 }
 
+/** A probe answer the test releases later, so a refresh can be left waiting on it. */
+function deferredSnapshot(): { promise: Promise<ProviderQuotaSnapshot>; resolve: (snapshot: ProviderQuotaSnapshot) => void } {
+  let resolve!: (snapshot: ProviderQuotaSnapshot) => void;
+  const promise = new Promise<ProviderQuotaSnapshot>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 class FakeProbe implements ProviderQuotaProbe {
   calls = 0;
   constructor(
@@ -969,6 +976,128 @@ describe('ProviderQuotaService', () => {
       expect(svc.isLiveTestPinned('claude')).toBe(false);
       svc.ingestFromAdapter('claude', makeIngest('claude', 3, 100));
       expect(svc.getSnapshot('claude')?.windows[0].used).toBe(3);
+    });
+
+    describe('a pooled account pin', () => {
+      it('holds one account against refresh, adapter telemetry and probe re-registration, leaving the provider and other accounts alone', async () => {
+        const probe = new FakeProbe('claude', makeSnapshot('claude', 5, 100), 'pool-a');
+        const otherProbe = new FakeProbe('claude', makeSnapshot('claude', 9, 100), 'pool-b');
+        svc.registerProbe(probe);
+        svc.registerProbe(otherProbe);
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100), 'pool-a');
+
+        expect(svc.isLiveTestPinned('claude', 'pool-a')).toBe(true);
+        expect(svc.isLiveTestPinned('claude')).toBe(false);
+        expect(svc.isLiveTestPinned('claude', 'pool-b')).toBe(false);
+
+        const answer = await svc.refresh('claude', 'pool-a', { force: true });
+        svc.ingestFromAdapter('claude', makeIngest('claude', 1, 100), 'header', 'pool-a');
+        // A pool rebuild re-registers every probe and must not undo or probe the held account.
+        svc.replaceAccountProbes('claude', [probe, otherProbe]);
+        await svc.refresh('claude', 'pool-a', { force: true });
+        svc.replaceAccountProbes('claude', []);
+
+        expect(answer?.windows[0].used).toBe(77);
+        expect(svc.getSnapshot('claude', 'pool-a')?.windows[0].used).toBe(77);
+        expect(svc.getSnapshot('claude', 'pool-a')?.accountProfileId).toBe('pool-a');
+        expect(probe.calls).toBe(0);
+
+        // The provider-level snapshot and another account still take ordinary writes.
+        svc.ingestFromAdapter('claude', makeIngest('claude', 12, 100));
+        svc.ingestFromAdapter('claude', makeIngest('claude', 14, 100), 'header', 'pool-b');
+        expect(svc.getSnapshot('claude')?.windows[0].used).toBe(12);
+        expect(svc.getSnapshot('claude', 'pool-b')?.windows[0].used).toBe(14);
+      });
+
+      it('a provider pin and an account pin are independent, and each release restores only its own writes', () => {
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100), 'pool-a');
+
+        expect(svc.releaseLiveTestSnapshot('claude', 'pool-a')).toBe(true);
+        svc.ingestFromAdapter('claude', makeIngest('claude', 3, 100), 'header', 'pool-a');
+        svc.ingestFromAdapter('claude', makeIngest('claude', 4, 100));
+        expect(svc.getSnapshot('claude', 'pool-a')?.windows[0].used).toBe(3);
+        expect(svc.getSnapshot('claude')?.windows[0].used).toBe(68);
+        expect(svc.isLiveTestPinned('claude')).toBe(true);
+      });
+
+      it('release with nothing pinned for that account changes nothing', () => {
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+        expect(svc.releaseLiveTestSnapshot('claude', 'pool-a')).toBe(false);
+        expect(svc.isLiveTestPinned('claude')).toBe(true);
+      });
+
+      it('forgetting an account drops its pin and snapshot without touching the provider pin', () => {
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100), 'pool-a');
+        svc.forgetLiveTestAccount('claude', 'pool-a');
+        expect(svc.isLiveTestPinned('claude', 'pool-a')).toBe(false);
+        expect(svc.getSnapshot('claude', 'pool-a')).toBeNull();
+        expect(svc.isLiveTestPinned('claude')).toBe(true);
+        // The provider key is never "forgotten" this way.
+        svc.forgetLiveTestAccount('claude', null as unknown as string);
+        expect(svc.getSnapshot('claude')?.windows[0].used).toBe(68);
+      });
+
+      it.each([
+        ['refreshAll', (s: ProviderQuotaService) => s.refreshAll()],
+        ['refreshProviderFamily', (s: ProviderQuotaService) => s.refreshProviderFamily('claude')],
+      ] as const)('%s started before an account is forgotten does not answer with that account', async (_name, run) => {
+        const slow = deferredSnapshot();
+        svc.registerProbe({ provider: 'claude', probe: () => slow.promise });
+        svc.registerProbe(new FakeProbe('claude', makeSnapshot('claude', 5, 100), 'pool-a'));
+        svc.registerProbe(new FakeProbe('claude', makeSnapshot('claude', 9, 100), 'pool-b'));
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100), 'pool-a');
+
+        const pending = run(svc);
+        svc.forgetLiveTestAccount('claude', 'pool-a');
+        slow.resolve(makeSnapshot('claude', 12, 100));
+        const answer = await pending;
+
+        const answered = [answer].flat().filter((snap) => snap !== null);
+        expect(answered.length).toBeGreaterThan(0);
+        expect(answered.some((snap) => snap?.accountProfileId === 'pool-a')).toBe(false);
+        if (Array.isArray(answer)) expect(answer.some((snap) => snap.accountProfileId === 'pool-b')).toBe(true);
+        expect(svc.getSnapshot('claude', 'pool-a')).toBeNull();
+      });
+
+      it.each([
+        ['refreshAll', (s: ProviderQuotaService) => s.refreshAll()],
+        ['refreshProviderFamily', (s: ProviderQuotaService) => s.refreshProviderFamily('claude')],
+      ] as const)('%s started before a pin is replaced answers with the replacement, not the earlier figure', async (name, run) => {
+        const slow = deferredSnapshot();
+        svc.registerProbe({ provider: 'claude', accountProfileId: 'pool-b', probe: () => slow.promise });
+        svc.registerProbe(new FakeProbe('claude', makeSnapshot('claude', 5, 100), 'pool-a'));
+        svc.registerProbe(new FakeProbe('claude', makeSnapshot('claude', 6, 100)));
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 10, 100), 'pool-a');
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 20, 100));
+
+        const pending = run(svc);
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 75, 100), 'pool-a');
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 80, 100));
+        slow.resolve(makeSnapshot('claude', 9, 100));
+        const answered = [await pending].flat().filter((snap) => snap !== null);
+
+        const used = (account: string | undefined) =>
+          answered.find((snap) => snap?.accountProfileId === account)?.windows[0].used;
+        if (name === 'refreshAll') expect(used('pool-a')).toBe(75);
+        expect(used(undefined)).toBe(80);
+        expect(answered.some((snap) => snap?.windows[0].used === 10 || snap?.windows[0].used === 20)).toBe(false);
+        expect(svc.getSnapshot('claude', 'pool-a')?.windows[0].used).toBe(75);
+      });
+
+      it('refreshProviderFamily answers with a remaining account once the provider probe and another are gone', async () => {
+        svc.registerProbe(new FakeProbe('claude', makeSnapshot('claude', 5, 100), 'pool-a'));
+        const slowB = deferredSnapshot();
+        svc.registerProbe({ provider: 'claude', accountProfileId: 'pool-b', probe: () => slowB.promise });
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100), 'pool-a');
+
+        const pending = svc.refreshProviderFamily('claude');
+        svc.forgetLiveTestAccount('claude', 'pool-a');
+        slowB.resolve(makeSnapshot('claude', 9, 100));
+
+        expect((await pending)?.accountProfileId).toBe('pool-b');
+      });
     });
   });
 });

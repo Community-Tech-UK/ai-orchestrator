@@ -249,7 +249,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     super(config);
 
     // A stand-in the live test put in its own owned profile (null in every normal run).
-    const liveTestStandIn = resolveLiveTestClaudeStandIn();
+    const liveTestStandIn = options.standInCommand ?? resolveLiveTestClaudeStandIn();
     if (liveTestStandIn) {
       this.setSpawnCommand(liveTestStandIn);
       logger.warn('Live-test Claude stand-in in use; the real CLI will not run for this session');

@@ -251,14 +251,11 @@ export class ProviderQuotaStore {
     // An account-pool snapshot describes one account, never the provider-level
     // (legacy) entry it would otherwise overwrite.
     if (snap.accountProfileId) {
-      this._state.update((s) => ({
-        ...s,
-        accountSnapshots: [
-          ...(s.accountSnapshots ?? []).filter((entry) =>
-            !(entry.provider === snap.provider && entry.accountProfileId === snap.accountProfileId)),
-          snap,
-        ],
-      }));
+      this._state.update((s) => {
+        const others = (s.accountSnapshots ?? []).filter((entry) =>
+          !(entry.provider === snap.provider && entry.accountProfileId === snap.accountProfileId));
+        return { ...s, accountSnapshots: snap.accountRemoved ? others : [...others, snap] };
+      });
       return;
     }
     this._state.update((s) => ({

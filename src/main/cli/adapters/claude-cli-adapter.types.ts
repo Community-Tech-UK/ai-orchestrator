@@ -129,6 +129,8 @@ export type UnifiedReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'hi
 export interface ClaudeCliSpawnOptions {
   /** The named account this session runs under, so its one-year token (when switched over) can be handed in. */
   accountProfileId?: string;
+  /** A live-test stand-in account's executable, already checked: started instead of `claude`, never looked up again. */
+  standInCommand?: string;
   sessionKind?: SessionKind;
   machineSession?: MachineSessionReason;
   trialKey?: string;

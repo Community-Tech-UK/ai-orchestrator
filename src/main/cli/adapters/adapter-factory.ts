@@ -246,6 +246,7 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
   const claudeOptions: ClaudeCliSpawnOptions = {
     ...(options.accountRoute && options.accountRoute.provider === 'claude' && !isLegacyAccountProfileId(options.accountRoute.profileId)
       ? { accountProfileId: options.accountRoute.profileId } : {}),
+    standInCommand: accountEnv.standInCommand,
     sessionKind: options.sessionKind,
     bashOutputMaxChars: options.bashOutputMaxChars ?? resolveClaudeBashOutputMaxChars(),
     systemPromptMode: options.systemPromptMode,

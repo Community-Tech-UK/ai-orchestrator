@@ -43,6 +43,9 @@ import { getLogger } from '../../logging/logger';
 
 const logger = getLogger('ProviderAccountStore');
 
+/** A request this store's rules refuse, in a plain sentence. A failed settings write is not one and keeps its own error. */
+export class ProviderAccountRuleError extends Error {}
+
 export interface ProviderAccountStoreDeps {
   read?: () => { profiles: ProviderAccountProfile[]; pools: Partial<ProviderAccountPools> };
   write?: (update: { profiles?: ProviderAccountProfile[]; pools?: ProviderAccountPools }) => void;
@@ -93,6 +96,7 @@ export function deriveProviderAccountProfileId(
   label: string,
   taken: readonly string[],
   randomSuffix: () => string = defaultRandomSuffix,
+  idStem?: string,
 ): string {
   const base = label
     .toLowerCase()
@@ -102,13 +106,14 @@ export function deriveProviderAccountProfileId(
   const seed = PROVIDER_ACCOUNT_PROFILE_ID_PATTERN.test(base) && base !== LEGACY_ACCOUNT_PROFILE_ID
     ? base
     : 'account';
+  const stem = idStem ?? `${seed}-`;
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const candidate = `${seed}-${randomSuffix()}`;
+    const candidate = `${stem}${randomSuffix()}`;
     if (PROVIDER_ACCOUNT_PROFILE_ID_PATTERN.test(candidate) && !taken.includes(candidate)) {
       return candidate;
     }
   }
-  throw new Error('Could not derive a unique account profile ID.');
+  throw new ProviderAccountRuleError('Could not derive a unique account profile ID.');
 }
 
 export interface CreateProviderAccountInput {
@@ -169,13 +174,13 @@ export class ProviderAccountStore {
 
     const parsedProfiles = ProviderAccountProfilesSchema.safeParse(profiles);
     if (!parsedProfiles.success) {
-      throw new Error(
+      throw new ProviderAccountRuleError(
         `Account profiles would become invalid: ${parsedProfiles.error.issues.map((issue) => issue.message).join('; ')}`,
       );
     }
     const parsedPools = ProviderAccountPoolsSchema.safeParse(pools);
     if (!parsedPools.success) {
-      throw new Error(
+      throw new ProviderAccountRuleError(
         `Account pool policy would become invalid: ${parsedPools.error.issues.map((issue) => issue.message).join('; ')}`,
       );
     }
@@ -223,30 +228,32 @@ export class ProviderAccountStore {
     return this.read().pools;
   }
 
-  createProfile(input: CreateProviderAccountInput): ProviderAccountProfile {
+  /** `idStem` replaces the label-derived start of the ID; only the live-test stand-in control passes one. */
+  createProfile(input: CreateProviderAccountInput, idStem?: string): ProviderAccountProfile {
     const { profiles, pools } = this.read();
     if (input.provider === 'opencode') {
       if (!input.region) {
-        throw new Error('A MiMo account needs its Token Plan region (ams, sgp or cn).');
+        throw new ProviderAccountRuleError('A MiMo account needs its Token Plan region (ams, sgp or cn).');
       }
       if (input.chromeProfile !== undefined && !ACCOUNT_CHROME_PROFILE_PATTERN.test(input.chromeProfile.trim())) {
-        throw new Error('The Chrome profile must be a plain folder name like "Default" or "Profile 1".');
+        throw new ProviderAccountRuleError('The Chrome profile must be a plain folder name like "Default" or "Profile 1".');
       }
     } else if (input.region !== undefined || input.chromeProfile !== undefined) {
-      throw new Error('region and chromeProfile belong to MiMo accounts only.');
+      throw new ProviderAccountRuleError('region and chromeProfile belong to MiMo accounts only.');
     }
     if (input.expectedIdentity !== undefined && input.provider !== 'codex') {
-      throw new Error('An expected identity can be set at creation for Codex accounts only.');
+      throw new ProviderAccountRuleError('An expected identity can be set at creation for Codex accounts only.');
     }
     const own = profiles.filter((profile) => profile.provider === input.provider);
     if (own.length >= MAX_PROFILES_PER_PROVIDER) {
-      throw new Error(`At most ${MAX_PROFILES_PER_PROVIDER} ${pooledProviderLabel(input.provider)} accounts are allowed.`);
+      throw new ProviderAccountRuleError(`At most ${MAX_PROFILES_PER_PROVIDER} ${pooledProviderLabel(input.provider)} accounts are allowed.`);
     }
     const now = this.now();
     const id = deriveProviderAccountProfileId(
       input.label,
       own.map((profile) => profile.id),
       this.deps.randomSuffix,
+      idStem,
     );
     const alreadyEnabled = own.some((profile) => profile.enabled);
     const profile: ProviderAccountProfile = {
@@ -282,7 +289,7 @@ export class ProviderAccountStore {
     if (input.enabled === true && !target.enabled) {
       const otherEnabled = profiles.some((profile) => profile.provider === provider && profile.enabled && profile.id !== profileId);
       if (otherEnabled && pools[provider].acknowledgedOwnershipAt === null) {
-        throw new Error(
+        throw new ProviderAccountRuleError(
           `Confirm that every ${pooledProviderLabel(provider)} account in this pool is one you personally pay for before enabling a second account.`,
         );
       }
@@ -290,7 +297,7 @@ export class ProviderAccountStore {
     if (input.enabled === false && target.enabled) {
       const otherEnabled = profiles.some((profile) => profile.provider === provider && profile.enabled && profile.id !== profileId);
       if (!otherEnabled) {
-        throw new Error(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
+        throw new ProviderAccountRuleError(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
       }
     }
     const updated: ProviderAccountProfile = {
@@ -313,9 +320,9 @@ export class ProviderAccountStore {
   }
 
   private switchedOverToken(target: ProviderAccountProfile, switchedOver: boolean): ClaudeOneYearTokenRecord | undefined {
-    if (target.provider !== 'claude' || target.isLegacy) throw new Error('Only a named Claude account can use a one-year token.');
+    if (target.provider !== 'claude' || target.isLegacy) throw new ProviderAccountRuleError('Only a named Claude account can use a one-year token.');
     if (!target.claudeToken) {
-      if (switchedOver) throw new Error('This account has no one-year token yet. Harness mints one when the account is signed in automatically.');
+      if (switchedOver) throw new ProviderAccountRuleError('This account has no one-year token yet. Harness mints one when the account is signed in automatically.');
       return undefined;
     }
     return { ...target.claudeToken, switchedOver };
@@ -328,7 +335,7 @@ export class ProviderAccountStore {
   recordClaudeToken(profileId: string, token: { mintedAt: number; expiresAt: number }): ProviderAccountProfile {
     const { profiles } = this.read();
     const target = this.requireProfile(profiles, 'claude', profileId);
-    if (target.isLegacy) throw new Error('Only a named Claude account can use a one-year token.');
+    if (target.isLegacy) throw new ProviderAccountRuleError('Only a named Claude account can use a one-year token.');
     return this.replaceProfile(profiles, {
       ...target,
       claudeToken: { mintedAt: token.mintedAt, expiresAt: token.expiresAt, switchedOver: target.claudeToken?.switchedOver ?? false },
@@ -362,7 +369,7 @@ export class ProviderAccountStore {
     const ownIds = new Set(own.map((profile) => profile.id));
     if (profileIds.length !== own.length || new Set(profileIds).size !== profileIds.length
       || profileIds.some((id) => !ownIds.has(id))) {
-      throw new Error(`The new order must list every ${pooledProviderLabel(provider)} account exactly once.`);
+      throw new ProviderAccountRuleError(`The new order must list every ${pooledProviderLabel(provider)} account exactly once.`);
     }
     const now = this.now();
     const next = profiles.map((profile) => {
@@ -385,11 +392,11 @@ export class ProviderAccountStore {
     const { profiles } = this.read();
     const target = this.requireProfile(profiles, provider, profileId);
     if (profilesInUse.includes(profileId)) {
-      throw new Error('That account is in use by a running session. End or switch that session first.');
+      throw new ProviderAccountRuleError('That account is in use by a running session. End or switch that session first.');
     }
     const remaining = profiles.filter((profile) => !(profile.provider === provider && profile.id === profileId));
     if (target.enabled && !remaining.some((profile) => profile.provider === provider && profile.enabled)) {
-      throw new Error(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
+      throw new ProviderAccountRuleError(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
     }
     this.persist({ profiles: remaining });
     logger.info('Removed a provider account profile', { provider, profileId });
@@ -437,7 +444,7 @@ export class ProviderAccountStore {
   ): ProviderAccountProfile {
     const target = profiles.find((profile) => profile.provider === provider && profile.id === profileId);
     if (!target) {
-      throw new Error(`No ${pooledProviderLabel(provider)} account profile "${profileId}".`);
+      throw new ProviderAccountRuleError(`No ${pooledProviderLabel(provider)} account profile "${profileId}".`);
     }
     return target;
   }

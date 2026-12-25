@@ -64,6 +64,8 @@ export const COMMUNICATION_CHANNELS = {
   LIVE_TEST_QUOTA_SNAPSHOT: 'live-test:quota-snapshot',
   /** Live-test app only: a stand-in Linear (private team, statuses, invented tickets) the copy's Linear code can connect to. */
   LIVE_TEST_LINEAR_STAND_IN: 'live-test:linear-stand-in',
+  /** Live-test app only: make and give figures to stand-in pooled Claude accounts the copy owns. */
+  LIVE_TEST_POOLED_ACCOUNT: 'live-test:pooled-account',
   REMOTE_NODE_REPAIR_DIAGNOSE: 'remote-node:repair:diagnose',
   REMOTE_NODE_REPAIR_COMMAND: 'remote-node:repair:command',
   REMOTE_NODE_PROVIDER_DIAGNOSE: 'remote-node:provider:diagnose',

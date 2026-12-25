@@ -104,6 +104,7 @@ import {
   registerLiveTestTestMacHandlers,
   registerLiveTestLinearStandInHandlers,
   registerLiveTestQuotaSnapshotHandlers,
+  registerLiveTestPooledAccountHandlers,
   registerPairBothHandlers,
   registerImageHandlers,
   registerChannelHandlers,
@@ -591,6 +592,10 @@ export class IpcMainHandler {
     registerLiveTestTestMacHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerLiveTestLinearStandInHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerLiveTestQuotaSnapshotHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
+    registerLiveTestPooledAccountHandlers({
+      ensureTrustedSender: this.ensureTrustedSender.bind(this),
+      getInstances: () => this.instanceManager.getAllInstances(),
+    });
     registerPairBothHandlers({ windowManager: this.windowManager });
 
     // Remote terminal handlers (interactive PTY on a worker node — Piece C)

@@ -59,6 +59,9 @@ describe('deriveProviderAccountProfileId', () => {
     expect(deriveProviderAccountProfileId('Max A!', [], () => 'ab12')).toBe('max-a-ab12');
     expect(deriveProviderAccountProfileId('Legacy', [], () => 'ab12')).toBe('account-ab12');
     expect(deriveProviderAccountProfileId('???', [], () => 'ab12')).toBe('account-ab12');
+    // A given stem replaces the label's. A label cannot imitate one with two hyphens together.
+    expect(deriveProviderAccountProfileId('Max A', [], () => 'ab12', 'reserved--')).toBe('reserved--ab12');
+    expect(deriveProviderAccountProfileId('Reserved -- x', [], () => 'ab12')).toBe('reserved-x-ab12');
   });
 
   it('retries on a collision', () => {

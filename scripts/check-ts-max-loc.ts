@@ -240,6 +240,10 @@ const ALLOWLIST: Record<string, number> = {
   // policy entry (cross-session messaging, 2026-09-16).
   'src/main/core/config/settings-control-policy.ts': 926, // +1: preferOtherComputers (agent sessions on other computers); +3: codexBackupKeepThree (policy entry, operator-only key and its comment); +5: one entry per Oct-2 Phase D setting (checker catalog, four Codex round limits); +1: computers (remote-first plan); +4: Microsoft 365 "Always allow" setting; +1: planQueueQuestionsDestination; +4: Plan Queue folder list (anchor, comment, policy entry, import); +1: autoAnswerContinueQuestions; +4: keepSessionsGoing replaces it (two comment lines, policy entry, operator-only key and its comment); 863 -> 925: the file already sat at 913 (the ceiling plus slack), and the three Plan Queue Linear settings add 12 (three operator-only keys with their comment, three policy entries, a wider import)
   'src/main/core/error-recovery.ts': 990,
+  // Crossed 700 (695 -> 729, 2026-12-22) letting a live-test copy hold a usage reading for one pooled account as well as the
+  // provider, and tell views when that account goes; the pins share this service's private snapshot maps, so they cannot
+  // live in another file.
+  'src/main/core/system/provider-quota-service.ts': 729,
   'src/main/core/system/cost-tracker.ts': 714, // 683 -> 714: recorded spend tokens for helper-agent results (oct-followups 6a)
   // Main process — history
   // Raised from 1582 for the fix to the intermittent "written as 0 bytes" CI
