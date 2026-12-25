@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isClaudeApiErrorReply, isClaudeConnectionFailureReply } from '../../src/main/cli/adapters/claude-api-error-reply';
 import { ISOLATED_WORKER_CLI_DIR_ENV } from '../../src/main/cli/cli-environment';
 import { ProviderAccountBindingService } from '../../src/main/providers/account-pool/provider-account-binding-service';
 import { workerAccountProfile } from '../../src/worker-agent/worker-account-route';
@@ -94,6 +95,22 @@ describe('the Claude stand-in', () => {
     const result = run(['-p'], USER_MESSAGE, installedWith('{"mode":"work","workSeconds":0,"emptyReply":true}'));
     const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
     expect(lines.map(line => line.type)).toEqual(['system', 'result']);
+  });
+
+  it('while its offline file is there, ends a worker turn with the report Harness reads as a lost connection', () => {
+    const script = installedWith('{"mode":"work","workSeconds":0}');
+    const offline = join(dirname(script), 'claude-stand-in.offline');
+    writeFileSync(offline, '');
+    const lines = run(['-p'], USER_MESSAGE, script).stdout.trim().split('\n').map(line => JSON.parse(line));
+    expect(lines.map(line => line.type)).toEqual(['system', 'assistant', 'result']);
+    expect(isClaudeApiErrorReply(lines[1])).toBe(true);
+    expect(isClaudeConnectionFailureReply(lines[1].message.content[0].text)).toBe(true);
+    expect(lines[2]).toMatchObject({ is_error: true, terminal_reason: 'api_error' });
+
+    rmSync(offline);
+    const back = run(['-p'], USER_MESSAGE, script).stdout.trim().split('\n').map(line => JSON.parse(line));
+    expect(isClaudeApiErrorReply(back[1])).toBe(false);
+    expect(back[2]).toMatchObject({ is_error: false });
   });
 
   describe('side questions (Quick ask)', () => {

@@ -9,12 +9,12 @@ import { LIVETEST_CHILD_BROWSER_COMPUTERS } from '../../src/main/mcp/livetest-ch
 
 const require = createRequire(import.meta.url);
 const worker = require('./disposable-worker.js') as {
-  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; asTestMac: boolean; signInTab: boolean; chromePath: string | null; tailnetAddress: string | null; omitCapabilities: string[] };
+  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; asTestMac: boolean; signInTab: boolean; chromePath: string | null; tailnetAddress: string | null; omitCapabilities: string[]; claudeStandIn: boolean };
   ownedPaths(data: string): Paths;
   writeCertificates(paths: Paths, openssl?: string, address?: string | null): void;
   listenHost(paths: Paths): string;
   probeVerifiedTls(port: number, caFile: string, timeoutMs?: number, host?: string): Promise<boolean>;
-  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string, omitCapabilities?: string[], browserFixture?: { asTestMac?: boolean; signInTab?: boolean }): Record<string, unknown>;
+  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string, omitCapabilities?: string[], fixtures?: { asTestMac?: boolean; signInTab?: boolean; claudeStandIn?: boolean }): Record<string, unknown>;
   workerEnvironment(paths: Paths, token: string, base?: Record<string, string>): Record<string, string>;
   namesOwnConfig(command: string, config: string): boolean;
   endWorker(owner: { pid: number }, paths: Paths, deps: Record<string, unknown>): Promise<{ processGone: boolean; reason?: string }>;
@@ -612,6 +612,52 @@ describe('disposable-worker start and stop together', () => {
     expect(JSON.parse(readFileSync(paths.config, 'utf8')).coordinatorUrl).toBe('wss://100.64.0.7:4979');
     expect(await worker.stop({ options, paths, copy: fakeCopy(), write: () => undefined, deps })).toBe(0);
     expect(existsSync(paths.tlsDir)).toBe(false);
+  });
+
+  // A live check of a lost connection on another computer must not cut a shared computer's network.
+  it.skipIf(!openssl || process.platform === 'win32')('with --claude-stand-in: gives the worker its own claude, and one file cuts that worker\'s internet check and nothing else', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths);
+    const dir = `/tmp/aio-lt-spec-entry-${randomBytes(5).toString('hex')}`;
+    created.push(dir);
+    mkdirSync(join(dir, 'worker-agent'), { recursive: true });
+    const entry = join(dir, 'worker-agent', 'index.js');
+    // Looks a name up as the worker's internet check does, with and without the file, against a DNS server that is not there.
+    writeFileSync(entry, `
+      const fs = require('fs');
+      const { Resolver } = require('node:dns/promises');
+      const resolver = new Resolver({ timeout: 100, tries: 1 });
+      resolver.setServers(['127.0.0.1:9']);
+      const look = () => resolver.resolve('example.invalid').then(() => 'resolved', error => error.message);
+      (async () => {
+        const open = await look();
+        fs.writeFileSync(process.env.AIO_OFFLINE_FILE, '');
+        const cut = await look();
+        fs.rmSync(process.env.AIO_OFFLINE_FILE);
+        // The worker lists a tool only when this finds it, on a computer that may have none installed.
+        const claude = require('child_process').execFileSync('which', ['claude'], { encoding: 'utf8' }).trim();
+        fs.writeFileSync(process.env.HOME + '/seen.json', JSON.stringify({ open, cut, claude }));
+        console.log('Registration accepted');
+      })();
+      setInterval(() => undefined, 1000);
+    `);
+    const lines: string[] = [];
+    const options = { ...worker.parse(['start', '--port', '9500', '--coordinator-port', '4979', '--claude-stand-in']) };
+    const deps = { entry, probe: async () => true, wait: shortWait, revokeLimitMs: 1000 };
+
+    expect(await worker.start({ options, paths, copy: fakeCopy(), write: (text: string) => lines.push(text), deps })).toBe(0);
+    const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
+    pids.push(receipt.pid);
+    expect(receipt).toMatchObject({ claudeStandIn: true, offlineFile: join(paths.home, 'bin', 'claude-stand-in.offline') });
+    const seen = JSON.parse(readFileSync(join(paths.home, 'seen.json'), 'utf8'));
+    expect(seen.cut).toBe('cut for a live check');
+    expect(seen.open).not.toBe(seen.cut);
+    expect(seen.claude).toBe(join(paths.home, 'bin', 'claude'));
+    expect(JSON.parse(readFileSync(paths.config, 'utf8'))).toMatchObject({ isolatedProviderState: true });
+    expect(JSON.parse(readFileSync(join(paths.home, 'bin', 'claude-stand-in.json'), 'utf8'))).toEqual({ mode: 'work', workSeconds: 60 });
+    expect(execFileSync(join(paths.home, 'bin', 'claude'), ['auth', 'status'], { encoding: 'utf8' })).toContain('"loggedIn":true');
+    expect(await worker.stop({ options, paths, copy: fakeCopy(), write: () => undefined, deps })).toBe(0);
+    expect(existsSync(paths.home)).toBe(false);
   });
 
   it.skipIf(!openssl)('with --omit-capability: writes it to the worker config, checks the copy no longer lists the name, and reports it in the receipt', async () => {

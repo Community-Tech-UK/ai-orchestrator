@@ -172,8 +172,21 @@ export class PlanQueueConnectionWaits {
     }
   }
 
+  /**
+   * `checkInternet`, answered false as soon as the wait is ended. A check of another computer can take 20 seconds, and Pause
+   * needs the item lock the wait holds meanwhile; an ended wait does not read the answer.
+   */
+  private isReachable(request: ConnectionRecoveryRequest): Promise<boolean> {
+    const { signal } = request.wait;
+    return new Promise<boolean>((resolve, reject) => {
+      const ended = (): void => resolve(false);
+      signal.addEventListener('abort', ended, { once: true });
+      void this.checkInternet(request).then(resolve, reject).finally(() => signal.removeEventListener('abort', ended));
+    });
+  }
+
   /** The internet where the session runs. A computer too old to answer is judged by this Mac's, as before it could. */
-  private async isReachable(request: ConnectionRecoveryRequest): Promise<boolean> {
+  private async checkInternet(request: ConnectionRecoveryRequest): Promise<boolean> {
     if (request.remote && this.host.remote) {
       const there = await this.host.remote.internetReachable(request.remote);
       if (there !== null) return there;

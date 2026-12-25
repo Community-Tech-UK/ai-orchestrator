@@ -28,6 +28,10 @@
  *       codexExecSkillsPolicy only a non-chat session (Plan Queue, loop, automation, child, review). start fails, and
  *       cleans up, if the copy still lists an omitted name (a copy built before the control existed). Written to this
  *       disposable worker's own config only.
+ *       With --claude-stand-in (not on Windows) the worker gets a `claude` of its own (claude-limit-stand-in.js) that it
+ *       reports as signed in and that works 60 seconds a turn without contacting anyone, and a switch for its internet:
+ *       while the receipt's `offlineFile` exists, the worker's own internet check fails and each stand-in turn ends with
+ *       Claude's report that it could not connect. The computer's network is not touched.
  *       With --test-browser, --as-test-mac registers the worker as `ct-test-mac`, so a live-test child given browser tools
  *       in this copy may drive that test browser; --sign-in-tab has the worker serve and share a sign-in page that holds
  *       no secret (its address shows in the copy's browser tab list).
@@ -61,6 +65,9 @@ const NODE_NAME = 'lt-disposable-tls-worker';
 /** The name `--as-test-mac` registers under: one of the two a live-test child given browser tools may drive. */
 const TEST_MAC_NAME = 'ct-test-mac';
 const OWNER_FILE = 'owner.json';
+const STAND_IN_SCRIPT = path.join(__dirname, 'claude-limit-stand-in.js');
+const OFFLINE_PRELOAD = path.join(__dirname, 'worker-offline-preload.js');
+const STAND_IN_SETTINGS = { mode: 'work', workSeconds: 60 };
 /** The only capabilities a disposable worker may leave out: the Codex policy fences (src/worker-agent/omitted-capabilities.ts). */
 const OMITTABLE_CAPABILITIES = ['codexSpawnMetadata', 'codexHelperPolicy', 'codexThreadCredits', 'codexExecSkillsPolicy'];
 /** macOS allows 104 bytes in a socket path; the worker's relay socket is the longest path it makes. */
@@ -77,11 +84,15 @@ function isPort(value) {
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!['prepare', 'start', 'stop', 'check-link'].includes(action)) throw new UsageError('the action is prepare, start, check-link or stop');
-  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, asTestMac: false, signInTab: false, chromePath: null, tailnetAddress: null, omitCapabilities: [] };
+  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, asTestMac: false, signInTab: false, chromePath: null, tailnetAddress: null, omitCapabilities: [], claudeStandIn: false };
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     if (flag === '--test-browser' && action === 'start') {
       options.testBrowser = true;
+      continue;
+    }
+    if (flag === '--claude-stand-in' && action === 'start') {
+      options.claudeStandIn = true;
       continue;
     }
     if (flag === '--as-test-mac' && action === 'start') {
@@ -203,7 +214,7 @@ function probeVerifiedTls(port, caFile, timeoutMs = 5_000, host = LOOPBACK) {
 }
 
 /** The worker's own config: its own node id, one workspace in its folder, the encrypted address. */
-function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK, omitCapabilities = [], { asTestMac = false, signInTab = false } = {}) {
+function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK, omitCapabilities = [], { asTestMac = false, signInTab = false, claudeStandIn = false } = {}) {
   return {
     nodeId, name: asTestMac ? TEST_MAC_NAME : NODE_NAME, coordinatorUrl: `wss://${host}:${coordinatorPort}`, namespace: 'default',
     maxConcurrentInstances: 2, workingDirectories: [path.join(paths.home, 'work')],
@@ -214,6 +225,8 @@ function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.ran
     // The worker loads this only beside `isolatedProviderState` (the disposable fixture's marker that no installer writes), which
     // also keeps this worker's own sign-ins in its home, as its HOME already does.
     ...(omitCapabilities.length ? { omitCapabilities: [...omitCapabilities], isolatedProviderState: true } : {}),
+    // The marker also makes the worker look in `<home>/bin` for `claude` before any installed one.
+    ...(claudeStandIn ? { isolatedProviderState: true } : {}),
     // Worker-local only, like the sign-in policy. Browser automation makes the copy count this node as a browser computer; the
     // relay and `testBrowserPath` give it its own Chrome for Testing with the extension. The config sits in the worker's home but
     // not in `<HOME>/.orchestrator`, so the worker does not treat it as the default home and refuse the browser.
@@ -230,6 +243,16 @@ function workerEnvironment(paths, token, base = process.env) {
     HOME: paths.home, PATH: base.PATH ?? '/usr/bin:/bin', ...(base.TMPDIR ? { TMPDIR: base.TMPDIR } : {}),
     NODE_EXTRA_CA_CERTS: paths.ca, AIO_WORKER_TOKEN: token,
   };
+}
+
+/** Puts the stand-in `claude` in the folder an isolated worker searches first; returns the file that cuts its internet. */
+function installClaudeStandIn(paths) {
+  const bin = path.join(paths.home, 'bin');
+  fs.mkdirSync(bin, { mode: 0o700 });
+  fs.copyFileSync(STAND_IN_SCRIPT, path.join(bin, 'claude'));
+  fs.chmodSync(path.join(bin, 'claude'), 0o700);
+  fs.writeFileSync(path.join(bin, 'claude-stand-in.json'), `${JSON.stringify(STAND_IN_SETTINGS)}\n`);
+  return path.join(bin, 'claude-stand-in.offline');
 }
 
 /** True only when the process's command line names this worker's own config file. */
@@ -443,6 +466,7 @@ async function start({ options, paths, copy, write, deps = {} }) {
   if (!fs.existsSync(paths.cert) || !fs.existsSync(paths.ca)) throw new UsageError('run prepare first, then restart the copy with the same --data');
   if (!fs.existsSync(entry)) throw new UsageError(`${entry} is not built: run npm run build:worker-agent in the copy (a copy's start removes it)`);
   if (lstatOrNull(paths.home)) throw new UsageError(`${paths.home} is already there: run stop first`);
+  if (options.claudeStandIn && (deps.platform ?? process.platform) === 'win32') throw new UsageError('--claude-stand-in is not for Windows: use dev-app.js worker-start --claude-stand-in there');
   if (options.testBrowser) {
     if ((deps.platform ?? process.platform) === 'win32') throw new UsageError('a test-owned browser is refused on Windows (its native-host registry is machine-wide); use the test Mac');
     if (paths.relaySocket.length > MAX_SOCKET_PATH) throw new UsageError(`the data folder name is too long: the worker's relay socket would be ${paths.relaySocket.length} bytes (limit ${MAX_SOCKET_PATH}). Use a shorter /tmp/aio-lt- name`);
@@ -460,12 +484,16 @@ async function start({ options, paths, copy, write, deps = {} }) {
       if (typeof chromePath !== 'string' || !path.isAbsolute(chromePath)) throw new Error('no absolute path to a test browser was found');
     }
     const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath, host, options.omitCapabilities, options);
+    const offlineFile = options.claudeStandIn ? installClaudeStandIn(paths) : null;
     fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const token = await issueToken(copy, options.port, config.name);
     const out = fs.openSync(paths.out, 'w', 0o600);
     const err = fs.openSync(paths.err, 'w', 0o600);
-    const child = spawn(process.execPath, [entry, '--config', paths.config], {
-      cwd: paths.home, env: workerEnvironment(paths, token), detached: true, stdio: ['ignore', out, err],
+    const env = workerEnvironment(paths, token);
+    // The worker lists a tool as present only when its PATH finds it, so the stand-in's folder goes first there too.
+    if (offlineFile) Object.assign(env, { PATH: `${path.dirname(offlineFile)}${path.delimiter}${env.PATH}`, AIO_OFFLINE_FILE: offlineFile });
+    const child = spawn(process.execPath, [...(offlineFile ? ['--require', OFFLINE_PRELOAD] : []), entry, '--config', paths.config], {
+      cwd: paths.home, env, detached: true, stdio: ['ignore', out, err],
     });
     child.unref();
     fs.closeSync(out);
@@ -487,6 +515,7 @@ async function start({ options, paths, copy, write, deps = {} }) {
     write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({
       action: 'start', nodeId: config.nodeId, name: config.name, pid: child.pid, home: paths.home, workspace: config.workingDirectories[0],
       coordinatorUrl: config.coordinatorUrl, verifiedTls: true, codexLoginPolicy: Boolean(options.identity), omittedCapabilities: options.omitCapabilities, capabilities: node.capabilities,
+      ...(offlineFile ? { claudeStandIn: true, offlineFile } : {}),
       ...(options.testBrowser ? {
         browserComputer: node.browserComputer, hasBrowserMcp: node.hasBrowserMcp, hasExtensionRelay: node.hasExtensionRelay,
         testBrowser: node.testBrowser, signedIn: false,

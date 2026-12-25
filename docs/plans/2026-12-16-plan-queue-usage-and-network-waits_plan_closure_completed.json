@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-16-plan-queue-usage-and-network-waits_plan.md",
+      "sha256": "df4c3ba97155e2d82bcf7db5d16ef98be5161d678a883db496eb475501d1e3fb",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-16-plan-queue-usage-and-network-waits_history.md",
+      "sha256": "755dffca2a4186a58922ce9be61e7bd092063f2af5f2f8a383cc28e28259bbbb",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-16-plan-queue-usage-and-network-waits_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-16-plan-queue-usage-and-network-waits_plan_completed.md",
+      "sha256": "d42cb52484d29c8f77527ff9c7086a1ee27b1733dbfc86c7d526fb3f7771f052"
+    },
+    {
+      "relativePath": "2026-12-16-plan-queue-usage-and-network-waits_plan_history_6661c4536a1c44c35d3d170ec252d571961989595447aa53fb1948507ae74d5e_completed.md",
+      "sha256": "078a1904db652d26f6f1b1e096c07df01cd87ce2869b748216490f59a9b71dbd"
+    }
+  ],
+  "closedOn": "25 December 2026"
+}

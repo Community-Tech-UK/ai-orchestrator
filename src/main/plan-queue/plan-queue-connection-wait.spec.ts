@@ -231,6 +231,19 @@ describe('a lost turn on another computer', () => {
     expect(sent).toEqual(['do the work']);
   });
 
+  // A check of another computer can take 20 seconds, and Pause needs the item lock the wait holds meanwhile.
+  it('ends a paused wait at once, without waiting for a check that is still out', async () => {
+    let asked = false;
+    let ended = false;
+    far.internet = () => { asked = true; return new Promise<never>(() => undefined); };
+    const waiting = recover().then((result) => { ended = true; return result; });
+    await vi.waitFor(() => expect(asked).toBe(true));
+    waits.cancel('item');
+    await vi.waitFor(() => expect(ended).toBe(true));
+    expect(await waiting).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
   it('judges by this Mac\'s internet when the computer is too old to answer', async () => {
     far.internet = async () => { throw new QueueJobLinkError('failed', 'the Windows PC could not do that: Unknown method: queue.internet'); };
     let up = false;
@@ -544,6 +557,32 @@ describe('PlanQueueCoordinator — a turn that only reports a lost connection', 
     expect(fake.inputs).toHaveLength(inputsBefore);
     expect(store.getItem(itemId)).toMatchObject({ parkReason: null });
     expect(store.getItem(itemId)!.state).not.toBe('parked');
+  });
+
+  // Verifier, 17 December 2026: the run was cancelled while the worker was closing after its third lost connection, and the
+  // job was recorded as a worker error.
+  it.each([
+    ['cancel', { state: 'parked', parkReason: 'cancelled' }],
+    ['pause', { state: 'queued', parkReason: null }],
+  ] as const)('does not set a job aside as a worker error when %s arrives while its worker is closing at the connection limit', async (action, expected) => {
+    fake.scripts.worker = lostConnection;
+    let finishClosing: () => void = () => undefined;
+    const closingHeld = new Promise<void>((resolve) => { finishClosing = resolve; });
+    let closing = false;
+    const terminate = fake.terminateInstance.bind(fake);
+    vi.spyOn(fake, 'terminateInstance').mockImplementation(async (instanceId) => {
+      if (fake.created.some((i) => i.id === instanceId && i.role === 'worker')) { closing = true; await closingHeld; }
+      await terminate(instanceId);
+    });
+    const run = await startPlan(`2026-01-01-worker-${action}-while-closing`);
+    const itemId = store.listItems(run.id)[0].id;
+    await vi.waitFor(() => expect(closing).toBe(true), { timeout: 15_000, interval: 25 });
+    const controlled = coordinator.control({ action, runId: run.id });
+    await vi.waitFor(() => expect(store.getRun(run.id)?.status).toBe('paused'), { timeout: 15_000, interval: 25 });
+    finishClosing();
+    await controlled;
+    await coordinator._whenSettledForTesting();
+    expect(store.getItem(itemId)).toMatchObject(expected);
   });
 
   it('still reminds a worker whose turn ends without a report twice, then counts the turn as failed', async () => {

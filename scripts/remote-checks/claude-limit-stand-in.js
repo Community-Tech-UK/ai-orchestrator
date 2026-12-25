@@ -20,7 +20,9 @@
  * disposable queue worker instead (dev-app.js worker-start --claude-stand-in puts both in that worker's own command
  * folder): each user message is answered, after N seconds (default 30) of pretending to work, with a line of text and a
  * success result, so a job occupies its computer for a known time. Add `"emptyReply":true` to end each turn with no
- * text at all, as a provider's empty reply does. Nothing is changed in any folder. The settings are a file,
+ * text at all, as a provider's empty reply does. While a file `claude-stand-in.offline` is beside this script, a turn ends
+ * instead with Claude Code's own report that it could not connect (its API-error label and wording), as a real Claude does
+ * with no network. Nothing is changed in any folder. The settings are a file,
  * not variables set by the launcher, because Harness on Windows runs a `.cmd` launcher's script directly and never
  * runs the launcher's other lines.
  *
@@ -113,6 +115,19 @@ if (mismatch) logFile ??= path.join(__dirname, 'claude-stand-in.log');
 const seconds = typeof settings.workSeconds === 'number' ? settings.workSeconds : Number.NaN;
 const workMs = (Number.isFinite(seconds) && seconds >= 0 ? seconds : 30) * 1000;
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
+/** As Claude Code 2.1.303's stream ends a turn whose API port refused connections (seen live, 17 December 2026). */
+const reportNoConnection = () => {
+  const reply = 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)';
+  send({
+    type: 'assistant', session_id: sessionId, error: 'server_error', is_api_error_message: true,
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: reply }] },
+  });
+  send({
+    type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', session_id: sessionId, result: reply,
+    duration_ms: workMs, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 },
+  });
+  log('no-connection-reported');
+};
 let initialised = false;
 // A message being "worked on" when the input closes (a one-shot run) is still answered before the process ends.
 let working = 0;
@@ -179,6 +194,12 @@ lines.on('line', line => {
   if (works) {
     working += 1;
     setTimeout(() => {
+      if (fs.existsSync(path.join(__dirname, 'claude-stand-in.offline'))) {
+        reportNoConnection();
+        working -= 1;
+        exitWhenIdle();
+        return;
+      }
       const reply = 'Stand-in worked and changed nothing.';
       if (settings.emptyReply !== true) {
         send({ type: 'assistant', session_id: sessionId, message: { role: 'assistant', model: 'live-test-stand-in', content: [{ type: 'text', text: reply }] } });

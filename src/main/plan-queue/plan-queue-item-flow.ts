@@ -477,7 +477,11 @@ export class PlanQueueItemFlow {
         if (gate !== 'ok') outcome = { kind: 'failed', reason: gate.failed };
       }
       if (outcome.kind === 'failed' && !connectionFailed && await this.retries.retry(item, instanceId, outcome.reason)) return;
-      if (outcome.kind === 'failed') await this.stopInstance(instanceId);
+      if (outcome.kind === 'failed') {
+        await this.stopInstance(instanceId);
+        // Pause or Cancel can arrive while the worker closes: the job is then held for it, not set aside as a worker error.
+        if (this.host.getRun(item.runId).status === 'paused') { await this.holdUnlocked(item); return; }
+      }
       switch (outcome.kind) {
         case 'turn-complete':
           this.retries.completed(instanceId);
