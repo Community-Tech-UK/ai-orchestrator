@@ -8,6 +8,7 @@ import { join, resolve, win32 } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
+import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
 
 /**
  * The far script's disposable Windows worker commands (devapp-worker-start, -hold, -resume), run for real with a stand-in
@@ -87,6 +88,41 @@ const resultOf = (stdout: string) => JSON.parse(stdout.split('\n').filter(line =
 const STAND_IN_B64 = Buffer.from('#!/usr/bin/env node\nconsole.log("stand-in");\n').toString('base64');
 const PROGRAM = 'worker program built from the checkout';
 const BUNDLE_B64 = gzipSync(Buffer.from(PROGRAM)).toString('base64');
+
+describe('starting Windows programs when WSL has lost its hook for them', () => {
+  /** PowerShell as a real program file (MZ), which only the stand-in launcher can start; it notes each program it was given. */
+  function withoutDirectStart(hookThere: boolean) {
+    const made = machine();
+    const shell = join(made.root, 'mnt', 'c', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const answers = join(made.root, 'answers.sh');
+    copyFileSync(shell, answers);
+    writeFileSync(shell, 'MZ\0\0not a Linux program');
+    const launched = join(made.root, 'launched.log');
+    const launcher = join(made.root, 'init');
+    writeFileSync(launcher, `#!/usr/bin/env bash\nprintf '%s|%s\\n' "$1" "$2" >> '${launched}'\nshift 2\nexec bash '${answers}' "$@"\n`);
+    chmodSync(launcher, 0o755);
+    const hooks = join(made.root, 'binfmt');
+    mkdirSync(hooks);
+    if (hookThere) writeFileSync(join(hooks, 'WSLInterop-late'), 'enabled\n');
+    const start = () => made.run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7'], 'placeholder-token\n', { AIO_WSL_LAUNCHER: launcher, AIO_WSL_HOOKS: hooks });
+    return { ...made, shell, start, launched: () => (existsSync(launched) ? readFileSync(launched, 'utf8') : '') };
+  }
+
+  it('starts them through the launcher the hook would have called, with the same arguments and environment', () => {
+    const { start, launched, calls, shell } = withoutDirectStart(false);
+    expect(resultOf(start().stdout)).toMatchObject({ status: 'ready', nodeId: NODE_ID });
+    // The temp folder question, then the worker script: the program's path, then its own name, then its arguments.
+    expect(launched()).toBe(`${shell}|${shell}\n`.repeat(2));
+    expect(calls()).toContain('action=start\n');
+    expect(calls()).toContain('token-present=yes\n');
+  });
+
+  it('leaves the launcher alone while the hook is there', () => {
+    const { start, launched } = withoutDirectStart(true);
+    expect(resultOf(start().stdout)).toMatchObject({ status: 'failed' });
+    expect(launched()).toBe('');
+  });
+});
 
 describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
   it('hands the stand-in and its work time to the Windows side by environment, beside the token, never as an argument', () => {
@@ -634,20 +670,19 @@ describe('the Windows worker script text', () => {
     });
   });
 
-  const REAL_POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
   // Only where there is a real Windows side (the PC's Linux space): a syntax-only parse, which runs nothing.
   it.skipIf(!existsSync(REAL_POWERSHELL))('parses with the real PowerShell parser, with no errors', () => {
     const dir = mkdtempSync(join(tmpdir(), 'winworker-parse-'));
     dirs.push(dir);
     // A file in Windows's own temp folder is the one place both sides can read.
-    const temp = spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'], { encoding: 'utf8', input: '' }).stdout.trim();
+    const temp = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim();
     const here = `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}`;
     const name = `aio-parse-${process.pid}.ps1`;
     writeFileSync(join(here, name), script);
     try {
-      const parsed = spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command',
+      const parsed = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command',
         `$e = $null; $t = $null; [void][Management.Automation.Language.Parser]::ParseFile('${temp}${name}', [ref]$t, [ref]$e); if ($e.Count) { $e | ForEach-Object { $_.Message + ' at line ' + $_.Extent.StartLineNumber }; exit 1 }; 'parsed ok'`,
-      ], { encoding: 'utf8', input: '' });
+      ), { encoding: 'utf8', input: '' });
       expect(parsed.stdout.trim()).toBe('parsed ok');
     } finally {
       rmSync(join(here, name), { force: true });
@@ -657,7 +692,7 @@ describe('the Windows worker script text', () => {
   // Runs only the authority check of the worker script under the real PowerShell, where there is one (the PC's Linux space).
   const hasOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;
   describe.skipIf(!existsSync(REAL_POWERSHELL) || !hasOpenssl)('the authority check under the real PowerShell', () => {
-    const temp = existsSync(REAL_POWERSHELL) ? spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'], { encoding: 'utf8', input: '' }).stdout.trim() : '';
+    const temp = existsSync(REAL_POWERSHELL) ? spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim() : '';
     const here = temp ? `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}` : '';
     const from = script.indexOf('$tlsCa = "$($env:AIO_WORKER_TLS_CA)"');
     const to = script.indexOf('\n', script.indexOf('$scheme = if ($wantTls)'));
@@ -679,7 +714,7 @@ describe('the Windows worker script text', () => {
       const name = `aio-tlscheck-${process.pid}.ps1`;
       writeFileSync(join(here, name), `$ErrorActionPreference = "Stop"\nfunction Say($result) { Write-Output ("RESULT " + ($result | ConvertTo-Json -Compress)) }\n$remoteHost = $true\n${block}\nWrite-Output ("OK " + $wantTls + " " + $scheme + " " + $tlsHash)\n`);
       try {
-        const ran = spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`], {
+        const ran = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`), {
           encoding: 'utf8', input: '', env: { ...process.env, AIO_WORKER_TLS_CA: ca, WSLENV: 'AIO_WORKER_TLS_CA' },
         });
         return ran.stdout.replace(/\r/g, '').trim();
@@ -720,7 +755,7 @@ describe('the Windows worker script text', () => {
       const name = `aio-tlsprobe-${process.pid}.ps1`;
       writeFileSync(join(here, name), `$ErrorActionPreference = "Stop"\n$root = "${temp}${folder}"\n${probeBlock}\n$problem = Test-VerifiedLink "127.0.0.1" ${(server.address() as AddressInfo).port}\nWrite-Output ("PROBLEM " + $problem)\nWrite-Output ("REJECT " + $env:NODE_TLS_REJECT_UNAUTHORIZED)\n`);
       const dial = () => new Promise<string>((done) => {
-        const child = spawn(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`], {
+        const child = spawn(...realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`), {
           env: { ...process.env, ...env, WSLENV: Object.keys(env).join(':') }, stdio: ['ignore', 'pipe', 'ignore'],
         });
         let text = '';

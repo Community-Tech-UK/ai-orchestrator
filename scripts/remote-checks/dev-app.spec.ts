@@ -10,6 +10,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createServer as createHttpServer, type Server } from 'node:http';
+import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
 
 const require = createRequire(import.meta.url);
 interface Load { load: number; cores: number; copies: number; limit: number }
@@ -2904,7 +2905,6 @@ esac
 
   // The Windows script runs only on Windows, so where a real PowerShell is reachable (the PC's Linux space) its syntax is
   // checked for real: a stray quote or bracket would otherwise show only when a worker starts.
-  const REAL_POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
   it.skipIf(!existsSync(REAL_POWERSHELL))('writes a Windows worker script that PowerShell parses without errors', () => {
     const text = readFileSync(join(__dirname, 'remote-run.sh'), 'utf8');
     const script = /^WINWORKER_PS='\n([\s\S]*?)\n'$/m.exec(text)?.[1];
@@ -2914,9 +2914,9 @@ esac
     const file = join(dir, 'worker.ps1');
     writeFileSync(file, `${script}\n`);
     const windowsPath = execFileSync('wslpath', ['-w', file], { encoding: 'utf8' }).trim();
-    const parsed = spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command',
+    const parsed = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command',
       `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${windowsPath}', [ref]$null, [ref]$errors); if ($errors) { $errors | ForEach-Object { $_.Message + ' at line ' + $_.Extent.StartLineNumber }; exit 1 } else { 'parsed' }`,
-    ], { encoding: 'utf8' });
+    ), { encoding: 'utf8' });
     expect(parsed.stdout.trim(), parsed.stderr).toBe('parsed');
   }, LIMIT);
 

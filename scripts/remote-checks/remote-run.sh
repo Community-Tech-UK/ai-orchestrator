@@ -752,6 +752,18 @@ WIN_NODE=
 WIN_BASE=
 WIN_BASE_W=
 
+# Runs a Windows program, named by its full path here. Linux normally starts one directly, through a hook WSL registers
+# (WSLInterop, or WSLInterop-late). The PC has lost that hook for hours at a time, and only root can put it back; the
+# program the hook calls, /init, still starts Windows programs without it. The two paths are set only by the tests.
+run_windows() {
+  local launcher="${AIO_WSL_LAUNCHER:-/init}" hooks="${AIO_WSL_HOOKS:-/proc/sys/fs/binfmt_misc}"
+  if [ -x "$launcher" ] && [ "$(head -c 2 -- "$1" 2> /dev/null | tr -d '\0')" = MZ ] && ! ls "$hooks"/WSLInterop* > /dev/null 2>&1; then
+    "$launcher" "$1" "$@"
+  else
+    "$@"
+  fi
+}
+
 windows_available() {
   [ "$MAC" != 1 ] && grep -qi microsoft /proc/version 2> /dev/null && [ -x "$WIN_PS" ]
 }
@@ -767,7 +779,7 @@ windows_setup() {
   fi
   if [ -z "${home_w:-}" ] || [ -z "${node_w:-}" ]; then
     windows_available || return 1
-    answer="$(cd /mnt/c && "$WIN_PS" -NoProfile -NonInteractive -Command '[Environment]::GetFolderPath("UserProfile"); (Get-Command node.exe -ErrorAction Stop).Source' 2> /dev/null | tr -d '\r')"
+    answer="$(cd /mnt/c && run_windows "$WIN_PS" -NoProfile -NonInteractive -Command '[Environment]::GetFolderPath("UserProfile"); (Get-Command node.exe -ErrorAction Stop).Source' 2> /dev/null | tr -d '\r')"
     home_w="$(printf '%s\n' "$answer" | sed -n 1p)"
     node_w="$(wslpath -u "$(printf '%s\n' "$answer" | sed -n 2p)" 2> /dev/null)"
     [ -n "$home_w" ] && [ -x "$node_w" ] || return 1
@@ -780,7 +792,7 @@ windows_setup() {
 
 # Runs Windows' Node with Windows paths as arguments. From a Windows folder, since cmd.exe-style programs refuse a Linux one.
 win_node() {
-  ( cd /mnt/c && "$WIN_NODE" "$@" )
+  ( cd /mnt/c && run_windows "$WIN_NODE" "$@" )
 }
 
 # devapp_win <copy dir here> <command> [arguments]: windows-copy.js from the copy's Windows folder, if the copy has one.
@@ -2192,7 +2204,7 @@ Fail $started.reason
 winworker_ps() {
   local action="$1" port="$2" coordinator="${3:-0}" tailnet="${4:-none}" temp temp_here script out line linux_address bundle_args
   cd "$WINDOWS_MOUNT/c" 2>/dev/null || true
-  temp="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' 2>/dev/null < /dev/null | tr -d '\r')"
+  temp="$(run_windows "$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' 2>/dev/null < /dev/null | tr -d '\r')"
   case "$temp" in [A-Za-z]:\\*) ;; *) devapp_result failed 'Windows did not say where its temp folder is'; return 0 ;; esac
   # C:\Users\me\Temp\ is /mnt/c/Users/me/Temp/ here.
   temp_here="$WINDOWS_MOUNT/$(printf '%s' "${temp:0:1}" | tr '[:upper:]' '[:lower:]')/$(printf '%s' "${temp:3}" | tr '\\' '/')"
@@ -2209,7 +2221,7 @@ winworker_ps() {
   # reach this space's ssh, whichever computer its copy is on.
   [ "$action" != start ] || { [ "$tailnet" != none ] && [ -z "${AIO_WORKER_CHECKS:-}" ]; } || linux_address="$(linux_space_address)"
   printf '%s\n' "$WINWORKER_PS" > "$temp_here/$script"
-  out="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
+  out="$(run_windows "$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
     -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" ${bundle_args[@]+"${bundle_args[@]}"} 2>&1 < /dev/null | tr -d '\r')"
   rm -f -- "$temp_here/$script" "$temp_here/aio-lt-winworker-$port.bundle.gz"
   line="$(printf '%s\n' "$out" | grep '^AIO_WINWORKER_RESULT ' | tail -n 1)"
