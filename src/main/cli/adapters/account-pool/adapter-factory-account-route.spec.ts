@@ -51,7 +51,8 @@ import { _resetHardenedModeScopingForTesting, setInstanceHardened } from '../../
 import type { UnifiedSpawnOptions } from '../adapter-factory.types';
 import type { ResolvedAccountRoute } from '../../../../shared/types/provider-account.types';
 
-const AMBIENT = [...CLAUDE_STRIPPED_AUTH_ENV_VARS, ...CODEX_STRIPPED_AUTH_ENV_VARS];
+const ACCOUNT_DIALOG_ENV = 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG';
+const AMBIENT = [...CLAUDE_STRIPPED_AUTH_ENV_VARS, ...CODEX_STRIPPED_AUTH_ENV_VARS, ACCOUNT_DIALOG_ENV];
 const savedEnv: Record<string, string | undefined> = {};
 
 function route(
@@ -79,6 +80,7 @@ beforeEach(() => {
     savedEnv[key] = process.env[key];
     process.env[key] = `ambient-${key.toLowerCase()}`;
   }
+  delete process.env[ACCOUNT_DIALOG_ENV];
 });
 
 afterEach(() => {
@@ -98,6 +100,7 @@ describe('createClaudeAdapter account routing', () => {
     const adapter = createClaudeAdapter({ ...base, accountRoute: route('claude', 'max-b') });
     const env = childEnvOf(adapter);
     expect(env['CLAUDE_CONFIG_DIR']).toBe(realpathSync(join(stateRoot.current, 'claude-cli-profiles', 'max-b')));
+    expect(env[ACCOUNT_DIALOG_ENV]).toBe('1');
     for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS.filter((name) => name !== 'CLAUDE_CONFIG_DIR')) {
       expect(env[key], key).toBeUndefined();
     }
@@ -133,6 +136,7 @@ describe('createClaudeAdapter account routing', () => {
   it('sets no CLAUDE_CONFIG_DIR and strips ambient auth for the legacy profile of an active pool', () => {
     pool.hasNonLegacy.claude = true;
     const env = childEnvOf(createClaudeAdapter({ ...base, accountRoute: route('claude', 'legacy') }));
+    expect(env[ACCOUNT_DIALOG_ENV]).toBe('1');
     for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS) {
       expect(env[key], key).toBeUndefined();
     }
@@ -142,10 +146,12 @@ describe('createClaudeAdapter account routing', () => {
     const unrouted = childEnvOf(createClaudeAdapter(base));
     expect(unrouted['CLAUDE_CONFIG_DIR']).toBe('ambient-claude_config_dir');
     expect(unrouted['ANTHROPIC_API_KEY']).toBe('ambient-anthropic_api_key');
+    expect(unrouted[ACCOUNT_DIALOG_ENV]).toBeUndefined();
   });
 
   it('strips ambient auth for a legacy route where no pool settings exist (a worker node)', () => {
     const env = childEnvOf(createClaudeAdapter({ ...base, accountRoute: route('claude', 'legacy') }));
+    expect(env[ACCOUNT_DIALOG_ENV]).toBe('1');
     for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS) {
       expect(env[key], key).toBeUndefined();
     }

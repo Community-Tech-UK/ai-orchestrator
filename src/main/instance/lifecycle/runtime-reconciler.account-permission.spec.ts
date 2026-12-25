@@ -8,10 +8,12 @@ import { DEFAULT_SETTINGS } from '../../../shared/types/settings-defaults';
 import { DesiredRuntimeQueue } from './desired-runtime-queue';
 import { RuntimeReconciler } from './runtime-reconciler';
 import type { RuntimeReconcilerDeps } from './runtime-reconciler.types';
+import type { ResumeHealthVerdict } from './runtime-readiness';
 import { _resetAdapterLoansForTesting } from './adapter-loan-registry';
 
 const pool = vi.hoisted(() => ({ continuation: 'replay' as 'replay' | 'shared-store' }));
-vi.mock('../../logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }));
+const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }));
+vi.mock('../../logging/logger', () => ({ getLogger: () => log }));
 vi.mock('../../session/session-continuity', () => ({
   getSessionContinuityManager: () => ({ writeThroughIdentityLocked: vi.fn(), updateState: vi.fn(), takeStoppedHelpers: vi.fn(async () => null) }),
   getSessionContinuityManagerIfInitialized: () => undefined,
@@ -30,6 +32,12 @@ vi.mock('../../providers/copilot/copilot-account-routing-service', () => ({
   }),
 }));
 
+// The swap case must not depend on Codex being installed on the computer running the test.
+vi.mock('./model-change-provider-swap', async (original) => ({
+  ...await original<typeof import('./model-change-provider-swap')>(),
+  assertSwapTargetCliAvailable: vi.fn().mockResolvedValue(undefined),
+}));
+
 function harness(provider: 'claude' | 'codex' | 'copilot', enable: boolean, deferred = false) {
   const instance = {
     id: 'combined-account-permission', provider, status: deferred ? 'busy' : 'idle',
@@ -38,10 +46,13 @@ function harness(provider: 'claude' | 'codex' | 'copilot', enable: boolean, defe
     contextUsage: { used: 230_000, total: 1_000_000, percentage: 23 },
     outputBuffer: [{ id: 'user', type: 'user', content: 'Continue the task', timestamp: 1 }],
   } as Instance;
+  const resumeProof = { source: 'native', confirmed: true };
   const adapter = Object.assign(new EventEmitter(), {
     spawn: vi.fn().mockResolvedValue(42), terminate: vi.fn().mockResolvedValue(undefined),
     sendInput: vi.fn().mockResolvedValue(undefined), queueNextPromptContext: vi.fn(),
+    getResumeAttemptResult: () => resumeProof,
   }) as unknown as CliAdapter;
+  const evaluateResumeHealth = vi.fn(async (): Promise<ResumeHealthVerdict> => 'healthy');
   const createRuntimeAdapter = vi.fn(async (_cliType: string, _options: UnifiedSpawnOptions) => adapter);
   const emitRuntimeChanged = vi.fn();
   const emitSystemNotice = vi.fn();
@@ -51,7 +62,7 @@ function harness(provider: 'claude' | 'codex' | 'copilot', enable: boolean, defe
     resolveCliTypeForInstance: async () => provider,
     getAdapterRuntimeCapabilities: () => ({ supportsResume: true, supportsForkSession: true }),
     assertLocalModelRuntimeAvailable: vi.fn(), residentClaudeForSpawn: () => false, createRuntimeAdapter,
-    evaluateResumeHealth: async () => 'healthy', waitForInputReadinessBoundary: vi.fn(), prepareStatusForAdapterInput: vi.fn(),
+    evaluateResumeHealth, waitForInputReadinessBoundary: vi.fn(), prepareStatusForAdapterInput: vi.fn(),
     buildReplayContinuityMessage: () => 'carried replay context', buildFallbackHistory: async () => 'fallback context',
     swapSystemPrompt: async (_instance: unknown, agent: { systemPrompt: string }) => ({ systemPrompt: agent.systemPrompt }),
     holdContinuityUntilAnswered: vi.fn(), emitModelSelectionDegradation: vi.fn(), emitSystemNotice,
@@ -68,7 +79,7 @@ function harness(provider: 'claude' | 'codex' | 'copilot', enable: boolean, defe
   instance.desiredRuntime = provider === 'copilot'
     ? { provider, copilotAccountProfileId: 'seat-b', copilotAccountHandoffConfirmed: true }
     : { provider, accountProfileId: 'account-b', accountHandoffConfirmed: true };
-  return { instance, queue, adapter, createRuntimeAdapter, emitSystemNotice, emitRuntimeChanged };
+  return { instance, queue, adapter, resumeProof, evaluateResumeHealth, createRuntimeAdapter, emitSystemNotice, emitRuntimeChanged };
 }
 
 describe('queued account handoff combined with a permission flip', () => {
@@ -113,5 +124,79 @@ describe('queued account handoff combined with a permission flip', () => {
     // session id the old transcript is not filed under (usage-burn item 3.3).
     expect(h.createRuntimeAdapter.mock.calls[0][1]).toMatchObject({ resume: true, forkSession: false, sessionId: 'original-native-session' });
     expect(h.emitRuntimeChanged).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the restart log line names an account move', () => {
+  beforeEach(() => { pool.continuation = 'shared-store'; log.info.mockClear(); _resetAdapterLoansForTesting(); });
+
+  const appliedLine = () => {
+    const lines = log.info.mock.calls.filter(([message]) => message === 'Runtime change applied');
+    expect(lines).toHaveLength(1);
+    return lines[0][1] as Record<string, unknown>;
+  };
+
+  it('says when the chat was resumed on the new account', async () => {
+    const h = harness('claude', true);
+    await h.queue.requestChange(h.instance.id, h.instance.desiredRuntime!);
+    expect(appliedLine()).toMatchObject({ instanceId: h.instance.id, provider: 'claude', accountMove: 'resumed' });
+  });
+
+  it.each(['inconclusive', 'healthy'] as const)(
+    'does not claim a resume the tool never confirmed (%s)', async (verdict) => {
+      const h = harness('claude', true);
+      h.resumeProof.confirmed = false;
+      h.evaluateResumeHealth.mockResolvedValue(verdict);
+      await h.queue.requestChange(h.instance.id, h.instance.desiredRuntime!);
+      expect(h.createRuntimeAdapter).toHaveBeenCalledOnce();
+      expect(appliedLine()).toMatchObject({ continuity: 'native-resume', accountMove: 'resume-unconfirmed' });
+    },
+  );
+
+  it('says when the resume failed and a fresh session took over', async () => {
+    const h = harness('claude', true);
+    vi.mocked(h.adapter.spawn).mockRejectedValueOnce(new Error('resume refused'));
+    await h.queue.requestChange(h.instance.id, h.instance.desiredRuntime!);
+    expect(h.createRuntimeAdapter).toHaveBeenCalledTimes(2);
+    expect(appliedLine()).toMatchObject({ continuity: 'replay', accountMove: 'resume-failed' });
+  });
+
+  it('says when no resume was tried', async () => {
+    pool.continuation = 'replay';
+    const h = harness('claude', true);
+    await h.queue.requestChange(h.instance.id, h.instance.desiredRuntime!);
+    expect(appliedLine()).toMatchObject({ accountMove: 'fresh' });
+  });
+
+  // A worker adds the variable from its own build, so live check 3 counts only the moves this build started.
+  it.each([{ type: 'local' }, { type: 'remote', nodeId: 'worker-1' }] as const)(
+    'says where the chat runs ($type)', async (location) => {
+      const h = harness('claude', true);
+      h.instance.executionLocation = location;
+      await h.queue.requestChange(h.instance.id, h.instance.desiredRuntime!);
+      expect(appliedLine()).toMatchObject({ executionLocation: location.type, accountMove: 'resumed' });
+    },
+  );
+
+  it('leaves the field out of a same-account model change', async () => {
+    const h = harness('claude', true);
+    h.instance.desiredRuntime = undefined;
+    await h.queue.requestChange(h.instance.id, { provider: 'claude', model: 'opus' });
+    expect(appliedLine()).not.toHaveProperty('accountMove');
+  });
+
+  it.each([['account-c', 'resumed'], ['account-a', undefined]])(
+    'reports the account the chat really runs on when the start is sent on to %s', async (landed, expected) => {
+      const h = harness('claude', true);
+      h.createRuntimeAdapter.mockImplementationOnce(async () => { h.instance.accountProfileId = landed; return h.adapter; });
+      await h.queue.requestChange(h.instance.id, h.instance.desiredRuntime!);
+      expect(appliedLine()['accountMove']).toBe(expected);
+    },
+  );
+
+  it('leaves the field out when the chat changes provider', async () => {
+    const h = harness('claude', true);
+    await h.queue.requestChange(h.instance.id, { provider: 'codex', accountProfileId: 'account-b', accountHandoffConfirmed: true });
+    expect(appliedLine()).not.toHaveProperty('accountMove');
   });
 });

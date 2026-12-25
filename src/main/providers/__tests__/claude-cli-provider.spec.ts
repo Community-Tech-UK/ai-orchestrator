@@ -3,6 +3,8 @@ import { EventEmitter } from 'events';
 import { ClaudeCliProvider } from '../claude-cli-provider';
 import { ClaudeCliAdapter } from '../../cli/adapters/claude-cli-adapter';
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
+import type { UnifiedSpawnOptions } from '../../cli/adapters/adapter-factory.types';
+import type { ResolvedAccountRoute } from '../../../shared/types/provider-account.types';
 
 class FakeAdapter extends EventEmitter {
   async spawn(): Promise<void> { /* no-op */ }
@@ -11,6 +13,11 @@ class FakeAdapter extends EventEmitter {
   async terminate(): Promise<void> { /* no-op */ }
   async sendInput(): Promise<void> { /* no-op */ }
 }
+
+const pooled = vi.hoisted(() => ({ route: undefined as ResolvedAccountRoute | undefined }));
+vi.mock('../../instance/lifecycle/account-route-preflight', () => ({
+  attachAccountRoute: async (_cliType: string, options: UnifiedSpawnOptions) => ({ ...options, accountRoute: pooled.route }),
+}));
 
 vi.mock('../../cli/adapters/claude-cli-adapter', () => ({
   ClaudeCliAdapter: vi.fn().mockImplementation(function () { return new FakeAdapter(); }),
@@ -89,5 +96,27 @@ describe('ClaudeCliProvider one-shot policy forwarding', () => {
       await provider.initialize({ workingDirectory: '/tmp', noSessionPersistence, maxBudgetUsd: 0.25 });
       expect(ClaudeCliAdapter).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ noSessionPersistence, maxBudgetUsd: 0.25 }));
     } finally { await provider.terminate(); }
+  });
+});
+
+describe('ClaudeCliProvider account pool environment', () => {
+  beforeEach(() => {
+    pooled.route = undefined;
+    vi.mocked(ClaudeCliAdapter).mockClear();
+  });
+
+  async function adapterEnv(): Promise<Record<string, string> | undefined> {
+    const provider = new ClaudeCliProvider({ type: 'claude-cli', name: 'test', enabled: true });
+    await provider.initialize({ workingDirectory: '/tmp' });
+    return vi.mocked(ClaudeCliAdapter).mock.calls[0]![0]!.env;
+  }
+
+  it('hands the pooled account environment to the adapter', async () => {
+    pooled.route = { provider: 'claude', profileId: 'legacy', source: 'default', executionNodeId: 'local' };
+    expect(await adapterEnv()).toEqual({ CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' });
+  });
+
+  it('hands over no environment without a pooled account', async () => {
+    expect(await adapterEnv()).toBeUndefined();
   });
 });

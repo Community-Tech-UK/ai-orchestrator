@@ -19,6 +19,8 @@ import { getProviderAccountStore } from '../../providers/account-pool/provider-a
 import { getProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import { AccountRoutingError } from './account-routing-error';
 import { readAccountContinuation } from './account-continuation-policy';
+import type { CliAdapter } from '../../cli/adapters/adapter-factory';
+import type { ResumeAttemptResult } from '../../cli/adapters/base-cli-adapter.types';
 import { resolveOpenCodeSessionModel } from '../../cli/adapters/opencode-account-provider-config';
 import { mapAcpEffort } from '../../cli/adapters/acp-session-config-options';
 import { announceRuntimeChangeSet, runtimeChangeNoticesFor } from './runtime-change-notices';
@@ -84,6 +86,26 @@ export function applyAccountHandoff(instance: Instance, desired: DesiredRuntime)
   instance.accountRoutingSource = handoffKind;
   instance.accountSwitches = (instance.accountSwitches ?? 0) + 1;
   return readAccountContinuation(instance.provider);
+}
+
+/**
+ * How a completed account move carried the chat over, for the restart's log line. Empty unless the chat now runs on a
+ * different account of the same provider. Compares the accounts themselves, not the request: a start can be sent on to
+ * another account than the one asked for. A live session is kept even when the tool never confirmed the resume, so
+ * `resumed` is said only when it did.
+ */
+export function accountMoveLogField(
+  instance: Pick<Instance, 'provider' | 'accountProfileId'>,
+  oldProvider: Instance['provider'],
+  oldProfileId: string | undefined,
+  resume: { tried: boolean; held: boolean; adapter: CliAdapter },
+): { accountMove?: 'resumed' | 'resume-unconfirmed' | 'resume-failed' | 'fresh' } {
+  const sameAccount = (instance.accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID) === (oldProfileId ?? LEGACY_ACCOUNT_PROFILE_ID);
+  if (instance.provider !== oldProvider || sameAccount) return {};
+  if (!resume.tried) return { accountMove: 'fresh' };
+  if (!resume.held) return { accountMove: 'resume-failed' };
+  const proof = (resume.adapter as { getResumeAttemptResult?: () => ResumeAttemptResult | null | undefined }).getResumeAttemptResult?.();
+  return { accountMove: proof?.confirmed ? 'resumed' : 'resume-unconfirmed' };
 }
 
 /** Transcript-note payload for `runtimeChangeNoticesFor`. */

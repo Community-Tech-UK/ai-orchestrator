@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod/v4';
+import { CLAUDE_POOLED_SESSION_ENV } from '../../main/cli/adapters/account-pool/account-adapter-guards';
 import { resolveAccountProfileHome } from '../../main/cli/adapters/account-pool/provider-account-home-resolver';
 import { prepareHandedInClaudeLoginEnv } from '../../main/cli/adapters/claude-hardened-login';
 import { resolveWindowsSpawn } from '../../main/cli/adapters/windows-cli-spawn';
@@ -24,7 +25,7 @@ async function answer(request: ReadOnlyRequest, signal: AbortSignal): Promise<Re
   if (!login || signal.aborted) throw new Error('Unavailable');
   const cwd = await mkdtemp(join(tmpdir(), 'queue-reader-'));
   try {
-    const env: NodeJS.ProcessEnv = { ...login, HOME: cwd, USERPROFILE: cwd, CLAUDE_CONFIG_DIR: cwd,
+    const env: NodeJS.ProcessEnv = { ...login, ...CLAUDE_POOLED_SESSION_ENV, HOME: cwd, USERPROFILE: cwd, CLAUDE_CONFIG_DIR: cwd,
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', DISABLE_AUTOUPDATER: '1' };
     for (const key of ['PATH', 'SystemRoot', 'TEMP', 'TMP', 'LANG', 'APPDATA', 'LOCALAPPDATA']) {
       if (process.env[key]) env[key] = process.env[key];

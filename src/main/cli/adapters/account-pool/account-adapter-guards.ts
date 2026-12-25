@@ -74,8 +74,14 @@ export function requireAccountRoute(
   return null;
 }
 
+/**
+ * A pooled chat can move to another account. This lets Claude Code continue one that began on a different account
+ * instead of stopping to ask.
+ */
+export const CLAUDE_POOLED_SESSION_ENV = { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' } as const;
+
 export interface ClaudeAccountSpawnEnv {
-  /** Variables to set on the child (only `CLAUDE_CONFIG_DIR` for a derived profile). */
+  /** Variables to set on the child (none without a route; a derived profile adds its `CLAUDE_CONFIG_DIR`). */
   env: Record<string, string>;
   /** Variables removed after the ambient-env merge. */
   envRemove: readonly string[];
@@ -90,16 +96,16 @@ export interface ClaudeAccountSpawnEnv {
  *   auth variable removed. `--bare` is refused: it skips OAuth entirely.
  * - Legacy route (only attached while a pool is active): no `CLAUDE_CONFIG_DIR`,
  *   all ambient auth variables removed, so `~/.claude` subscription auth runs.
+ * - Both pooled routes add {@link CLAUDE_POOLED_SESSION_ENV}.
  * - No route (no pool): nothing changes.
  */
 export function resolveClaudeAccountSpawnEnv(options: UnifiedSpawnOptions, where: 'local' | 'remote' = 'local'): ClaudeAccountSpawnEnv {
   const route = requireAccountRoute(options, 'claude', where);
-  if (!route || isLegacyAccountProfileId(route.profileId)) {
-    // A route is only attached while a pool is active, so a legacy route strips
-    // ambient auth even where no pool settings exist (a worker node, D10).
-    return route
-      ? { env: {}, envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS }
-      : { env: {}, envRemove: [] };
+  if (!route) return { env: {}, envRemove: [] };
+  // A route is only attached while a pool is active, so a legacy route strips
+  // ambient auth even where no pool settings exist (a worker node, D10).
+  if (isLegacyAccountProfileId(route.profileId)) {
+    return { env: { ...CLAUDE_POOLED_SESSION_ENV }, envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS };
   }
   if (options.bare) {
     throw new Error('A profile-routed Claude spawn cannot use --bare: bare mode skips subscription sign-in.');
@@ -113,7 +119,7 @@ export function resolveClaudeAccountSpawnEnv(options: UnifiedSpawnOptions, where
   // MCP servers into a disposable test profile, and the stand-in needs none of them.
   if (!standInCommand) seedClaudeProfileHome(resolved.home, { continuation: continuationFor('claude') });
   return {
-    env: { CLAUDE_CONFIG_DIR: resolved.home },
+    env: { ...CLAUDE_POOLED_SESSION_ENV, CLAUDE_CONFIG_DIR: resolved.home },
     envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS.filter((key) => key !== 'CLAUDE_CONFIG_DIR'),
     ...(standInCommand ? { standInCommand } : {}),
   };

@@ -80,6 +80,7 @@ describe('one isolated worker turn', () => {
     expect(readdirSync(options.cwd)).toEqual([]);
     expect(options.env.HOME).toBe(options.cwd);
     expect(options.env.AIO_BROWSER_URL).toBeUndefined();
+    expect(options.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG).toBe('1');
     expect(manager.getInstanceCount()).toBe(1);
     await dispatcher.handleRpcRequest({ ...request, id: 2 });
     expect(sendError).toHaveBeenCalledWith(2, RPC_ERROR_CODES.INTERNAL_ERROR, expect.stringContaining('capacity'));

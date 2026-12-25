@@ -73,7 +73,7 @@ import { boundToAutomationAuthority } from './instance-spawn-policy';
 import { getInstanceProviderLimitHandler } from '../instance-provider-limit-handler';
 import { userTurnFollowsPark } from '../instance-provider-limit-runtime';
 import { currentAccountProfileId } from '../../providers/account-pool/account-failover-coordinator';
-import { ACCOUNT_HANDOFF_SAVE_WARNING, accountChangeNotice, accountPreferencesAfterProviderSwap, applyAccountHandoff, isAccountOnlyChange, restoreAccount, snapshotAccount, tryAccountSwitchInPlace } from './runtime-reconciler-account-handoff';
+import { ACCOUNT_HANDOFF_SAVE_WARNING, accountChangeNotice, accountMoveLogField, accountPreferencesAfterProviderSwap, applyAccountHandoff, isAccountOnlyChange, restoreAccount, snapshotAccount, tryAccountSwitchInPlace } from './runtime-reconciler-account-handoff';
 import type {
   RecoveryRespawnHooks,
   RecoveryRespawnOutcome,
@@ -551,9 +551,9 @@ export class RuntimeReconciler {
           instanceId,
           pid,
           newModel: validatedModel || 'provider-default',
-          provider: instance.provider,
+          provider: instance.provider, executionLocation: instance.executionLocation.type,
           reasoningEffort: nextReasoningEffort ?? 'provider-default',
-          continuity: actuallyResumed ? continuity : 'replay',
+          continuity: actuallyResumed ? continuity : 'replay', ...accountMoveLogField(instance, oldProvider, oldAccount.accountProfileId, { tried: shouldResume, held: actuallyResumed, adapter }),
         });
 
         if (isProviderSwap || diff.accountProfileChanged) {
