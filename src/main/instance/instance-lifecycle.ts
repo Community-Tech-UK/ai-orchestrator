@@ -123,6 +123,7 @@ import { removeInstanceHardened, setInstanceHardened } from './lifecycle/hardene
 import { configureInstanceTaskTools, removeInstanceTaskTools } from './lifecycle/task-tools-scoping';
 import { removeInstanceContainedExecution, setInstanceContainedExecution } from './lifecycle/contained-execution-scoping';
 import { removeInstanceLinearRun, setInstanceLinearRun } from './lifecycle/linear-run-session-scoping';
+import { removeInstanceLivetestBrowserTools, setInstanceLivetestBrowserTools } from './lifecycle/livetest-child-browser-tools-scoping';
 import { leaveOutToolGuidance, setInstanceLeanToolGuidance } from './lifecycle/lean-tool-guidance-scoping';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { removeInstanceSignalFence, setInstanceSignalFence } from './lifecycle/signal-fence-scoping';
@@ -1353,6 +1354,8 @@ export class InstanceLifecycleManager extends EventEmitter {
     setInstanceContainedExecution(instance.id, instance.containedExecution);
     // Before the first adapter and connector build: a Linear ticket session gets no Linear tools.
     setInstanceLinearRun(instance.id, isLinearRunSession(instance.metadata));
+    // A live-test child's Browser Gateway grant, read by every Claude spawn and respawn.
+    setInstanceLivetestBrowserTools(instance.id, instance.metadata);
     // Sessions nobody watches start without the browser and desktop text (cleared with the computer-use mode).
     setInstanceLeanToolGuidance(instance.id, leaveOutToolGuidance(instance.metadata));
     recordInitialPromptIntent(instance, config);
@@ -1369,6 +1372,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       removeInstanceSignalFence(instance.id);
       removeInstanceContainedExecution(instance.id);
       removeInstanceLinearRun(instance.id);
+      removeInstanceLivetestBrowserTools(instance.id);
       removeInstanceTaskTools(instance.id);
       this.activityDetectors.delete(instance.id);
       this.lateEnricherPreambles.delete(instance.id);

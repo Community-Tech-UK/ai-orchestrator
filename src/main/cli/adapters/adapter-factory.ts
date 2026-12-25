@@ -43,6 +43,8 @@ import { isInstanceSignalFenceDisabled } from '../../instance/lifecycle/signal-f
 import { BaseCliAdapter } from './base-cli-adapter';
 import { isInstanceContainedExecution } from '../../instance/lifecycle/contained-execution-scoping';
 import { isInstanceLinearRun } from '../../instance/lifecycle/linear-run-session-scoping';
+import { getInstanceLivetestBrowserTools } from '../../instance/lifecycle/livetest-child-browser-tools-scoping';
+import { claudeBrowserToolName } from '../../mcp/livetest-child-tool-approval';
 import { canRunLinearTickets, linearRunProviderRefusal } from '../../../shared/utils/linear-run-session';
 import { claudeLinearDenyRules } from './claude-linear-denials';
 import { assertNoProjectLinearServers, CODEX_APPS_OFF_OVERRIDE } from './codex/codex-linear-servers';
@@ -239,6 +241,8 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
   applyClaudeTaskToolsEnv(env, options.instanceId);
   // Linear ticket sessions: every Linear server is denied (`claude-linear-denials.ts`), on every spawn and respawn.
   const linearRun = isInstanceLinearRun(options.instanceId);
+  // A live-test child started with `approve_tools` for Browser Gateway tools may call exactly those without asking.
+  const livetestBrowserTools = getInstanceLivetestBrowserTools(options.instanceId).map(claudeBrowserToolName);
   const claudeOptions: ClaudeCliSpawnOptions = {
     ...(options.accountRoute && options.accountRoute.provider === 'claude' && !isLegacyAccountProfileId(options.accountRoute.profileId)
       ? { accountProfileId: options.accountRoute.profileId } : {}),
@@ -258,7 +262,7 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
     maxBudgetUsd: options.maxBudgetUsd,
     noSessionPersistence: options.noSessionPersistence,
     yoloMode: options.yoloMode,
-    allowedTools: options.allowedTools,
+    allowedTools: livetestBrowserTools.length > 0 ? [...(options.allowedTools ?? []), ...livetestBrowserTools] : options.allowedTools,
     disallowedTools: linearRun
       ? [...(options.disallowedTools ?? []), ...claudeLinearDenyRules({
         // The profile folder the child will read: the route's, or the ambient one unless the route strips it.

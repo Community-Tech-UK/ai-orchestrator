@@ -131,7 +131,9 @@ export class BrowserTargetDiscoveryOperations {
       Date.now(),
     );
     const refreshedRegistryTargets = this.deps.targetRegistry.listTargets(request.profileId);
-    const liveTargets = request.profileId
+    // Reading the managed browser re-reads its pages and keeps them awake, so a listing pinned to a worker must not: the
+    // managed driver's tabs carry no computer and could never match one anyway.
+    const liveTargets = request.profileId && !computerTarget.target.nodeId
       ? await this.deps.driver.listTargets(request.profileId).catch(() => null)
       : null;
     const targets = (liveTargets ?? refreshedRegistryTargets)

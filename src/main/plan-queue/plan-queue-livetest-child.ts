@@ -24,7 +24,9 @@
  *   so a restart cannot lose it. Anything else is refused with one plain reason.
  * - `approve_tools` can pre-approve only the tools in `LIVETEST_CHILD_APPROVABLE_TOOLS` for that one child (a hardened
  *   child cannot ask), which lets a live check use a genuinely different session as a tool caller. The grant is on the
- *   child's metadata and enforced by the RPC server (see livetest-child-tool-approval.ts), so it ends with the child.
+ *   child's metadata and enforced by the app's RPC servers (see livetest-child-tool-approval.ts), so it ends with the
+ *   child. Browser Gateway tools go to a hardened Claude child only, and the gateway keeps that child to the test
+ *   computers (windows-pc, ct-test-mac).
  * - At most `LIVETEST_CHILD_LIMIT` live children per owner. A child whose owner is gone or ended is removed when the
  *   owner is removed and again at the next start.
  */
@@ -37,7 +39,9 @@ import { providerToolName } from '../../shared/display-names';
 import { isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
 import { getLogger } from '../logging/logger';
 import { hardenedChildRefusal } from '../orchestration/hardened-child-gate';
-import { approvableToolsIn, LIVETEST_CHILD_APPROVED_TOOLS_KEY, type LivetestChildApprovableTool } from '../mcp/livetest-child-tool-approval';
+import {
+  approvableBrowserToolsIn, approvableToolsIn, LIVETEST_CHILD_APPROVED_BROWSER_TOOLS_KEY, LIVETEST_CHILD_APPROVED_TOOLS_KEY, type LivetestChildApprovableTool,
+} from '../mcp/livetest-child-tool-approval';
 import type { PlanQueueInstancePort, PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 import type { AgentToolPermissions } from '../../shared/types/agent.types';
@@ -118,6 +122,14 @@ export class LivetestChildService {
       throw new Error(`Cannot start ${what}: this session already has ${LIVETEST_CHILD_LIMIT}. Remove one first.`);
     }
     const approvedTools = approvableToolsIn(args.approve_tools);
+    const approvedBrowserTools = approvableBrowserToolsIn(args.approve_tools);
+    if (approvedBrowserTools.length > 0 && provider !== 'claude') {
+      throw new Error('Cannot start a hardened test child: Browser Gateway tools can be given to a Claude child only.');
+    }
+    // A child of a Linear ticket session is one too, and a Linear session gets no browser server (`mcp-role-policy.ts`).
+    if (approvedBrowserTools.length > 0 && isLinearRunSession(caller.metadata)) {
+      throw new Error('Cannot start a hardened test child: a session working on a Linear ticket has no browser, so its child cannot be given Browser Gateway tools.');
+    }
     const workingDirectory = worker ? worker.workingDirectory : this.localChildFolder(caller);
     let child;
     try {
@@ -135,6 +147,7 @@ export class LivetestChildService {
         metadata: {
           [LIVETEST_CHILD_OWNER_KEY]: callerId, spendPurpose: 'plan-queue',
           ...(approvedTools.length > 0 ? { [LIVETEST_CHILD_APPROVED_TOOLS_KEY]: approvedTools } : {}),
+          ...(approvedBrowserTools.length > 0 ? { [LIVETEST_CHILD_APPROVED_BROWSER_TOOLS_KEY]: approvedBrowserTools } : {}),
           // A child on another computer always has Linear's tools taken away, whatever its owner is.
           ...linearRunSessionMark(Boolean(worker) || isLinearRunSession(caller.metadata)),
         },
@@ -143,7 +156,7 @@ export class LivetestChildService {
       if (!worker && workingDirectory !== caller.workingDirectory) rmSync(workingDirectory, { recursive: true, force: true });
       throw error;
     }
-    logger.info('Live-test child started', { ownerId: callerId, childId: child.id, provider, approvedTools, nodeId: worker?.id });
+    logger.info('Live-test child started', { ownerId: callerId, childId: child.id, provider, approvedTools, approvedBrowserTools, nodeId: worker?.id });
     return {
       childId: child.id, provider, hardened: !worker,
       status: this.host.instances.getInstance(child.id)?.status ?? 'initializing', workingDirectory,
@@ -165,7 +178,7 @@ export class LivetestChildService {
     const refuse = (reason: string): never => { throw new Error(`Cannot start a test child on another computer: ${reason}`); };
     if (provider !== 'claude') refuse('only a Claude session can run there, because only Claude can have Linear\'s tools taken away on a worker computer.');
     if (caller.executionLocation?.type === 'remote') refuse('this session is itself on another computer.');
-    if (approvableToolsIn(args.approve_tools).length > 0) refuse('a child on another computer cannot be given Harness tools to call.');
+    if (approvableToolsIn(args.approve_tools).length + approvableBrowserToolsIn(args.approve_tools).length > 0) refuse('a child on another computer cannot be given Harness tools to call.');
     const worker = this.host.resolveWorker(args.node ?? '');
     if ('error' in worker) return refuse(worker.error);
     if (!worker.removesLinearTools) refuse(`${worker.name} needs its worker updated before it can start a session with Linear's tools taken away.`);

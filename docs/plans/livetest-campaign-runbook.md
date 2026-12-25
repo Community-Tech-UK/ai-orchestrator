@@ -506,6 +506,9 @@ copy started with `--mac`.
 3. `stop --port <p>`: stops the worker only if its command line names its own config, ends a browser a killed worker left behind
    only if its command line names the worker's own profile, revokes its node, removes the worker folder (Chrome for Testing
    included) and the certificates, and says whether each happened (exit 1 when any could not be confirmed).
+4. With `--test-browser`, `--sign-in-tab` also has the worker serve and share a sign-in page that holds no secret, and
+   `--as-test-mac` registers the worker as `ct-test-mac`, the only way a live-test child started with browser tools can
+   drive it (see the capability repair runbook).
 
 **A Windows PC worker over the same verified link.** The worker above runs on the copy's own computer. To put a Windows worker
 on the PC (the Windows Browser Gateway session of the Codex device-login check) on a `--mac` copy, add `--tailnet-address <the

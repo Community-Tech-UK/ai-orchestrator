@@ -17,7 +17,7 @@
  *       With --tailnet-address (this computer's own Tailscale address) the server certificate also names that address and
  *       the copy listens on it instead of loopback, so a worker on another computer (the Windows PC, through
  *       `dev-app.js worker-start --tls`) can verify the link. Nothing else changes: no trust is given to this computer.
- *   start --port <p> --coordinator-port <n> [--codex-login-identity <email>]
+ *   start --port <p> --coordinator-port <n> [--codex-login-identity <email>] [--test-browser [--as-test-mac] [--sign-in-tab]]
  *       Proves the copy's server answers verified TLS, issues a pairing token in the copy, starts the worker, waits for
  *       it to be connected and prints a receipt. The token goes from the copy to the worker's environment and nowhere else.
  *       With --omit-capability <name> (repeatable; codexSpawnMetadata, codexHelperPolicy, codexThreadCredits or
@@ -28,6 +28,9 @@
  *       codexExecSkillsPolicy only a non-chat session (Plan Queue, loop, automation, child, review). start fails, and
  *       cleans up, if the copy still lists an omitted name (a copy built before the control existed). Written to this
  *       disposable worker's own config only.
+ *       With --test-browser, --as-test-mac registers the worker as `ct-test-mac`, so a live-test child given browser tools
+ *       in this copy may drive that test browser; --sign-in-tab has the worker serve and share a sign-in page that holds
+ *       no secret (its address shows in the copy's browser tab list).
  *   check-link --port <p> --coordinator-port <n> --tailnet-address <address>
  *       For a copy prepared with --tailnet-address: proves the copy's server answers TLS that the certificate authority
  *       verifies for that address and prints its public certificate (the receipt's `ca`), which is all a worker on
@@ -55,6 +58,8 @@ const REGISTERED_LINE = 'Registration accepted';
 const START_LIMIT_MS = 60_000;
 const REVOKE_LIMIT_MS = 60_000;
 const NODE_NAME = 'lt-disposable-tls-worker';
+/** The name `--as-test-mac` registers under: one of the two a live-test child given browser tools may drive. */
+const TEST_MAC_NAME = 'ct-test-mac';
 const OWNER_FILE = 'owner.json';
 /** The only capabilities a disposable worker may leave out: the Codex policy fences (src/worker-agent/omitted-capabilities.ts). */
 const OMITTABLE_CAPABILITIES = ['codexSpawnMetadata', 'codexHelperPolicy', 'codexThreadCredits', 'codexExecSkillsPolicy'];
@@ -72,11 +77,19 @@ function isPort(value) {
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!['prepare', 'start', 'stop', 'check-link'].includes(action)) throw new UsageError('the action is prepare, start, check-link or stop');
-  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, chromePath: null, tailnetAddress: null, omitCapabilities: [] };
+  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, asTestMac: false, signInTab: false, chromePath: null, tailnetAddress: null, omitCapabilities: [] };
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     if (flag === '--test-browser' && action === 'start') {
       options.testBrowser = true;
+      continue;
+    }
+    if (flag === '--as-test-mac' && action === 'start') {
+      options.asTestMac = true;
+      continue;
+    }
+    if (flag === '--sign-in-tab' && action === 'start') {
+      options.signInTab = true;
       continue;
     }
     const value = rest[index + 1];
@@ -101,6 +114,7 @@ function parse(argv) {
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535) throw new UsageError('--port takes the copy\'s debugging port');
   if (action !== 'stop' && !isPort(options.coordinatorPort)) throw new UsageError('--coordinator-port takes a free port from 1024 up, not 4878 (the installed Harness\'s)');
   if (options.chromePath && !options.testBrowser) throw new UsageError('--chrome-path only goes with --test-browser');
+  if ((options.asTestMac || options.signInTab) && !options.testBrowser) throw new UsageError('--as-test-mac and --sign-in-tab only go with --test-browser');
   if (action === 'check-link' && !options.tailnetAddress) throw new UsageError('check-link needs --tailnet-address');
   return options;
 }
@@ -189,9 +203,9 @@ function probeVerifiedTls(port, caFile, timeoutMs = 5_000, host = LOOPBACK) {
 }
 
 /** The worker's own config: its own node id, one workspace in its folder, the encrypted address. */
-function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK, omitCapabilities = []) {
+function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK, omitCapabilities = [], { asTestMac = false, signInTab = false } = {}) {
   return {
-    nodeId, name: NODE_NAME, coordinatorUrl: `wss://${host}:${coordinatorPort}`, namespace: 'default',
+    nodeId, name: asTestMac ? TEST_MAC_NAME : NODE_NAME, coordinatorUrl: `wss://${host}:${coordinatorPort}`, namespace: 'default',
     maxConcurrentInstances: 2, workingDirectories: [path.join(paths.home, 'work')],
     reconnectIntervalMs: 5000, heartbeatIntervalMs: 10000, fileTransfer: { enabled: false }, autoUpdate: { enabled: false },
     // Worker-local only; the coordinator cannot set it. It names the one account the worker's Codex login may end up on.
@@ -205,7 +219,7 @@ function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.ran
     // not in `<HOME>/.orchestrator`, so the worker does not treat it as the default home and refuse the browser.
     ...(chromePath ? {
       browserAutomation: { enabled: true, headless: true, chromePath, profileDir: path.join(paths.home, 'automation-profile') },
-      extensionRelay: { enabled: true, legacyNameRegistration: false, testBrowserPath: chromePath },
+      extensionRelay: { enabled: true, legacyNameRegistration: false, testBrowserPath: chromePath, ...(signInTab ? { testBrowserSharedTab: true } : {}) },
     } : {}),
   };
 }
@@ -247,11 +261,11 @@ async function saveCopySettings(copy, port, paths, coordinatorPort, host = LOOPB
   if (failed.length) throw new Error(`the copy refused to save ${failed.join(', ')}`);
 }
 
-async function issueToken(copy, port) {
+async function issueToken(copy, port, label) {
   const value = await evaluateInCopy(copy, port, `(async () => {
     const api = window.electronAPI;
     if (!api || !api.remoteNodeIssuePairing) return null;
-    const issued = await api.remoteNodeIssuePairing({ label: ${JSON.stringify(NODE_NAME)}, ttlMs: 120000 });
+    const issued = await api.remoteNodeIssuePairing({ label: ${JSON.stringify(label)}, ttlMs: 120000 });
     return issued && issued.success && issued.data && typeof issued.data.token === 'string' ? issued.data.token : null;
   })()`);
   if (typeof value !== 'string' || !value) throw new Error('the copy would not issue a pairing token (are remote nodes on? restart the copy after prepare)');
@@ -271,7 +285,10 @@ async function connectedNode(copy, port, nodeId) {
     return {
       status: row.status, capabilities: Object.keys(row.capabilities ?? {}),
       hasBrowserMcp: row.hasBrowserMcp === true, hasExtensionRelay: row.hasExtensionRelay === true, browserComputer: row.browserComputer === true,
-      testBrowser: browser ? { state: browser.state, ...(browser.reason ? { reason: String(browser.reason).slice(0, 120) } : {}) } : null,
+      testBrowser: browser ? {
+        state: browser.state, ...(browser.reason ? { reason: String(browser.reason).slice(0, 120) } : {}),
+        ...(browser.sharedTab ? { sharedTab: { state: browser.sharedTab.state, ...(browser.sharedTab.reason ? { reason: String(browser.sharedTab.reason).slice(0, 120) } : {}) } } : {}),
+      } : null,
     };
   })()`);
   return row && row.status === 'connected' ? row : null;
@@ -410,8 +427,10 @@ async function waitForNode({ copy, options, nodeId, child, deps }) {
       if (browser && (browser.state === 'refused' || browser.state === 'failed')) {
         throw new Error(`the worker's test browser is ${browser.state}: ${browser.reason ?? 'no reason given'}`);
       }
-      if (node.hasBrowserMcp && node.hasExtensionRelay && browser?.state === 'running') return node;
-      last = `the worker is connected but its test browser is ${browser?.state ?? 'not reported'} (browser automation ${node.hasBrowserMcp ? 'reported' : 'not reported'}, extension relay ${node.hasExtensionRelay ? 'on' : 'off'})`;
+      if (options.signInTab && browser?.sharedTab?.state === 'failed') throw new Error(`the worker's sign-in tab could not be shared: ${browser.sharedTab.reason ?? 'no reason given'}`);
+      const signInTabReady = !options.signInTab || browser?.sharedTab?.state === 'shared';
+      if (node.hasBrowserMcp && node.hasExtensionRelay && browser?.state === 'running' && signInTabReady) return node;
+      last = `the worker is connected but its test browser is ${browser?.state ?? 'not reported'} (browser automation ${node.hasBrowserMcp ? 'reported' : 'not reported'}, extension relay ${node.hasExtensionRelay ? 'on' : 'off'}${options.signInTab ? `, sign-in tab ${browser?.sharedTab?.state ?? 'not reported'}` : ''})`;
     }
     if (child && !(deps.alive ?? isAlive)(child.pid)) throw new Error('the worker process ended before it was ready (see worker.err in its folder)');
     await wait(500);
@@ -440,9 +459,9 @@ async function start({ options, paths, copy, write, deps = {} }) {
       chromePath = options.chromePath ?? (deps.installChrome ?? installChromeForTesting)(paths.chromeDir);
       if (typeof chromePath !== 'string' || !path.isAbsolute(chromePath)) throw new Error('no absolute path to a test browser was found');
     }
-    const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath, host, options.omitCapabilities);
+    const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath, host, options.omitCapabilities, options);
     fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    const token = await issueToken(copy, options.port);
+    const token = await issueToken(copy, options.port, config.name);
     const out = fs.openSync(paths.out, 'w', 0o600);
     const err = fs.openSync(paths.err, 'w', 0o600);
     const child = spawn(process.execPath, [entry, '--config', paths.config], {
@@ -466,7 +485,7 @@ async function start({ options, paths, copy, write, deps = {} }) {
     const stillAdvertised = options.omitCapabilities.filter(name => node.capabilities.includes(name));
     if (stillAdvertised.length) throw new Error(`the copy lists ${stillAdvertised.join(', ')} for the worker although it was told to leave it out: the copy was built before this control existed (restart it and run npm run build:worker-agent)`);
     write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({
-      action: 'start', nodeId: config.nodeId, name: NODE_NAME, pid: child.pid, home: paths.home, workspace: config.workingDirectories[0],
+      action: 'start', nodeId: config.nodeId, name: config.name, pid: child.pid, home: paths.home, workspace: config.workingDirectories[0],
       coordinatorUrl: config.coordinatorUrl, verifiedTls: true, codexLoginPolicy: Boolean(options.identity), omittedCapabilities: options.omitCapabilities, capabilities: node.capabilities,
       ...(options.testBrowser ? {
         browserComputer: node.browserComputer, hasBrowserMcp: node.hasBrowserMcp, hasExtensionRelay: node.hasExtensionRelay,

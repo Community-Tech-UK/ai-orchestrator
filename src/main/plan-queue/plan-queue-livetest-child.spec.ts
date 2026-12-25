@@ -3,8 +3,9 @@ import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { evaluateOrchestrationCapability, inferRoleFromContext } from '../orchestration/role-capability-policy';
 import type { SpawnChildCommand } from '../orchestration/orchestration-protocol.types';
 import { machineSessionReasonOf } from '../../shared/utils/machine-session';
+import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import { LIVETEST_CHILD_LIMIT, LIVETEST_CHILD_OWNER_KEY, LivetestChildService } from './plan-queue-livetest-child';
-import { approvedToolsOf, LIVETEST_CHILD_APPROVED_TOOLS_KEY } from '../mcp/livetest-child-tool-approval';
+import { approvedBrowserToolsOf, approvedToolsOf, LIVETEST_CHILD_APPROVED_BROWSER_TOOLS_KEY, LIVETEST_CHILD_APPROVED_TOOLS_KEY } from '../mcp/livetest-child-tool-approval';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 import type { LivetestChildWorker } from './plan-queue-livetest-child';
@@ -126,10 +127,38 @@ describe('LivetestChildService', () => {
       expect(none.host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty(LIVETEST_CHILD_APPROVED_TOOLS_KEY);
     });
 
+    it('records Browser Gateway tools on a Claude child under their own mark, apart from the orchestrator tools', async () => {
+      const { service, host, instances } = setup();
+      await service.start(OWNER, { provider: 'claude', task: 'Open the sign-in.', approve_tools: ['browser.find_or_open', 'install_test_browser_extension', 'browser.fill_credential', 'browser.find_or_open'] });
+      const { metadata } = host.instances.createInstance.mock.calls[0]![0];
+      expect(metadata).toMatchObject({
+        [LIVETEST_CHILD_APPROVED_BROWSER_TOOLS_KEY]: ['browser.find_or_open', 'browser.fill_credential'],
+        [LIVETEST_CHILD_APPROVED_TOOLS_KEY]: ['install_test_browser_extension'],
+      });
+      expect(approvedBrowserToolsOf(instances.get('child-1')?.metadata)).toEqual(['browser.find_or_open', 'browser.fill_credential']);
+      expect(host.instances.createInstance.mock.calls[0]![0]).toMatchObject({ hardened: true, yoloMode: false });
+    });
+
+    it('gives a child with no browser tools asked no browser mark, and refuses them for a provider that cannot take them', async () => {
+      const none = setup();
+      await none.service.start(OWNER, START);
+      expect(none.host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty(LIVETEST_CHILD_APPROVED_BROWSER_TOOLS_KEY);
+      const codex = setup();
+      await expect(codex.service.start(OWNER, { ...START, approve_tools: ['browser.find_or_open'] })).rejects.toThrow('Claude child only');
+      expect(codex.host.instances.createInstance).not.toHaveBeenCalled();
+    });
+
+    it('refuses browser tools for a child of a Linear ticket session, which would have no browser server', async () => {
+      const { service, host } = setup({ owner: { metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', ...linearRunSessionMark(true) } } });
+      await expect(service.start(OWNER, { provider: 'claude', task: 'x', approve_tools: ['browser.find_or_open'] })).rejects.toThrow('Linear ticket');
+      expect(host.instances.createInstance).not.toHaveBeenCalled();
+    });
+
     it('drops a tool that cannot be approved even if the schema were bypassed', async () => {
       const { service, host } = setup();
-      await service.start(OWNER, { ...START, approve_tools: ['run_on_node' as never] });
+      await service.start(OWNER, { provider: 'claude', task: 'x', approve_tools: ['run_on_node' as never, 'browser.evaluate' as never] });
       expect(host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty(LIVETEST_CHILD_APPROVED_TOOLS_KEY);
+      expect(host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty(LIVETEST_CHILD_APPROVED_BROWSER_TOOLS_KEY);
     });
 
     it('does not let an approval start a child for a caller that may not start one', async () => {
@@ -368,6 +397,7 @@ describe('LivetestChildService', () => {
       ['another provider', { ...REMOTE, provider: 'codex' }, /only a Claude session can run there/],
       ['a caller that is itself on another computer', REMOTE, /itself on another computer/],
       ['a tool approval', { ...REMOTE, approve_tools: ['install_test_browser_extension' as const] }, /cannot be given Harness tools/],
+      ['a browser tool approval', { ...REMOTE, approve_tools: ['browser.find_or_open' as const] }, /cannot be given Harness tools/],
       ['an unknown or disconnected computer', { ...REMOTE, node: 'ghost' }, /No connected worker node matching "ghost"/],
     ])('refuses %s and creates nothing', async (name, args, message) => {
       const { service, host } = setup(name.startsWith('a caller') ? { owner: { executionLocation: { type: 'remote', nodeId: 'node-pc' } } } : {});

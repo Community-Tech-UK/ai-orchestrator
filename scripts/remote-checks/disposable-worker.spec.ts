@@ -5,15 +5,16 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:tls';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { LIVETEST_CHILD_BROWSER_COMPUTERS } from '../../src/main/mcp/livetest-child-tool-approval';
 
 const require = createRequire(import.meta.url);
 const worker = require('./disposable-worker.js') as {
-  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; chromePath: string | null; tailnetAddress: string | null; omitCapabilities: string[] };
+  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; asTestMac: boolean; signInTab: boolean; chromePath: string | null; tailnetAddress: string | null; omitCapabilities: string[] };
   ownedPaths(data: string): Paths;
   writeCertificates(paths: Paths, openssl?: string, address?: string | null): void;
   listenHost(paths: Paths): string;
   probeVerifiedTls(port: number, caFile: string, timeoutMs?: number, host?: string): Promise<boolean>;
-  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string, omitCapabilities?: string[]): Record<string, unknown>;
+  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string, omitCapabilities?: string[], browserFixture?: { asTestMac?: boolean; signInTab?: boolean }): Record<string, unknown>;
   workerEnvironment(paths: Paths, token: string, base?: Record<string, string>): Record<string, string>;
   namesOwnConfig(command: string, config: string): boolean;
   endWorker(owner: { pid: number }, paths: Paths, deps: Record<string, unknown>): Promise<{ processGone: boolean; reason?: string }>;
@@ -210,6 +211,25 @@ describe('disposable-worker configuration', () => {
     expect(paths.config).not.toContain('/.orchestrator/');
     expect(paths.browserProfile).toBe('/tmp/aio-lt-queue-abc-worker/test-browser/profile');
     expect(paths.browserOwner).toBe('/tmp/aio-lt-queue-abc-worker/test-browser/owner.json');
+  });
+
+  it('registers as the test Mac and shares a sign-in page only when asked, so a live-test child may drive its browser', () => {
+    const paths = worker.ownedPaths('/tmp/aio-lt-queue-abc');
+    const chrome = '/tmp/aio-lt-queue-abc-worker/cft/chrome';
+    const plain = worker.buildWorkerConfig(paths, 4979, null, undefined, chrome);
+    expect(LIVETEST_CHILD_BROWSER_COMPUTERS).not.toContain(plain['name']);
+
+    const config = worker.buildWorkerConfig(paths, 4979, null, undefined, chrome, '127.0.0.1', [], { asTestMac: true, signInTab: true });
+    expect(LIVETEST_CHILD_BROWSER_COMPUTERS).toContain(config['name']);
+    expect(config['name']).toBe('ct-test-mac');
+    expect(config).toMatchObject({ extensionRelay: { testBrowserPath: chrome, testBrowserSharedTab: true } });
+
+    const args = ['start', '--port', '9555', '--coordinator-port', '4979'];
+    expect(worker.parse([...args, '--test-browser', '--as-test-mac', '--sign-in-tab'])).toMatchObject({ testBrowser: true, asTestMac: true, signInTab: true });
+    expect(worker.parse([...args, '--test-browser'])).toMatchObject({ asTestMac: false, signInTab: false });
+    for (const flag of ['--as-test-mac', '--sign-in-tab']) {
+      expect(() => worker.parse([...args, flag]), flag).toThrow(/only go with --test-browser/);
+    }
   });
 
   it('gives the worker only its own home, the trust for this certificate and the token, nothing else from the shell', () => {
@@ -702,6 +722,27 @@ describe('disposable-worker start and stop together', () => {
     expect(JSON.parse(readFileSync(paths.config, 'utf8')).extensionRelay.testBrowserPath).toBe('/tmp/aio-lt-spec-given/chrome');
     expect(await worker.stop({ options, paths, copy: fakeCopy(), write: () => undefined, deps })).toBe(0);
     expect(existsSync(paths.home)).toBe(false);
+  });
+
+  it.skipIf(!openssl)('with a sign-in tab: registers as the test Mac and is ready only once that tab is shared', async () => {
+    const running = (state: string) => ({ ...browserNode, testBrowser: { state: 'running', sharedTab: { state } } });
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths);
+    const lines: string[] = [];
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, asTestMac: true, signInTab: true, chromePath: '/tmp/aio-lt-spec-given/chrome' };
+    const deps = { entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000, readyLimitMs: 2000 };
+    expect(await worker.start({ options, paths, copy: fakeCopy({ node: [running('pending'), running('shared')] }), write: (text: string) => lines.push(text), deps })).toBe(0);
+    const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
+    pids.push(receipt.pid);
+    expect(receipt).toMatchObject({ name: 'ct-test-mac', testBrowser: { sharedTab: { state: 'shared' } } });
+    expect(await worker.stop({ options, paths, copy: fakeCopy(), write: () => undefined, deps })).toBe(0);
+
+    const failedPaths = worker.ownedPaths(freshData());
+    worker.writeCertificates(failedPaths);
+    lines.length = 0;
+    expect(await worker.start({ options, paths: failedPaths, copy: fakeCopy({ node: running('failed') }), write: (text: string) => lines.push(text), deps: { ...deps, entry: standInWorker() } })).toBe(1);
+    expect(lines.join('')).toMatch(/sign-in tab could not be shared/);
+    expect(existsSync(failedPaths.home)).toBe(false);
   });
 
   it.skipIf(!openssl)('undoes a start whose browser the worker refused, naming the worker\'s reason', async () => {

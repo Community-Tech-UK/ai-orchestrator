@@ -32,6 +32,7 @@ import { removeInstanceHardened } from './lifecycle/hardened-mode-scoping';
 import { removeInstanceSignalFence } from './lifecycle/signal-fence-scoping';
 import { removeInstanceContainedExecution } from './lifecycle/contained-execution-scoping';
 import { removeInstanceLinearRun } from './lifecycle/linear-run-session-scoping';
+import { removeInstanceLivetestBrowserTools } from './lifecycle/livetest-child-browser-tools-scoping';
 import { removeInstanceTaskTools } from './lifecycle/task-tools-scoping';
 import { getHandoffStateService } from '../session/handoff-state-service';
 import { getSessionQueueService } from '../session/session-queue-service';
@@ -802,6 +803,7 @@ export class InstanceManager extends EventEmitter {
       removeInstanceSignalFence(instanceId);
       removeInstanceContainedExecution(instanceId);
       removeInstanceLinearRun(instanceId);
+      removeInstanceLivetestBrowserTools(instanceId);
       getInputTurnRegistry().forget(instanceId);
       removeInstanceTaskTools(instanceId);
       getHandoffStateService().removeInstance(instanceId);

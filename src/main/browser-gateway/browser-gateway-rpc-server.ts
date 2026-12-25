@@ -63,6 +63,7 @@ import { routeBrowserGatewayRequest } from './browser-remote-offload-policy';
 import { compactAgentTargetListing } from './browser-agent-target-listing';
 import { withBrowserSession } from './browser-session-context';
 import { isBrowserDeviceLoginMethod } from './browser-device-login-capability';
+import { enforceLivetestChildBrowserScope } from './browser-livetest-child-scope';
 import { dispatchBrowserDeviceLoginRpc, type BrowserDeviceLoginRpcController } from './browser-device-login-rpc';
 
 interface BrowserGatewayRpcRequest {
@@ -261,11 +262,13 @@ export class BrowserGatewayRpcServer {
     }
     const payloadBytes = this.enforcePayloadSize(params.payload);
     this.enforceRateLimit(params.instanceId, payloadBytes);
+    // A live-test child given browser tools reaches only those, and only on the test computers (before any routing).
+    const scopedPayload = enforceLivetestChildBrowserScope(params.instanceId, request.method, params.payload);
     if (isBrowserDeviceLoginMethod(request.method)) {
       return withBrowserSession(this.userDataPath, params.instanceId,
         () => dispatchBrowserDeviceLoginRpc(this.deviceLoginController, request.method, params));
     }
-    const routedPayload = this.routeBrowserRequest(request.method, params.payload, params.instanceId);
+    const routedPayload = this.routeBrowserRequest(request.method, scopedPayload, params.instanceId);
 
     // Unattended-layer runtime methods (escalations, campaign leases, session
     // sentinel) validate their own payloads and dispatch to the unattended
