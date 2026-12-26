@@ -58,6 +58,7 @@ describe('codemem index worker main', () => {
     reconcileIndex: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
+    keepWatching: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -92,6 +93,8 @@ describe('codemem index worker main', () => {
       }),
       start: vi.fn().mockResolvedValue(undefined),
       stop: vi.fn().mockResolvedValue(undefined),
+      // Watched once started: these tests never reach the watcher cap.
+      keepWatching: vi.fn((hash: string) => indexManager.start.mock.calls.some(([, started]) => started === hash)),
     });
 
     workerThreads = {

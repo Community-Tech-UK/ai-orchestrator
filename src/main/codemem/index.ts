@@ -150,6 +150,9 @@ export class CodememService extends EventEmitter {
     const normalizedPath = path.resolve(workspacePath);
     const workspaceHash = workspaceHashForPath(normalizedPath);
     if (this.workspaceLspState.get(workspaceHash) === 'ready' && this.isLspEnabled()) {
+      // The language server is up, but the index worker only keeps a few folders watched, so it
+      // still has to hear of this warm (LT-1369).
+      this.indexWorkerGateway.rewarmWorkspace(normalizedPath);
       return {
         ready: true,
         filePath: this.workspaceLspReadyFiles.get(workspaceHash) ?? null,

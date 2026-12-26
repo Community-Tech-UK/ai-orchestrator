@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OllamaCliAdapter } from '../../src/main/cli/adapters/ollama-cli-adapter';
 import { classifyContextOverflow } from '../../src/main/context/ptl-retry';
 import { isContextOverflowPhrase } from '../../src/main/context/context-overflow-phrases';
+import { freePort } from './free-port.testing';
 
 const require = createRequire(import.meta.url);
 
@@ -82,17 +83,6 @@ function freshData(): string {
   mkdirSync(data);
   markProfile(data);
   return data;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
 }
 
 async function listening(options: Parameters<typeof standIn.createFakeOllama>[0] = {}): Promise<{ port: number; counts(): Record<string, number> }> {

@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.testing';
 
 const require = createRequire(import.meta.url);
 const { main } = require('./dev-app.js') as { main(args: string[], options: Record<string, unknown>): Promise<number> };
@@ -47,10 +47,7 @@ async function fixture() {
     writeFileSync(join(cwd, file), '// fixture');
   }
   execFileSync('git', ['init', '-q'], { cwd });
-  const server = createServer();
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const port = String((server.address() as { port: number }).port);
-  await new Promise<void>(resolve => server.close(() => resolve()));
+  const port = String(await freePort());
   const ssh = join(dir, 'fake-ssh');
   writeFileSync(ssh, SSH, { mode: 0o755 });
   const machine = { nodeName: 'pc', host: 'pc-host', ssh };

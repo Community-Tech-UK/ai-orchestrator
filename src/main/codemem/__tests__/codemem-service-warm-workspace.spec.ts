@@ -42,7 +42,7 @@ describe('CodememService.warmWorkspace', () => {
     rmSync(userDataPath, { recursive: true, force: true });
   });
 
-  it('returns immediately for an already-ready workspace without rewarming index or LSP', async () => {
+  it('answers from cache for an already-ready workspace but still tells the index worker', async () => {
     service = new CodememService();
     const representativeFile = path.join(workspacePath, 'src/index.ts');
     const indexWarm = vi
@@ -64,12 +64,15 @@ describe('CodememService.warmWorkspace', () => {
 
     indexWarm.mockClear();
     lspReady.mockClear();
+    const rewarm = vi.spyOn(service.indexWorkerGateway, 'rewarmWorkspace');
 
     await expect(service.warmWorkspace(workspacePath)).resolves.toEqual({
       ready: true,
       filePath: representativeFile,
     });
 
+    // Not awaited, and not through the RPC whose timeout cancels the workspace's index pass.
+    expect(rewarm).toHaveBeenCalledWith(path.resolve(workspacePath));
     expect(indexWarm).not.toHaveBeenCalled();
     expect(lspReady).not.toHaveBeenCalled();
   });

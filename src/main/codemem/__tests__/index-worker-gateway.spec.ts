@@ -255,6 +255,119 @@ describe('IndexWorkerGateway', () => {
     }));
   });
 
+  it('rewarms without waiting, and never cancels the workspace pass when the worker is slow', async () => {
+    gateway.rewarmWorkspace('/busy-project');
+
+    // Past the 50 ms RPC timeout this gateway uses for awaited calls.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    // Only an existing index is refreshed: the folder may have been retired since the caller saw it.
+    expect(fakeWorker.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      expect.objectContaining({ type: 'warm-workspace', workspacePath: '/busy-project', onlyIfIndexed: true }),
+    ]);
+    expect(gateway.getMetrics().inFlight).toBe(0);
+  });
+
+  it('logs a re-warm the worker could not do, since worker logs never reach app.log', async () => {
+    const { getLogManager } = await import('../../logging/logger');
+
+    gateway.rewarmWorkspace('/broken-project');
+    const posted = fakeWorker.postMessage.mock.calls[0]?.[0] as { id: number };
+    fakeWorker.emit('message', { type: 'rpc-response', id: posted.id, error: 'spawn EBADF' });
+
+    await vi.waitFor(() => {
+      expect(getLogManager().getRecentLogs({ subsystem: 'CodememIndexGateway' })).toContainEqual(
+        expect.objectContaining({ data: expect.objectContaining({ workspacePath: '/broken-project', error: 'spawn EBADF' }) }),
+      );
+    });
+  });
+
+  it('logs a re-warm that could not be sent, with the reason', async () => {
+    const { getLogManager } = await import('../../logging/logger');
+    fakeWorker.postMessage.mockImplementation(() => {
+      throw new Error('IPC is disconnected');
+    });
+
+    gateway.rewarmWorkspace('/unsent-project');
+
+    await vi.waitFor(() => {
+      expect(getLogManager().getRecentLogs({ subsystem: 'CodememIndexGateway' })).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          data: { workspacePath: '/unsent-project', error: expect.stringContaining('IPC is disconnected') },
+        }),
+      );
+    });
+    expect(gateway.getMetrics().lastError).toContain('IPC is disconnected');
+    expect(gateway.getMetrics().inFlight).toBe(0);
+  });
+
+  it('logs a re-warm the worker never answered', async () => {
+    const { getLogManager } = await import('../../logging/logger');
+
+    gateway.rewarmWorkspace('/unanswered-project');
+
+    await vi.waitFor(() => {
+      expect(getLogManager().getRecentLogs({ subsystem: 'CodememIndexGateway' })).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          data: { workspacePath: '/unanswered-project', error: expect.stringContaining('No reply within 50 ms') },
+        }),
+      );
+    });
+    expect(gateway.getMetrics().lastError).toContain('No reply within 50 ms');
+  });
+
+  it('logs a re-warm asked for after the worker crashed, with how it ended as the reason each time', async () => {
+    const { getLogManager } = await import('../../logging/logger');
+    const warm = gateway.warmWorkspace('/crashed-project');
+    const posted = fakeWorker.postMessage.mock.calls[0]?.[0] as { id: number };
+    fakeWorker.emit('message', {
+      type: 'rpc-response',
+      id: posted.id,
+      result: { indexed: true, absPath: '/crashed-project', primaryLanguage: 'typescript' },
+    });
+    await expect(warm).resolves.toMatchObject({ indexed: true });
+    fakeWorker.emit('exit', 1);
+
+    gateway.rewarmWorkspace('/crashed-project');
+    gateway.rewarmWorkspace('/crashed-project');
+
+    const warnings = getLogManager()
+      .getRecentLogs({ subsystem: 'CodememIndexGateway' })
+      .filter((entry) => entry.data?.['workspacePath'] === '/crashed-project');
+    const expected = expect.objectContaining({
+      level: 'warn',
+      data: { workspacePath: '/crashed-project', error: 'The index worker is not running: Index worker exited with code 1' },
+    });
+    expect(warnings).toEqual([expected, expected]);
+    expect(gateway.getMetrics().lastError).toBe('Index worker exited with code 1');
+    expect(fakeWorker.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a re-warm asked for when the worker was never started', async () => {
+    const { getLogManager } = await import('../../logging/logger');
+    const { IndexWorkerGateway } = await import('../index-worker-gateway');
+    const unstarted = new IndexWorkerGateway({ workerFactory: () => fakeWorker as unknown as Worker, userDataPath: '/tmp/test' });
+
+    unstarted.rewarmWorkspace('/unstarted-project');
+
+    expect(getLogManager().getRecentLogs({ subsystem: 'CodememIndexGateway' })).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        data: { workspacePath: '/unstarted-project', error: 'The index worker is not running' },
+      }),
+    );
+  });
+
+  it('still answers "not removed" when an index removal cannot be sent', async () => {
+    fakeWorker.postMessage.mockImplementation(() => {
+      throw new Error('IPC is disconnected');
+    });
+
+    await expect(gateway.removeWorkspaceIndex('/retired-worktree')).resolves.toBe(false);
+  });
+
   // ── Degradation ───────────────────────────────────────────────────────────
 
   it('marks degraded and returns fallback on worker error', async () => {

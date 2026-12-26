@@ -70,6 +70,9 @@ export interface IndexWorkerCodeIndexChangedEvent {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
+/** The worker was not asked, or did not answer in time. It may still be doing the work. */
+class NoWorkerReplyError extends Error {}
+
 function getElectronUserDataPath(): string | undefined {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -178,6 +181,28 @@ export class IndexWorkerGateway extends EventEmitter {
       this.metrics.lastError = error instanceof Error ? error.message : String(error);
       return degradedResult;
     }
+  }
+
+  /**
+   * Warm an already-served workspace again in the background, so the worker can restart a watcher its
+   * cap dropped and reconcile what it missed. Unlike `warmWorkspace`, a slow reply cancels nothing:
+   * no caller is waiting, and the pass must be left to finish. It never builds an index: the folder may
+   * have been retired, and its index removed, since the caller saw it.
+   */
+  rewarmWorkspace(workspacePath: string): void {
+    const warnNotConfirmed = (error: string): void => {
+      logger.warn('Codemem re-warm not confirmed', { workspacePath, error });
+    };
+    if (!this.worker) {
+      // After a crash `lastError` says how the worker went away: report it, and leave it in place.
+      const { lastError } = this.metrics;
+      warnNotConfirmed(`The index worker is not running${lastError ? `: ${lastError}` : ''}`);
+      return;
+    }
+    void this.sendRpc({ type: 'warm-workspace', id: this.nextId(), workspacePath, onlyIfIndexed: true }).catch((error: unknown) => {
+      this.metrics.lastError = error instanceof Error ? error.message : String(error);
+      warnNotConfirmed(this.metrics.lastError);
+    });
   }
 
   /**
@@ -400,27 +425,42 @@ export class IndexWorkerGateway extends EventEmitter {
     }
   }
 
-  private postRpc(
+  /** Send a request for a caller that has its own fallback: null when it was not sent or got no reply. */
+  private async postRpc(
     msg: IndexWorkerInboundMsg & { id: number },
     timeoutMs?: number,
     onTimeout?: () => void,
   ): Promise<unknown> {
-    if (!this.worker) return Promise.resolve(null);
-    const effectiveTimeout = timeoutMs ?? this.defaultRpcTimeoutMs;
+    try {
+      return await this.sendRpc(msg, timeoutMs, onTimeout);
+    } catch (error) {
+      if (error instanceof NoWorkerReplyError) return null;
+      throw error;
+    }
+  }
+
+  /** Send a request; rejects when the worker reports an error, cannot be reached, or does not reply in time. */
+  private sendRpc(
+    msg: IndexWorkerInboundMsg & { id: number },
+    timeoutMs = this.defaultRpcTimeoutMs,
+    onTimeout?: () => void,
+  ): Promise<unknown> {
+    const worker = this.worker;
+    if (!worker) return Promise.reject(new NoWorkerReplyError('The index worker is not running'));
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(msg.id);
         this.metrics.dropped++;
         onTimeout?.();
-        resolve(null);
-      }, effectiveTimeout);
+        reject(new NoWorkerReplyError(`No reply within ${timeoutMs} ms`));
+      }, timeoutMs);
       this.pending.set(msg.id, { resolve, reject, timeout });
       try {
-        this.worker!.postMessage(msg);
-      } catch {
+        worker.postMessage(msg);
+      } catch (error) {
         clearTimeout(timeout);
         this.pending.delete(msg.id);
-        resolve(null);
+        reject(new NoWorkerReplyError(`Could not send: ${error instanceof Error ? error.message : String(error)}`));
       }
     });
   }

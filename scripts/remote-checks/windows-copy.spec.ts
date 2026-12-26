@@ -5,6 +5,7 @@ import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.testing';
 
 const require = createRequire(import.meta.url);
 const script = join(__dirname, 'windows-copy.js');
@@ -45,10 +46,7 @@ describe('windows-copy relay safety', () => {
     const target = createServer(socket => socket.end('from the copy'));
     await new Promise<void>(resolve => target.listen(0, '127.0.0.1', resolve));
     const targetPort = (target.address() as { port: number }).port;
-    const free = createServer();
-    await new Promise<void>(resolve => free.listen(0, '127.0.0.1', resolve));
-    const listenPort = (free.address() as { port: number }).port;
-    await new Promise<void>(resolve => free.close(() => resolve()));
+    const listenPort = await freePort();
     const child = spawn(process.execPath, [script, 'relay', '127.0.0.1', String(listenPort), '127.0.0.1', String(targetPort)], { stdio: 'ignore' });
     children.push(child);
     const answer = await new Promise<string>((resolve, reject) => {

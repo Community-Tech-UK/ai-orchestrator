@@ -29,6 +29,7 @@ describe('CodeRetrievalService codemem dependency lifecycle', () => {
     const service = new CodeRetrievalService({
       indexWorkerGateway: {
         warmWorkspace: vi.fn(),
+        rewarmWorkspace: vi.fn(),
         searchWorkspaceChunks,
       },
       runFallbackSearch: fallback,

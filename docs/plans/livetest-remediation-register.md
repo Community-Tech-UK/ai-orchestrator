@@ -641,8 +641,8 @@ sections below. The historical reproduction remains unchanged.
 | LT-727 | P1 | **FIXED LIVE IN CLAUDE 2026-11-07; Codex check pending.** On the rebuilt, restarted app, a Claude session listed mail folders through both connectors and Community Tech's calendars. The Codex check was blocked by the Codex usage limit, which resets 8 November. Every Microsoft 365 connector tool call was refused before reaching Microsoft, because the connector rejected the standard `_meta` field that MCP clients add to a call. | [LT-727 detail](#lt-727) | [Check 3](2026-10-26-plugins-cleanup-and-global-connectors_livetest.md#3-microsoft-365-account-routing-and-write-policy) |
 | LT-728 | P1 | **CLOSED 2026-11-09. Source fix verified 2026-11-07; provider-switch check passed live; crash-revival check waived by James (not run live).** A session revived after a crash never saved James's typed messages, because recovery redaction strips the field the transcript used to recognise them. Under the `enforce` evidence mode every Harness tool call from such a session is refused with `SOURCE_MESSAGE_MISSING`. Separately, a provider switch kept the old provider's evidence mode. | [LT-728 detail](#lt-728) | [Fixing plan](2026-11-07-revived-session-input-provenance_plan_completed.md); [installed checks](2026-11-07-revived-session-input-provenance_livetest_completed.md) |
 | LT-729 | P2 | **CONFIRMED FIXED LIVE 2026-11-12 on the rebuilt packaged app.** After the rebuild, all five opened workspaces hold 0 files git ignores; `mytrademail` went from 454 of 2,069 indexed paths ignored to 0 (1,619 left) on its first warm-up. Earlier source check: on a copy of the live index one reconcile removed every ignored file (0 left in this repo, communitytech and 12steps). A stale cancel flag that blocked the reconcile is also fixed. Original report: The code index ignores nested `.gitignore` files and `.git/info/exclude`, reading only the workspace root's `.gitignore`, so build output and other files git ignores are indexed and can be added as code context. Measured on the live index: 22% of this repo's chunks, 94% of `~/work/communitytech`, 10–11% of three other projects. | [LT-729 detail](#lt-729) | [Fixing plan](2026-11-07-search-repair-livetest-defects_plan_completed.md); [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); [Installed check 3](2026-11-06-search-and-memory-repair_plan_livetest.md#3-automatic-code-context-is-relevant-and-quiet-when-it-should-be) |
-| LT-730 | P2 | **SOURCE FIX VERIFIED 2026-11-07; a day of live use pending.** `skill-match` raised to 0.68 after scoring 1,549 real messages: no wrong skill on any short message, 10 of 34 test prompts still matched, and the dashboard test prompt no longer adds a skill. Original report: Both built-in skills added by meaning on ordinary messages were wrong: `docs-sweep` (0.629) on `fix all those issues then please`, `android-test` (0.639) on a pasted pairing code with a request for a prompt. The `skill-match` floor for the real model is 0.62; the one correct live match scored 0.670. | [LT-730 detail](#lt-730) | [Fixing plan](2026-11-07-search-repair-livetest-defects_plan_completed.md); [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); [Installed check 6](2026-11-06-search-and-memory-repair_plan_livetest.md#6-skill-matching-fires-on-meaning-and-not-too-often) |
-| LT-731 | P2 | **SOURCE FIX VERIFIED 2026-11-07 in a release-equivalent container; first GitHub release run pending.** The workflow now runs `xvfb-run -a node scripts/packaged-startup-smoke.js`, which passed as root and non-root. Original report: The Linux release job's startup smoke can never pass: with no `DISPLAY` it runs `xvfb-run -a harness`, the app relaunches itself with its heap flag and the first process exits 0, so `xvfb-run` closes the display and the real app dies before it is ready. With a display kept up for the whole run, the same script passes. | [LT-731 detail](#lt-731) | [Fixing plan](2026-11-07-search-repair-livetest-defects_plan_completed.md); [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); [Installed check 9](2026-11-06-search-and-memory-repair_plan_livetest.md#9-windows-and-linux-packages-hold-only-their-own-runtime) |
+| LT-730 | P2 | **FIXED IN SOURCE (floor 0.69, James, 16 December 2026) AND CHECKED 17 December 2026 ON A RESTARTED INSTALLED APP AND A DEV COPY.** The installed app (restarted 16 December 03:07) carries the 0.69 floor and has added no skill by meaning in the 30 hours since. The app's own skill matcher, run on the installed app's Mac with its installed model on the exact earlier messages, keeps both matches that were right (`android-test` 0.7009 and `android-release` 0.6908, only 0.0008 over the floor) and adds nothing for the three that were wrong (the 13 December recruiting message, the `test-stabilizer` one and the `docs-sweep` one). Original report: Both built-in skills added by meaning on ordinary messages were wrong: `docs-sweep` (0.629) on `fix all those issues then please`, `android-test` (0.639) on a pasted pairing code with a request for a prompt. The `skill-match` floor was then raised three times after 0.62 (0.68, 0.685, 0.69); each earlier value was reopened by one more wrong match. | [LT-730 detail](#lt-730) | [Fixing plan](2026-11-07-search-repair-livetest-defects_plan_completed.md); [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); [Installed check 6](2026-11-06-search-and-memory-repair_plan_livetest.md#6-skill-matching-fires-on-meaning-and-not-too-often) |
+| LT-731 | P2 | **SOURCE FIX VERIFIED 2026-11-07 in a release-equivalent container; GITHUB RELEASE CHECK CLOSED AS WON'T COMPLETE (James, 16 December 2026): there has never been a Linux release, so there is no run to read. Not a pass.** The workflow now runs `xvfb-run -a node scripts/packaged-startup-smoke.js`, which passed as root and non-root. Original report: The Linux release job's startup smoke can never pass: with no `DISPLAY` it runs `xvfb-run -a harness`, the app relaunches itself with its heap flag and the first process exits 0, so `xvfb-run` closes the display and the real app dies before it is ready. With a display kept up for the whole run, the same script passes. | [LT-731 detail](#lt-731) | [Fixing plan](2026-11-07-search-repair-livetest-defects_plan_completed.md); [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); [Installed check 9](2026-11-06-search-and-memory-repair_plan_livetest.md#9-windows-and-linux-packages-hold-only-their-own-runtime) |
 | LT-993 | P2 | **Implemented; independent verification pending.** Implemented in the housekeeping worktree; real Escape dismisses the cleanup preview while keeping Settings open. Cancel and outside click preserve files. Full gates and independent review remain pending. | [LT-993 detail](#lt-993) | [October housekeeping Step 4](2026-10-10-oct-housekeeping_livetest.md#evidence-run--2026-10-27) |
 | LT-994 | P2 | **Implemented; independent verification pending.** Implemented in the housekeeping worktree; composed Doctor renders exactly one work-folder card, retaining Doctor's working-directory input. Full gates and independent review remain pending. | [LT-994 detail](#lt-994) | [October housekeeping Step 6](2026-10-10-oct-housekeeping_livetest.md#evidence-run--2026-10-27) |
 | LT-995 | P3 | **Implemented; independent verification pending.** Implemented in the housekeeping worktree; singular/plural item, entry, saved-change and file counts are corrected. Full gates and independent review remain pending. | [LT-995 detail](#lt-995) | [October housekeeping Step 4](2026-10-10-oct-housekeeping_livetest.md#evidence-run--2026-10-27) |
@@ -1149,7 +1149,11 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1237 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on a disposable Windows worker running this branch's bundle (not yet landed; the installed worker needs the normal update). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker, build `fdfdd98dc`).** A scheduled job placed on a remote worker has no `automation_result` tool, so it can never report a structured result (a quiet `no_change` is impossible; only reply text counts). The controller passes a remote session no tool servers at all: `getMcpConfig` returns `[]` for a remote location, and the worker agent has no route to Harness's tools. [Detail](#lt-1237) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1238 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker).** The Automations form cannot save a job that runs on a remote worker in a folder that exists only on that worker: its pre-save check resolves the folder on the controller (`path.resolve`, so `C:\Users\…` became `/home/checks/…/repo/C:\Users\…`) and blocks with "The selected working directory does not exist or is not a directory." The chosen worker is ignored. The same job saved through the automation IPC/tool path runs on the worker without trouble. [Detail](#lt-1238) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
-| LT-1253 | P2 | **PATCHED IN SOURCE + CHECKED ON A PC DEV COPY 7 December 2026; independent review and the installed-app recheck after a rebuild pending.** The installed app's code index holds files git ignores again: 6,464 of 18,704 indexed paths in `ai-orchestrator` and 11,810 of 17,884 in `communitytech/work-finding`. Cause: when the git listing of ignored files failed, the index pass silently carried on with only the top-level `.gitignore`; which git error triggered it was never recorded. Now the pass changes nothing, tries again later, and the error reaches `app.log`. | [LT-1253 detail](#lt-1253) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); related [LT-729](#lt-729) |
+| LT-1253 | P2 | **FIX HOLDING ON THE INSTALLED APP (14–17 December 2026); NOT YET CONFIRMED: the Xcode-build part of the acceptance has not run.** Read again 17 December, 30 hours after a restart on 16 December 03:07: 0 git-ignored paths in all five checked folders. `spawn EBADF` still makes git fail from time to time (20 warnings 16–17 December, across about 20 folders), and each time the pass left the index unchanged, as intended. Not yet shown: that an Xcode build under `apps/mobile/ios` during normal use adds nothing. No build has run since the restart (newest `build-device` entry 15 December 18:17), and it cannot be tested on the installed app until the [LT-1369](#lt-1369) fix is rebuilt into it, because its index stops following `ai-orchestrator`. Original report: The installed app's code index holds files git ignores again: 6,464 of 18,704 indexed paths in `ai-orchestrator` and 11,810 of 17,884 in `communitytech/work-finding`. Cause: when the git listing of ignored files failed, the index pass silently carried on with only the top-level `.gitignore`; which git error triggered it was never recorded. Now the pass changes nothing, tries again later, and the error reaches `app.log`. | [LT-1253 detail](#lt-1253) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); related [LT-729](#lt-729), [LT-1369](#lt-1369) |
+| LT-1369 | P2 | **FIXED IN SOURCE 17 DECEMBER 2026; NOT YET CONFIRMED ON THE INSTALLED APP (needs a rebuild, a restart and a day of use).** Reproduced on the installed app on 15 and 17 December: its code index for `ai-orchestrator` stopped following file changes a few hours after a restart. The code has two faults that explain it: the index worker watches at most three folders and drops the oldest while still counting it as watched, and once a folder's language server was ready, later session starts never reached the worker at all, so they did not repair it. What first stopped the installed index (a dropped watcher or a failed pass) was not observed. Now a dropped folder gets a new watcher and catches up at its next session start or code search. Checked by tests and on a test-Mac dev copy. | [LT-1369 detail](#lt-1369) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md) |
+| LT-1488 | P2 | **FIXED IN SOURCE 17 DECEMBER 2026; covered by a regression test; not yet landed.** Found in this job's own LT-1369 fix, never on main: a loop's automatic plan-stage context refreshed an already-indexed folder as if someone had searched in it, which can stop another folder's watcher. Only a typed search refreshes an indexed folder now. | [LT-1488 detail](#lt-1488) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md#follow-up--2026-12-17-verification-round-3); related [LT-1369](#lt-1369) |
+| LT-1489 | P2 | **FIXED IN SOURCE 21 DECEMBER 2026; covered by a regression test; not yet landed.** Found in this job's own LT-1369 fix, never on main: a code search overlapping the clean-up of a deleted worktree indexed the missing folder again and left a failed status row for it. The background refresh now only updates an index that already exists. | [LT-1489 detail](#lt-1489) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md#follow-up--2026-12-21-resumed-job-round-5-2010--03); related [LT-1369](#lt-1369) |
+| LT-1515 | P3 | **FIXED IN SOURCE 24 DECEMBER 2026; covered by regression tests; not yet landed.** Found in this job's own LT-1369 fix, never on main: when a background index refresh could not be sent to the index worker, the worker never answered, or (closed 25 December) the worker was not running, nothing was written to `app.log`; only an error reply was. All four now write a warning with the reason. | [LT-1515 detail](#lt-1515) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md#follow-up--2026-12-24-resumed-job-round-8-0935--03); related [LT-1369](#lt-1369) |
 | LT-1261 | P2 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** With "Start sessions and scheduled jobs on other computers when they can" on, a session or scheduled job that names no AI tool, while the default AI tool is "auto" (James's real setting), never moves to another computer, and says "only Claude and Codex sessions can start on another computer by themselves" although it then runs as Claude. | [Detail](#lt-1261) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1262 | P3 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** On the new-session screen, picking "This Mac" is forgotten (the session goes to another computer) when the screen opened with another computer already pre-selected: the screen's reset runs inside an effect that also reads the draft's computer. | [Detail](#lt-1262) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1246 | P3 | **OPEN — reproduced 7 December 2026.** Settings → Keyboard lists Zoom In (Ctrl+=), Zoom Out (Ctrl+-) and Reset Zoom (Ctrl+0), described as changing the font size, but nothing handles them: on Windows pressing them changes neither the page zoom nor the font size (Windows has no app menu, so there is no other zoom route either), and on the Mac the shortcut handler cancels Cmd+= before the View menu's own Zoom In can see it. | [LT-1246 detail](#lt-1246) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
@@ -12478,6 +12482,10 @@ The missing npm command is the observed failure. The lockless fixture also makes
 
 **Acceptance:** a test set of real messages that should add no skill (including the two above) adds none, while the curated prompts keep most of their right matches. After a rebuild, a day of normal use adds no unexpected skill. With three live examples the threshold choice is thin evidence: 0.64 would have removed both wrong ones and kept the right one, but drops right matches on the curated prompts from 25 to 21 of 34 (`similarity-calibration.log`).
 
+**Recurrence (reopened 14 December 2026):** `skill-match` was raised to 0.68 (7 November) and then 0.685 (James, 10 December, after `test-stabilizer` at 0.6804 matched `Run the research then and see if it works, if not, fix it`). On 13 December 13:55 UTC `android-test` was added at 0.6852 (session `4800fccd-819f-49f5-9a0b-7965746b3f49`, 245 tokens injected) to `We need to make sure that we make it prominant that we need android testers`. That message is about making the need for testers prominent, not about installing, launching or testing an app on an Android device, so the skill does not fit. The independent verifier's rescoring of the message against the 17 packaged built-ins with the rebuilt app's bundled model (not rerun by the queue worker) ranked `android-test` first at 0.68521, 0.00021 above the 0.685 cutoff, so the current setting reproduces it. Rows that fitted scored 0.6908 (`android-release`) and 0.7009 (`android-test`), so a floor near 0.69 would drop this row and keep both, but that is judged from three real messages. Required behaviour and acceptance are as above: the failing message must add no skill and the two fitting rows must still match. No code has been changed for the recurrence; the floor is a product choice that James has already moved twice, so the next move waits for him (see the 14 December evidence in [the installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md)).
+
+**Fix and live check (17 December 2026):** James chose 0.69 on 16 December and it is in `embedding-model.ts` on the base branch. The installed app was rebuilt with it and restarted on 16 December 03:07 (`app.asar` contains `'skill-match': 0.69`). `skill_activations` has no row of any kind since then (newest is the 13 December `android-test`). Both acceptance halves were then shown with the app's own matcher (`SkillsLoader.detectRelevantSkills`), run on the installed app's Mac with its installed model on the exact earlier messages: `You do it using an emulator on the test mac` still adds `android-test` (0.700889) and `please build and release the app on android and ios` still adds `android-release` (0.690771, 0.0008 over the floor), while the 13 December recruiting message (0.685209), the `test-stabilizer` message and the `docs-sweep` message add nothing. The first three scores equal the recorded rows. The int8 model scores a little differently on the test Mac (0.6931 for the release message; the emulator message added nothing there), so score this floor on the Mac the app runs on. Evidence: [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md), evidence runs of 17 December 2026.
+
 <a id="lt-731"></a>
 
 ## LT-731 — Linux release startup smoke closes its own display
@@ -21422,6 +21430,187 @@ file open even under a ticked box) keeps such a file open for longer, so its sel
 ### Fix
 
 Not started. The linked live test now has its open box unticked with a `Needs you` line under it, which the current rule does read.
+
+<a id="lt-1369"></a>
+
+## LT-1369
+
+### LT-1369 — The code index stops following a folder after its watcher is dropped
+
+**Status: fixed in source 17 December 2026, not yet confirmed on the installed app (the index row owns status). Reproduced 15 and 17 December 2026 on the installed app. Priority P2.** Source:
+[search-repair installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md), check 1 (day-later read).
+
+### Observed behaviour
+
+Installed app, started 14 December 13:02:37 EET and not restarted since (no `Initializing: Codemem` line in `app.log` or
+`app.log.1`). Read-only on `codemem.sqlite` at 17:10 EET on 15 December, comparing every file in
+`~/work/orchestrat0r/ai-orchestrator` (outside `.worktrees`, `node_modules` and `.git`) written after the restart and not
+ignored by git (147 `.ts`, `.md` and `.json` files) with `workspace_manifest`:
+
+- 50 match the index.
+- 64 are indexed with an older content hash, for example `vitest.config.ts` (edited 06:35 today, manifest from 7 November)
+  and `src/shared/types/title-derivation.ts`.
+- 33 are not indexed at all, for example `src/shared/types/title-links.ts` and
+  `src/shared/utils/hidden-automation-sessions.ts`, and new plan files written from 21:11 on 14 December onwards.
+
+The index did change since the restart, but only in small batches at 15-minute marks (one to ten files at :03, :18, :33,
+:48), which is the periodic sample scan, not the file watcher. A watcher would have picked each change up within 30
+seconds (polling) or less.
+
+### Root cause (read from the code; the drop itself was not observed, because the worker's own log does not reach `app.log`)
+
+- `CodeIndexWatcher.enforceWatcherLimit` (`src/main/codemem/code-index-watcher.ts`) keeps at most
+  `maxWatchedWorkspaces` watchers (default 3, `code-index-manager.ts`) and stops the oldest without telling anyone.
+- The index worker (`src/main/codemem/index-worker-main.ts`) keeps its own `watchedWorkspaces` set. It is not updated when
+  a watcher is dropped, so `startWatcherIfNeeded` never starts that folder's watcher again, and `reconciledWorkspaces`
+  still holds it, so a later warm-up does not reconcile it either.
+- `runPeriodicDriftScan` still scans it, but `PeriodicScan.runOnce` (`periodic-scan.ts`) rechecks only 100 files already
+  in the manifest per run and repairs the ones that differ. Only when more than 5% of that sample differs does it
+  reconcile the whole folder, which also adds new files and removes deleted ones. In a folder this size (about 14,000
+  indexed files), a hundred or so changed files rarely reach 5% of a sample, so new files can stay missing for a long time.
+
+Since the restart at least a dozen folders were warmed (`code_index_status` rows updated after 13:02 on 14 December:
+`lanternhq`, `wordpress`, `12steps`, `myshellarts`, `communitytech`, `app-studio`, `ebrd`, `undistilled`, `Cyntia`,
+`work-finding/apps/radar`, `one-more-floor`, `binsout`, `Dingley`), so more than enough folders were opened to push the
+`ai-orchestrator` watcher out. That it was dropped is inferred from this, not observed.
+
+Second cause, found 17 December while fixing: `CodememService.warmWorkspace` (`src/main/codemem/index.ts`) answered from cache once a folder's language server was ready and did not call the index worker again. The installed app's log shows `ready: true` for `ai-orchestrator` 19 times between the 16 December restart and 17 December, so those later session starts could not have restarted a watcher even if the worker had noticed the drop. Folder pre-warming is off in James's settings, so a session start or a code search is what re-warms a folder. A code search only did that for a folder with no index at all; since 17 December it re-warms an indexed folder too. Automatic prompt context (a session's indexed-code context and a loop's plan-stage context) still does not, so that it cannot take a watcher unasked, and the symbol lookup tools re-warm only temporary worktrees, as before.
+
+Not shown: that the watcher was dropped on the installed app, or when (the warning is logged only inside the worker); the recurrence below could also be a failed pass that was never retried. The fix and its checks are described in the [installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md), evidence run of 17 December, second pass.
+
+### Required behaviour and acceptance
+
+A folder that sessions are working in keeps an index that follows its files: when its watcher is dropped, the worker
+forgets it as watched and as reconciled, so the next warm-up starts a watcher again and reconciles the changes it missed
+(or an equivalent that does not leave a folder unwatched indefinitely). Acceptance: a focused test that warms four
+folders with a cap of three, changes and adds a file in the first, warms it again and finds both in the index; live, after
+a day of normal use with more than three folders opened, a file created in `ai-orchestrator` that git does not ignore is
+in the index within a few minutes of its next session starting.
+
+### Recurrence, 17 December 2026 (after a restart)
+
+The installed app was restarted on 16 December 03:07:49 (`Initializing: Codemem` in `app.log.1`), which gave a fresh index: 13,912 distinct paths in `ai-orchestrator`, 0 git-ignored, and `src/shared/types/title-links.ts` has a `workspace_manifest` row again. At 09:35 on 17 December (30 hours later), comparing every not-ignored file written since the restart (279 files; the 120 most recently written were compared) with `workspace_manifest`: 0 current, 94 indexed with older content, 26 not indexed. The newest `mtime` in `workspace_manifest` for `ai-orchestrator` is 16 December 06:01 UTC (09:01 local), about six hours after the restart, and the `code_index_status` row was last updated 00:08 UTC (03:08 local).
+
+`app.log.1` and `app.log` hold 20 `Code index left unchanged: git ignore rules unavailable` warnings since the restart (`spawn EBADF` each time), including `ai-orchestrator` at 09:38 on 16 December, `communitytech` at 10:30 and `work-finding` at 13:11. The first of those is 37 minutes after the newest change in the index, so the freeze is not proven to start at the git failure; both a dropped watcher and a failed pass that is never retried would leave the same state. Which of the two it is was not separated (the worker's own log does not reach `app.log`). The fix should cover both: a folder whose watcher is dropped or whose pass failed is reconciled again at its next warm-up. The second cause above is why neither was ever repaired: both are retried at a folder's next warm-up, and warm-ups had stopped reaching the worker.
+
+Required behaviour and acceptance are unchanged. This blocks the Xcode-build half of the LT-1253 acceptance on the installed app, since build output cannot reach an index that is not following the folder.
+
+On 24 December the installed app (still without the fix) showed the scan's two behaviours. At 05:33, 36 `.ts` files changed since its 23 December restart were missing from the index; by 09:33 none were, because one full pass had run between about 08:10 and 08:24. Files changed after that pass were stale again 30 minutes later, apart from the few a sample happened to include. The time fits a 15-minute scan mark, but what started the pass was not logged. So the index can catch up by itself now and then; it still does not follow the folder.
+
+The 24 December 15:07 build, restarted 15:14, also lacks the fix and froze sooner. Read at 00:25 on 25 December: of the 33
+not-ignored `.ts` files under `src`, `scripts` and `packages` changed since the restart, 30 are indexed with older content,
+1 is missing and 2 match. The first stale one was saved at 15:21, seven minutes after the restart.
+
+Three defects were found in earlier versions of this fix and corrected on the same branch: [LT-1488](#lt-1488),
+[LT-1489](#lt-1489) and [LT-1515](#lt-1515).
+
+<a id="lt-1488"></a>
+
+## LT-1488
+
+### LT-1488 — A loop's automatic context refreshes an indexed folder and can stop another folder's watcher
+
+**Status: fixed in source 17 December 2026, not yet landed (the index row owns status). Priority P2.** Introduced by the
+LT-1369 fix on its own branch; no released or installed build has had it. Source:
+[search-repair installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md), follow-up of 17 December, verification round 3.
+
+#### Observed behaviour
+
+A headless run of `assemblePlanStageContext` with the loop's exact search arguments and a worker reply of "indexed"
+asked the index worker to refresh the folder (`rewarm: ["/tmp/loop-context-smoke"]`). Nobody had searched in it.
+
+#### Root cause
+
+The LT-1369 fix made `CodeRetrievalService.search` refresh any indexed folder unless `allowIndexWarm` was false.
+`src/main/orchestration/loop-coordinator.ts` passes `strongMatchOnly: true` but leaves `allowIndexWarm` at its default
+of true, so its automatic context counted as a typed search. The worker watches at most three folders, so each refresh
+of a dropped folder can stop another folder's watcher.
+
+#### Required behaviour
+
+Automatic prompt context (a session's indexed-code context and a loop's plan-stage context) never refreshes an indexed
+folder. A typed search still does. A folder with no index is still built for a loop, as before.
+
+#### Acceptance
+
+`src/main/codemem/__tests__/code-retrieval-service.spec.ts`, "does not take a watcher for automatic … in an indexed
+folder", covers both automatic call shapes; another case there expects the refresh for a typed search. Confirmed
+24 December 2026: with the `strongMatchOnly` guard removed the loop case fails, and with it the file passes.
+
+<a id="lt-1489"></a>
+
+## LT-1489
+
+### LT-1489 — A code search overlapping worktree clean-up indexes the deleted folder again
+
+**Status: fixed in source 21 December 2026, not yet landed (the index row owns status). Priority P2.** Introduced by the
+LT-1369 fix on its own branch; no released or installed build has had it. Source:
+[search-repair installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md), follow-up of 21 December, round 5.
+
+#### Observed behaviour
+
+With the real index worker and a test database: index a folder, delete it, then search in it while its index is being
+removed. Afterwards `code_index_status` held a `failed` row for the deleted folder.
+
+#### Root cause
+
+The background refresh the search asks for (`IndexWorkerGateway.rewarmWorkspace`) was an ordinary warm-up. It queued
+behind `remove-workspace-index`, found no index, and so built one from scratch for a folder that no longer existed.
+
+#### Required behaviour
+
+A background refresh only updates an index that exists. When the index has been removed it does nothing and leaves no
+row behind. An ordinary warm-up still builds a missing index.
+
+#### Acceptance
+
+`src/main/codemem/__tests__/index-worker-watcher-cap.spec.ts`, "does not index a removed worktree again when a search in
+it overlaps the removal", finds neither a workspace nor a status row; `index-worker-gateway.spec.ts` checks that the
+refresh is sent with `onlyIfIndexed: true`. Confirmed 24 December 2026: with the worker's `onlyIfIndexed` guard removed
+the first test fails on the leftover status row, and with it the file passes.
+
+<a id="lt-1515"></a>
+
+## LT-1515
+
+### LT-1515 — A background index refresh that is not sent or not answered leaves no warning
+
+**Status: fixed in source 24 December 2026, not yet landed (the index row owns status). Priority P3.** Introduced by the
+LT-1369 fix on its own branch; no released or installed build has had it. Source:
+[search-repair installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md), follow-up of 24 December, round 8.
+
+#### Observed behaviour
+
+With a worker whose `postMessage` throws, or one that never replies, `IndexWorkerGateway.rewarmWorkspace` writes nothing to
+`app.log`, so an index left out of date by a lost refresh cannot be explained afterwards. An error reply was logged.
+The same silence followed a worker crash: the first fix (24 December) still returned early, without a warning, when the
+worker was not running. The verifier found that on 25 December.
+
+#### Root cause
+
+`rewarmWorkspace` (`src/main/codemem/index-worker-gateway.ts`) sent its request through `postRpc`, which answers `null`
+both when a request cannot be sent and when no reply comes in time. The warning was in the `catch`, which `null` never
+reaches. The worker's own log does not reach `app.log`, so nothing else recorded it. Separately, a guard at the top of
+`rewarmWorkspace` returned when the gateway was degraded or had no worker, before any request or warning.
+
+#### Required behaviour
+
+A refresh that was not sent (including because the worker is not running), got no reply or got an error reply writes one
+warning naming the folder and the reason. After a crash the reason includes how the worker ended,
+normally its exit code. The warning promises no retry: after a second crash the worker stays off until Harness restarts.
+Callers with their own fallback (search, warm-up, worktree clean-up) still get `null` and behave as before. The warning
+covers the request only: the worker replies before it reconciles, and of failures in that later pass only the git-rules
+one reaches `app.log`.
+
+#### Fix and acceptance
+
+`rewarmWorkspace` uses `sendRpc`, which rejects with the reason; `postRpc` wraps it and keeps the `null` answer for the
+other callers. `src/main/codemem/__tests__/index-worker-gateway.spec.ts` covers it: "logs a re-warm that could not be
+sent, with the reason", "logs a re-warm the worker never answered", and "still answers "not removed" when an index
+removal cannot be sent". Confirmed 25 December 2026: with the earlier gateway file put back, the first two fail (2 of 24);
+with the fix the file passes. The silent guard is replaced by a warning, covered by "logs a re-warm asked for after the
+worker crashed, with how it ended as the reason each time" and "logs a re-warm asked for when the worker was never started".
+Confirmed 25 December 2026: with the 24 December gateway file put back, those two fail (2 of 26); with the fix the file passes.
 
 <a id="lt-1407"></a>
 

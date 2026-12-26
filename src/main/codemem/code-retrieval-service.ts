@@ -26,7 +26,7 @@ export interface CodeRetrievalSearchOptions {
 }
 
 /** The index-worker gateway surface this service depends on. */
-type IndexSearchGateway = Pick<IndexWorkerGateway, 'warmWorkspace' | 'searchWorkspaceChunks'>;
+type IndexSearchGateway = Pick<IndexWorkerGateway, 'warmWorkspace' | 'rewarmWorkspace' | 'searchWorkspaceChunks'>;
 type LazyCodememDependency = {
   store: CasStore;
   indexWorkerGateway: IndexSearchGateway;
@@ -110,13 +110,20 @@ export class CodeRetrievalService {
       const response = await this.indexWorkerGateway.searchWorkspaceChunks(workspacePath, query, limit, {
         strongMatchOnly,
       });
+      if (allowIndexWarm && response) {
+        if (!response.indexed) {
+          // Warm in the background so the next search hits the index; serve ripgrep
+          // now rather than blocking this request on a cold index.
+          void this.indexWorkerGateway.warmWorkspace?.(workspacePath).catch(() => undefined);
+        } else if (!strongMatchOnly) {
+          // The index worker only keeps a few folders watched, so a typed search has to tell it
+          // this one is in use, or a dropped folder's index stays stale (LT-1369). Automatic
+          // prompt context does not: it must never take another folder's watcher unasked.
+          this.indexWorkerGateway.rewarmWorkspace(workspacePath);
+        }
+      }
       if (response?.indexed && response.results.length > 0) {
         return response.results.slice(0, limit).map((r) => this.trimResult(r, options.maxTokens));
-      }
-      if (allowIndexWarm && response && !response.indexed) {
-        // Warm in the background so the next search hits the index; serve ripgrep
-        // now rather than blocking this request on a cold index.
-        void this.indexWorkerGateway.warmWorkspace?.(workspacePath).catch(() => undefined);
       }
       // indexed-but-no-hits, not-indexed, or worker unavailable → ripgrep.
       // Deliberately never run a synchronous main-thread FTS here: that is the

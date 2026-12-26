@@ -86,6 +86,18 @@ export class CodeIndexWatcher {
     }
   }
 
+  /**
+   * Marks a watched folder as just used, so the watcher cap drops a colder one first.
+   * False when nothing watches it: it was never started, or the cap dropped it.
+   */
+  keepWatching(workspaceHash: WorkspaceHash): boolean {
+    const watcher = this.watchers.get(workspaceHash);
+    if (!watcher) return false;
+    this.watchers.delete(workspaceHash);
+    this.watchers.set(workspaceHash, watcher);
+    return true;
+  }
+
   getWatcherForTesting(workspaceHash: WorkspaceHash): unknown {
     return this.watchers.get(workspaceHash);
   }
@@ -237,6 +249,8 @@ export class CodeIndexWatcher {
             await pollingWatcher.close();
           }
         } catch (fallbackError) {
+          // The native watcher is closed, so the folder is no longer watched; the next warm starts again.
+          if (this.watchers.get(workspaceHash) === currentHandle) this.watchers.delete(workspaceHash);
           logger.warn('Failed to fall back to polling code index watcher', {
             workspaceHash,
             workspacePath: absoluteWorkspacePath,

@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, onTestFailed } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createServer as createHttpServer, type Server } from 'node:http';
+import { freePort } from './free-port.testing';
 import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
 
 const require = createRequire(import.meta.url);
@@ -282,16 +283,6 @@ afterEach(() => {
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, encoding: 'utf8' }).trim();
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const server = createServer();
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number };
-      server.close(() => resolve(port));
-    });
-  });
-}
-
 /**
  * `config` is the test Mac's entry. With `pc`, the Windows PC's Linux space is the file's top-level machine, as it is
  * on James's Mac, and the test Mac follows it in `moreMachines`.
@@ -356,6 +347,8 @@ async function run(setup: Setup, argv: string[], {
     evaluate,
     buildBundle,
   });
+  // Most tests check only the exit code, which alone doesn't say what went wrong.
+  onTestFailed(() => console.log(`dev-app ${argv.join(' ')} gave exit code ${code} and said:\n${output}`));
   const sshLog = existsSync(join(setup.fake, 'ssh.log')) ? readFileSync(join(setup.fake, 'ssh.log'), 'utf8') : '';
   const stateDir = join(setup.dir, 'dev-apps');
   for (const name of existsSync(stateDir) ? readdirSync(stateDir).filter(file => file.endsWith('.json')) : []) {
@@ -999,6 +992,15 @@ describe('dev-app start', () => {
   const startArgs = (port: number) => ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'];
   const holdPids = (setup: Setup) => readFileSync(join(setup.fake, 'hold-pids'), 'utf8').trim().split('\n').map(Number);
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // A stopped tunnel can take a moment to end and be reaped on a busy computer, and until then it still answers as alive.
+  const ends = async (pid: number) => {
+    const deadline = Date.now() + 5_000;
+    while (alive(pid)) {
+      if (Date.now() >= deadline) return false;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return true;
+  };
   const holds = (sshLog: string) => sshLog.split('\n').filter(line => line.includes(' devapp-hold ')).length;
 
   it('tries the connection back to the copy three times, then stops the far copy and says why each try failed', async () => {
@@ -1054,7 +1056,7 @@ describe('dev-app start', () => {
     const [slow, worked] = holdPids(setup);
     const { tunnelPid } = JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')) as { tunnelPid: number };
     expect(tunnelPid).toBe(worked);
-    expect(alive(slow)).toBe(false);
+    expect(await ends(slow)).toBe(true);
     expect(alive(worked)).toBe(true);
     process.kill(worked);
   }, LIMIT);
@@ -1072,7 +1074,7 @@ describe('dev-app start', () => {
     expect(holds(sshLog)).toBe(2);
     expect(sshLog).not.toContain(' devapp-stop ');
     const [first, second] = holdPids(setup);
-    expect(alive(first)).toBe(false);
+    expect(await ends(first)).toBe(true);
     process.kill(second);
   }, LIMIT);
 
@@ -1084,7 +1086,7 @@ describe('dev-app start', () => {
     for (const attempt of [1, 2, 3]) expect(output).toContain(`attempt ${attempt}: the connection opened but nothing answered behind it`);
     expect(holds(sshLog)).toBe(3);
     expect(sshLog).toContain(` devapp-stop ${port}`);
-    expect(holdPids(setup).some(alive)).toBe(false);
+    expect(await Promise.all(holdPids(setup).map(ends))).toEqual([true, true, true]);
   }, LIMIT);
 
   it('joins its own running copy, reusing the connection already here', async () => {
@@ -2739,10 +2741,8 @@ esac
 
   it('starts no worker when nothing listens on the coordinator port, saying the copy needs a restart', async () => {
     const far = farWithWindows();
-    // A port that was listening a moment ago and is now free, as when a running copy was told to use it.
-    const closed = createServer();
-    const port = await new Promise<string>(resolve => closed.listen(0, '127.0.0.1', () => resolve(String((closed.address() as { port: number }).port))));
-    await new Promise(resolve => closed.close(resolve));
+    // Nothing listens on it, as when a running copy was told to use it.
+    const port = String(await freePort());
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
       const started = far.run(['devapp-worker-start', '9444', port], 'token\n');
@@ -2942,9 +2942,7 @@ esac
 
     it('proves the coordinator accepts connections on that address, naming the setting to change when it does not', async () => {
       const far = farWithWindows();
-      const closed = createServer();
-      const port = await new Promise<string>(resolve => closed.listen(0, '127.0.0.1', () => resolve(String((closed.address() as { port: number }).port))));
-      await new Promise(resolve => closed.close(resolve));
+      const port = String(await freePort());
       try {
         far.copy(9444, '/tmp/aio-lt-w');
         const said = far.run(['devapp-coordinator', '9444', port], '', { AIO_TAILNET_ADDRESSES: TAILNET, AIO_TAILNET_CONNECT_AS: '127.0.0.1' }).stdout;

@@ -117,6 +117,46 @@ describe('CodeIndexManager watcher pressure relief', () => {
     await manager.stop();
   });
 
+  it('keeps the most recently warmed folders watched and reports the dropped one', async () => {
+    const folders = ['a', 'b', 'c'].map((name) => path.join(workDir, name));
+    for (const folder of folders) await writeFiles(folder, 1);
+    const [first, second, third] = folders.map((folder) => workspaceHashForPath(path.resolve(folder)));
+    const manager = new CodeIndexManager({
+      store: createStoreStub(),
+      maxNativeWatchFiles: 10,
+      maxWatchedWorkspaces: 2,
+    });
+    await manager.start(folders[0]!);
+    await manager.start(folders[1]!);
+
+    // Warming the older folder again makes the other one the colder of the two.
+    expect(manager.keepWatching(first!)).toBe(true);
+    await manager.start(folders[2]!);
+
+    expect(manager.keepWatching(first!)).toBe(true);
+    expect(manager.keepWatching(second!)).toBe(false);
+    expect(manager.keepWatching(third!)).toBe(true);
+
+    await manager.stop();
+  });
+
+  it('stops reporting a folder as watched when its polling fallback cannot start', async () => {
+    await writeFiles(workDir, 1);
+    const manager = new CodeIndexManager({ store: createStoreStub(), maxNativeWatchFiles: 10 });
+    await manager.start(workDir);
+    const workspaceHash = workspaceHashForPath(path.resolve(workDir));
+    // The folder cannot be read, so the polling watcher's first snapshot fails.
+    await rm(workDir, { recursive: true, force: true });
+
+    chokidarState.watchers[0]!.emitForTesting(
+      'error',
+      Object.assign(new Error('too many open files'), { code: 'EMFILE' }),
+    );
+
+    await vi.waitFor(() => expect(manager.keepWatching(workspaceHash)).toBe(false));
+    await manager.stop();
+  });
+
   it('passes native watchers an ignore matcher that prunes dependency directories', async () => {
     await writeFiles(workDir, 1);
     const manager = new CodeIndexManager({

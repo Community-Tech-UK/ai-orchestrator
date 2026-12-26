@@ -12,6 +12,11 @@ export interface WarmWorkspaceMsg {
   type: 'warm-workspace';
   id: number;
   workspacePath: string;
+  /**
+   * Refresh an index that already exists, never build one: a re-warm can arrive just after the
+   * folder's index was removed, and must not index a deleted worktree again.
+   */
+  onlyIfIndexed?: boolean;
 }
 
 export interface GetIndexStatusMsg {

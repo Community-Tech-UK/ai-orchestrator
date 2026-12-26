@@ -170,6 +170,19 @@ describe('CodeRetrievalService', () => {
       await service.search({ workspacePath, query: 'issue session', allowIndexWarm: false });
       expect(warmWorkspace).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['indexed-codebase context', { allowIndexWarm: false, strongMatchOnly: true }],
+      // The loop's plan-stage context passes only strongMatchOnly (loop-coordinator.ts).
+      ['loop plan-stage context', { strongMatchOnly: true }],
+    ])('does not take a watcher for automatic %s in an indexed folder', async (_label, options) => {
+      const rewarmWorkspace = vi.fn();
+      const warmWorkspace = vi.fn(async () => ({ indexed: true }));
+      const service = new CodeRetrievalService({ store, indexWorkerGateway: { warmWorkspace, rewarmWorkspace, searchWorkspaceChunks: async () => ({ indexed: true, results: [] }) } as never, runFallbackSearch: async () => [] });
+      await service.search({ workspacePath, query: 'issue session', ...options });
+      expect(rewarmWorkspace).not.toHaveBeenCalled();
+      expect(warmWorkspace).not.toHaveBeenCalled();
+    });
     const makeResult = (overrides: Record<string, unknown> = {}) => ({
       workspacePath,
       relativePath: 'src/auth.ts',
@@ -188,11 +201,12 @@ describe('CodeRetrievalService', () => {
     it('returns worker results without touching the main-thread store or ripgrep', async () => {
       const searchWorkspaceChunks = vi.fn(async () => ({ indexed: true, results: [makeResult()] }));
       const warmWorkspace = vi.fn();
+      const rewarmWorkspace = vi.fn();
       const fallback = vi.fn(async () => []);
       const storeSpy = vi.spyOn(store, 'searchWorkspaceChunks');
       const service = new CodeRetrievalService({
         store,
-        indexWorkerGateway: { warmWorkspace, searchWorkspaceChunks } as never,
+        indexWorkerGateway: { warmWorkspace, rewarmWorkspace, searchWorkspaceChunks } as never,
         runFallbackSearch: fallback,
       });
 
@@ -204,6 +218,8 @@ describe('CodeRetrievalService', () => {
       expect(results[0]).toEqual(expect.objectContaining({ source: 'fts', relativePath: 'src/auth.ts' }));
       expect(fallback).not.toHaveBeenCalled();
       expect(storeSpy).not.toHaveBeenCalled(); // never a synchronous main-thread FTS
+      expect(rewarmWorkspace).toHaveBeenCalledWith(workspacePath);
+      expect(warmWorkspace).not.toHaveBeenCalled();
     });
 
     it('never ripgreps for automatic context, even when the worker is unavailable', async () => {
@@ -233,7 +249,7 @@ describe('CodeRetrievalService', () => {
       const searchWorkspaceChunks = vi.fn(async () => ({ indexed: true, results: [makeResult()] }));
       const service = new CodeRetrievalService({
         store,
-        indexWorkerGateway: { searchWorkspaceChunks } as never,
+        indexWorkerGateway: { rewarmWorkspace: vi.fn(), searchWorkspaceChunks } as never,
       });
       const longPrompt = `${'Some background about the work. '.repeat(20)}Why does the provider limit retry fail?`;
 

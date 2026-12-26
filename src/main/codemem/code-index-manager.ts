@@ -258,6 +258,11 @@ export class CodeIndexManager extends EventEmitter {
     await this.watcher.stop(workspaceHash);
   }
 
+  /** See `CodeIndexWatcher.keepWatching`. */
+  keepWatching(workspaceHash: WorkspaceHash): boolean {
+    return this.watcher.keepWatching(workspaceHash);
+  }
+
   async onFileChange(absoluteFilePath: string, workspaceHash: WorkspaceHash): Promise<void> {
     const changedPath = await this.applyFileChange(workspaceHash, absoluteFilePath);
     if (!changedPath) {
