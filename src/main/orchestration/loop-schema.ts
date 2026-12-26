@@ -17,6 +17,7 @@ import { PLAN_QUEUE_CHECKER_HEALTH_MIGRATION } from '../plan-queue/plan-queue-ch
 import { PLAN_QUEUE_LAND_ANYWAY_MIGRATION } from '../plan-queue/plan-queue-land-anyway-migration';
 import { PLAN_QUEUE_SET_ASIDE_FOLLOW_UP_MIGRATION } from '../plan-queue/plan-queue-set-aside-migration';
 import { SINCE_LAST_LOOKED_MIGRATION } from '../since-last-looked/since-last-looked-migration';
+import { PLAN_QUEUE_REPLAY_MIGRATION } from '../plan-queue/plan-queue-replay-migration';
 
 export const LOOP_SCHEMA_VERSION = 72;
 
@@ -644,6 +645,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   PLAN_QUEUE_LAND_ANYWAY_MIGRATION,
   SINCE_LAST_LOOKED_MIGRATION,
   PLAN_QUEUE_AUTO_STATE_MIGRATION,
+  PLAN_QUEUE_REPLAY_MIGRATION,
   PLAN_QUEUE_SET_ASIDE_FOLLOW_UP_MIGRATION,
 ];
 

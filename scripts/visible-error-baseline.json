@@ -57,7 +57,7 @@
   "src/renderer/app/core/state/notification-center.store.ts:ca5818b8dbda042b": 3,
   "src/renderer/app/core/state/notification-center.store.ts:91a8a5077a068dce": 3,
   "src/renderer/app/core/state/pending-approvals-banner.component.ts:ca5818b8dbda042b": 2,
-  "src/renderer/app/core/state/plan-queue.store.ts:df9101b1e8476596": 9,
+  "src/renderer/app/core/state/plan-queue.store.ts:df9101b1e8476596": 8,
   "src/renderer/app/core/state/plan-queue.store.ts:91a8a5077a068dce": 3,
   "src/renderer/app/core/state/provider-quota.store.ts:ca5818b8dbda042b": 1,
   "src/renderer/app/core/state/provider-quota.store.ts:a9038ac0900a0823": 1,

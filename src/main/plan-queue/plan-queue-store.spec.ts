@@ -273,7 +273,7 @@ describe('PlanQueueStore', () => {
       .all<{ name: string }>()
       .map((r) => r.name)
       .sort();
-    expect(tables).toEqual(['plan_queue_capability_origins', 'plan_queue_capability_repairs', 'plan_queue_checker_health', 'plan_queue_item_events', 'plan_queue_item_pins', 'plan_queue_items', 'plan_queue_linear_tickets', 'plan_queue_runs', 'plan_queue_set_aside_members', 'plan_queue_set_aside_requests', 'plan_queue_set_aside_starts', 'plan_queue_spend', 'plan_queue_step_landings', 'plan_queue_triage_decisions', 'plan_queue_verdicts']);
+    expect(tables).toEqual(['plan_queue_capability_origins', 'plan_queue_capability_repairs', 'plan_queue_checker_health', 'plan_queue_item_events', 'plan_queue_item_pins', 'plan_queue_items', 'plan_queue_linear_tickets', 'plan_queue_measure_state', 'plan_queue_replay_cases', 'plan_queue_replay_results', 'plan_queue_replay_runs', 'plan_queue_runs', 'plan_queue_set_aside_members', 'plan_queue_set_aside_requests', 'plan_queue_set_aside_starts', 'plan_queue_spend', 'plan_queue_step_landings', 'plan_queue_triage_decisions', 'plan_queue_verdicts']);
     expect(old.prepare('SELECT COUNT(*) AS n FROM loop_runs').get<{ n: number }>()?.n).toBe(1);
     old.close();
   });
