@@ -588,3 +588,10 @@ Applied retirement batches are listed below.
 | docs/plans/capability-dea14c95-a3cf-4110-b916-c83f9a80eee8_plan_history_d20fbc7bc417c886be12cfbff57deb5e1d752273f9536bd4b335e4e1cc3fc6e4_completed.md | 2026-11-17 | Snapshot of capability-dea14c95-a3cf-4110-b916-c83f9a80eee8_history.md |
 | docs/plans/capability-df6fa124-0b22-4efc-ae38-25f643b40cba_plan_completed.md | 2026-11-18 | Capability repair df6fa124-0b22-4efc-ae38-25f643b40cba |
 | docs/plans/capability-df6fa124-0b22-4efc-ae38-25f643b40cba_plan_history_f68396ba4960da40328c7a2fd3440f26128aa8f4ab57319187bd71711081afc5_completed.md | 2026-11-18 | Snapshot of capability-df6fa124-0b22-4efc-ae38-25f643b40cba_history.md |
+
+## Batch 2026-12-26
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_completed.md | 2026-11-24 | Capability repair 9a4de061-39a1-49f9-a276-9f60c33e10d6 |
+| docs/plans/capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_history_8f4e4fd926fd87823142b515eb9fcd4ce4152b98b51faa758b999522b7ee9ecd_completed.md | 2026-11-24 | Snapshot of capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_history.md |
