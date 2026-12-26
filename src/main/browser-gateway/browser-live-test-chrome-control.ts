@@ -17,7 +17,9 @@
  *  - only a connected remote worker node whose own test browser is running (a test browser exists only on a
  *    disposable worker home, never on stable Chrome or a person's profile);
  *  - closing: only a shared tab on that node with a loopback http(s) address (a fixture server), never a real site;
- *  - filling: the same tab bounds, plus the page's LIVE origin (re-read just before typing) must still be loopback;
+ *  - filling: the same tab bounds, plus the page's LIVE origin (re-read just before typing) must still be loopback, and
+ *    so must the origin of the frame that holds the field when that is another origin (a sign-in form embedded from a
+ *    second loopback site); a frame on any other site is refused before anything is typed;
  *  - nothing else: no navigation, no other input, no other page, no other extension.
  */
 
@@ -50,8 +52,9 @@ export interface ChromeControlDeps {
   getNode: (nodeId: string) => WorkerNodeInfo | undefined;
   sendRpc: (nodeId: string, method: string, params: unknown, timeoutMs: number) => Promise<unknown>;
   /**
-   * Type `value` into `selector` of the shared tab as a protected (password) write. It re-reads the live origin and
-   * calls `assertOrigin` with it before typing; the gateway service owns the secure write.
+   * Type `value` into `selector` of the shared tab as a protected (password) write. It re-reads the live origins (the
+   * page's and, for a field in another origin's frame, that frame's) and calls `assertOrigin` with each before typing;
+   * the gateway service owns the secure write.
    */
   fillStandIn: (
     profileId: string,

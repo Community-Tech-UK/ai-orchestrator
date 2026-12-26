@@ -2234,7 +2234,7 @@ describe('BrowserGatewayService credentials', () => {
 
         await service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', vi.fn());
 
-        expect(owners.map((entry) => entry.command)).toEqual(['snapshot', 'type']);
+        expect(owners.map((entry) => entry.command)).toEqual(['snapshot', 'read_control', 'type']);
         expect(owners[0]!.owner).toMatch(/^[0-9a-f]{64}$/);
         expect(new Set(owners.map((entry) => entry.owner)).size).toBe(1);
       } finally {
@@ -2258,10 +2258,95 @@ describe('BrowserGatewayService credentials', () => {
           existingTab: sharedPortalTab(),
         });
         await service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', vi.fn());
-        expect(owners).toEqual([undefined, undefined]);
+        expect(owners).toEqual([undefined, undefined, undefined]);
       } finally {
         setBrowserSessionUserDataPathProvider(undefined);
       }
+    });
+
+    describe('a field in a frame of another origin', () => {
+      const FRAME = 'http://127.0.0.1:9002';
+
+      function framedTabExtension(probeAnswer: unknown = { origin: FRAME }) {
+        return {
+          sendCommand: vi.fn(async (req: { command: string; payload?: Record<string, unknown> }) => {
+            if (req.command === 'snapshot') {
+              return { tab: { tabId: 42, windowId: 7, url: 'http://localhost:9001/outer' } };
+            }
+            if (req.command === 'probe_field_origin') return probeAnswer;
+            return { completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin' };
+          }),
+        };
+      }
+
+      const framedTypeCommands = (store: ReturnType<typeof framedTabExtension>) =>
+        store.sendCommand.mock.calls.filter(([req]) => req.command === 'type');
+
+      const fillFramed = (store: ReturnType<typeof framedTabExtension>, assertOrigin: (origin: string) => void) => {
+        const { service } = makeService({
+          extensionCommandStore: store as never,
+          extensionContactState: extensionContactState('0.2.64'),
+          existingTab: sharedPortalTab(),
+        });
+        return service.fillStandInForLiveTest(
+          'existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', assertOrigin,
+        );
+      };
+
+      it('checks both origins, then writes to the frame with the top page as the navigation guard', async () => {
+        const store = framedTabExtension();
+        const assertOrigin = vi.fn();
+
+        await fillFramed(store, assertOrigin);
+
+        expect(assertOrigin.mock.calls.map(([origin]) => origin)).toEqual(['http://localhost:9001', FRAME]);
+        expect(store.sendCommand).toHaveBeenCalledWith(expect.objectContaining({
+          command: 'probe_field_origin', payload: { selector: '#pass' },
+        }));
+        expect(store.sendCommand).toHaveBeenCalledWith(expect.objectContaining({
+          command: 'type',
+          payload: expect.objectContaining({
+            selector: '#pass',
+            value: 'stand-in-value',
+            credentialOrigin: FRAME,
+            credentialPageOrigin: 'http://localhost:9001',
+            credentialProtection: 'password',
+          }),
+        }));
+      });
+
+      it('types nothing when the frame is not an origin the caller accepts', async () => {
+        const store = framedTabExtension({ origin: 'https://portal.example.gov.uk' });
+
+        await expect(fillFramed(store, (origin) => {
+          if (origin.startsWith('https://')) throw new Error('not_loopback');
+        })).rejects.toThrow('not_loopback');
+        expect(framedTypeCommands(store)).toHaveLength(0);
+      });
+
+      it('types nothing when the field is in frames of different origins, or the probe answer is unusable', async () => {
+        for (const [answer, code] of [
+          [{ code: 'ambiguous' }, 'field_origin_ambiguous'],
+          [{ completed: true }, 'field_origin_probe_unavailable'],
+        ] as const) {
+          const store = framedTabExtension(answer);
+          await expect(fillFramed(store, vi.fn())).rejects.toThrow(code);
+          expect(framedTypeCommands(store)).toHaveLength(0);
+        }
+      });
+
+      it('writes to the page origin when the field is not in a frame', async () => {
+        const store = framedTabExtension({ code: 'not_found' });
+
+        await fillFramed(store, vi.fn());
+
+        expect(store.sendCommand).toHaveBeenCalledWith(expect.objectContaining({
+          command: 'type',
+          payload: expect.objectContaining({
+            credentialOrigin: 'http://localhost:9001', credentialPageOrigin: 'http://localhost:9001',
+          }),
+        }));
+      });
     });
 
     it('types nothing when the caller refuses the live origin', async () => {

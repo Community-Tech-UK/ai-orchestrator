@@ -157,4 +157,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { PROFILE_MARKER, isOwnProfileMarker, isOwnedProfilePath, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };
+module.exports = { PROFILE_MARKER, isOwnProfileMarker, isOwnedProfilePath, canonical, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };

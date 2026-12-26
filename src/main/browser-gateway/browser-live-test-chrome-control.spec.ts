@@ -153,6 +153,16 @@ describe('BrowserLiveTestChromeControl.standInFill', () => {
     await expect(control.standInFill(request)).rejects.toMatchObject({ reason: 'tab_not_loopback_fixture', detail: 'live_origin' });
   });
 
+  it('refuses a field whose frame is on another site, even when the page itself is a loopback fixture', async () => {
+    const { control } = make({ fill: async (_p, _t, _s, _v, assertOrigin) => { assertOrigin('http://127.0.0.1:8123'); assertOrigin('https://login.example.com'); } });
+    await expect(control.standInFill(request)).rejects.toMatchObject({ reason: 'tab_not_loopback_fixture', detail: 'live_origin' });
+  });
+
+  it('accepts a field in a frame served from a second loopback origin', async () => {
+    const { control } = make({ fill: async (_p, _t, _s, _v, assertOrigin) => { assertOrigin('http://localhost:8123'); assertOrigin('http://127.0.0.1:8124'); } });
+    await expect(control.standInFill(request)).resolves.toEqual({ action: 'stand-in-fill', nodeId: 'n1', filled: true });
+  });
+
   it('maps an extension that cannot do the secure write to fill_unavailable', async () => {
     const { control } = make({ fill: async () => { throw new Error('shared_tab_secure_credential_fill_unavailable'); } });
     await expect(control.standInFill(request)).rejects.toMatchObject({ reason: 'fill_unavailable' });

@@ -1952,7 +1952,9 @@ export class BrowserGatewayService {
   /**
    * Live-test copies only (reached solely from BrowserLiveTestChromeControl, whose handler exists only there): type a
    * fixed non-secret stand-in into a shared tab's field as a password write, so the origin becomes protected as after
-   * a real fill. `assertOrigin` sees the live origin before anything is typed.
+   * a real fill. `assertOrigin` sees every live origin involved before anything is typed: the top page's, and, when the
+   * field sits in a frame of another origin, that frame's too (the write is bound to the frame's origin, with the top
+   * page's origin as the navigation guard, exactly as a real fill of an embedded sign-in form).
    */
   async fillStandInForLiveTest(
     profileId: string,
@@ -1971,9 +1973,14 @@ export class BrowserGatewayService {
     // that opened or read the fixture tab holds it. Send as that session, the way the session's own commands go (LT-1305).
     const holder = this.agentTabs.get(targetId)?.lastUsedBy;
     const fill = async (): Promise<void> => {
-      const origin = await this.refreshTargetOrigin(profileId, targetId);
-      assertOrigin(origin);
-      await this.driverTypeForTarget(profileId, targetId, selector, value, origin, 'password');
+      const pageOrigin = await this.refreshTargetOrigin(profileId, targetId);
+      assertOrigin(pageOrigin);
+      // Secret-free: which frame's origin the value would land on (the page's own when the field is not in a frame).
+      const fillOrigin = await this.resolveFieldFrameOriginForTarget(profileId, targetId, selector) ?? pageOrigin;
+      if (fillOrigin !== pageOrigin) assertOrigin(fillOrigin);
+      await this.driverTypeForTarget(
+        profileId, targetId, selector, value, fillOrigin, 'password', undefined, pageOrigin,
+      );
     };
     await (holder ? withBrowserSessionOfInstance(holder, fill) : fill());
   }
