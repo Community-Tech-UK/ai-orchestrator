@@ -21,6 +21,7 @@ import type { RecentDirectoryEntry } from '../../../../shared/types/recent-direc
 import type { InstanceLaunchMode } from '../../../../shared/types/instance.types';
 import type { ModelRuntimeTarget } from '../../../../shared/types/local-model-runtime.types';
 import type { LoopStartConfigInput } from '../../core/services/ipc/loop-ipc.service';
+import { startsWithLikelyPath } from './input-panel-formatters';
 
 export interface WelcomeProjectContext {
   branch: string | null;
@@ -406,10 +407,11 @@ export class WelcomeCoordinatorService {
     const copilotAccountProfileId = this.newSessionDraft.copilotAccountProfileId();
     const accountProfileId = this.newSessionDraft.accountProfileId();
     const pendingFolders = content?.pendingFolders ?? this.pendingFolders();
-    const finalMessage = this.fileAttachment.prependPendingFolders(
-      message,
-      pendingFolders,
-    );
+    // A command must stay first in the message to be recognised, so its folders follow it.
+    const folderRefs = this.fileAttachment.prependPendingFolders('', pendingFolders);
+    const finalMessage = folderRefs && message.startsWith('/') && !startsWithLikelyPath(message)
+      ? `${message}\n\n${folderRefs}`
+      : this.fileAttachment.prependPendingFolders(message, pendingFolders);
     const forceNodeId = this.welcomeSelectedNodeId() ?? localModelTarget?.nodeId ?? undefined;
     // No computer named and This Mac not picked: Harness may choose one that can run the session.
     const preferOtherComputer = this.settings.get('preferOtherComputers') === true

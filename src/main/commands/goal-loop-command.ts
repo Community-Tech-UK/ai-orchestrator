@@ -1,12 +1,13 @@
 import type { IpcResponse } from '../../shared/types/ipc.types';
 import type { ParsedCommand } from '../../shared/types/command.types';
-import type { Instance } from '../../shared/types/instance.types';
+import type { FileAttachment, Instance } from '../../shared/types/instance.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import type { LoopProvider, LoopState } from '../../shared/types/loop.types';
 import { LoopProviderSchema } from '@contracts/schemas/loop';
 import { getLogger } from '../logging/logger';
 import { getLoopCoordinator } from '../orchestration/loop-coordinator';
 import { isActiveLoopRuntimeState } from '../orchestration/loop-runtime-status';
+import { MAX_LOOP_ATTACHMENT_BYTES } from '../orchestration/loop-attachments';
 import { getLoopStore } from '../orchestration/loop-store';
 import { prepareLoopStartConfig, markInteractiveLoopStart } from '../orchestration/loop-start-config';
 import {
@@ -31,6 +32,7 @@ export async function executeGoalLoopCommand(input: {
   workingDirectory: string | undefined;
   provider: string | undefined;
   executed: ParsedCommand;
+  attachments?: FileAttachment[];
 }): Promise<IpcResponse> {
   return executeGoalLoopCommandResult(input);
 }
@@ -67,6 +69,13 @@ async function executeGoalLoopCommandResult(input: Parameters<typeof executeGoal
     return commandError('GOAL_PROVIDER_UNSUPPORTED', `Goal mode is not available for ${input.provider ?? 'this kind of'} sessions in Harness.`);
   }
 
+  // Their data is a base64 data URL; the loop saves plain bytes to files its rounds can read.
+  const attachments = input.attachments?.map(({ name, data }) => ({ name, data: Buffer.from(data.slice(data.indexOf(',') + 1), 'base64') }));
+  const tooLarge = attachments?.find(({ data }) => data.byteLength > MAX_LOOP_ATTACHMENT_BYTES);
+  if (tooLarge) {
+    return commandError('GOAL_ATTACHMENT_TOO_LARGE', `The goal did not start: ${tooLarge.name} is over 25 MB. Put the file in the project folder and name it in the goal instead.`);
+  }
+
   const coordinator = getLoopCoordinator();
   const store = getLoopStore();
   const chatService = getChatService({ instanceManager: input.instanceManager });
@@ -84,7 +93,7 @@ async function executeGoalLoopCommandResult(input: Parameters<typeof executeGoal
   state = await coordinator.startLoop(
     input.instanceId,
     config,
-    undefined,
+    attachments,
     {
       existingSessionContext: buildExistingSessionContext(
         input.instanceManager,
@@ -126,6 +135,7 @@ export async function executeGoalLoopCommandForInstanceInput(input: {
   instanceId: string;
   instance: Pick<Instance, 'workingDirectory' | 'provider'>;
   executed: ParsedCommand | null;
+  attachments?: FileAttachment[];
 }): Promise<void> {
   if (!input.executed) {
     input.instanceManager.emitSystemMessage(input.instanceId, 'Unable to resolve /goal command.', {
@@ -141,6 +151,7 @@ export async function executeGoalLoopCommandForInstanceInput(input: {
     workingDirectory: input.instance.workingDirectory,
     provider: input.instance.provider,
     executed: input.executed,
+    attachments: input.attachments,
   });
   emitGoalCommandError(input.instanceManager, input.instanceId, result);
 }

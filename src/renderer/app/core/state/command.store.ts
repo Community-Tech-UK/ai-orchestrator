@@ -45,8 +45,9 @@ export class CommandStore {
   private _loading = signal(false);
   private _error = signal<string | null>(null);
   private _searchQuery = signal('');
-  private lastLoadedWorkingDirectory: string | null = null;
-  private lastLoadedContextKey: string | null = null;
+  // What was asked for last, loaded or still on its way, so returning to a folder replaces a request for another.
+  private lastRequestedWorkingDirectory: string | null = null;
+  private lastRequestedContextKey: string | null = null;
   private catalogContextKey = signal<string | null>(null);
   private loadSequence = 0;
   private skillsLoaded = false;
@@ -126,7 +127,6 @@ export class CommandStore {
     this.eventBus.instanceStateUpdate$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(update => {
       const selected = this.instanceStore.selectedInstance();
       if (update.commandsChanged !== true || selected?.provider !== 'opencode' || selected.id !== update.instanceId) return;
-      this.lastLoadedContextKey = null;
       this.catalogContextKey.set(null);
       void this.loadCommands(undefined, true);
     });
@@ -156,13 +156,15 @@ export class CommandStore {
     const normalizedWorkingDirectory = workingDirectory ?? null;
     const contextKey = this.selectedContextKey();
     if (
-      !force && this.lastLoadedWorkingDirectory === normalizedWorkingDirectory &&
-      this.lastLoadedContextKey === contextKey &&
+      !force && this.lastRequestedWorkingDirectory === normalizedWorkingDirectory &&
+      this.lastRequestedContextKey === contextKey &&
       this._commands().length > 0
     ) {
       return;
     }
 
+    this.lastRequestedWorkingDirectory = normalizedWorkingDirectory;
+    this.lastRequestedContextKey = contextKey;
     const requestId = ++this.loadSequence;
     const isCurrent = () => !this.destroyRef.destroyed && requestId === this.loadSequence
       && contextKey === this.selectedContextKey();
@@ -189,16 +191,18 @@ export class CommandStore {
           this._commands.set(data.commands);
           this._diagnostics.set(data.diagnostics);
         }
-        this.lastLoadedWorkingDirectory = normalizedWorkingDirectory;
-        this.lastLoadedContextKey = contextKey;
         this.catalogContextKey.set(contextKey);
         this.skillsLoaded = true;
       } else {
         const errorMsg = 'error' in commandResponse ? commandResponse.error?.message : 'Failed to load commands';
         this._error.set(errorMsg || 'Failed to load commands');
+        this.lastRequestedContextKey = null;
       }
     } catch (err) {
-      if (isCurrent()) this._error.set((err as Error).message);
+      if (isCurrent()) {
+        this._error.set((err as Error).message);
+        this.lastRequestedContextKey = null;
+      }
     } finally {
       if (isCurrent()) this._loading.set(false);
     }
@@ -242,7 +246,12 @@ export class CommandStore {
     return response.data as CommandResolutionResult;
   }
 
-  commandEligibility(command: CommandTemplate): { eligible: boolean; reason?: string } {
+  /** `draft` is the new-session composer's own context: no session is selected there to read the folder from. */
+  commandEligibility(
+    command: CommandTemplate,
+    draft?: { workingDirectory: string | null },
+  ): { eligible: boolean; reason?: string } {
+    if (draft) return evaluateApplicability(command, { workingDirectory: draft.workingDirectory ?? undefined });
     const selected = this.instanceStore.selectedInstance();
     return evaluateApplicability(command, {
       provider: selected?.provider === 'ollama' ? undefined : selected?.provider,

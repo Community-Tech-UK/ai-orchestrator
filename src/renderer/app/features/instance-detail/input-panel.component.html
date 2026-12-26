@@ -252,13 +252,13 @@
         <div class="suggestion-header">{{ slashResolutionLabel() }}</div>
       }
       @for (cmd of visibleCommandSuggestions(); track cmd.id; let i = $index) {
-        @let eligibility = commandStore.commandEligibility(cmd);
+        @let eligibility = commandEligibility(cmd);
         <button
           class="suggestion-item"
           [class.selected]="i === selectedCommandIndex()"
           [appTooltipDisabledReason]="eligibility.eligible ? null : (eligibility.reason || 'This command is unavailable')"
           (click)="onSelectCommand(cmd)"
-          (mouseenter)="selectedCommandIndex.set(i)"
+          (mousemove)="selectedCommandIndex.set(i)"
         >
           <span class="cmd-main">
             <span class="cmd-name">/{{ cmd.name }}</span>

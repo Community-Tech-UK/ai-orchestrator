@@ -159,3 +159,40 @@ describe('selected native command catalog invalidation through preload and event
     expect(fixture.names()).toEqual(['compact']);
   });
 });
+
+describe('command eligibility on the new-session screen', () => {
+  const goal: CommandTemplate = { ...builtin, id: 'builtin:goal', name: 'goal', applicability: { requiresWorkingDirectory: true } };
+  it('uses the folder chosen there instead of a session', () => {
+    const { store, selected } = setup();
+    expect(store.commandEligibility(goal, { workingDirectory: null }).eligible).toBe(false);
+    selected.set({ ...selected(), workingDirectory: '' });
+    expect(store.commandEligibility(goal).eligible).toBe(false);
+    expect(store.commandEligibility(goal, { workingDirectory: '/workspace' }).eligible).toBe(true);
+  });
+});
+
+describe('command list on the new-session screen', () => {
+  async function open() {
+    const fixture = setup();
+    fixture.selected.set(null as never);
+    const own = (name: string): CommandTemplate => ({ ...builtin, id: `project:${name}`, name });
+    fixture.invoke.mockResolvedValue(response([own('from-x')])); await settle();
+    await fixture.store.loadCommands('/x');
+    return { ...fixture, own, listed: () => fixture.store.rawCommands().map((command) => command.name) };
+  }
+  it.each([['another folder', '/y'], ['no folder', null]])('shows the folder returned to when the list for %s arrives late', async (_name, other) => {
+    const { store, invoke, own, listed } = await open();
+    const late = deferred(); invoke.mockReturnValueOnce(late.promise);
+    const superseded = store.loadCommands(other);
+    await store.loadCommands('/x');
+    late.resolve(response([own('from-elsewhere')])); await superseded;
+    expect(listed()).toEqual(['help', 'from-x']);
+    expect(store.loading()).toBe(false);
+  });
+  it('asks once for a folder it already has', async () => {
+    const { store, invoke } = await open();
+    const calls = invoke.mock.calls.length;
+    await store.loadCommands('/x');
+    expect(invoke).toHaveBeenCalledTimes(calls);
+  });
+});

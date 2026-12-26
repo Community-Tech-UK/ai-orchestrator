@@ -32,15 +32,14 @@ interface Store<T> {
   set<K extends keyof T>(key: K, value: T[K]): void;
 }
 
-// Cast to our Store interface to work around ESM type resolution issues
-const store = new ElectronStore<CommandStoreSchema>({
-  name: 'commands',
-  defaults: {
-    customCommands: [],
-  },
-}) as unknown as Store<CommandStoreSchema>;
-
 class CommandManager {
+  // Cast to our Store interface to work around ESM type resolution issues
+  private readonly store = new ElectronStore<CommandStoreSchema>({
+    name: 'commands',
+    defaults: {
+      customCommands: [],
+    },
+  }) as unknown as Store<CommandStoreSchema>;
   private builtInCommands = new Map<string, CommandTemplate>();
 
   constructor() {
@@ -69,7 +68,7 @@ class CommandManager {
    */
   private getLocalCommands(): CommandTemplate[] {
     const builtIn = Array.from(this.builtInCommands.values());
-    const custom = store.get('customCommands').map((c) => ({ ...c, source: 'store' as const }));
+    const custom = this.store.get('customCommands').map((c) => ({ ...c, source: 'store' as const }));
     return [...builtIn, ...custom];
   }
 
@@ -82,7 +81,7 @@ class CommandManager {
       return this.builtInCommands.get(commandId);
     }
     // Check custom commands
-    const custom = store.get('customCommands');
+    const custom = this.store.get('customCommands');
     return custom.find((c) => c.id === commandId);
   }
 
@@ -95,7 +94,7 @@ class CommandManager {
       if (cmd.name === name) return cmd;
     }
     // Check custom commands
-    const custom = store.get('customCommands');
+    const custom = this.store.get('customCommands');
     return custom.find((c) => c.name === name);
   }
 
@@ -314,9 +313,9 @@ class CommandManager {
       source: 'store',
     };
 
-    const custom = store.get('customCommands');
+    const custom = this.store.get('customCommands');
     custom.push(command);
-    store.set('customCommands', custom);
+    this.store.set('customCommands', custom);
 
     return command;
   }
@@ -339,7 +338,7 @@ class CommandManager {
       return null;
     }
 
-    const custom = store.get('customCommands');
+    const custom = this.store.get('customCommands');
     const index = custom.findIndex((c) => c.id === commandId);
     if (index === -1) return null;
 
@@ -357,7 +356,7 @@ class CommandManager {
     };
 
     custom[index] = updated;
-    store.set('customCommands', custom);
+    this.store.set('customCommands', custom);
 
     return updated;
   }
@@ -371,14 +370,14 @@ class CommandManager {
       return false;
     }
 
-    const custom = store.get('customCommands');
+    const custom = this.store.get('customCommands');
     const filtered = custom.filter((c) => c.id !== commandId);
 
     if (filtered.length === custom.length) {
       return false; // Not found
     }
 
-    store.set('customCommands', filtered);
+    this.store.set('customCommands', filtered);
     return true;
   }
 
@@ -386,7 +385,7 @@ class CommandManager {
    * Reset custom commands (delete all)
    */
   resetCustomCommands(): void {
-    store.set('customCommands', []);
+    this.store.set('customCommands', []);
   }
 
   private computeCollisionDiagnostics(commands: CommandTemplate[]): CommandDiagnostic[] {

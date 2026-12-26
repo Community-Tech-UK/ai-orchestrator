@@ -80,6 +80,18 @@ describe('goal start through real preparation', () => {
     expect(mocks.start.mock.calls[0][1].completion.allowOperatorReviewedCompletion).toBe(true);
   });
 
+  it('hands attached files to the loop as bytes', async () => {
+    await executeGoalLoopCommand({ ...input(), attachments: [{ name: 'notes.txt', type: 'text/plain', size: 5, data: 'data:text/plain;base64,aGVsbG8=' }] });
+    expect(mocks.start.mock.calls[0][2]).toEqual([{ name: 'notes.txt', data: Buffer.from('hello') }]);
+  });
+
+  it('refuses a file too large for a loop instead of starting without it', async () => {
+    const data = `data:text/plain;base64,${'A'.repeat(36 * 1024 * 1024)}`;
+    const result = await executeGoalLoopCommand({ ...input(), attachments: [{ name: 'big.log', type: 'text/plain', size: 27 * 1024 * 1024, data }] });
+    expect(result).toMatchObject({ success: false, error: { code: 'GOAL_ATTACHMENT_TOO_LARGE', message: expect.stringContaining('big.log is over 25 MB') } });
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
   it('returns GOAL_START_FAILED instead of throwing', async () => {
     mocks.start.mockRejectedValue(new Error('Cannot start this loop'));
     expect(await executeGoalLoopCommand(input())).toMatchObject({ success: false, error: { code: 'GOAL_START_FAILED', message: 'Cannot start this loop' } });

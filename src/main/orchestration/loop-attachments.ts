@@ -12,7 +12,7 @@ export const LOOP_ATTACHMENT_ROOT = '.aio-loop-attachments';
 
 /** Maximum bytes per attachment we'll persist to workspace. Larger files are
  *  skipped with a warning; the prompt still references them so the user knows. */
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_LOOP_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB
 
 /**
  * Strip path separators, control chars, and other unfriendly bytes. Keeps
@@ -57,7 +57,7 @@ export interface SavedAttachment {
   relativePath: string;
   /** Number of bytes actually written; 0 if the attachment was skipped. */
   size: number;
-  /** True if the attachment was skipped (e.g. exceeded MAX_ATTACHMENT_BYTES). */
+  /** True if the attachment was skipped (e.g. exceeded MAX_LOOP_ATTACHMENT_BYTES). */
   skipped: boolean;
 }
 
@@ -85,7 +85,7 @@ export async function saveLoopAttachments(
     const relativePath = join(workspaceCwd, LOOP_ATTACHMENT_ROOT, loopRunId, filename);
     const size = attachment.data.byteLength;
 
-    if (size > MAX_ATTACHMENT_BYTES) {
+    if (size > MAX_LOOP_ATTACHMENT_BYTES) {
       logger.warn('Skipping oversized loop attachment', { filename, size });
       result.push({ filename, relativePath, size: 0, skipped: true });
       continue;

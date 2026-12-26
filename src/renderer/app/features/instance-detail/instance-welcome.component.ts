@@ -354,7 +354,8 @@ interface WelcomeProjectContext {
         flex-direction: column;
         gap: 10px;
         min-width: 0;
-        animation: fadeInUp 0.6s ease-out 0.15s both;
+        /* Not "both": a transform kept after the animation makes the fixed command list measure from this box. */
+        animation: fadeInUp 0.6s ease-out 0.15s backwards;
         width: 100%;
         position: relative;
         z-index: var(--welcome-layer-composer);

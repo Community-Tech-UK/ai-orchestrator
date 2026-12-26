@@ -1193,6 +1193,17 @@ describe('InstanceManager', () => {
       expect(mockAdapterSendInput).not.toHaveBeenCalled();
     });
 
+    it('gives a command run in a child session the files attached to it', async () => {
+      const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
+      await instance.readyPromise;
+      mockCommandExecuteCommandString.mockResolvedValueOnce({ command: { id: 'project-check', name: 'check', template: '', model: 'haiku',
+        builtIn: false, createdAt: 1, updatedAt: 1, source: 'file' }, args: [], resolvedPrompt: 'check it', execution: { type: 'prompt' } });
+      const create = vi.spyOn(manager, 'createInstance').mockResolvedValue({ ...instance, id: 'command-child', parentId: instance.id });
+      const attachments = [{ name: 'shot.png', type: 'image/png', size: 1, data: 'data:image/png;base64,YQ==' }];
+      await manager.sendInput(instance.id, '/check', attachments);
+      expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ parentId: instance.id, attachments }));
+    });
+
     it('settles queued compaction on dispatcher acceptance while native compaction remains in progress', async () => {
       const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
       await instance.readyPromise;

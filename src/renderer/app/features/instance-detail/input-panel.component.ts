@@ -468,7 +468,7 @@ export class InputPanelComponent implements OnDestroy {
     const commands = this.commandStore.commands();
 
     const visible = commands.filter((command) => {
-      const eligibility = this.commandStore.commandEligibility(command);
+      const eligibility = this.commandEligibility(command);
       return eligibility.eligible || command.applicability?.hideWhenIneligible !== true;
     });
 
@@ -518,6 +518,8 @@ export class InputPanelComponent implements OnDestroy {
   });
 
   isDraftComposer = computed(() => this.instanceId() === 'new');
+  /** The folder a new session will start in; its commands are not those of a selected session's folder. */
+  private readonly draftFolder = computed(() => this.isDraftComposer() ? this.workingDirectory() ?? undefined : undefined);
   coldCacheOffered = computed(() => this.coldCacheCompactFirst() && !this.isDraftComposer());
   /**
    * UX3 — the composer's primary control. Its only content is a glyph
@@ -815,8 +817,11 @@ export class InputPanelComponent implements OnDestroy {
     this.document.addEventListener('keydown', this.wakeupEscapeCapture, true);
     this.registerComposerEditingKeybindings();
 
-    // Load commands on init
-    this.commandStore.loadCommands();
+    // Load commands on init, and again when a new session's folder changes: it can define its own.
+    effect(() => {
+      const folder = this.draftFolder();
+      untracked(() => { void this.commandStore.loadCommands(folder); });
+    });
 
     // Surface any composition that was still unsent when the app last closed.
     void this.submissions.restore();
@@ -1456,11 +1461,14 @@ export class InputPanelComponent implements OnDestroy {
     }
   }
 
+  protected commandEligibility(command: ExtendedCommand): { eligible: boolean; reason?: string } {
+    return this.commandStore.commandEligibility(command, this.isDraftComposer() ? { workingDirectory: this.workingDirectory() } : undefined);
+  }
+
   onSelectCommand(command: ExtendedCommand): void {
-    const eligibility = this.commandStore.commandEligibility(command);
-    if (!eligibility.eligible) {
-      return;
-    }
+    if (!this.commandEligibility(command).eligible) return;
+    this.showCommandSuggestions.set(false);
+    this.slashResolution.set(null);
 
     // Get any args after the command name in the current message
     const msg = this.message();
@@ -1472,9 +1480,16 @@ export class InputPanelComponent implements OnDestroy {
       void this.actionDispatch.dispatch(command.execution.actionId);
       this.executeCommand.emit({ commandId: command.id, args });
       this.message.set('');
-      this.showCommandSuggestions.set(false);
-      this.slashResolution.set(null);
       this.clearComposerDraft();
+      return;
+    }
+
+    if (this.isDraftComposer()) {
+      // There is no session to run it in yet. Send it as the first message, which is kept until a session accepts it.
+      const text = `/${command.name}${msg.trim().replace(/^\/\S*/, '')}`;
+      this.message.set(text);
+      this.persistComposerText(text);
+      if (this.canSend()) void this.submission.submit(text);
       return;
     }
 
@@ -1485,11 +1500,7 @@ export class InputPanelComponent implements OnDestroy {
 
     // Clear input and draft
     this.message.set('');
-    this.showCommandSuggestions.set(false);
-    this.slashResolution.set(null);
-    if (!this.isDraftComposer()) {
-      this.clearComposerDraft();
-    }
+    this.clearComposerDraft();
 
     // Reset textarea height
     const textarea = this.textareaRef()?.nativeElement;
@@ -1554,7 +1565,7 @@ export class InputPanelComponent implements OnDestroy {
       return true;
     }
 
-    const resolved = await this.commandStore.resolveCommand(text);
+    const resolved = await this.commandStore.resolveCommand(text, this.draftFolder());
     if (resolved?.kind === 'exact' || resolved?.kind === 'alias') {
       this.onSelectCommand(resolved.command as ExtendedCommand);
       return true;
@@ -1733,7 +1744,7 @@ export class InputPanelComponent implements OnDestroy {
       return;
     }
 
-    const resolved = await this.commandStore.resolveCommand(value);
+    const resolved = await this.commandStore.resolveCommand(value, this.draftFolder());
     if (this.message() !== value) return;
 
     if (resolved?.kind === 'fuzzy' || resolved?.kind === 'ambiguous') {

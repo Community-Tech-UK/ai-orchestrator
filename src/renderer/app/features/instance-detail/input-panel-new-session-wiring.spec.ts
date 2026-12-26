@@ -18,6 +18,7 @@ import { signal, ɵresolveComponentResources as resolveComponentResources } from
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { InputPanelComponent } from './input-panel.component';
 import type { NewSessionSubmitRequest } from './input-panel-new-session-submit';
+import { BUILT_IN_COMMANDS } from '../../../../shared/types/command.types';
 import { ComposerSubmissionService } from '../../core/services/composer-submission.service';
 import { MemoryComposerSubmissionStorage } from '../../core/services/composer-submission-store';
 import { CommandStore } from '../../core/state/command.store';
@@ -216,6 +217,72 @@ describe('InputPanelComponent new-session submission wiring', () => {
     const recoverable = component.submission.recoverable();
     expect(recoverable?.files).toHaveLength(6);
     expect(recoverable?.text).toBe(LONG_PROMPT);
+  });
+
+  describe('commands', () => {
+    const goal = { ...BUILT_IN_COMMANDS.find((command) => command.name === 'goal')!, id: 'builtin:goal', createdAt: 0, updatedAt: 0 };
+
+    it('holds a typed command as the first message until a session accepts it', async () => {
+      const store = TestBed.inject(CommandStore);
+      vi.mocked(store.getCommandByName).mockReturnValue(goal);
+      component.message.set('/goal Find  out\nhow long');
+
+      await component.onSend();
+      await flush();
+
+      expect(store.executeCommand).not.toHaveBeenCalled();
+      expect(submitRequests.map((request) => request.text)).toEqual(['/goal Find  out\nhow long']);
+      expect(component.message()).toBe('/goal Find  out\nhow long');
+
+      submitRequests[0].onResolved({ ok: true, instanceId: 'inst-1' });
+      await flush();
+      expect(component.message()).toBe('');
+    });
+
+    it("lists the chosen folder's own commands, and follows a change of folder", () => {
+      const store = TestBed.inject(CommandStore);
+      expect(store.loadCommands).toHaveBeenLastCalledWith('/Users/suas/work/communitytech');
+
+      fixture.componentRef.setInput('workingDirectory', '/Users/suas/work/other');
+      fixture.detectChanges();
+      expect(store.loadCommands).toHaveBeenLastCalledWith('/Users/suas/work/other');
+    });
+
+    it('finds a command that only the chosen folder defines', async () => {
+      const store = TestBed.inject(CommandStore);
+      const command = { ...goal, id: 'project:tidy', name: 'tidy' };
+      vi.mocked(store.resolveCommand).mockResolvedValue({ kind: 'exact', command, args: ['notes'], matchedBy: 'name' });
+      component.message.set('/tidy notes');
+
+      await component.onSend();
+      await flush();
+
+      expect(store.resolveCommand).toHaveBeenLastCalledWith('/tidy notes', '/Users/suas/work/communitytech');
+      expect(submitRequests.map((request) => request.text)).toEqual(['/tidy notes']);
+      submitRequests[0].onResolved({ ok: true, instanceId: 'inst-1' });
+      await flush();
+    });
+
+    it('sends the full name when a half-typed command is picked from the list, once', async () => {
+      component.message.set('/go');
+      component.onSelectCommand(goal);
+      component.onSelectCommand(goal);
+      await flush();
+
+      expect(submitRequests.map((request) => request.text)).toEqual(['/goal']);
+      submitRequests[0].onResolved({ ok: true, instanceId: 'inst-1' });
+      await flush();
+    });
+
+    it('checks a command against the chosen folder, not a selected session', () => {
+      const store = TestBed.inject(CommandStore);
+      vi.mocked(store.commandEligibility).mockReturnValue({ eligible: false, reason: 'no' });
+      component.message.set('/goal x');
+      component.onSelectCommand(goal);
+
+      expect(store.commandEligibility).toHaveBeenLastCalledWith(goal, { workingDirectory: '/Users/suas/work/communitytech' });
+      expect(submitRequests).toEqual([]);
+    });
   });
 
   it('refuses a second send while one is outstanding', async () => {

@@ -1796,6 +1796,7 @@ export class InstanceManager extends EventEmitter {
         instanceId,
         instance,
         executed: resolvedCommand,
+        attachments,
       }));
       return;
     }
@@ -1816,6 +1817,7 @@ export class InstanceManager extends EventEmitter {
           commandName: resolvedCommandName!,
           model: resolvedCommandMeta?.model,
           agent: resolvedCommandMeta?.agent,
+          attachments,
         });
       });
       return;
@@ -1925,7 +1927,7 @@ export class InstanceManager extends EventEmitter {
   private async spawnCommandSubtask(
     parentId: string,
     task: string,
-    options: { commandName: string; model?: string; agent?: string }
+    options: { commandName: string; model?: string; agent?: string; attachments?: FileAttachment[] }
   ): Promise<void> {
     const parent = this.state.getInstance(parentId);
     if (!parent) throw new Error(`Parent instance ${parentId} not found`);
@@ -1991,6 +1993,7 @@ export class InstanceManager extends EventEmitter {
       displayName: spawnCommand.name || `Child of ${parent.displayName}`,
       parentId,
       initialPrompt: childPrompt,
+      attachments: options.attachments,
       yoloMode: false,
       agentId: childAgentId,
       modelOverride: routingDecision.model,

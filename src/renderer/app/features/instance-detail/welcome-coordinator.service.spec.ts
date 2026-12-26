@@ -217,6 +217,14 @@ describe('WelcomeCoordinatorService workflow launch', () => {
     expect(TestBed.inject(ComposerFocusService).pending()).toEqual({ target: 'inst-new' });
   });
 
+  it.each([
+    ['/goal Tidy the notes', '/goal Tidy the notes\n\nFolders:\nplans\n\n'],
+    ['/Users/me/notes.md please read', 'Folders:\nplans\n\n/Users/me/notes.md please read'],
+  ])('keeps a command first when a folder is attached: %s', async (typed, sent) => {
+    await service.onWelcomeStartSessionWithWorkflow(typed, 'pr-review', () => undefined);
+    expect(store.createInstanceWithMessageAndReturnId).toHaveBeenCalledWith(expect.objectContaining({ message: sent }));
+  });
+
   it('creates a blank welcome session before starting loop mode', async () => {
     const creatingStates: boolean[] = [];
     const startLoop = vi.fn().mockResolvedValue({ ok: true });
