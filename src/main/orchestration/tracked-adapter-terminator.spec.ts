@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { createTrackedAdapterTerminator, stopAdapterAtSpawn } from './tracked-adapter-terminator';
+import { createLoopStopGuard, createTrackedAdapterTerminator, stopAdapterAtSpawn } from './tracked-adapter-terminator';
 
 describe('createTrackedAdapterTerminator', () => {
   it('shares one teardown between concurrent graceful callers', async () => {
@@ -80,5 +80,41 @@ describe('stopAdapterAtSpawn', () => {
     adapter.emit('spawned', 3);
     await Promise.resolve();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createLoopStopGuard with a stop signal', () => {
+  it('stops an owned adapter the moment the signal aborts, and no longer once unwatched', () => {
+    const caller = new AbortController();
+    const guard = createLoopStopGuard({ stopSignal: caller.signal });
+    const stop = vi.fn(async () => undefined);
+    const watched = guard.watch(new EventEmitter(), true, stop);
+    expect(stop).not.toHaveBeenCalled();
+    caller.abort();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect((watched.translate(new Error('child killed')) as Error).message).toBe('instance-interrupted');
+    expect(guard.signal.aborted).toBe(true);
+    expect(() => guard.throwIfEnded()).toThrow('instance-interrupted');
+
+    const later = new AbortController();
+    const unwatched = createLoopStopGuard({ stopSignal: later.signal });
+    const laterStop = vi.fn(async () => undefined);
+    unwatched.watch(new EventEmitter(), true, laterStop).unwatch();
+    later.abort();
+    expect(laterStop).not.toHaveBeenCalled();
+  });
+
+  it('stops at once when the signal had already aborted, and never stops a borrowed adapter', () => {
+    const caller = new AbortController();
+    caller.abort();
+    const guard = createLoopStopGuard({ stopSignal: caller.signal });
+    const ownedStop = vi.fn(async () => undefined);
+    guard.watch(new EventEmitter(), true, ownedStop);
+    expect(ownedStop).toHaveBeenCalledTimes(1);
+    const borrowedStop = vi.fn(async () => undefined);
+    const borrowed = guard.watch(new EventEmitter(), false, borrowedStop);
+    expect(borrowedStop).not.toHaveBeenCalled();
+    const error = new Error('real failure');
+    expect(borrowed.translate(error)).toBe(error);
   });
 });

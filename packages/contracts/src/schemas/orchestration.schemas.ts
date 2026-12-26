@@ -174,6 +174,31 @@ export const VerifyStartPayloadSchema = z.object({
   }).optional(),
 });
 
+/** Live-test copy only; narrower than `VerifyStartPayloadSchema` (no context, task type, personalities, strategy or debate rounds). */
+export const LiveTestMultiVerifyPayloadSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('start'),
+    instanceId: InstanceIdSchema,
+    prompt: z.string().min(1).max(4000),
+    // At least two: with one answer the coordinator returns it as is and never runs the merge synthesis.
+    agents: z.number().int().min(2).max(3).optional(),
+    timeoutMs: z.number().int().min(1000).max(300000).optional(),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('result'),
+    verificationId: z.string().min(1).max(200),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('cancel'),
+    verificationId: z.string().min(1).max(200),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+]);
+
+export type LiveTestMultiVerifyPayload = z.infer<typeof LiveTestMultiVerifyPayloadSchema>;
+
 export const VerifyGetResultPayloadSchema = z.object({
   verificationId: z.string().min(1).max(200),
 });

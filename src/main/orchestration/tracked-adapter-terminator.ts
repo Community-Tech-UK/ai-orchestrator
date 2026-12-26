@@ -63,25 +63,46 @@ export function stopAdapterAtSpawn(
  * let go) is killed the moment it spawns once its loop has ended, never a chat-borrowed adapter. The stopped
  * child makes sendMessage reject, which must not count against the provider's shared circuit breaker: pass
  * `signal` to `breaker.execute` (an aborted call records neither success nor failure) and route the call's
- * rejection through `watch(...).translate`.
+ * rejection through `watch(...).translate`. Call `throwIfEnded` after every wait and before creating an adapter.
+ * A caller that can say when it stops passes `stopSignal`: an adapter it owns is then stopped the moment the
+ * signal aborts, even while sendMessage is still preparing, so a stopped call never sends its prompt.
  */
 export function createLoopStopGuard(loop: {
   loopEnded?: () => boolean;
+  stopSignal?: AbortSignal;
   reapReusedAdapter?: (adapter: unknown) => boolean;
 }): {
   signal: AbortSignal;
+  /** Throws `instance-interrupted` once the loop has ended, without counting against the breaker. */
+  throwIfEnded: () => void;
   watch: (adapter: unknown, ownsAdapter: boolean, stop: () => Promise<void>) => {
     translate: (error: unknown) => unknown;
     unwatch: () => void;
   };
 } {
   const controller = new AbortController();
+  const ended = (): boolean => loop.stopSignal?.aborted === true || loop.loopEnded?.() === true;
   return {
     signal: controller.signal,
+    throwIfEnded: () => {
+      if (!ended()) return;
+      controller.abort();
+      throw new Error('instance-interrupted');
+    },
     watch: (adapter, ownsAdapter, stop) => {
-      const mustStop = (): boolean => (ownsAdapter ? loop.loopEnded?.() : loop.reapReusedAdapter?.(adapter)) === true;
+      const mustStop = (): boolean => (ownsAdapter ? ended() : loop.reapReusedAdapter?.(adapter) === true);
+      const unwatchSpawn = stopAdapterAtSpawn(adapter, mustStop, stop);
+      const stopSignal = ownsAdapter ? loop.stopSignal : undefined;
+      const onStop = (): void => {
+        stop().catch((error: unknown) => logger.warn('Stopping a child whose caller stopped failed', { error: String(error) }));
+      };
+      if (stopSignal?.aborted) onStop();
+      else stopSignal?.addEventListener('abort', onStop, { once: true });
       return {
-        unwatch: stopAdapterAtSpawn(adapter, mustStop, stop),
+        unwatch: () => {
+          unwatchSpawn();
+          stopSignal?.removeEventListener('abort', onStop);
+        },
         translate: (error) => {
           if (!mustStop()) return error;
           controller.abort();

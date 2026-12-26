@@ -112,7 +112,10 @@ describe('buildClaudeCliArgs', () => {
     expect(args).toContain('--disable-slash-commands');
     expect(args).toContain('--no-session-persistence');
     expect(args[args.indexOf('--system-prompt') + 1]).toBe('Judge this.');
-    for (const forbidden of ['--dangerously-skip-permissions', 'acceptEdits', '--allowedTools', '--settings', '--mcp-config',
+    // Its only settings forbid reading any file, which also keeps an `@` mention in the text from pulling one in.
+    expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ permissions: { deny: ['Read(//**)'] } });
+    expect(args.filter((arg) => arg === '--settings')).toHaveLength(1);
+    for (const forbidden of ['--dangerously-skip-permissions', 'acceptEdits', '--allowedTools', '--mcp-config',
       '--append-system-prompt', '--append-subagent-system-prompt-file', '--chrome', '--fallback-model', 'backup-model', '--debug']) {
       expect(args).not.toContain(forbidden);
     }
@@ -634,13 +637,13 @@ describe('settings overlay record in the app log (capability repair df6fa124)', 
     debug.mockRestore();
   });
 
-  it('records a person\'s own session as having no role and no overlay, and a plain completion likewise', () => {
+  it('records a person\'s own session as having no role and no overlay, and a plain completion as only its read ban', () => {
     const debug = vi.spyOn(getLogger('ClaudeCliAdapter'), 'debug');
     buildClaudeCliArgs(baseInput({ sessionId: 'sess-own' }));
     buildClaudeCliArgs(baseInput({ sessionId: 'sess-plain', spawnOptions: { plainCompletion: true, machineSession: 'review' } }));
     const [own, plain] = overlayLines(debug);
     expect(own).toMatchObject({ role: null, preCompactRole: null, overlayPresent: false, topLevelKeys: [], hookEvents: {} });
-    expect(plain).toMatchObject({ overlayPresent: false, topLevelKeys: [] });
+    expect(plain).toMatchObject({ overlayPresent: true, topLevelKeys: ['permissions'], hookEvents: {} });
     debug.mockRestore();
   });
 

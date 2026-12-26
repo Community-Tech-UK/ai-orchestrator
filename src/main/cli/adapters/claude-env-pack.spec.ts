@@ -32,6 +32,15 @@ describe('applyClaudeHygieneEnv', () => {
     expect(chat['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']).toBeUndefined();
   });
 
+  it('sends an @ file mention in a plain completion as text, whatever the caller set, and leaves other sessions alone', () => {
+    const plain: Record<string, string> = { CLAUDE_CODE_DISABLE_ATTACHMENTS: '0' };
+    applyClaudeHygieneEnv(plain, 'plain', { plainCompletion: true });
+    expect(plain['CLAUDE_CODE_DISABLE_ATTACHMENTS']).toBe('1');
+    const chat: Record<string, string> = {};
+    applyClaudeHygieneEnv(chat, 'chat', { readOnlyReview: true });
+    expect(chat['CLAUDE_CODE_DISABLE_ATTACHMENTS']).toBeUndefined();
+  });
+
   it('sets DISABLE_UPDATES and a per-session CLAUDE_CODE_TMPDIR that exists on disk', () => {
     const env: Record<string, string> = {};
     applyClaudeHygieneEnv(env, 'sess-abc');

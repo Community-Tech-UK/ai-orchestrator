@@ -43,7 +43,8 @@ describe('the session watcher judge', () => {
     expect(args[args.indexOf('--model') + 1]).toBe(QUALIFIED_WATCHER_JUDGE_MODEL);
     expect(args[args.indexOf('--system-prompt') + 1]).toBe('Judge this stop.');
     expect(args).toContain('--strict-mcp-config');
-    for (const forbidden of ['acceptEdits', '--allowedTools', '--settings', '--mcp-config', '--dangerously-skip-permissions']) {
+    expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ permissions: { deny: ['Read(//**)'] } });
+    for (const forbidden of ['acceptEdits', '--allowedTools', '--mcp-config', '--dangerously-skip-permissions']) {
       expect(args).not.toContain(forbidden);
     }
   });

@@ -175,6 +175,11 @@ async function invokeCliTextResponse(params: {
   streamIdleTimeoutMs?: number;
   /** Run the child non-interactively, auto-approving CLI tool permissions. */
   yoloMode?: boolean;
+  /**
+   * A plain text completion: no tools, no MCP servers, none of the user's settings, so it cannot read or change
+   * any file. Only the Claude adapter supports it, so it runs on Claude or refuses to start.
+   */
+  plainCompletion?: boolean;
   /** Return partial CLI output instead of failing if a loop iteration hits its wall-clock cap. */
   allowPartialOnTimeout?: boolean;
   /** Treat the wall-clock timeout as a checkpoint while recent CLI output proves the child is active. */
@@ -194,8 +199,13 @@ async function invokeCliTextResponse(params: {
    *  so the conversation persists across iterations. The caller owns the
    *  adapter lifecycle when this is set. */
   reusedAdapter?: unknown;
-  /** loopEnded: loop cleaned up, stop before touching an adapter. reapReusedAdapter: tear down a reused adapter its owner let go. */
+  /**
+   * loopEnded: the loop cleaned up; no adapter is created after that. stopSignal: aborts when the caller stops
+   * (its verification was cancelled); no adapter is created after that, and an owned adapter still preparing its
+   * call is stopped at once. reapReusedAdapter: tear down a reused adapter its owner let go.
+   */
   loopEnded?: () => boolean;
+  stopSignal?: AbortSignal;
   reapReusedAdapter?: (adapter: unknown) => boolean;
   activity?: (activity: LoopInvocationActivity) => void;
   onAdapterReady?: (adapter: CliAdapter, model: string | undefined, cliType: string) => (() => void) | void;
@@ -216,16 +226,28 @@ async function invokeCliTextResponse(params: {
   providerQuotaExhausted?: boolean;
 }> {
   const isLoop = params.routingIntent === 'loop' || params.breakerKey.startsWith('loop-');
-  if (!isLoop) await waitForConsult();
+  const loopStop = createLoopStopGuard(params);
+  // A stop during a wait for a consult slot ends the wait at once as `instance-interrupted`, never counted by the breaker.
+  const waitForConsultUnlessStopped = async (): Promise<void> => {
+    if (isLoop) return;
+    try {
+      await waitForConsult(params.stopSignal);
+    } catch (error) {
+      loopStop.throwIfEnded();
+      throw error;
+    }
+  };
+  await waitForConsultUnlessStopped();
   const instance = params.instanceId
     ? params.instanceManager.getInstance(params.instanceId)
     : undefined;
   const workingDirectory = params.workingDirectory || instance?.workingDirectory || process.cwd();
   const fallbackProvider = instance?.provider as string | undefined;
-  let requestedProvider = params.requestedProvider ?? fallbackProvider ?? 'auto';
+  // Only the Claude adapter has a tool-free plain completion, so one runs on Claude or not at all.
+  let requestedProvider = params.plainCompletion ? 'claude' : params.requestedProvider ?? fallbackProvider ?? 'auto';
   const defaultCli = getSettingsManager().getAll().defaultCli;
   let scaffoldingChoice: ScaffoldingProviderChoice | undefined;
-  if (shouldPreferScaffoldingProvider({
+  if (!params.plainCompletion && shouldPreferScaffoldingProvider({
     routingIntent: params.routingIntent,
     explicitRequestedProvider: params.requestedProvider,
     payloadModel: params.payloadModel,
@@ -239,6 +261,9 @@ async function invokeCliTextResponse(params: {
   const cliType = scaffoldingChoice?.provider === 'ollama'
     ? 'ollama'
     : await resolveCliType(requestedProvider as Parameters<typeof resolveCliType>[0], defaultCli);
+  if (params.plainCompletion && cliType !== 'claude') {
+    throw new Error(`A tool-free call needs Claude, the only provider with a tool-free completion; it resolved to ${cliType}, so it was not started.`);
+  }
   // The ollama scaffolding override is a concrete installed model — the tier
   // map has no ollama entries, so resolveModelForInvocation cannot produce one.
   const routingPrompt = params.routingPrompt ?? params.prompt;
@@ -294,6 +319,7 @@ async function invokeCliTextResponse(params: {
     instanceId: params.ownerInstanceId ?? params.instanceId,
     timeout: params.timeoutMs ?? 300000,
     maxTurns: params.maxTurns,
+    ...(params.plainCompletion ? { plainCompletion: true } : {}),
     ...(params.routingIntent === 'loop' ? { concurrencyPriority: 'overflow' as const } : {}),
     ...(scaffoldingChoice?.endpoint ? { ollamaEndpoint: scaffoldingChoice.endpoint } : {}),
   }, params.machineSessionTrialKey ? 'loop-run' : undefined);
@@ -313,12 +339,12 @@ async function invokeCliTextResponse(params: {
         params.copilotOrigin ?? copilotOriginForRoutingIntent(params.routingIntent),
       );
   const prompt = buildUserPrompt(params.prompt, params.context);
-  if (params.loopEnded?.()) throw new Error('instance-interrupted'); // not a provider failure: stays outside the breaker
-  const loopStop = createLoopStopGuard(params);
+  loopStop.throwIfEnded(); // not a provider failure: stays outside the breaker
   const response = await breaker.execute(async () => {
-    if (!isLoop) await waitForConsult();
+    await waitForConsultUnlessStopped();
     const decision = getWorkAdmission().check('consult', { remote: isLoop });
     if (!decision.allowed) throw new Error(isLoop ? 'instance-interrupted' : decision.detail);
+    loopStop.throwIfEnded(); // the caller may have stopped during the wait above; aborts, so the breaker ignores it
     // Either reuse the caller's adapter (same-session loop) or create a
     // fresh one (one-shot — chat orchestration, debate, fresh-child loop).
     const ownsAdapter = !params.reusedAdapter;
@@ -495,6 +521,10 @@ export function registerDefaultMultiVerifyInvoker(instanceManager: InstanceManag
       const result = await invokeCliTextResponse({
         instanceManager,
         instanceId: parsed.instanceId,
+        workingDirectory: parsed.workingDirectory,
+        ...(parsed.timeoutMs ? { timeoutMs: parsed.timeoutMs } : {}),
+        ...(parsed.toolFree ? { plainCompletion: true } : {}),
+        ...(parsed.cancelSignal ? { stopSignal: parsed.cancelSignal } : {}),
         jobId: parsed.requestId,
         copilotOrigin: 'verification',
         payloadModel: parsed.model,

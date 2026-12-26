@@ -143,6 +143,9 @@ vi.mock('../../orchestration/personalities', () => ({
 // ---------------------------------------------------------------------------
 
 import { subscribeCostAttribution, type CostAttributionRecord } from '../../core/system/cost-attribution';
+import { resolveCliType } from '../../cli/adapters/adapter-factory';
+import { buildClaudeCliArgs } from '../../cli/adapters/claude-cli-argv-builder';
+import type { ClaudeCliSpawnOptions } from '../../cli/adapters/claude-cli-adapter.types';
 import {
   MultiVerifyCoordinator,
   getMultiVerifyCoordinator,
@@ -162,6 +165,8 @@ interface InvokeAgentPayload {
   systemPrompt: string;
   userPrompt: string;
   context?: string;
+  workingDirectory?: string;
+  cancelSignal?: AbortSignal;
   callback: (err: string | null, response?: string, tokens?: number, cost?: number) => void;
 }
 
@@ -491,6 +496,340 @@ describe('MultiVerifyCoordinator', () => {
       const req = startedPayloads[0] as { context: string; taskType: string };
       expect(req.context).toBe('some context');
       expect(req.taskType).toBe('code-review');
+    });
+  });
+
+  describe('working directory and cancellation', () => {
+    it('runs the agent calls and the merge synthesis in the folder it was started with', async () => {
+      const seen: (string | undefined)[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => {
+        seen.push(payload.workingDirectory);
+        payload.callback(null, 'Test response. Overall Confidence: 80%', 10, 0.001);
+      });
+      const completed = waitForEvent(coordinator, 'verification:completed');
+      await coordinator.startVerification(
+        'instance-1', 'Folder?', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' },
+        undefined, undefined, '/profile/work',
+      );
+      await completed;
+      expect(seen).toEqual(['/profile/work', '/profile/work']);
+      const [input] = synthesisHoisted.createAdapter.mock.calls[0] as [{ options: { workingDirectory: string } }];
+      expect(input.options.workingDirectory).toBe('/profile/work');
+    });
+
+    it('leaves the folder to the session when none is given', async () => {
+      const seen: (string | undefined)[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => {
+        seen.push(payload.workingDirectory);
+        payload.callback(null, 'Test response. Overall Confidence: 80%', 10, 0.001);
+      });
+      const completed = waitForEvent(coordinator, 'verification:completed');
+      await coordinator.startVerification('instance-1', 'Folder?', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' });
+      await completed;
+      expect(seen).toEqual([undefined, undefined]);
+    });
+
+    it('keeps a cancelled run counted as running until its agents settle, then does no synthesis and stores nothing', async () => {
+      const pending: InvokeAgentPayload[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => { pending.push(payload); });
+      const completed = vi.fn();
+      const failed = vi.fn();
+      coordinator.on('verification:completed', completed);
+      coordinator.on('verification:error', failed);
+
+      const id = await coordinator.startVerification('instance-1', 'Cancel me', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' });
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+
+      expect(coordinator.cancelVerification(id)).toBe(true);
+      expect(coordinator.isVerificationActive(id)).toBe(false);
+      expect(coordinator.isVerificationRunning(id)).toBe(true);
+
+      for (const payload of pending) payload.callback(null, 'late answer. Overall Confidence: 80%', 10, 0.001);
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
+
+      expect(synthesisHoisted.createAdapter).not.toHaveBeenCalled();
+      expect(coordinator.getResult(id)).toBeUndefined();
+      expect(completed).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+    });
+
+    it('passes the tool-free flag and the time limit to each agent call, and omits the flag by default', async () => {
+      const seen: { toolFree?: boolean; timeoutMs?: number }[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload & { toolFree?: boolean; timeoutMs?: number }) => {
+        seen.push({ toolFree: payload.toolFree, timeoutMs: payload.timeoutMs });
+        payload.callback(null, 'Test response. Overall Confidence: 80%', 10, 0.001);
+      });
+      const first = waitForEvent(coordinator, 'verification:completed');
+      await coordinator.startVerification(
+        'instance-1', 'Scope?', { agentCount: 2, timeout: 4321, synthesisStrategy: 'best-of' },
+        undefined, undefined, '/profile/work', true,
+      );
+      await first;
+      const second = waitForEvent(coordinator, 'verification:completed');
+      await coordinator.startVerification('instance-1', 'Scope again?', { agentCount: 2, timeout: 4321, synthesisStrategy: 'best-of' });
+      await second;
+      expect(seen).toEqual([
+        { toolFree: true, timeoutMs: 4321 }, { toolFree: true, timeoutMs: 4321 },
+        { toolFree: undefined, timeoutMs: 4321 }, { toolFree: undefined, timeoutMs: 4321 },
+      ]);
+    });
+
+    it('keeps a run counted as running while a timed-out agent call has not come back, and frees it once it has', async () => {
+      const pending: InvokeAgentPayload[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => { pending.push(payload); });
+      const failed = waitForEvent(coordinator, 'verification:error');
+      const id = await coordinator.startVerification('instance-1', 'Slow', {
+        agentCount: 2, timeout: 30, synthesisStrategy: 'merge',
+        healthConfig: { maxRetries: 0, retryDelayMs: 0, timeoutMs: 30, minSuccessfulAgents: 2 },
+      });
+      await failed; // both agents timed out: the run itself is over
+      expect(pending).toHaveLength(2);
+      expect(coordinator.isVerificationRunning(id)).toBe(true);
+
+      pending[0].callback('late failure');
+      expect(coordinator.isVerificationRunning(id)).toBe(true);
+      pending[0].callback('called twice'); // a second callback must not free the other agent's slot
+      expect(coordinator.isVerificationRunning(id)).toBe(true);
+      pending[1].callback(null, 'late answer', 1, 0);
+      expect(coordinator.isVerificationRunning(id)).toBe(false);
+    });
+
+    it('stops each agent call it gives up on, and still accepts a cancel while one has not come back', async () => {
+      const pending: InvokeAgentPayload[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => { pending.push(payload); });
+      const cancelled = vi.fn();
+      coordinator.on('verification:cancelled', cancelled);
+      const failed = waitForEvent(coordinator, 'verification:error');
+      const id = await coordinator.startVerification('instance-1', 'Queued behind other work', {
+        agentCount: 2, timeout: 30, synthesisStrategy: 'merge',
+        healthConfig: { maxRetries: 2, retryDelayMs: 0, timeoutMs: 30, minSuccessfulAgents: 2 },
+      }, undefined, undefined, '/profile/work', true);
+
+      // A timed-out call is stopped at once while its retry, started after it, is not yet given up on.
+      await vi.waitFor(() => expect(pending.length).toBeGreaterThan(2));
+      expect(pending[0].cancelSignal?.aborted).toBe(true);
+      expect(pending.at(-1)?.cancelSignal?.aborted).toBe(false);
+
+      await failed; // every attempt timed out: the run itself is over
+      expect(pending).toHaveLength(6); // two agents, each with two retries
+      expect(pending.every((payload) => payload.cancelSignal?.aborted)).toBe(true);
+      expect(coordinator.isVerificationRunning(id)).toBe(true);
+      expect(coordinator.cancelVerification(id)).toBe(true);
+      expect(cancelled).not.toHaveBeenCalled(); // the run had already ended; nothing new to announce
+
+      for (const payload of pending) payload.callback('instance-interrupted');
+      expect(coordinator.isVerificationRunning(id)).toBe(false);
+      expect(coordinator.cancelVerification(id)).toBe(false);
+    });
+
+    it('does not retry a timed-out agent once the run was cancelled', async () => {
+      const pending: InvokeAgentPayload[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => { pending.push(payload); });
+      const id = await coordinator.startVerification('instance-1', 'Cancel then time out', {
+        agentCount: 2, timeout: 300, synthesisStrategy: 'merge',
+        healthConfig: { maxRetries: 2, retryDelayMs: 0, timeoutMs: 300, minSuccessfulAgents: 1 },
+      });
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+      coordinator.cancelVerification(id);
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 600)); // both agents time out
+      expect(pending).toHaveLength(2); // no retry was started
+      for (const payload of pending) payload.callback(null, 'late', 1, 0);
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
+      expect(coordinator.getResult(id)).toBeUndefined();
+    });
+
+    it('synthesises a tool-free run as a plain Claude completion and refuses one that would land on another provider', async () => {
+      registerAgentHandler(coordinator);
+      const done = waitForEvent(coordinator, 'verification:completed');
+      await coordinator.startVerification(
+        'instance-1', 'Tool free?', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' },
+        undefined, undefined, '/profile/work', true,
+      );
+      await done;
+      expect(vi.mocked(resolveCliType)).toHaveBeenLastCalledWith('claude', 'auto');
+      expect(synthesisHoisted.createAdapter).toHaveBeenCalledTimes(1);
+      const [input] = synthesisHoisted.createAdapter.mock.calls[0] as [{ options: ClaudeCliSpawnOptions }];
+      expect(input.options).toMatchObject({ plainCompletion: true, yoloMode: false, workingDirectory: '/profile/work' });
+      expect(input.options).not.toHaveProperty('readOnlyReview');
+      // The Claude command line those options build: no tools, no MCP servers, none of the user's settings
+      // (so no extra folders the settings could open up), and no file reads, `@` mentions in the text included.
+      const args = buildClaudeCliArgs({
+        spawnOptions: input.options, sessionId: null, excludeDynamicSectionsSupported: null, cliVersion: null,
+        disallowedToolsOverride: null, shouldUseNativeResume: false, shouldUsePermissionHook: true,
+        materializeInlineJsonArg: (value) => value,
+      });
+      expect(args[args.indexOf('--tools') + 1]).toBe('');
+      expect(args[args.indexOf('--setting-sources') + 1]).toBe('');
+      expect(args).toContain('--strict-mcp-config');
+      const settingsAt = args.indexOf('--settings');
+      expect(JSON.parse(args[settingsAt + 1])).toEqual({ permissions: { deny: ['Read(//**)'] } });
+      expect(args.filter((arg, i) => i !== settingsAt + 1
+        && /\bRead\b|--add-dir|--allowedTools|--dangerously-skip-permissions/.test(arg))).toEqual([]);
+      expect(args.filter((arg) => arg === '--settings')).toHaveLength(1);
+
+      synthesisHoisted.createAdapter.mockClear();
+      vi.mocked(resolveCliType).mockResolvedValueOnce('copilot');
+      const failed = waitForEvent<{ error: Error }>(coordinator, 'verification:error');
+      await coordinator.startVerification(
+        'instance-1', 'Tool free, no Claude?', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' },
+        undefined, undefined, '/profile/work', true,
+      );
+      expect((await failed).error.message).toContain('needs Claude');
+      expect(synthesisHoisted.createAdapter).not.toHaveBeenCalled();
+    });
+
+    it('runs a repeated tool-free prompt afresh: no cached result is read or stored', async () => {
+      const agentCalls: string[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => {
+        agentCalls.push(payload.requestId);
+        payload.callback(null, 'Test response. Overall Confidence: 80%', 10, 0.001);
+      });
+      // Even with a stored result for the very same prompt, the tool-free run does its own model work.
+      mockGetCached.mockResolvedValue({ result: { responses: [], synthesizedResponse: 'stale', completedAt: 1 } });
+      const ids: string[] = [];
+      for (let i = 0; i < 2; i += 1) {
+        const done = waitForEvent<{ id: string; completedAt: number; fromCache?: boolean }>(coordinator, 'verification:completed');
+        ids.push(await coordinator.startVerification(
+          'instance-1', 'Same prompt', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' },
+          undefined, undefined, '/profile/work', true,
+        ));
+        const result = await done;
+        expect(result).toMatchObject({ id: ids[i] });
+        expect(result.fromCache).toBeUndefined();
+        expect(result.completedAt).not.toBe(1);
+      }
+      expect(agentCalls).toEqual([ids[0], ids[0], ids[1], ids[1]]);
+      expect(synthesisHoisted.createAdapter).toHaveBeenCalledTimes(2);
+      expect(mockGetCached).not.toHaveBeenCalled();
+      expect(mockCacheStore).not.toHaveBeenCalled();
+    });
+
+    it('merges low-confidence answers when the confidence threshold is 0', async () => {
+      registerAgentHandler(coordinator, 'Unsure answer. Overall Confidence: 10%');
+      const done = waitForEvent<{ synthesisMethod: string; synthesizedResponse: string }>(coordinator, 'verification:completed');
+      await coordinator.startVerification(
+        'instance-1', 'Unsure?', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge', confidenceThreshold: 0 },
+        undefined, undefined, '/profile/work', true,
+      );
+      expect(await done).toMatchObject({ synthesisMethod: 'merge', synthesizedResponse: 'Synthesized response from CLI adapter' });
+      expect(synthesisHoisted.createAdapter).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts no synthesis call when the run is cancelled while the merge is still being set up', async () => {
+      registerAgentHandler(coordinator);
+      let resolveCli!: (cli: 'claude') => void;
+      vi.mocked(resolveCliType).mockImplementationOnce(() => new Promise((resolve) => { resolveCli = resolve; }));
+      const completed = vi.fn();
+      const failed = vi.fn();
+      coordinator.on('verification:completed', completed);
+      coordinator.on('verification:error', failed);
+
+      const id = await coordinator.startVerification(
+        'instance-1', 'Cancel during setup', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' },
+        undefined, undefined, '/profile/work', true,
+      );
+      await vi.waitFor(() => expect(vi.mocked(resolveCliType)).toHaveBeenCalled());
+      expect(coordinator.cancelVerification(id)).toBe(true);
+      resolveCli('claude');
+
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
+      expect(synthesisHoisted.createAdapter).not.toHaveBeenCalled();
+      expect(synthesisHoisted.sendMessage).not.toHaveBeenCalled();
+      expect(coordinator.getResult(id)).toBeUndefined();
+      expect(completed).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+    });
+
+    it('stops a synthesis adapter that is still preparing when the run is cancelled, so its prompt is never sent', async () => {
+      registerAgentHandler(coordinator);
+      // Like the Claude adapter: sendMessage first awaits its own preparation (CLI version, login), and a
+      // terminate() during that wait stops the call before anything is sent.
+      let release!: () => void;
+      let preparing = false;
+      let terminated = false;
+      let dispatched = false;
+      const terminate = vi.fn(async () => { terminated = true; });
+      synthesisHoisted.createAdapter.mockImplementationOnce(() => Object.assign(new EventEmitter(), {
+        sendMessage: vi.fn(async () => {
+          preparing = true;
+          await new Promise<void>((resolve) => { release = resolve; });
+          if (terminated) throw new Error('Claude CLI cancelled before provider dispatch');
+          dispatched = true;
+          return { content: 'Late synthesis' };
+        }),
+        terminate,
+      }));
+      const completed = vi.fn();
+      const failed = vi.fn();
+      coordinator.on('verification:completed', completed);
+      coordinator.on('verification:error', failed);
+
+      const id = await coordinator.startVerification(
+        'instance-1', 'Cancel while preparing', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' },
+        undefined, undefined, '/profile/work', true,
+      );
+      await vi.waitFor(() => expect(preparing).toBe(true));
+      expect(coordinator.cancelVerification(id)).toBe(true);
+      expect(terminate).toHaveBeenCalled(); // at once, not only when the call returns
+      release();
+
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
+      expect(dispatched).toBe(false);
+      expect(coordinator.getResult(id)).toBeUndefined();
+      expect(completed).not.toHaveBeenCalled();
+      // The stopped call's own error is the cancel, not a failed run.
+      expect(failed).not.toHaveBeenCalled();
+    });
+
+    it('hands each agent call a cancel signal that aborts on cancel and stays aborted after the run has settled', async () => {
+      const pending: (InvokeAgentPayload & { cancelSignal?: AbortSignal })[] = [];
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload & { cancelSignal?: AbortSignal }) => {
+        pending.push(payload);
+      });
+      const id = await coordinator.startVerification('instance-1', 'Check me', { agentCount: 2, timeout: 5000, synthesisStrategy: 'merge' });
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+      expect(pending.map((payload) => payload.cancelSignal?.aborted)).toEqual([false, false]);
+
+      coordinator.cancelVerification(id);
+      expect(pending.map((payload) => payload.cancelSignal?.aborted)).toEqual([true, true]);
+      for (const payload of pending) payload.callback('instance-interrupted');
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
+      // An invoker still waiting to start its provider call must keep seeing the cancel.
+      expect(pending.map((payload) => payload.cancelSignal?.aborted)).toEqual([true, true]);
+    });
+
+    it('drops a settled run\'s retry state, and forgets a stored result on request', async () => {
+      let calls = 0;
+      coordinator.on('verification:invoke-agent', (payload: InvokeAgentPayload) => {
+        calls += 1;
+        if (calls === 1) payload.callback('temporary glitch');
+        else payload.callback(null, 'Test response. Overall Confidence: 80%', 10, 0.001);
+      });
+      const health = coordinator as unknown as { agentRetryCount: Map<string, number>; failedAgents: Set<string> };
+      const done = waitForEvent(coordinator, 'verification:completed');
+      const id = await coordinator.startVerification('instance-1', 'Retry once', {
+        agentCount: 2, timeout: 5000, synthesisStrategy: 'best-of',
+        healthConfig: { maxRetries: 1, retryDelayMs: 0, timeoutMs: 5000, minSuccessfulAgents: 1 },
+      });
+      await done;
+      expect(calls).toBe(3); // one agent retried
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
+      expect(health.agentRetryCount.size).toBe(0);
+      expect(health.failedAgents.size).toBe(0);
+
+      expect(coordinator.getResult(id)).toBeDefined();
+      coordinator.forgetResult(id);
+      expect(coordinator.getResult(id)).toBeUndefined();
+    });
+
+    it('stops running once an ordinary run finishes or fails', async () => {
+      registerAgentHandler(coordinator);
+      const completed = waitForEvent(coordinator, 'verification:completed');
+      const id = await coordinator.startVerification('instance-1', 'Done?', { agentCount: 2, timeout: 5000, synthesisStrategy: 'best-of' });
+      expect(coordinator.isVerificationRunning(id)).toBe(true);
+      await completed;
+      await vi.waitFor(() => expect(coordinator.isVerificationRunning(id)).toBe(false));
     });
   });
 

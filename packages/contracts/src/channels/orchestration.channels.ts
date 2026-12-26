@@ -17,6 +17,8 @@ export const ORCHESTRATION_CHANNELS = {
   VERIFY_CANCEL: 'verify:cancel',
   VERIFY_GET_PERSONALITIES: 'verify:get-personalities',
   VERIFY_CONFIGURE: 'verify:configure',
+  // Live-test copy only: bounded start/result/cancel of one merge-synthesis panel (see live-test-multi-verify-handlers.ts)
+  LIVE_TEST_MULTI_VERIFY: 'orchestration:live-test-multi-verify',
 
   // Verification operations (Phase 8.3 - alternative naming)
   VERIFICATION_START_CLI: 'verification:start-cli',

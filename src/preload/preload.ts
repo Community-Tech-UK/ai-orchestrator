@@ -28,6 +28,7 @@ import { createLiveTestPageZoomDomain } from './domains/live-test-page-zoom.prel
 import { createLiveTestBrowserChromeControlDomain } from './domains/live-test-browser-chrome-control.preload';
 import { createLiveTestCodexStandInDomain } from './domains/live-test-codex-stand-in.preload';
 import { createLiveTestNativeUiDomain } from './domains/live-test-native-ui.preload';
+import { createLiveTestMultiVerifyDomain } from './domains/live-test-multi-verify.preload';
 import { createSessionWatcherDomain } from './domains/session-watcher.preload';
 import { createSpareTimeDomain } from './domains/spare-time.preload';
 import { createDiagnosticsDomain } from './domains/diagnostics.preload';
@@ -92,6 +93,7 @@ const electronAPI = {
   ...createLiveTestBrowserChromeControlDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestCodexStandInDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestNativeUiDomain(ipcRenderer, IPC_CHANNELS, withAuth),
+  ...createLiveTestMultiVerifyDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createQuickAskDomain(ipcRenderer, IPC_CHANNELS),
   ...createFileDomain(ipcRenderer, IPC_CHANNELS),
   ...createSessionDomain(ipcRenderer, IPC_CHANNELS),

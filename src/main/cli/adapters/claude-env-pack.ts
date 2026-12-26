@@ -111,6 +111,9 @@ export function applyClaudeHygieneEnv(
   // Supported since CLI 2.1.4 (installed CHANGELOG.md); queue turns must finish checks before ending.
   if (options?.machineSession === 'plan-queue') env['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS'] = '1';
   if (options?.machineSession && !('SECURITY_GUIDANCE_DISABLE' in env)) env['SECURITY_GUIDANCE_DISABLE'] = '1';
+  // A plain completion reads untrusted text: a file named with `@` in it is sent as text, not its content
+  // (checked on CLI 2.1.358, 24 Dec 2026). Enforced over any caller value; the argv's Read deny rule backs it up.
+  if (options?.plainCompletion === true) env['CLAUDE_CODE_DISABLE_ATTACHMENTS'] = '1';
   // Installed 2.1.304 changelog: depth (2.1.219), concurrency (2.1.217),
   // session spawn cap (2.1.212) and noninteractive forks (2.1.121).
   // Ordinary child helpers and reviewers intentionally keep native limits.

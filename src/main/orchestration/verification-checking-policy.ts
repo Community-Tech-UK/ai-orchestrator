@@ -27,6 +27,13 @@
  * exposed by any `contextBridge` function and so is unreachable from the
  * renderer. If that channel is ever wired up, this policy must switch to the full
  * `resolveCheckerPlan` treatment and be handed the run's real cwd.
+ *
+ * The one exception is `electronAPI.liveTestMultiVerify`, whose handler
+ * (`live-test-multi-verify-handlers.ts`) exists only in a live-test copy and
+ * refuses any session whose folder is not inside that copy's own profile and
+ * runs every agent and the synthesis on Claude as a plain completion (no tools,
+ * no MCP servers, no file reads, none of the user's settings), refusing any other provider, so
+ * it reads no file at all, let alone an employer workspace. It is not `verify:start` and does not make that channel reachable.
  */
 
 import { getLogger } from '../logging/logger';

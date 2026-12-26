@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "capability-c744ec58-66ca-4ade-8e1f-2fc78c47e660_plan.md",
+      "sha256": "e2118a5a9c10f4663e424301712c15b46bb95bc41118450ed36f37d40ece4ec6",
+      "retire": true
+    },
+    {
+      "relativePath": "capability-c744ec58-66ca-4ade-8e1f-2fc78c47e660_history.md",
+      "sha256": "aca7f425960f4c770087be5e0c2d843ffa678024ed42f4183bd84bace52b35bb",
+      "retire": false
+    },
+    {
+      "relativePath": "capability-c744ec58-66ca-4ade-8e1f-2fc78c47e660_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "capability-c744ec58-66ca-4ade-8e1f-2fc78c47e660_plan_completed.md",
+      "sha256": "567293b9d261cd7e5e2920adc8ed8571398fad23e0abcd4ac6530e639b592d08"
+    },
+    {
+      "relativePath": "capability-c744ec58-66ca-4ade-8e1f-2fc78c47e660_plan_history_fd9367f412833d8a16d19d01466696aa11330a71e55c460d191f6c05755f6261_completed.md",
+      "sha256": "6e11bbda30fa8af0f5e6f2b515372b7ea8651ccfc2811d123f56119aec4afb5c"
+    }
+  ],
+  "closedOn": "26 December 2026"
+}

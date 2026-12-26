@@ -143,6 +143,13 @@ export function summarizeClaudeSettingsOverlay(overlay: string | undefined): {
   return summary;
 }
 
+/**
+ * The only settings a plain completion gets: no file may be read. With no tools, Claude still puts the content of
+ * a file named with `@` in the text into the prompt; a Read deny rule stops that (CLI 2.1.358, 24 Dec 2026), as
+ * `CLAUDE_CODE_DISABLE_ATTACHMENTS` in the hygiene env does on CLIs that know it.
+ */
+const PLAIN_COMPLETION_SETTINGS = JSON.stringify({ permissions: { deny: ['Read(//**)'] } });
+
 export interface BuildClaudeCliArgsInput {
   spawnOptions: ClaudeCliSpawnOptions;
   sessionId: string | null;
@@ -213,8 +220,8 @@ export function buildClaudeCliArgs(input: BuildClaudeCliArgsInput): string[] {
 
   // YOLO mode - auto-approve all permissions
   if (plain) {
-    // A text completion and nothing else: it reads untrusted text, so it gets no tools, no MCP servers and
-    // none of the user's settings, hooks or commands. The tool, MCP, settings, browser, backup-model and
+    // A text completion and nothing else: it reads untrusted text, so it gets no tools, no MCP servers, no file
+    // reads and none of the user's settings, hooks or commands. The tool, MCP, settings, browser, backup-model and
     // debug-log options are ignored.
     // Nor does it leave a saved session behind: the text it was shown belongs to another session.
     args.push('--permission-mode', 'dontAsk', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands',
@@ -251,7 +258,7 @@ export function buildClaudeCliArgs(input: BuildClaudeCliArgsInput): string[] {
     args.push('--allowedTools', allowed.join(','));
   }
 
-  const settingsOverlay = plain ? undefined : buildClaudeSettingsOverlay(spawnOptions, permissionHookEnabled, cliVersion);
+  const settingsOverlay = plain ? PLAIN_COMPLETION_SETTINGS : buildClaudeSettingsOverlay(spawnOptions, permissionHookEnabled, cliVersion);
   if (settingsOverlay) {
     args.push('--settings', materializeInlineJsonArg(settingsOverlay));
   }

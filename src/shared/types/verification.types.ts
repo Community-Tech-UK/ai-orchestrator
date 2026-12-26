@@ -87,6 +87,13 @@ export interface VerificationRequest {
   config: VerificationConfig;
   context?: string; // Additional context to include
   taskType?: string; // Task classification for strategy selection
+  /** Folder every model call for this request runs in. Omit to use the session's own folder. */
+  workingDirectory?: string;
+  /**
+   * Every model call for this request (each agent and the merge synthesis) is a plain Claude completion: no
+   * tools at all, no MCP servers and none of the user's settings, so it cannot read or change any file.
+   */
+  toolFree?: boolean;
   attachments?: { name: string; mimeType: string; data: string }[]; // Base64 encoded files
 }
 

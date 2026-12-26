@@ -2,6 +2,8 @@ import { EventEmitter } from 'events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { pauseConsults } from '../work-admission/consult-admission';
+import { buildClaudeCliArgs } from '../cli/adapters/claude-cli-argv-builder';
+import type { ClaudeCliSpawnOptions } from '../cli/adapters/claude-cli-adapter.types';
 
 let multiVerifyCoordinator: EventEmitter;
 let reviewCoordinator: EventEmitter;
@@ -29,6 +31,7 @@ vi.mock('../logging/logger', () => ({
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
+    debug: vi.fn(),
   })),
 }));
 
@@ -215,6 +218,233 @@ describe('default orchestration invokers', () => {
     expect(hoisted.createCliAdapter).toHaveBeenCalled();
     expect(callback).toHaveBeenCalledWith(null, 'verified', 42, 0);
     expect(hoisted.terminate).toHaveBeenCalledWith(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('runs a verification agent in the folder the request names even if the session is gone', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
+    hoisted.instanceManager.getInstance.mockImplementation(() => undefined);
+    hoisted.sendMessage.mockResolvedValue({ content: 'verified', usage: { totalTokens: 1 } });
+    registerDefaultMultiVerifyInvoker(hoisted.instanceManager as never);
+    const callback = vi.fn();
+
+    multiVerifyCoordinator.emit('verification:invoke-agent', {
+      correlationId: 'verify-1:agent-1', requestId: 'verify-1', instanceId: 'instance-1',
+      agentId: 'agent-1', model: 'default', userPrompt: 'check this',
+      workingDirectory: '/profile/work', callback,
+    });
+
+    await vi.waitFor(() => expect(callback).toHaveBeenCalled());
+    expect(hoisted.createCliAdapter.mock.calls[0]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ workingDirectory: '/profile/work' }),
+    ]));
+    vi.unstubAllGlobals();
+  });
+
+  it('gives a tool-free verification agent a plain completion that can read no file, and the request time limit; others neither', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
+    hoisted.sendMessage.mockResolvedValue({ content: 'verified', usage: { totalTokens: 1 } });
+    registerDefaultMultiVerifyInvoker(hoisted.instanceManager as never);
+    const base = {
+      correlationId: 'verify-1:agent-1', requestId: 'verify-1', instanceId: 'instance-1',
+      agentId: 'agent-1', model: 'default', userPrompt: 'check this',
+    };
+
+    const toolFreeDone = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', { ...base, toolFree: true, timeoutMs: 7000, callback: toolFreeDone });
+    await vi.waitFor(() => expect(toolFreeDone).toHaveBeenCalled());
+    const toolFreeOptions = hoisted.createCliAdapter.mock.calls[0]?.find((arg: unknown) => typeof arg === 'object' && arg !== null);
+    expect(toolFreeOptions).toMatchObject({ plainCompletion: true, yoloMode: false, timeout: 7000 });
+    expect(toolFreeOptions).not.toHaveProperty('readOnlyReview');
+    // The Claude command line those options build: no tools, no MCP servers, none of the user's settings
+    // (so no extra folders the settings could open up), and no file reads, `@` mentions in the text included.
+    const args = buildClaudeCliArgs({
+      spawnOptions: toolFreeOptions as ClaudeCliSpawnOptions, sessionId: null, excludeDynamicSectionsSupported: null,
+      cliVersion: null, disallowedToolsOverride: null, shouldUseNativeResume: false, shouldUsePermissionHook: true,
+      materializeInlineJsonArg: (value) => value,
+    });
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('');
+    expect(args).toContain('--strict-mcp-config');
+    const settingsAt = args.indexOf('--settings');
+    expect(JSON.parse(args[settingsAt + 1])).toEqual({ permissions: { deny: ['Read(//**)'] } });
+    expect(args.filter((arg, i) => i !== settingsAt + 1
+      && /\bRead\b|--add-dir|--allowedTools|--dangerously-skip-permissions/.test(arg))).toEqual([]);
+    expect(args.filter((arg) => arg === '--settings')).toHaveLength(1);
+
+    hoisted.createCliAdapter.mockClear();
+    const ordinaryDone = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', { ...base, callback: ordinaryDone });
+    await vi.waitFor(() => expect(ordinaryDone).toHaveBeenCalled());
+    const ordinaryOptions = hoisted.createCliAdapter.mock.calls[0]?.find((arg: unknown) => typeof arg === 'object' && arg !== null);
+    expect(ordinaryOptions).not.toHaveProperty('readOnlyReview');
+    expect(ordinaryOptions).not.toHaveProperty('plainCompletion');
+    expect(ordinaryOptions).toMatchObject({ timeout: 300000 });
+    vi.unstubAllGlobals();
+  });
+
+  it('starts no provider call for a verification agent cancelled while it waited to start, and keeps the breaker clean', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
+    const cancel = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    // The cancel lands after the checks before the breaker, while the call waits for admission inside it.
+    hoisted.getBreaker.mockImplementation(() => ({ execute: async (run: () => Promise<unknown>, signal?: AbortSignal) => {
+      signals.push(signal);
+      cancel.abort();
+      return run();
+    } }));
+    hoisted.sendMessage.mockResolvedValue({ content: 'late result', usage: { totalTokens: 1 } });
+    registerDefaultMultiVerifyInvoker(hoisted.instanceManager as never);
+    const callback = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', {
+      correlationId: 'verify-1:agent-1', requestId: 'verify-1', instanceId: 'instance-1',
+      agentId: 'agent-1', model: 'default', userPrompt: 'check this', toolFree: true,
+      cancelSignal: cancel.signal, callback,
+    });
+
+    await vi.waitFor(() => expect(callback).toHaveBeenCalled());
+    expect(callback.mock.calls[0]?.[0]).toBe('instance-interrupted');
+    expect(hoisted.createCliAdapter).not.toHaveBeenCalled();
+    expect(hoisted.sendMessage).not.toHaveBeenCalled();
+    expect(signals[0]?.aborted).toBe(true); // an aborted call records no breaker failure
+
+    // Already cancelled before it reached the breaker: nothing is set up at all.
+    signals.length = 0;
+    const early = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', {
+      correlationId: 'verify-1:agent-2', requestId: 'verify-1', instanceId: 'instance-1',
+      agentId: 'agent-2', model: 'default', userPrompt: 'check this', toolFree: true,
+      cancelSignal: cancel.signal, callback: early,
+    });
+    await vi.waitFor(() => expect(early).toHaveBeenCalled());
+    expect(early.mock.calls[0]?.[0]).toBe('instance-interrupted');
+    expect(signals).toEqual([]);
+    expect(hoisted.createCliAdapter).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('ends a verification agent\'s wait for a consult slot the moment it is stopped, before or inside the breaker', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
+    registerDefaultMultiVerifyInvoker(hoisted.instanceManager as never);
+    const emitAgent = (agentId: string, cancelSignal: AbortSignal, callback: (...args: unknown[]) => void): void => {
+      multiVerifyCoordinator.emit('verification:invoke-agent', {
+        correlationId: `verify-1:${agentId}`, requestId: 'verify-1', instanceId: 'instance-1',
+        agentId, model: 'default', userPrompt: 'check this', toolFree: true, cancelSignal, callback,
+      });
+    };
+
+    // Paused before the call reaches the breaker.
+    getWorkAdmission().setGlobalPhase('collecting');
+    const before = new AbortController();
+    const first = vi.fn();
+    emitAgent('agent-1', before.signal, first);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    expect(first).not.toHaveBeenCalled();
+    before.abort();
+    await vi.waitFor(() => expect(first).toHaveBeenCalled());
+    expect(first.mock.calls[0]?.[0]).toBe('instance-interrupted');
+
+    // Paused once the call is inside the breaker: the stop is not counted as a breaker failure.
+    getWorkAdmission().setGlobalPhase('none');
+    const signals: (AbortSignal | undefined)[] = [];
+    hoisted.getBreaker.mockImplementation(() => ({ execute: async (run: () => Promise<unknown>, signal?: AbortSignal) => {
+      signals.push(signal);
+      getWorkAdmission().setGlobalPhase('collecting');
+      return run();
+    } }));
+    const inside = new AbortController();
+    const second = vi.fn();
+    emitAgent('agent-2', inside.signal, second);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    expect(second).not.toHaveBeenCalled();
+    inside.abort();
+    await vi.waitFor(() => expect(second).toHaveBeenCalled());
+    expect(second.mock.calls[0]?.[0]).toBe('instance-interrupted');
+    expect(signals[0]?.aborted).toBe(true);
+
+    expect(hoisted.createCliAdapter).not.toHaveBeenCalled();
+    expect(hoisted.sendMessage).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('stops a verification agent\'s adapter that is still preparing when the run is cancelled, so its prompt is never sent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
+    const signals: (AbortSignal | undefined)[] = [];
+    hoisted.getBreaker.mockImplementation(() => ({ execute: async (run: () => Promise<unknown>, signal?: AbortSignal) => {
+      signals.push(signal);
+      return run();
+    } }));
+    // Like the Claude adapter: sendMessage first awaits its own preparation (CLI version, login), and a
+    // terminate() during that wait stops the call before anything is sent.
+    let release!: () => void;
+    let preparing = false;
+    let terminated = false;
+    let dispatched = false;
+    hoisted.terminate.mockImplementation(async () => { terminated = true; });
+    hoisted.sendMessage.mockImplementation(async () => {
+      preparing = true;
+      await new Promise<void>((resolve) => { release = resolve; });
+      if (terminated) throw new Error('Claude CLI cancelled before provider dispatch');
+      dispatched = true;
+      return { content: 'late result', usage: { totalTokens: 1 } };
+    });
+    registerDefaultMultiVerifyInvoker(hoisted.instanceManager as never);
+    const cancel = new AbortController();
+    const callback = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', {
+      correlationId: 'verify-1:agent-1', requestId: 'verify-1', instanceId: 'instance-1',
+      agentId: 'agent-1', model: 'default', userPrompt: 'check this', toolFree: true,
+      cancelSignal: cancel.signal, callback,
+    });
+
+    await vi.waitFor(() => expect(preparing).toBe(true));
+    cancel.abort();
+    expect(hoisted.terminate).toHaveBeenCalledWith(false); // at once, not only when the call returns
+    release();
+
+    await vi.waitFor(() => expect(callback).toHaveBeenCalled());
+    expect(dispatched).toBe(false);
+    expect(callback.mock.calls[0]?.[0]).toBe('instance-interrupted');
+    expect(signals[0]?.aborted).toBe(true); // an aborted call records no breaker failure
+    vi.unstubAllGlobals();
+  });
+
+  it('runs a tool-free verification agent on Claude even for a Copilot session with local models, and never elsewhere', async () => {
+    // A local Ollama server with models would normally take the verify gate, and the session is Copilot.
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ models: [{ name: 'qwen3:32b', size: 20_000_000_000 }] }),
+    })));
+    hoisted.instanceManager.getInstance.mockImplementation(() => ({
+      id: 'instance-1', provider: 'copilot', workingDirectory: '/profile/work',
+    }));
+    hoisted.resolveCliType.mockImplementation(async (requested?: string) => requested);
+    hoisted.sendMessage.mockResolvedValue({ content: 'verified', usage: { totalTokens: 1 } });
+    registerDefaultMultiVerifyInvoker(hoisted.instanceManager as never);
+    const base = {
+      correlationId: 'verify-1:agent-1', requestId: 'verify-1', instanceId: 'instance-1',
+      agentId: 'agent-1', model: 'default', userPrompt: 'check this', toolFree: true,
+    };
+
+    const onClaude = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', { ...base, callback: onClaude });
+    await vi.waitFor(() => expect(onClaude).toHaveBeenCalled());
+    expect(onClaude.mock.calls[0]?.[0]).toBeNull();
+    expect(hoisted.resolveCliType).toHaveBeenCalledWith('claude', expect.anything());
+    expect(hoisted.createCliAdapter).toHaveBeenCalledTimes(1);
+    expect(hoisted.createCliAdapter.mock.calls[0]?.[0]).toBe('claude');
+    expect(hoisted.createCliAdapter.mock.calls[0]?.[1]).toMatchObject({ plainCompletion: true, yoloMode: false });
+
+    // Claude is not installed, so resolution falls back to another provider: nothing is started.
+    hoisted.createCliAdapter.mockClear();
+    hoisted.resolveCliType.mockResolvedValue('copilot');
+    const refused = vi.fn();
+    multiVerifyCoordinator.emit('verification:invoke-agent', { ...base, callback: refused });
+    await vi.waitFor(() => expect(refused).toHaveBeenCalled());
+    expect(refused.mock.calls[0]?.[0]).toEqual(expect.stringContaining('needs Claude'));
+    expect(hoisted.createCliAdapter).not.toHaveBeenCalled();
+    expect(hoisted.sendMessage).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
 

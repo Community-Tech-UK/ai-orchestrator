@@ -45,6 +45,16 @@ export const VerificationAgentInvocationPayloadSchema = z.object({
   systemPrompt: OptionalNonEmptyStringSchema,
   userPrompt: z.string(),
   context: z.string().optional(),
+  workingDirectory: OptionalNonEmptyStringSchema,
+  /** The request's per-agent time limit, so the provider run stops when the coordinator gives up on it. */
+  timeoutMs: z.number().int().positive().optional(),
+  /** A plain Claude completion: no tools, no MCP servers, none of the user's settings. */
+  toolFree: z.boolean().optional(),
+  /**
+   * Aborts when the run is cancelled. The invoker starts no provider call once it has aborted, and stops an
+   * adapter still preparing its call, so the prompt is never sent.
+   */
+  cancelSignal: z.instanceof(AbortSignal, { message: 'verification cancel signal must be an AbortSignal' }).optional(),
   callback: functionSchema<VerificationAgentInvocationCallback>('verification callback'),
 });
 

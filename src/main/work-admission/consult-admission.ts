@@ -28,7 +28,8 @@ export async function pauseConsults(): Promise<void> {
   } finally { if (timer) clearTimeout(timer); }
 }
 
-export async function waitForConsult(): Promise<void> { await getWorkAdmission().wait('consult'); }
+/** Waits for a consult slot; an abort of `signal` ends the wait at once with the signal's reason. */
+export async function waitForConsult(signal?: AbortSignal): Promise<void> { await getWorkAdmission().wait('consult', {}, signal); }
 
 /** Reserve before the first await so pause also sees admission and setup waits. */
 export async function runTrackedConsult<T>(work: (signal: AbortSignal) => Promise<T>, externalSignal?: AbortSignal): Promise<T> {

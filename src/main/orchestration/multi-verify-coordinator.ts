@@ -30,7 +30,7 @@ import { getEmbeddingService as getOrchestrationEmbeddingService, type Embedding
 import { getLogger } from '../logging/logger';
 import { handleCoordinatorError } from './utils/coordinator-error-handler';
 import { getConfidenceFilter } from './confidence-filter';
-import { resolveCliType, type UnifiedSpawnOptions } from '../cli/adapters/adapter-factory';
+import type { UnifiedSpawnOptions } from '../cli/adapters/adapter-factory';
 import type { CliMessage, CliResponse } from '../cli/adapters/base-cli-adapter';
 import { isProviderNotice } from '../cli/provider-notice';
 import { getSettingsManager } from '../core/config/settings-manager';
@@ -38,6 +38,7 @@ import { createAbortController, createChildAbortController } from '../util/abort
 import { getProviderRuntimeService } from '../providers/provider-runtime-service';
 import { sendRecordedOrchestrationCall } from './orchestration-call-recording';
 import { attachProviderRoutes } from '../instance/lifecycle/provider-route-preflight';
+import { RunCancels, UnfinishedRuns, VerificationCancelledError, agentCallFields, agentCallStop, resolveSynthesisCli, stopAdapterOnAbort, synthesisToolOptions } from './multi-verify-run-guards';
 import { AGENT_OUTPUT_STRUCTURE, runDebateRounds, verificationDataBlock } from './multi-verify-debate';
 
 const logger = getLogger('MultiVerifyCoordinator');
@@ -52,6 +53,9 @@ export class InsufficientAgentsError extends Error {
 export class MultiVerifyCoordinator extends EventEmitter {
   private static instance: MultiVerifyCoordinator | null = null;
   private activeVerifications = new Map<string, VerificationRequest>();
+  private readonly cancels = new RunCancels();
+  /** Runs with unfinished work (the run or an agent call); wider than `activeVerifications`, which drops a run when it ends or is cancelled. */
+  private unfinishedRuns = new UnfinishedRuns();
   private results = new Map<string, VerificationResult>();
   private defaultConfig: Partial<VerificationConfig> = {};
   private agentRetryCount = new Map<string, number>();
@@ -76,6 +80,8 @@ export class MultiVerifyCoordinator extends EventEmitter {
   static _resetForTesting(): void {
     if (this.instance) {
       this.instance.activeVerifications.clear();
+      this.instance.cancels.clear();
+      this.instance.unfinishedRuns.clear();
       this.instance.results.clear();
       this.instance.agentRetryCount.clear();
       this.instance.failedAgents.clear();
@@ -170,13 +176,10 @@ export class MultiVerifyCoordinator extends EventEmitter {
     }
   }
 
-  private resetAgentHealth(requestId: string): void {
-    // Clear retry counts and failed agents for new verification
-    const keysToDelete = Array.from(this.agentRetryCount.keys()).filter((k) => k.includes(requestId));
-    keysToDelete.forEach((k) => this.agentRetryCount.delete(k));
-
-    const failedToDelete = Array.from(this.failedAgents).filter((k) => k.includes(requestId));
-    failedToDelete.forEach((k) => this.failedAgents.delete(k));
+  /** Drops a settled run's retry counts and failed agents, so they neither stay in memory nor slow later runs. */
+  private forgetAgentHealth(requestId: string): void {
+    for (const key of [...this.agentRetryCount.keys()]) if (key.includes(requestId)) this.agentRetryCount.delete(key);
+    for (const key of [...this.failedAgents]) if (key.includes(requestId)) this.failedAgents.delete(key);
   }
 
   private emitProgress(
@@ -210,7 +213,9 @@ export class MultiVerifyCoordinator extends EventEmitter {
     prompt: string,
     config?: Partial<VerificationConfig>,
     context?: string,
-    taskType?: string
+    taskType?: string,
+    workingDirectory?: string,
+    toolFree?: boolean,
   ): Promise<string> {
     const defaultConfig = createDefaultVerificationConfig();
     const mergedConfig = {
@@ -233,19 +238,29 @@ export class MultiVerifyCoordinator extends EventEmitter {
       config: fullConfig,
       context,
       taskType,
+      ...(workingDirectory ? { workingDirectory } : {}),
+      ...(toolFree ? { toolFree } : {}),
     };
 
-    // Reset health tracking for this verification
-    this.resetAgentHealth(request.id);
-
     this.activeVerifications.set(request.id, request);
+    const runFinished = this.unfinishedRuns.begin(request);
     this.emit('verification:started', request);
 
     // Run verification asynchronously
     this.runVerification(request).catch((error) => {
+      this.activeVerifications.delete(request.id);
+      // Stopping a call on cancel makes it fail with the adapter's own error; that is the cancel, not a failure.
+      if (error instanceof VerificationCancelledError || this.cancels.signal(request).aborted) {
+        logger.info('Verification cancelled', { requestId: request.id });
+        return;
+      }
       logger.error('Verification failed', error instanceof Error ? error : new Error(String(error)), { requestId: request.id });
       this.emit('verification:error', { request, error });
-      this.activeVerifications.delete(request.id);
+    }).finally(() => {
+      // The run waits for nothing more: a call still queued or running (a timed-out one, say) is stopped.
+      this.cancels.cancel(request);
+      runFinished();
+      this.forgetAgentHealth(request.id);
     });
 
     return request.id;
@@ -255,9 +270,11 @@ export class MultiVerifyCoordinator extends EventEmitter {
     const startTime = Date.now();
     const { config } = request;
 
-    // Check cache first
-    const promptHash = this.cache.hashPrompt(request.prompt);
-    const cached = await this.cache.getCached(promptHash);
+    // Check cache first. A tool-free run skips the prompt-keyed cache both ways: a stored result may come from
+    // another run's tools, folder or strategy, and a tool-free answer must not stand in for an ordinary run's.
+    const useCache = !request.toolFree;
+    const cached = useCache ? await this.cache.getCached(this.cache.hashPrompt(request.prompt)) : null;
+    this.cancels.throwIfCancelled(request);
     if (cached) {
       // Return cached result
       this.results.set(request.id, cached.result);
@@ -290,7 +307,8 @@ export class MultiVerifyCoordinator extends EventEmitter {
     // Run all agents in parallel with timeout
     // Create a per-round abort controller so non-retryable failures cancel siblings
     const roundAbort = createAbortController();
-    const responses = await Promise.all(agentConfigs.map((agentConfig) => {
+    // Settle every agent first: one agent's cancel must not end the run while a sibling could still retry.
+    const settled = await Promise.allSettled(agentConfigs.map((agentConfig) => {
       const childAbort = createChildAbortController(roundAbort);
       return this.runAgent(request, agentConfig, childAbort).catch((error) => {
         if (!roundAbort.signal.aborted) {
@@ -302,6 +320,12 @@ export class MultiVerifyCoordinator extends EventEmitter {
         throw error;
       });
     }));
+    const responses = settled.map((outcome) => {
+      if (outcome.status === 'rejected') throw outcome.reason;
+      return outcome.value;
+    });
+
+    this.cancels.throwIfCancelled(request);
 
     // Emit progress: collecting phase
     const successfulCount = responses.filter((r) => !r.error).length;
@@ -337,6 +361,7 @@ export class MultiVerifyCoordinator extends EventEmitter {
     let debateCost = 0;
 
     const analysis = await this.analyzeResponses(responsesToAnalyze, config);
+    this.cancels.throwIfCancelled(request);
 
     // Emit progress: synthesizing phase
     this.emitProgress(
@@ -372,6 +397,8 @@ export class MultiVerifyCoordinator extends EventEmitter {
       }
     }
 
+    this.cancels.throwIfCancelled(request);
+
     const verificationResult: VerificationResult = {
       id: request.id,
       request,
@@ -391,7 +418,7 @@ export class MultiVerifyCoordinator extends EventEmitter {
     this.activeVerifications.delete(request.id);
 
     // Cache the result for future use
-    await this.cache.cache(verificationResult).catch((err) => {
+    if (useCache) await this.cache.cache(verificationResult).catch((err) => {
       logger.warn('Failed to cache verification result', { requestId: request.id, error: String(err) });
     });
 
@@ -414,6 +441,7 @@ export class MultiVerifyCoordinator extends EventEmitter {
     abortController?: AbortController,
   ): Promise<AgentResponse> {
     const startTime = Date.now();
+    this.cancels.throwIfCancelled(request);
 
     try {
       if (abortController?.signal.aborted) {
@@ -463,6 +491,8 @@ export class MultiVerifyCoordinator extends EventEmitter {
     } catch (error: unknown) {
       const err = error as Error;
 
+      this.cancels.throwIfCancelled(request); // no retry after a cancel
+
       // Attempt to handle failure with retry logic
       const failureAction = await this.handleAgentFailure(request, agentConfig.agentId, err);
 
@@ -501,28 +531,35 @@ export class MultiVerifyCoordinator extends EventEmitter {
   }): Promise<{ response: string; tokens: number; cost: number }> {
     const { request } = params;
     return new Promise<{ response: string; tokens: number; cost: number }>((resolve, reject) => {
+      const stop = agentCallStop(this.cancels.signal(request));
+      // Giving up on the call also stops it, so one still waiting for its turn never starts.
       const timeout = setTimeout(() => {
+        stop.giveUp();
         reject(new Error('Agent timed out'));
       }, request.config.timeout);
 
-      this.emit('verification:invoke-agent', {
-        correlationId: `${request.id}:${params.agentId}${params.correlationSuffix ?? ''}`,
-        requestId: request.id,
-        instanceId: request.instanceId,
-        agentId: params.agentId,
-        model: params.model,
-        systemPrompt: params.systemPrompt,
-        userPrompt: params.userPrompt,
-        context: this.wrapVerificationContext(request.context),
-        callback: (err: string | null, response?: string, tokens?: number, cost?: number) => {
-          clearTimeout(timeout);
-          if (err) {
-            reject(new Error(err));
-            return;
-          }
-          resolve({ response: response || '', tokens: tokens || 0, cost: cost || 0 });
-        },
-      });
+      // The callback comes back once the adapter has stopped, which may be after the timeout above.
+      const settle = this.unfinishedRuns.begin(request);
+
+      try {
+        this.emit('verification:invoke-agent', {
+          ...agentCallFields(request, params, this.wrapVerificationContext(request.context)),
+          cancelSignal: stop.signal,
+          callback: (err: string | null, response?: string, tokens?: number, cost?: number) => {
+            settle();
+            clearTimeout(timeout);
+            if (err) {
+              reject(new Error(err));
+              return;
+            }
+            resolve({ response: response || '', tokens: tokens || 0, cost: cost || 0 });
+          },
+        });
+      } catch (error) {
+        settle();
+        clearTimeout(timeout);
+        reject(error);
+      }
     });
   }
 
@@ -1018,28 +1055,30 @@ Provide your synthesized response:`;
     // Direct CLI invocation for synthesis (replaces event-based callback)
     const settings = getSettingsManager();
     const defaultCli = settings.getAll().defaultCli;
-    const cliType = await resolveCliType('auto', defaultCli);
+    const cliType = await resolveSynthesisCli(request, defaultCli);
 
     const spawnOptions: UnifiedSpawnOptions = {
-      workingDirectory: process.cwd(),
+      workingDirectory: request.workingDirectory ?? process.cwd(),
       systemPrompt: 'You are a synthesis agent that combines multiple perspectives into a single coherent response.',
       yoloMode: false,
-      readOnlyReview: true,
+      ...synthesisToolOptions(request, cliType),
       timeout: 300000,
       maxBudgetUsd: cliType === 'claude' ? 1 : undefined,
-      noSessionPersistence: cliType === 'claude' ? true : undefined,
     };
 
     // Copilot account routing: verification synthesis is an automatic surface.
-    const adapter = getProviderRuntimeService().createAdapter({
-      cliType,
-      options: await attachProviderRoutes(cliType, spawnOptions, 'verification'),
-    });
+    const options = await attachProviderRoutes(cliType, spawnOptions, 'verification');
+    // A cancel can land while either wait above is pending; no provider call starts after one.
+    this.cancels.throwIfCancelled(request);
+    const adapter = getProviderRuntimeService().createAdapter({ cliType, options });
     // Not every adapter implements one-shot sendMessage/terminate; probe them structurally.
     const oneShotAdapter = adapter as unknown as {
       sendMessage?: (m: CliMessage) => Promise<CliResponse>;
       terminate?: () => void | Promise<void>;
     };
+    const stopListening = stopAdapterOnAbort(this.cancels.signal(request), () => oneShotAdapter.terminate?.(), (error) => {
+      logger.warn('Stopping a cancelled merge synthesis failed', { requestId: request.id, error: String(error) });
+    });
     try {
       const sendMessage = oneShotAdapter.sendMessage?.bind(adapter);
       if (!sendMessage) {
@@ -1069,6 +1108,7 @@ Provide your synthesized response:`;
         confidence: analysis.consensusStrength,
       };
     } finally {
+      stopListening();
       if (typeof oneShotAdapter.terminate === 'function') {
         try { await oneShotAdapter.terminate(); } catch { /* cleanup */ }
       }
@@ -1161,13 +1201,21 @@ Provide your synthesized response:`;
     return this.activeVerifications.has(verificationId);
   }
 
+  /** Drops a finished run's stored result. */
+  forgetResult(verificationId: string): void { this.results.delete(verificationId); }
+
+  /** True until the run and every agent call it made (even a timed-out or cancelled one) have finished. */
+  isVerificationRunning(verificationId: string): boolean {
+    return this.unfinishedRuns.has(verificationId);
+  }
+
+  /** Cancels a run while it or any of its agent calls is unfinished; only a run still in progress reports `cancelled`. */
   cancelVerification(verificationId: string): boolean {
-    if (this.activeVerifications.has(verificationId)) {
-      this.activeVerifications.delete(verificationId);
-      this.emit('verification:cancelled', { verificationId });
-      return true;
-    }
-    return false;
+    const request = this.activeVerifications.get(verificationId) ?? this.unfinishedRuns.get(verificationId);
+    if (!request) return false;
+    this.cancels.cancel(request);
+    if (this.activeVerifications.delete(verificationId)) this.emit('verification:cancelled', { verificationId });
+    return true;
   }
 }
 
