@@ -6,7 +6,46 @@
  * state whose teardown checkpoints the work first.
  */
 import type { PlanQueueItemState } from '@contracts/schemas/plan-queue';
-import type { PlanQueueItem } from './plan-queue.types';
+import { SPARE_TIME_ACTOR } from '../../shared/utils/spare-time-run';
+import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
+
+/** The actor when Harness controls a run for a reason of its own. */
+export const HARNESS_ACTOR = 'Harness';
+/** What Harness writes as the actor when it cancels, and discards, a job because its run's end time passed. */
+export const WINDOW_END_ACTOR = 'the end time';
+const HARNESS_ACTORS: ReadonlySet<string> = new Set([HARNESS_ACTOR, SPARE_TIME_ACTOR, WINDOW_END_ACTOR]);
+export const isHarnessActor = (actor: string): boolean => HARNESS_ACTORS.has(actor);
+
+/** What each job of a cancelled run records. */
+export const runCancelledDetail = (actor: string): string => `Run cancelled by ${actor}.`;
+const HARNESS_CANCELS = [...HARNESS_ACTORS].map(runCancelledDetail);
+/** Whether a job's move to Set aside was Harness cancelling its run. The run itself can't say: resuming one of its jobs starts it afresh. */
+const isHarnessCancel = (moveDetail: string | null | undefined): boolean => HARNESS_CANCELS.some(text => moveDetail?.startsWith(text));
+
+/** The start of the actor's name for the session James starts from the Set aside tab. */
+export const SET_ASIDE_AGENT_ACTOR = 'the Set aside agent';
+const byPerson = (actor: string): boolean => !isHarnessActor(actor) && !actor.startsWith(SET_ASIDE_AGENT_ACTOR);
+/** What James choosing "leave it for now" in answer to a job's question records. */
+export const LEFT_FOR_NOW = 'James chose to leave this document for now.';
+/** What his answer "Stop work on this ticket" records on a ticket that had not started. */
+export const TICKET_STOPPED_UNSTARTED = 'James chose to stop work on this ticket.';
+/** The history line of a person stopping a job in a way its own move does not show: see `noteStop`. */
+export const STOP_NOTED = 'stopped-by-person';
+const SKIPPED_BY = 'Skipped by ';
+export const skippedDetail = (actor: string): string => `${SKIPPED_BY}${actor}.`;
+
+/** When a person stopped, skipped or discarded this job and has not resumed it since. Null when nobody did, or Harness or the Set aside agent did. */
+export function personEndedAt(item: Pick<PlanQueueItem, 'state' | 'parkReason' | 'discardedAt' | 'discardedBy'>, lastMove: { at: number; detailHead: string | null; reason: string | null } | null | undefined): number | null {
+  if (item.state === 'parked' && item.discardedAt) return byPerson(item.discardedBy ?? '') ? item.discardedAt : null;
+  const detail = lastMove?.detailHead ?? '';
+  const ended = item.state === 'parked' ? lastMove?.reason === STOP_NOTED || (item.parkReason === 'cancelled' && !isHarnessCancel(detail))
+    : item.state === 'skipped' && (detail === LEFT_FOR_NOW || detail === TICKET_STOPPED_UNSTARTED || (detail.startsWith(SKIPPED_BY) && byPerson(detail.slice(SKIPPED_BY.length).replace(/\.$/, ''))));
+  return ended ? lastMove?.at ?? 0 : null;
+}
+
+/** A person cancelled the run. Harness's own cancels, such as at a nightly run's end time, decide nothing about its jobs. */
+export const personCancelledRun = (run: Pick<PlanQueueRun, 'status' | 'config'> | null | undefined): boolean =>
+  run?.status === 'cancelled' && run.config.cancelledByHarness !== true;
 
 const TERMINAL_STATES: ReadonlySet<PlanQueueItemState> = new Set<PlanQueueItemState>([
   'landed',

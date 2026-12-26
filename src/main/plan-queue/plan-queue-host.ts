@@ -4,7 +4,7 @@
  */
 
 import type { PlanQueueItemState, PlanQueueReportReadyArgs } from '@contracts/schemas/plan-queue';
-import type { InstanceStatus } from '@contracts/types/instance-events';
+import type { InstanceStatus, InterruptOrigin } from '@contracts/types/instance-events';
 import type { AccountPreferences, ContextUsage, InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { PlanQueueInstanceTracker } from './plan-queue-instance-tracker';
 import type { VerifierSelectInput, VerifierSelection } from './plan-queue-verifier-select';
@@ -41,6 +41,8 @@ export interface PlanQueueInstanceRecord {
   createdAt?: number;
   /** Set while the session is starting, which can include its first turn; settles when that start succeeds or fails. */
   readyPromise?: Promise<unknown>;
+  /** Harness is holding the session, such as until its provider's usage limit resets, and carries it on by itself. */
+  waitReason?: { kind: string };
 }
 
 /** The slice of InstanceManager that keeps a run's sessions nested under its parent. */
@@ -49,6 +51,12 @@ export interface PlanQueueSessionTreePort {
   /** Refused while the child's current parent is live and not superseded. */
   adoptOrphanInstance(childId: string, parentId: string): boolean;
 
+}
+
+/** Only a stopped Set aside follow-up uses this, and only on the turn it started. */
+export interface PlanQueueInterruptPort {
+  /** Stops the turn under way; the session stays. False when there was none to stop. */
+  interruptInstance(instanceId: string, origin: InterruptOrigin): boolean;
 }
 
 /** The slice of InstanceManager the queue drives. */

@@ -132,6 +132,8 @@ export interface QueueWorkSource {
    * touched: the reason is the source's, and it clears itself when the source can be used again.
    */
   reasonToHold(run: PlanQueueRun): string | null;
+  /** Whether that reason lasts until James does something, such as signing in. */
+  holdNeedsJames(): boolean;
   /**
    * Why this one job may not start now, or null: the item-level twin of `reasonToHold`. Asked by the pump for a check and
    * for a worker, from stored data only, so it never calls anything outside the app. `runItems` are the run's jobs.

@@ -482,7 +482,7 @@ function resumeInstanceAfterBrowserDecision(
     ? `Browser Gateway approval request ${requestId} was approved by the user. Retry the action this request authorises and continue. Re-check the page before treating sign-in as complete. A manual handoff does not grant access to a saved login.`
     : decision === 'denied'
       ? `Browser Gateway approval request ${requestId} was denied by the user or cancelled. Do not retry this denied browser action; continue without it.`
-      : `Browser Gateway approval request ${requestId} expired or its permission was revoked. It no longer grants permission. Request access again with browser.request_credential_access if it is still needed (purposes ["register"] for a new login).`;
+      : `Browser Gateway approval request ${requestId} expired or its permission was revoked. It no longer grants permission. Request access again with browser.request_credential_access if it is still needed (purposes ["register"] for a new login, ["secret_fill"] for one named vault field).`;
 
   deliverBrowserResume(instanceManager, instanceId, requestId, message,
     { decision, requestId, ...(deviceLogin ? { deviceLogin } : {}) }, deviceLogin);

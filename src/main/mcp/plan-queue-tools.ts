@@ -11,7 +11,7 @@
  * `plan_queue_report_ready` are for the instances the queue spawns, and are
  * accepted only from the instance the coordinator registered for that role — a
  * worker can never report its own verdict, and only an item's current worker can
- * report it ready. `plan_queue_set_aside` and `plan_queue_set_aside_clear` answer only
+ * report it ready. The three `plan_queue_set_aside*` tools answer only
  * the agent James starts from the Set aside tab. The coordinator is reached through injected operations (wired in
  * orchestrator-tools-step.ts), so this module stays free of main-process
  * singletons and is safe to load in the aio-mcp forwarder.
@@ -27,17 +27,21 @@ import {
   PlanQueueReportTriageArgsSchema,
   PlanQueueReportVerdictArgsSchema,
   PlanQueueSetAsideArgsSchema,
+  PlanQueueSetAsideReportArgsSchema,
   PlanQueueStartArgsSchema,
   PlanQueueStatusArgsSchema,
   type PlanQueueControlArgs,
   type PlanQueueReportReadyArgs,
   type PlanQueueReportTriageArgs,
   type PlanQueueReportVerdictArgs,
+  type PlanQueueSetAsideArgs,
+  type PlanQueueSetAsideReportArgs,
   type PlanQueueStartArgs,
 } from '@contracts/schemas/plan-queue';
 import type { McpServerToolDefinition } from './mcp-server-tools';
 import { versionedToolStatus } from './status-version';
 import { CAPABILITY_TOOL_SPECS } from './plan-queue-capability-tools';
+import { SET_ASIDE_TOOL_SPECS } from './plan-queue-set-aside-tools';
 import {
   LIVETEST_CHILD_TOOL_SPECS, LivetestChildStartArgsSchema, LivetestChildReadArgsSchema, LivetestChildMessageArgsSchema, LivetestChildRemoveArgsSchema,
   type LivetestChildStartArgs, type LivetestChildReadArgs, type LivetestChildMessageArgs, type LivetestChildRemoveArgs,
@@ -63,8 +67,9 @@ export interface PlanQueueToolOperations {
   reportVerdict(callerInstanceId: string, args: PlanQueueReportVerdictArgs): unknown;
   reportTriage(callerInstanceId: string, args: PlanQueueReportTriageArgs): unknown;
   reportReady(callerInstanceId: string, args: PlanQueueReportReadyArgs): unknown;
-  setAside(callerInstanceId: string, offset: number): Promise<unknown>;
+  setAside(callerInstanceId: string, args: PlanQueueSetAsideArgs): Promise<unknown>;
   clearSetAside(callerInstanceId: string): Promise<unknown>;
+  reportSetAside(callerInstanceId: string, args: PlanQueueSetAsideReportArgs): Promise<unknown>;
   /** `aio-mcp plan-queue move`: hands the run to the target with James's authority, as the panel does. */
   moveRun(callerInstanceId: string, runId: string, targetInstanceId: string): Promise<{ ownerInstanceId: string }>;
   /** True for workers, verifiers and triage agents the queue spawned. */
@@ -174,6 +179,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
         verifiers: { type: 'array', maxItems: 10, items: ROUTE_CHOICE_SCHEMA, description: 'Checkers this run may use, in preference order: each check uses the first that can run with usage left. Used only when James saved no checker list; his list always wins. Omit to use his list, else automatic selection. Pass only when James asked for specific checkers.' },
         step_up: { ...ROUTE_CHOICE_SCHEMA, description: STEP_UP_DESCRIPTION },
         workspace: { type: 'string', description: 'Start the run in this project folder (the full path of its Git project\'s top folder) instead of this session\'s own folder. Allowed only for a folder on James\'s Plan Queue folder list, or one he has linked to a project in his issue tracker on that page (when he asks, add one with `$AIO_MCP settings set planQueueFolders`); others are refused. Omit to use this session\'s own folder.' },
+        corrects_item_id: { type: 'string', description: 'Set aside agent only: the own job of the repair this run unblocks. Harness starts that repair again by itself when the run has merged.' },
         window_ends_at: { type: 'string', description: 'Local clock time (24-hour, HH:MM) at which Harness ends this run on its own. Only for livetests runs; used for the nightly live-check run.' },
       },
       required: ['kind'],
@@ -229,18 +235,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
       additionalProperties: false,
     },
   },
-  plan_queue_set_aside: {
-    description: 'Set aside agent only: list the jobs set aside in this folder, 40 at a time, newest first. Each job gives its itemId and runId and says what its branch still holds (holding: nothing, nothing-new, documents-only, new-code or unknown), whether it merges cleanly, whether its checks passed, and whether its document was closed or landed later. Read-only.',
-    inputSchema: {
-      type: 'object',
-      properties: { offset: { type: 'integer', minimum: 0, description: 'Start of the page. Pass the previous result\'s nextOffset; defaults to 0.' } },
-      additionalProperties: false,
-    },
-  },
-  plan_queue_set_aside_clear: {
-    description: 'Set aside agent only: remove every job in this folder that Harness proves holds nothing: no branch, or a branch that adds nothing to the base branch. Its document is left as it is. Jobs holding any work stay, and so does the last empty job waiting for an unfinished repair. Call again until more is false.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
+  ...SET_ASIDE_TOOL_SPECS,
   plan_queue_report_triage: {
     description: 'Plan Queue triage agents only: report one disposition per document (ready, needs-answer with classified decision metadata, skip with a reason, or live-only with a reason when the only open items are live checks already written in its _livetest.md file). Resolve routine choices and evidence gathering autonomously; the coordinator selects valid technical recommendations automatically. Reserve human-authority for missing approval and human-input for facts unavailable from investigation. Rejected from any other session.',
     inputSchema: {
@@ -412,15 +407,16 @@ const HANDLERS: Record<PlanQueueToolName, Handler> = {
     return ops.answer(caller, parsed.item_id, parsed.option_id);
   },
   plan_queue_control: (caller, ops, args) => ops.control(caller, PlanQueueControlArgsSchema.parse(args)),
-  plan_queue_set_aside: (caller, ops, args) => ops.setAside(caller, PlanQueueSetAsideArgsSchema.parse(args ?? {}).offset ?? 0),
+  plan_queue_set_aside: (caller, ops, args) => ops.setAside(caller, PlanQueueSetAsideArgsSchema.parse(args ?? {})),
   plan_queue_set_aside_clear: (caller, ops) => ops.clearSetAside(caller),
+  plan_queue_set_aside_report: (caller, ops, args) => ops.reportSetAside(caller, PlanQueueSetAsideReportArgsSchema.parse(args)),
   plan_queue_report_triage: (caller, ops, args) => ops.reportTriage(caller, PlanQueueReportTriageArgsSchema.parse(args)),
   plan_queue_report_ready: (caller, ops, args) => ops.reportReady(caller, PlanQueueReportReadyArgsSchema.parse(args)),
   plan_queue_report_verdict: (caller, ops, args) => ops.reportVerdict(caller, PlanQueueReportVerdictArgsSchema.parse(args)),
 };
 
 /** Tools a queue-spawned instance must not see: no queue inside a queue. */
-const PARENT_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(['plan_queue_start', 'plan_queue_set_aside', 'plan_queue_set_aside_clear', 'plan_queue_authorize_capability_repairs']);
+const PARENT_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(['plan_queue_start', 'plan_queue_set_aside', 'plan_queue_set_aside_clear', 'plan_queue_set_aside_report', 'plan_queue_authorize_capability_repairs']);
 
 /** Tools only a queue-spawned instance is offered: the service refuses anyone who is not a live-test worker or checker. */
 const QUEUE_SPAWNED_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(Object.keys(LIVETEST_CHILD_TOOL_SPECS) as PlanQueueToolName[]);

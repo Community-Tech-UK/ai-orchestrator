@@ -1,14 +1,16 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
-import { DEFAULT_PLAN_QUEUE_ROUTING, type PlanQueueAnswerChoice } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_ROUTING, type PlanQueueAnswerChoice, type PlanQueueSetAsideGroup } from '@contracts/schemas/plan-queue';
 import { CopilotAccountIpcService } from '../../core/services/ipc/copilot-account-ipc.service';
 import { ProviderAccountIpcService } from '../../core/services/ipc/provider-account-ipc.service';
+import { HistoryStore } from '../../core/state/history.store';
 import { InstanceStore } from '../../core/state/instance.store';
-import type { Instance } from '../../core/state/instance/instance.types';
+import type { Instance, OutputMessage } from '../../core/state/instance/instance.types';
 import { PlanQueueStore } from '../../core/state/plan-queue.store';
+import { PlanQueueSetAsideStore } from '../../core/state/plan-queue-set-aside.store';
 import { SettingsStore } from '../../core/state/settings.store';
 import { PlanQueueAccountRulesPanelComponent } from './components/plan-queue-account-rules-panel.component';
 import { PlanQueueFolderChecklistsPanelComponent } from './components/plan-queue-folder-checklists-panel.component';
@@ -18,7 +20,8 @@ import { PlanQueueLinearFolderLinksPanelComponent } from './components/plan-queu
 import { PlanQueueLinearTeamsPanelComponent } from './components/plan-queue-linear-teams-panel.component';
 import { PlanQueueHealthComponent } from './components/plan-queue-health.component';
 import { PlanQueueNeedJamesListComponent } from './components/plan-queue-need-james-list.component';
-import { PlanQueueParkedListComponent, type PlanQueueSetAsideAgentView } from './components/plan-queue-parked-list.component';
+import { PlanQueueFollowUpComponent, type PlanQueueSetAsideAgentView } from './components/plan-queue-follow-up.component';
+import { PlanQueueParkedListComponent } from './components/plan-queue-parked-list.component';
 import { PlanQueueQuestionListComponent } from './components/plan-queue-question-list.component';
 import { PlanQueueRoutingPanelComponent } from './components/plan-queue-routing-panel.component';
 import { PlanQueueSpareTimePanelComponent } from './components/plan-queue-spare-time-panel.component';
@@ -49,6 +52,7 @@ import { setAsideFolderOf } from '../../../../shared/utils/plan-queue-set-aside-
     PlanQueueLinearTeamsPanelComponent,
     PlanQueueHealthComponent,
     PlanQueueNeedJamesListComponent,
+    PlanQueueFollowUpComponent,
     PlanQueueParkedListComponent,
     PlanQueueQuestionListComponent,
     PlanQueueRoutingPanelComponent,
@@ -64,10 +68,13 @@ import { setAsideFolderOf } from '../../../../shared/utils/plan-queue-set-aside-
 export class PlanQueuePageComponent implements OnInit {
   protected readonly copy = copyFor;
   protected readonly store = inject(PlanQueueStore);
+  private readonly setAside = inject(PlanQueueSetAsideStore);
   private readonly instanceStore = inject(InstanceStore);
+  private readonly historyStore = inject(HistoryStore);
   private readonly settingsStore = inject(SettingsStore);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
   protected readonly selectedDocument = computed(() => this.queryParams()?.get('document') || null);
   protected readonly questionGroups = computed(() => {
@@ -104,6 +111,8 @@ export class PlanQueuePageComponent implements OnInit {
   protected readonly openHistory = signal<ReadonlySet<string>>(new Set());
 
   constructor() {
+    // The saved requests are read again each time the tab opens, so a missed change message cannot leave it out of date.
+    effect(() => { if (this.activeTab() === 'aside') untracked(() => { void this.setAside.opened(); }); });
     effect(() => {
       if (this.selectedDocument()) this.activeTab.set('now');
     });
@@ -186,6 +195,7 @@ export class PlanQueuePageComponent implements OnInit {
   ngOnInit(): void {
     this.store.ensureWired();
     void this.store.load();
+    this.setAside.ensureWired();
     void this.loadAccountLabels();
   }
 
@@ -256,10 +266,11 @@ export class PlanQueuePageComponent implements OnInit {
     void this.store.control({ action: 'land-anyway', itemId });
   }
 
-  /** Folders whose Set aside agent has been asked for and has not appeared yet. */
-  private readonly startingAgentFolders = signal<ReadonlySet<string>>(new Set());
+  /** The status the Set aside tab is narrowed to. */
+  protected readonly asideGroup = signal<PlanQueueSetAsideGroup | null>(null);
+  protected readonly answerableItems = computed<ReadonlySet<string>>(() => new Set(this.store.needsAnswerItems().map(item => item.id)));
 
-  /** Each folder's newest Set aside agent, so the page shows its progress without opening it. */
+  /** Each folder's newest Set aside session, for a project whose jobs Harness isn't following. */
   protected readonly setAsideAgents = computed(() => {
     const newest = new Map<string, Instance>();
     for (const instance of this.instanceStore.instances()) {
@@ -268,34 +279,63 @@ export class PlanQueuePageComponent implements OnInit {
       const current = newest.get(folder);
       if (!current || instance.createdAt > current.createdAt) newest.set(folder, instance);
     }
-    const agents = new Map<string, PlanQueueSetAsideAgentView>();
-    for (const [folder, instance] of newest) {
+    return new Map([...newest].map(([folder, instance]): [string, PlanQueueSetAsideAgentView] => [folder, {
       // Mirrors PlanQueueSetAsideAgents.isWorking in the main process.
-      const state = AUTOMATION_FAILURE_STATUSES.has(instance.status) ? 'stopped'
-        : instance.status === 'idle' || instance.status === 'ready' ? 'finished' : 'working';
-      agents.set(folder, { state, instanceId: instance.id });
-    }
-    for (const folder of this.startingAgentFolders()) agents.set(folder, { state: 'starting', instanceId: null });
-    return agents;
+      state: AUTOMATION_FAILURE_STATUSES.has(instance.status) ? 'stopped' : instance.status === 'idle' || instance.status === 'ready' ? 'finished' : 'working',
+      instanceId: instance.id,
+    }]));
   });
 
-  /** Starts the folder's agent and stays on this page; the list shows how it is getting on. */
-  async onSortOut(folder: string): Promise<void> {
-    this.startingAgentFolders.update(old => new Set(old).add(folder));
-    try {
-      await this.store.startSetAsideAgent(folder);
-    } finally {
-      this.startingAgentFolders.update(old => { const next = new Set(old); next.delete(folder); return next; });
+  onShowQuestions(): void {
+    this.activeTab.set('now');
+    afterNextRender(() => this.questionHeading()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected readonly reopeningAgent = signal(false);
+  /** The open session of each conversation. */
+  protected readonly openThreads = computed<ReadonlyMap<string, string>>(() => new Map(this.instanceStore.instances()
+    .filter(instance => instance.historyThreadId && instance.status !== 'terminated' && instance.status !== 'superseded').map(instance => [instance.historyThreadId!, instance.id])));
+
+  /** Opens a Set aside session, bringing it back from History first when it has closed. */
+  async onOpenAgent(instanceId: string): Promise<void> {
+    if (this.reopeningAgent()) return;
+    this.setAside.reportFailure(null);
+    let openId = this.liveSession(instance => instance.id === instanceId);
+    if (openId === null) {
+      this.reopeningAgent.set(true);
+      try { openId = await this.reopenSession(instanceId); }
+      finally { this.reopeningAgent.set(false); }
     }
-  }
-
-  onSortOutAll(folders: string[]): void {
-    for (const folder of folders) void this.onSortOut(folder);
-  }
-
-  onOpenAgent(instanceId: string): void {
-    this.instanceStore.setSelectedInstance(instanceId);
+    if (openId === null || this.destroyRef.destroyed) return;
+    this.instanceStore.setSelectedInstance(openId);
     void this.router.navigate(['/']);
+  }
+
+  private liveSession(matches: (instance: Instance) => boolean): string | null {
+    return this.instanceStore.instances().find(instance => matches(instance) && instance.status !== 'terminated' && instance.status !== 'superseded')?.id ?? null;
+  }
+
+  private async reopenSession(instanceId: string): Promise<string | null> {
+    const owned = this.setAside.projects().flatMap(({ progress }) => progress?.agent.instanceId === instanceId ? [progress] : []);
+    const thread = owned.find(progress => progress.agent.threadId)?.agent.threadId;
+    await this.historyStore.loadHistory();
+    // Reopened and closed again, the conversation is kept under its newer session's id.
+    const entry = this.historyStore.entries().filter(candidate => candidate.originalInstanceId === instanceId || (!!thread && candidate.historyThreadId === thread)).sort((a, b) => b.endedAt - a.endedAt)[0];
+    if (!entry) {
+      this.setAside.reportFailure(`${this.historyStore.error() ? 'History could not be read, so that session could not be reopened.' : 'That session is no longer in History.'}${owned.some(progress => progress.state === 'open' && progress.questions.length) ? ' Put your answer in the job\'s document, then press Resume on the job.' : ''}`);
+      return null;
+    }
+    // Reopened since under a new id: a second copy would split the conversation.
+    const open = entry.historyThreadId ? this.openThreads().get(entry.historyThreadId) : undefined;
+    if (open) return open;
+    const restored = await this.historyStore.restoreEntry(entry.id, entry.workingDirectory);
+    if (!restored.success || !restored.instanceId) {
+      this.setAside.reportFailure(`That session could not be reopened. ${restored.error ?? ''}`.trim());
+      return null;
+    }
+    if (restored.restoredMessages?.length) this.instanceStore.setInstanceMessages(restored.instanceId, restored.restoredMessages as OutputMessage[]);
+    if (restored.restoreMode) this.instanceStore.setInstanceRestoreMode(restored.instanceId, restored.restoreMode);
+    return restored.instanceId;
   }
 
   onDiscardItem(itemId: string): void {

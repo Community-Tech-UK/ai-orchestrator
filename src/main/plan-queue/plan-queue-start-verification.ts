@@ -1,4 +1,5 @@
 /** The admitted check operation, under the leader's item lock. */
+import { NO_CHANGE_LANDED } from './plan-queue-history-store';
 import { gitExec } from '../workspace/git/git-exec';
 import { branchHoldsNoChange } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
@@ -30,7 +31,6 @@ interface StartVerificationContext {
 }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export const NO_CHANGE_LANDED = 'no-change-landed';
 const CHECK_START_FAILED = 'check-start-failed';
 const CHECK_START_TRIES = 3;
 

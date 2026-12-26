@@ -176,6 +176,18 @@ export class FakeInstances extends EventEmitter {
     setImmediate(() => void this.turn(instance, message));
   }
 
+  /** Ends the turn under way and leaves the session, as a stopped Set aside follow-up asks for. */
+  readonly interrupted: { instanceId: string; origin: string }[] = [];
+  interruptInstance(instanceId: string, origin: string): boolean {
+    this.emit('instance:interrupt-requested', { instanceId, origin });
+    const instance = this.live.get(instanceId);
+    if (!instance || instance.status !== 'busy') return false;
+    this.interrupted.push({ instanceId, origin });
+    this.setStatus(instance, 'interrupting');
+    this.setStatus(instance, 'idle');
+    return true;
+  }
+
   async terminateInstance(instanceId: string): Promise<void> {
     const instance = this.live.get(instanceId);
     if (!instance) return;

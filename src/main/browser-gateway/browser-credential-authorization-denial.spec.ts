@@ -75,10 +75,22 @@ describe('formatCredentialAuthorizationDenial', () => {
 
     expect(denial.reason.startsWith('secret_not_authorized:origin_not_authorized:')).toBe(true);
     expect(denial.reason).toContain('(iban)');
-    expect(denial.reason).toContain('Only James can allow this');
-    expect(denial.reason).toContain('Browser Gateway > Permissions');
+    expect(denial.reason).toContain('Ask James to enter this value himself');
+    // That page has no secret_fill choice, so it must not be named as the way forward.
+    expect(denial.reason).not.toContain('Browser Gateway > Permissions');
     expect(denial.reason).toContain('Agents cannot request secret_fill');
     expect(denial.reason).not.toContain('browser-credentials authorize');
+  });
+
+  it('points a missing named-field permission at the approval request', () => {
+    const denial = formatCredentialAuthorizationDenial({
+      toolName: 'browser.fill_secret', origin: ORIGIN, purpose: 'secret_fill', reason: 'field_name_not_authorized', detail: 'arbitrary_named_vault_field',
+    });
+    expect(denial.reason.startsWith('secret_not_authorized:field_name_not_authorized:')).toBe(true);
+    expect(denial.reason).toContain('browser.request_credential_access');
+    expect(denial.reason).toContain('["secret_fill"]');
+    expect(denial.reason).not.toContain('Agents cannot request');
+    expect(denial.reason.length).toBeLessThanOrEqual(1000);
   });
 
   it('points a missing register permission at a register approval request, not the CLI', () => {

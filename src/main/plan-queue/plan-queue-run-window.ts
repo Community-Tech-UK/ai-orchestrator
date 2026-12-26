@@ -6,13 +6,10 @@
  */
 import { getLogger } from '../logging/logger';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
-import { isTerminalItemState } from './plan-queue-state';
+import { isTerminalItemState, WINDOW_END_ACTOR } from './plan-queue-state';
 import { inspectSetAsideWork } from './plan-queue-set-aside';
 
 const logger = getLogger('PlanQueueRunWindow');
-
-/** What Harness writes as the actor when it cancels, and discards, a job for this reason. */
-export const WINDOW_END_ACTOR = 'the end time';
 
 /** The next moment after `now` at which the local clock reads `hhmm` (24-hour `HH:MM`). */
 export function nextLocalClockTime(now: number, hhmm: string): number {
@@ -56,20 +53,21 @@ export interface WindowEndHost {
   now(): number;
   cancelRun(run: PlanQueueRun, actor: string): Promise<void>;
   discard(id: string, actor: string): Promise<void>;
-  lastCheckOfUnfinishedRepair(id: string): boolean;
+  /** The last open check of an unfinished repair, or a job Harness is following for James. */
+  stillWanted(id: string): boolean;
 }
 
 /**
  * A cut-off job is discarded only when nothing is lost: it is still set aside as `cancelled` (a job set aside for another
  * reason during the night is left alone), it was not placed on another computer (Discard drops work kept there), its saved
- * verdict is not a PASS, its branch holds nothing to land, and it is not the last open check of an unfinished repair.
+ * verdict is not a PASS, its branch holds nothing to land, and nothing still wants it.
  */
 async function discardIfNothingIsLost(host: WindowEndHost, itemId: string): Promise<void> {
   const item = host.getItem(itemId);
   if (item.state !== 'parked' || item.parkReason !== 'cancelled' || item.remote || item.verdict?.verdict === 'PASS') return;
   const { holding } = await inspectSetAsideWork(item, host.getRun(item.runId));
   if (holding !== 'nothing' && holding !== 'nothing-new') return;
-  if (host.lastCheckOfUnfinishedRepair(item.id)) return;
+  if (host.stillWanted(item.id)) return;
   await host.discard(item.id, WINDOW_END_ACTOR);
 }
 

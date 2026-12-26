@@ -94,6 +94,7 @@ interface CredentialAuthorizationRow {
   task_scope: string | null;
   vault_item_ref: string | null;
   computer_id: string | null;
+  allowed_field_names_json: string | null;
 }
 
 export class SqliteCredentialAuthorizationStore
@@ -108,8 +109,9 @@ export class SqliteCredentialAuthorizationStore
            (id, profile_id, allowed_origins_json, purposes_json, vault_folder,
             created_at, expires_at, revoked_at, note,
             allowed_secret_types_json, allowed_selectors_json,
-            allowed_sender_domains_json, task_scope, vault_item_ref, computer_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            allowed_sender_domains_json, task_scope, vault_item_ref, computer_id,
+            allowed_field_names_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         auth.id,
@@ -127,6 +129,7 @@ export class SqliteCredentialAuthorizationStore
         auth.taskScope ?? null,
         auth.vaultItemRef ?? null,
         auth.computerId ?? null,
+        auth.allowedFieldNames ? JSON.stringify(auth.allowedFieldNames) : null,
       );
   }
 
@@ -140,8 +143,9 @@ export class SqliteCredentialAuthorizationStore
            (id, profile_id, allowed_origins_json, purposes_json, vault_folder,
             created_at, expires_at, revoked_at, note,
             allowed_secret_types_json, allowed_selectors_json,
-            allowed_sender_domains_json, task_scope, vault_item_ref, computer_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            allowed_sender_domains_json, task_scope, vault_item_ref, computer_id,
+            allowed_field_names_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            profile_id = excluded.profile_id,
            allowed_origins_json = excluded.allowed_origins_json,
@@ -156,7 +160,8 @@ export class SqliteCredentialAuthorizationStore
            allowed_sender_domains_json = excluded.allowed_sender_domains_json,
            task_scope = excluded.task_scope,
            vault_item_ref = excluded.vault_item_ref,
-           computer_id = excluded.computer_id`,
+           computer_id = excluded.computer_id,
+           allowed_field_names_json = excluded.allowed_field_names_json`,
       )
       .run(
         auth.id,
@@ -174,6 +179,7 @@ export class SqliteCredentialAuthorizationStore
         auth.taskScope ?? null,
         auth.vaultItemRef ?? null,
         auth.computerId ?? null,
+        auth.allowedFieldNames ? JSON.stringify(auth.allowedFieldNames) : null,
       );
   }
 
@@ -225,6 +231,10 @@ function mapAuthorization(row: CredentialAuthorizationRow): CredentialAuthorizat
     ...parseSecretTypes(row.allowed_secret_types_json),
     ...parseScopeList('allowedSelectors', row.allowed_selectors_json),
     ...parseScopeList('allowedSenderDomains', row.allowed_sender_domains_json),
+    // Unreadable names become an empty list, which refuses every field.
+    ...(row.allowed_field_names_json !== null
+      ? { allowedFieldNames: [], ...parseScopeList('allowedFieldNames', row.allowed_field_names_json) }
+      : {}),
   };
 }
 

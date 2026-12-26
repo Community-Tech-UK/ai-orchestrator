@@ -2,6 +2,7 @@
  * What a phone's "new session" request becomes: the owner's choices as sent,
  * or, for a member, the settings the owner saved for that person.
  */
+import { isAbsolute } from 'node:path';
 import type { FileAttachment, InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { MobileMemberProfile } from '../../shared/types/mobile-gateway.types';
 import type { ReasoningEffort } from '../../shared/types/provider.types';
@@ -50,6 +51,11 @@ function buildOwnerCreateConfig(
   if (!forceNodeId && request.nodeName) {
     forceNodeId = resolveNodeId(request.nodeName) ?? undefined;
     if (!forceNodeId) throw new MobileSessionRequestError(404, `Worker node not found: ${request.nodeName}`);
+  }
+  // Older phones can send a worker's folder from project history without naming that worker.
+  // Reject it before the phone clears the draft on receipt of a new session.
+  if (!forceNodeId && !isAbsolute(request.workingDirectory)) {
+    throw new MobileSessionRequestError(400, 'Choose a folder on the selected computer, then try again.');
   }
   // A phone that has not updated may still ask for the removed Gemini CLI.
   const picked = migrateRetiredProviderSelection({ provider: request.provider, model: request.model });

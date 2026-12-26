@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 const id = z.string().trim().min(1).max(200);
-const purpose = z.enum(['login', 'totp', 'email_code', 'register']);
+const purpose = z.enum(['login', 'totp', 'email_code', 'register', 'secret_fill']);
+/** Same bounds as browser.fill_secret, so an approved field and selector can always be filled as shown. */
+const secretFieldName = z.string().trim().min(1).max(200);
+const secretSelector = z.string().trim().min(1).max(2_000);
 /**
  * A domain that sends this website's emailed sign-in codes when it is not the
  * website's own (British Council MyProcurement on tap.tcsapps.com mails from
@@ -21,9 +24,12 @@ export const MAX_REMEMBER_CREDENTIAL_ACCESS_MS = 365 * 86_400_000;
 export const TASK_CREDENTIAL_ACCESS_MS = 8 * 60 * 60 * 1000;
 
 /**
- * Either one saved login (`item`, purposes login/totp/email_code), or
- * permission to create a new agent-owned login (`purposes: ['register']`, no
- * item, `origin` optional and defaulting to the tab's own website).
+ * One of:
+ * - a saved login (`item`, purposes login/totp/email_code);
+ * - permission to create a new agent-owned login (`purposes: ['register']`, no
+ *   item, `origin` optional and defaulting to the tab's own website);
+ * - one named field of a vault item (`purposes: ['secret_fill']`, `item`,
+ *   `fieldName` and `selector`) for browser.fill_secret. Names only, never a value.
  */
 export const BrowserRequestCredentialAccessSchema = z.object({
   profileId: id,
@@ -33,6 +39,8 @@ export const BrowserRequestCredentialAccessSchema = z.object({
   reason: z.string().trim().min(1).max(1000),
   purposes: z.array(purpose).min(1).max(3).optional(),
   senderDomains: senderDomains.optional(),
+  fieldName: secretFieldName.optional(),
+  selector: secretSelector.optional(),
 }).strict().refine((input) => !input.senderDomains || input.purposes?.includes('email_code'), {
   message: 'senderDomains apply only to the email_code purpose',
   path: ['senderDomains'],
@@ -45,6 +53,14 @@ export const BrowserRequestCredentialAccessSchema = z.object({
 }).refine((input) => input.origin === undefined || input.purposes?.includes('register'), {
   message: 'origin applies only to the register purpose',
   path: ['origin'],
+}).refine((input) => !input.purposes?.includes('secret_fill') || input.purposes.length === 1, {
+  message: 'secret_fill cannot be combined with other purposes',
+  path: ['purposes'],
+}).refine((input) => input.purposes?.includes('secret_fill')
+  ? input.fieldName !== undefined && input.selector !== undefined
+  : input.fieldName === undefined && input.selector === undefined, {
+  message: 'fieldName and selector are both required with secret_fill and not allowed otherwise',
+  path: ['fieldName'],
 });
 
 export const BrowserCredentialAccessLookupSchema = z.object({ requestId: id }).strict();
@@ -72,6 +88,8 @@ export const BrowserCredentialAccessMetadataSchema = z.object({
   moveIntoFolder: z.boolean(),
   purposes: z.array(purpose).min(1).max(3),
   senderDomains: senderDomains.optional(),
+  /** secret_fill only: the vault field's name and the one box it may be typed into. Never a value. */
+  secretField: z.object({ name: secretFieldName, selector: secretSelector }).strict().optional(),
   permission: z.enum(['task', 'remember']),
   permissionExpiresAt: z.number().int().positive().optional(),
   authorizationId: id.optional(),
@@ -80,4 +98,9 @@ export const BrowserCredentialAccessMetadataSchema = z.object({
   preApproved: z.literal(true).optional(),
   /** Asked again after James denied the same login and site: only he may answer it. */
   afterDenial: z.literal(true).optional(),
-}).strict();
+}).strict().refine((access) => access.purposes.includes('secret_fill')
+  ? access.purposes.length === 1 && access.secretField !== undefined && access.vaultItemRef !== undefined && access.permission === 'task'
+  : access.secretField === undefined, {
+  message: 'secret_fill is one named field of one vault item, for one task',
+  path: ['secretField'],
+});

@@ -32,7 +32,10 @@ const emptyRun = (workspaceCwd: string) => ({ run: { id: 'run', parentInstanceId
   workspaceCwd, status: 'running' as const, config: DEFAULT_PLAN_QUEUE_CONFIG.plans,
   workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] },
 excluded: [], routingSetAside: [], accountNotes: [], checklistSetAside: false });
-beforeEach(() => { vi.spyOn(PlanQueueCoordinator.prototype, 'capabilities', 'get').mockReturnValue({ summaries: () => [] } as unknown as PlanQueueCapabilityService); });
+beforeEach(() => { vi.spyOn(PlanQueueCoordinator.prototype, 'capabilities', 'get').mockReturnValue({ summaries: () => [] } as unknown as PlanQueueCapabilityService);
+  // The callers here are ordinary sessions, which a press of Go with your recommendations doesn't limit.
+  vi.spyOn(PlanQueueCoordinator.prototype, 'setAside', 'get').mockReturnValue({ agents: { clearTicketFreeMark: () => undefined, folderOf: () => undefined },
+    scope: { prepareStart: () => null, assertRun: () => undefined } } as unknown as PlanQueueCoordinator['setAside']); });
 
 describe('Plan Queue tool operation adoption routing', () => {
   it.each([
@@ -142,7 +145,7 @@ describe('Plan Queue tool operation adoption routing', () => {
   it('stops a Set aside agent being ticket-free before status returns a run of Linear tickets, and for no other run or caller', () => {
     const coordinator = new PlanQueueCoordinator();
     const clearTicketFreeMark = vi.fn();
-    vi.spyOn(coordinator, 'setAsideAgents', 'get').mockReturnValue({ clearTicketFreeMark } as never);
+    vi.spyOn(PlanQueueCoordinator.prototype, 'setAside', 'get').mockReturnValue({ agents: { clearTicketFreeMark } } as never);
     const run = (kind: 'plans' | 'tickets', config = DEFAULT_PLAN_QUEUE_CONFIG.plans) => ({ id: kind, parentInstanceId: 'caller', kind, workspaceCwd: '/repo', status: 'running' as const, config,
       workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] });
     const getRunDto = vi.spyOn(coordinator, 'getRunDto');

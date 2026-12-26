@@ -159,6 +159,11 @@ export class LinearConnectionService {
     return snapshot.reason;
   }
 
+  /** False while Harness is checking, or tries again by itself. */
+  needsJames(): boolean {
+    return !['ready', 'checking', 'unreachable'].includes(this.snapshot().state);
+  }
+
   /** Starts a check when there is no result yet or the last one is older than five minutes. */
   private refreshIfStale(snapshot: PlanQueueLinearConnectionSnapshot): void {
     if (snapshot.state === 'not-set-up') return;

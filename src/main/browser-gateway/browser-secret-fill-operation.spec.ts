@@ -149,7 +149,7 @@ describe('fillSecretOperation', () => {
     // origin (passing the frame origin there would make a never-navigated
     // embedded form look like "the tab navigated away").
     expect(h.driverType).toHaveBeenCalledWith(
-      'p1', 't1', '#iban', expect.any(String), FRAME_ORIGIN, 'secret', undefined, ORIGIN,
+      'p1', 't1', '#iban', expect.any(String), FRAME_ORIGIN, 'secret', expect.any(Function), ORIGIN,
     );
     expect(JSON.stringify(result)).not.toContain('TEST_ONLY_IBAN_VALUE');
   });
@@ -164,7 +164,7 @@ describe('fillSecretOperation', () => {
     expect(result.data).toEqual({ filled: 1, verified: 1 });
 
     // The secret WAS typed into the page...
-    expect(driverType).toHaveBeenCalledWith('p1', 't1', '#iban', SECRET, ORIGIN, 'secret', undefined, ORIGIN);
+    expect(driverType).toHaveBeenCalledWith('p1', 't1', '#iban', SECRET, ORIGIN, 'secret', expect.any(Function), ORIGIN);
     // ...but appears NOWHERE in the model-visible result (data, summary, reason).
     expect(JSON.stringify(result)).not.toContain(SECRET);
     expect(withEcho(result).summary).not.toContain(SECRET);
@@ -289,7 +289,7 @@ describe('fillSecretOperation', () => {
 
     expect(result.decision).toBe('allowed');
     expect(result.data).toEqual({ filled: 1, verified: 1 });
-    expect(driverType).toHaveBeenCalledWith('p1', 't1', '#iban', stored, ORIGIN, 'secret', undefined, ORIGIN);
+    expect(driverType).toHaveBeenCalledWith('p1', 't1', '#iban', stored, ORIGIN, 'secret', expect.any(Function), ORIGIN);
     expect(vaultRead).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain(stored);
   });

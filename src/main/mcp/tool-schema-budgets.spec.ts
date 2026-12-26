@@ -93,7 +93,10 @@ const BUDGET = {
   // deferred and stable lists did not move.
   // Dec-24: start_project_session adds about 1,170 bytes for its four required inputs and retry guidance.
   // About 105,036 bytes, rounded to the next KiB. Both compact lists keep the existing ceilings.
-  orchestratorFull: { bytes: 105472, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // 25 Dec 2026 (Set aside follow-up): `plan_queue_set_aside_report`, `item_ids` on plan_queue_set_aside and
+  // `corrects_item_id` on plan_queue_start add about 3,000 bytes: 108,048 measured; next 1 KiB ceiling is 108,544.
+  // None is a core tool, so the deferred and stable lists did not move.
+  orchestratorFull: { bytes: 108544, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

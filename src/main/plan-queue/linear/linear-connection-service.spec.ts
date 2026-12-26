@@ -181,6 +181,7 @@ describe('the connection states, each from the right cause', () => {
     const service = serviceFor(fixture);
     expect(service.snapshot()).toMatchObject({ state: 'checking', usable: false, checkedAt: null });
     expect(service.snapshot().reason).toMatch(/while Harness checks/);
+    expect(service.needsJames()).toBe(false);
     const ready = await service.check();
     expect(ready).toMatchObject({ state: 'ready', usable: true, reason: null, checkedAt: fixture.clock.now });
     expect(service.reasonToHold()).toBeNull();
@@ -195,6 +196,7 @@ describe('the connection states, each from the right cause', () => {
     expect(snapshot).toMatchObject({ state: 'someone-else', usable: false });
     expect(snapshot.reason).toMatch(/someone other than the person you confirmed/);
     expect(service.reasonToHold()).toBe(snapshot.reason);
+    expect(service.needsJames()).toBe(true);
   });
 
   it('needs sign-in when the connector is signed out, without a request or a browser', async () => {

@@ -1,0 +1,119 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pq-sort-out {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+
+  summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  h3 {
+    margin: 0;
+    font-size: var(--text-md);
+  }
+}
+
+p {
+  margin: 0;
+  max-width: 80ch;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pq-sort-out-all { font-weight: 600; }
+
+button[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
+
+.pq-follow-summary {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pq-follow-news:not(:empty) { margin-bottom: 4px; }
+
+.pq-follow-line {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.pq-follow-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pq-follow-filter[aria-pressed='true'] {
+  outline: 2px solid var(--primary-color);
+  font-weight: 600;
+}
+
+.pq-follow-filter[aria-pressed='true']:focus-visible { outline-offset: 2px; }
+
+// Plain amber is too faint on the light theme's background, so it's mixed with the text colour of each theme.
+.pq-follow-trouble { color: color-mix(in srgb, var(--warning-color) 50%, var(--text-primary)); }
+
+.pq-follow-questions {
+  width: 100%;
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 6px 0 0;
+    padding-left: 20px;
+  }
+
+  strong { color: var(--text-primary); }
+}
+
+.pq-follow-answer { margin-top: 4px; }
+
+.pq-sort-out-each { width: 100%; }
+
+.pq-sort-out-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pq-sort-out-project {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pq-sort-out-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pq-sort-out-name {
+  min-width: 16ch;
+  overflow-wrap: anywhere;
+}
+
+.pq-sort-out-state {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}

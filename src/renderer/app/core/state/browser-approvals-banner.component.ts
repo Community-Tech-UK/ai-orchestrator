@@ -43,6 +43,7 @@ import {
   credentialAccessLasts,
   credentialAccessMovement,
   credentialAccessPurpose,
+  isNamedFieldRequest,
   isNewLoginRequest,
   bannerCanQuickApprove,
   bannerConfirmationPhrase,
@@ -82,7 +83,7 @@ import { presentBrowserApproval } from '../../../../shared/browser-approvals/bro
                   : pendingRequests().length + ' browser permissions requested' }}
               </strong>
               <span>{{ describe(approval) }}</span>
-              @if (approval.credentialAccess; as access) {
+              @if (savedLogin(approval); as access) {
                 <span class="credential-access-detail">{{ access.sessionName }} asks to {{ credentialPurpose(approval) }} on {{ access.origin }} using {{ access.computerName }}.</span>
                 @if (access.itemTitle) {
                   <span class="credential-access-detail">Saved login: {{ access.itemTitle }} · Reason: {{ access.reason }}</span>
@@ -93,9 +94,9 @@ import { presentBrowserApproval } from '../../../../shared/browser-approvals/bro
                 @if (credentialDuration() === 'task' && access.permissionExpiresAt; as expiresAt) {
                   <span class="credential-access-detail">Access expires by {{ formatExpiry(expiresAt) }}.</span>
                 }
-                @if (access.operationError && !errorMessage()) {
-                  <span class="banner-error">{{ credentialError(access.operationError) }}</span>
-                }
+              }
+              @if (approval.credentialAccess?.operationError; as code) {
+                @if (!errorMessage()) { <span class="banner-error">{{ credentialError(code) }}</span> }
               }
               @if (oneTime(); as view) {
                 @for (fact of view.facts; track fact.label) {
@@ -111,7 +112,7 @@ import { presentBrowserApproval } from '../../../../shared/browser-approvals/bro
           </button>
           <div class="banner-actions">
             @if (canQuickApprove(approval) || oneTime()) {
-              @if (approval.credentialAccess) {
+              @if (savedLogin(approval)) {
                 <select
                   class="banner-scope credential-access-duration"
                   [value]="credentialDuration()"
@@ -440,11 +441,11 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
   private readonly boundRequestId = signal('');
   private readonly sessionName = computed(() => this.instances.getInstance(this.oldestPending()?.instanceId ?? '')?.displayName
     || this.oldestPending()?.deviceLogin?.sessionName || 'A session');
-  /** The session page's card for a request that allows one operation only: a recovery or an AI tool's sign-in. */
+  /** The session page's card for a request with nothing to choose: a recovery, an AI tool's sign-in or one vault field. */
   readonly oneTime = computed(() => {
     const approval = this.oldestPending();
-    if (!approval?.secretRecovery && !approval?.deviceLogin) return null;
-    const name = approval.secretRecovery?.computerName;
+    if (!approval || !(approval.secretRecovery || approval.deviceLogin || isNamedFieldRequest(approval))) return null;
+    const name = approval.secretRecovery?.computerName ?? approval.credentialAccess?.computerName;
     const view = presentBrowserApproval(approval, { localName: name, node: () => ({ name }) });
     const facts = view.facts.filter((fact) => fact.label !== 'Session');
     return { ...view, facts: [{ label: 'Session', value: this.sessionName() }, ...facts] };
@@ -522,6 +523,8 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
   }
 
   newLogin = isNewLoginRequest;
+  /** A whole saved login, which has a length to choose; one vault field does not. */
+  savedLogin = (approval: BrowserApprovalRequest) => isNamedFieldRequest(approval) ? undefined : approval.credentialAccess;
 
   credentialPurpose = credentialAccessPurpose;
   credentialMovement = credentialAccessMovement;

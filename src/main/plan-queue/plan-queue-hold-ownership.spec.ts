@@ -26,6 +26,7 @@ class Instances extends EventEmitter {
   getInstance = (id: string) => this.live.get(id);
   getAllInstances = () => [...this.live.values()];
   adoptOrphanInstance = () => false;
+  interruptInstance = () => false;
   async createInstance(config: InstanceCreateConfig) {
     const id = `fresh-${config.metadata?.['planQueueItemId']}`;
     this.live.set(id, { id, status: 'busy', outputBuffer: [], provider: config.provider, metadata: config.metadata });

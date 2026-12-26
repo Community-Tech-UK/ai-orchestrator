@@ -37,7 +37,7 @@ function makeInstances() {
     sendInput: vi.fn(async () => undefined),
     terminateInstance: vi.fn(async () => undefined),
     restartFreshInstance: vi.fn(async () => undefined),
-    adoptOrphanInstance: () => false,
+    adoptOrphanInstance: () => false, interruptInstance: () => false,
   });
 }
 
@@ -198,6 +198,30 @@ describe('a nightly live-check run: the end time', () => {
     expect(store.getItem('setup')?.discardedAt ?? null).toBeNull();
     // A run with no end time is untouched.
     expect(store.getRun(ordinary.run.id)?.status).not.toBe('cancelled');
+  });
+
+  it('keeps every cut-off job Harness follows for James, one not yet started included, without taking it for his stop', async () => {
+    write('docs/plans/first_livetest.md', '# Q\n\n- [ ] one\n');
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    const endsAt = clock + HOURS;
+    const { run } = await startNightly('docs/plans/first_livetest.md', endsAt);
+    for (const id of ['followed-queued', 'followed-working', 'queued', 'working']) store.upsertItem(newPlanQueueItem(id, run.id, FILE(id), 2, { state: 'parked', parkReason: 'round-limit', ...(id.startsWith('followed') ? {} : { discardedAt: 1 }) }));
+    coordinator.setAside.followUp.begin([root], clock);
+    for (const id of ['followed-queued', 'followed-working', 'queued', 'working']) store.upsertItem({ ...store.getItem(id)!, state: id.endsWith('queued') ? 'queued' : 'working', parkReason: null, discardedAt: null });
+    vi.mocked(coordinator.requestPump).mockRestore();
+    clock = endsAt;
+    coordinator.requestPump();
+    await coordinator._whenSettledForTesting();
+
+    expect(store.getRun(run.id)).toMatchObject({ status: 'cancelled', config: { cancelledByHarness: true } });
+    for (const id of ['followed-queued', 'followed-working']) {
+      expect(store.getItem(id)).toMatchObject({ state: 'parked', parkReason: 'cancelled' });
+      expect(store.getItem(id)?.discardedAt ?? null).toBeNull();
+    }
+    expect(store.getItem('queued')?.state).toBe('skipped');
+    expect(store.getItem('working')?.discardedBy).toBe('the end time');
+    const [project] = coordinator.setAside.followUp.list();
+    expect(project.ok && project.progress.jobs.map((job) => [job.itemId, job.status, job.actor])).toEqual(expect.arrayContaining([['followed-queued', 'held-up', 'agent'], ['followed-working', 'held-up', 'agent']]));
   });
 
   it('a job resumed after the end time runs: the reopened run drops its end time instead of being cancelled again', async () => {

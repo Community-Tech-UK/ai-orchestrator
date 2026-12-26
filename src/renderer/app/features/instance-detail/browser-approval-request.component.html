@@ -69,20 +69,22 @@
             {{ view.denyLabel }}
           </button>
           @if (view.kind === 'saved-login') {
-            <label class="browser-approval-length">
-              <span>How long</span>
-              <select
-                class="browser-approval-mode credential-access-duration"
-                [attr.aria-label]="newLogin(view.approval) ? 'How long to allow creating logins' : 'How long to allow this saved login'"
-                [value]="credentialDuration(view.approval)"
-                [disabled]="workingRequestId() !== null"
-                (change)="onCredentialDurationChange(view.approval, $event)"
-              >
-                @for (duration of credentialDurations; track duration.value) {
-                  <option [value]="duration.value">{{ duration.label }}</option>
-                }
-              </select>
-            </label>
+            @if (!namedField(view.approval)) {
+              <label class="browser-approval-length">
+                <span>How long</span>
+                <select
+                  class="browser-approval-mode credential-access-duration"
+                  [attr.aria-label]="newLogin(view.approval) ? 'How long to allow creating logins' : 'How long to allow this saved login'"
+                  [value]="credentialDuration(view.approval)"
+                  [disabled]="workingRequestId() !== null"
+                  (change)="onCredentialDurationChange(view.approval, $event)"
+                >
+                  @for (duration of credentialDurations; track duration.value) {
+                    <option [value]="duration.value">{{ duration.label }}</option>
+                  }
+                </select>
+              </label>
+            }
             <button
               class="browser-approval-button primary"
               type="button"

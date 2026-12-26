@@ -3,8 +3,11 @@ import * as path from 'node:path';
 import type { PlanQueueAccountRules, PlanQueueCapabilityGap, PlanQueueReportCapabilityGapArgs,
   PlanQueueReportCapabilityProbeArgs, PlanQueueReportCapabilityCheckArgs } from '@contracts/schemas/plan-queue';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { FAILED_RERUN, heldForOwner, landedInOwnerRun, type CapabilityRepair, type CapabilityOrigin } from './plan-queue-capability-store';
+import { FAILED_RERUN, heldForOwner, landedInOwnerRun, REPAIR_NEEDS_AUTHORITY, type CapabilityRepair, type CapabilityOrigin } from './plan-queue-capability-store';
+import { correctiveCircle } from './plan-queue-set-aside-prerequisites';
+import { personCancelledRun } from './plan-queue-state';
 import { launchCapabilityRun } from './plan-queue-capability-launch';
+import { mayBuildRepair } from './plan-queue-capability-control';
 import { ensureCapabilityPlan, validateCapabilityProbe } from './plan-queue-capability-plan';
 import { gitExec } from '../workspace/git/git-exec';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -23,6 +26,7 @@ export interface CapabilityHooks {
   controlRun(runId: string, action: 'pause' | 'resume' | 'cancel'): Promise<void>;
   retryOrigin(itemId: string): Promise<boolean>;
 }
+const REPAIR_SET_ASIDE = 'The repair is set aside. Its owner may resume the existing job; another job is not created.';
 const RELEASE = 'Resume the original job to recheck it.';
 const technical = (gap: PlanQueueCapabilityGap): boolean => gap.classification === 'capability' || gap.classification === 'setup';
 const activeOrigin = (origin: CapabilityOrigin): boolean => origin.state !== 'withdrawn' && origin.state !== 'passed';
@@ -72,6 +76,7 @@ export class PlanQueueCapabilityService {
     if (ownId) {
       const own = this.host.store.capabilities.get(ownId)!;
       this.host.store.capabilities.save({ ...own, state: 'waiting', furtherPrerequisite: args.gap.requiredAction,
+        prerequisite: { itemId: item.id, reportedAt: this.now(), gap }, sharedCorrectiveRunId: undefined, correctiveResume: undefined,
         detail: `This repair found a further prerequisite: ${args.gap.requiredAction}. No nested repair was started.` });
       return { repairId: own.id, state: 'waiting', message: 'Record the prerequisite and stop. The owner must resolve it; repairs never spawn repairs.' };
     }
@@ -82,6 +87,9 @@ export class PlanQueueCapabilityService {
       || [caller, run.parentInstanceId].some((id) => isLinearRunSession(this.host.instances.getInstance(id)?.metadata));
     if (linearWork && gap.repairRepository && gap.repairRepository !== repository) {
       throw new Error('Work that may hold Linear ticket text cannot hand a repair to another project, because that project\'s sessions keep Linear\'s tools. Report it again without repairRepository: it is then repaired in this project, or, classified human-authority or human-input, left for James.');
+    }
+    if (correctiveCircle(this.host.store, run, repository, gap)) {
+      throw new Error('A repair that is waiting for this job is the one that builds this control, so waiting for it would go round in a circle. Build what you need without it, or end your turn and say that the two need each other.');
     }
     const repair = this.host.store.capabilities.attach({ repository, sourceRunId: run.id, itemId: item.id, gap,
       config: { ...run.config, capabilityRepairExcludedProviders: [...new Set([...(run.config.startingProviderExclusions ?? []), ...this.hooks.excludedProviders()])] },
@@ -306,8 +314,8 @@ export class PlanQueueCapabilityService {
   }
 
   private handoff(repair: CapabilityRepair, detail: string): void {
-    this.host.store.capabilities.save({ ...repair, state: 'waiting', detail });
     if (repair.state === 'waiting' && repair.detail === detail) return;
+    this.host.store.capabilities.save({ ...repair, state: 'waiting', detail });
     this.host.notifyParent(this.host.getRun(repair.sourceRunId), `${detail} Linked plan: ${repair.planPath}. `
       + 'For repairs already authorised in this source repository, use plan_queue_authorize_capability_repairs with the source run_id and repository. '
       + 'Other repositories need their own owner handoff. Recheck old unanswered readiness questions with recheck-readiness; do not fabricate an answer.', undefined, true);
@@ -336,17 +344,16 @@ export class PlanQueueCapabilityService {
         this.handoff(repair, `The repair belongs to ${repair.gap.repairRepository}. Its owner must take the linked plan; this source repository was not authorised to implement it.`); return;
       }
       const source = this.host.getRun(repair.sourceRunId);
-      if (source.config.capabilityRepairRepository !== repair.repository) {
-        this.handoff(repair, 'The owning session must explicitly authorise repairs in this repository. Cross-project work requires its owner’s handoff.'); return;
-      }
+      if (!mayBuildRepair(source, repair, active.map(origin => origin.itemId))) { this.handoff(repair, REPAIR_NEEDS_AUTHORITY); return; }
       // A failed launch waits for explicit owner re-authorisation, never a timer-driven retry storm.
       if (repair.state === 'waiting') return;
       await this.launch(this.host, repair, () => store.origins(repair.id).filter(activeOrigin).every(origin => this.hooks.sourceSettled(origin.itemId))); return;
     }
     const run = this.host.getRun(repair.repairRunId), item = this.host.getItem(repair.repairItemId!);
     const landedByOwner = landedInOwnerRun(repair, item.state);
-    if ((run.status === 'cancelled' && !landedByOwner) || item.discardedAt || item.state === 'skipped') {
-      store.save({ ...repair, state: 'cancelled', furtherPrerequisite: undefined, detail: 'The owner cancelled the repair; repeated observations do not restart it.' }); return;
+    // One Harness itself ended, at the run's end time, is set aside like any other and can be resumed.
+    if ((personCancelledRun(run) && !landedByOwner) || item.discardedAt || item.state === 'skipped') {
+      store.save({ ...repair, state: 'cancelled', furtherPrerequisite: undefined, prerequisite: undefined, detail: 'The owner cancelled the repair; repeated observations do not restart it.' }); return;
     }
     if (!runnable.length && run.status === 'running' && !repair.ownerRun) {
       await this.hooks.controlRun(run.id, 'pause'); const latest = store.get(repair.id)!;
@@ -362,7 +369,8 @@ export class PlanQueueCapabilityService {
     if (item.state === 'parked') {
       // What the job itself reported it still needs stays until its owner resumes or discards it.
       if (current.state === 'waiting' && current.furtherPrerequisite) return;
-      store.save({ ...current, state: 'waiting', detail: 'The repair is set aside. Its owner may resume the existing job; another job is not created.' }); return;
+      if (current.state !== 'waiting' || current.detail !== REPAIR_SET_ASIDE) store.save({ ...current, state: 'waiting', detail: REPAIR_SET_ASIDE });
+      return;
     }
     // A failed rerun or an error after landing waits for its owner.
     if (item.state !== 'landed' || heldForOwner(current)) return;

@@ -30,6 +30,7 @@ function sourceOver(rows: Record<string, PlanQueueLinearTicketRecord | undefined
   return createLinearWorkSource({
     discover: async () => ({ rows: [], labelNote: null }),
     connectionReason: () => null,
+    connectionNeedsJames: () => false,
     namesFor: () => ({ identifier: 'ORC-12', approvedTitle: 'Make the sign-in button work' }),
     ticketRound: { record: (itemId) => rows[itemId] },
     ticketGuard: { check: async () => undefined, itemHold: () => null },

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { configForReopen, endRunsPastTheirWindow, nextLocalClockTime, windowHasEnded, WINDOW_END_ACTOR, type WindowEndHost } from './plan-queue-run-window';
+import { configForReopen, endRunsPastTheirWindow, nextLocalClockTime, windowHasEnded, type WindowEndHost } from './plan-queue-run-window';
 import { inspectSetAsideWork, type SetAsideHolding } from './plan-queue-set-aside';
-import { newPlanQueueItem } from './plan-queue-state';
+import { newPlanQueueItem, WINDOW_END_ACTOR } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
 vi.mock('./plan-queue-set-aside', () => ({ inspectSetAsideWork: vi.fn() }));
@@ -120,7 +120,7 @@ describe('endRunsPastTheirWindow', () => {
         if (discardFails.has(id)) throw new Error('could not remove the folder');
         discarded.push({ id, actor });
       },
-      lastCheckOfUnfinishedRepair: id => lastRepairCheck.has(id),
+      stillWanted: id => lastRepairCheck.has(id),
     };
   }
 

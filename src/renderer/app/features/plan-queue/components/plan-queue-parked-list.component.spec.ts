@@ -6,8 +6,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueItemDto } from '@contracts/schemas/plan-queue';
+import { PlanQueueIpcService } from '../../../core/services/ipc/plan-queue-ipc.service';
+import { PlanQueueSetAsideStore } from '../../../core/state/plan-queue-set-aside.store';
 import { PlanQueueStore } from '../../../core/state/plan-queue.store';
+import { followed, followedJob, progressOf, wordsOf as text } from '../plan-queue-set-aside.test-helpers';
 import { PlanQueueParkedListComponent } from './plan-queue-parked-list.component';
+import { SET_ASIDE_STATUS } from '../../../../../shared/utils/plan-queue-set-aside-status';
 import { TICKET_ANSWER_FIRST } from '../../../../../shared/utils/plan-queue-item-display';
 import { SPARE_TIME_APPROVE_AGAIN } from '../../../../../shared/utils/spare-time-run';
 
@@ -51,136 +55,14 @@ function makeItem(overrides: Partial<PlanQueueItemDto> = {}): PlanQueueItemDto {
 describe('PlanQueueParkedListComponent', () => {
   let fixture: ComponentFixture<PlanQueueParkedListComponent>;
   const store = { diffstat: vi.fn() };
-
-  function threeProjects(): HTMLElement {
-    fixture.componentRef.setInput('runs', [
-      { id: 'run-1', workspaceCwd: '/work/small', config: {}, items: [] },
-      { id: 'run-2', workspaceCwd: '/work/big', config: {}, items: [] },
-      { id: 'run-3', workspaceCwd: '/work/middle', config: {}, items: [] },
-    ]);
-    fixture.componentRef.setInput('items', [
-      makeItem({ id: 'a', runId: 'run-1' }),
-      makeItem({ id: 'b', runId: 'run-2', sourceRef: 'docs/plans/b_plan.md' }),
-      makeItem({ id: 'c', runId: 'run-2', sourceRef: 'docs/plans/c_plan.md' }),
-      makeItem({ id: 'd', runId: 'run-3', sourceRef: 'docs/plans/d_plan.md' }),
-    ]);
-    fixture.detectChanges();
-    return fixture.nativeElement as HTMLElement;
-  }
-  const projectRows = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>('.pq-sort-out-project')]
-    .map((row) => [...row.children].map((part) => part.textContent?.trim()).join(' '));
-
-  it('offers one Sort out button per folder, biggest first, and says what it does', () => {
-    const element = threeProjects();
-    expect(projectRows(element)).toEqual(['big (2 jobs) Sort out', 'middle (1 job) Sort out', 'small (1 job) Sort out']);
-    const help = element.querySelector('.pq-sort-out p')?.textContent ?? '';
-    expect(help).toContain('does what it recommends');
-    expect(help).toContain('including bugs in Harness');
-    expect(help).toContain('can merge without the final checks');
-    expect(help).toContain('never pushes');
-    expect(help).toContain('use provider usage');
-    const started: string[] = [];
-    fixture.componentInstance.sortOut.subscribe((folder) => started.push(folder));
-    element.querySelector<HTMLButtonElement>('.pq-sort-out-start')!.click();
-    expect(started).toEqual(['/work/big']);
-  });
-
-  it('goes with the agent\'s recommendations for every project from one button, skipping any already working', () => {
-    const element = threeProjects();
-    const all: string[][] = [];
-    fixture.componentInstance.sortOutAll.subscribe((folders) => all.push(folders));
-    const button = () => element.querySelector<HTMLButtonElement>('.pq-sort-out-all')!;
-    const progress = () => element.querySelector('.pq-sort-out-progress')?.textContent?.trim() || null;
-    expect(button().textContent?.trim()).toBe('Go with your recommendations');
-    expect(button().closest('details')).toBeNull();
-    expect(progress()).toBeNull();
-    button().click();
-    expect(all).toEqual([['/work/big', '/work/middle', '/work/small']]);
-
-    fixture.componentRef.setInput('agents', new Map([['/work/big', { state: 'working', instanceId: 'agent-big' }]]));
-    fixture.detectChanges();
-    expect(progress()).toBe('Working on 1 of 3 projects');
-    button().click();
-    expect(all[1]).toEqual(['/work/middle', '/work/small']);
-
-    fixture.componentRef.setInput('agents', new Map([
-      ['/work/big', { state: 'working', instanceId: 'agent-big' }], ['/work/middle', { state: 'starting', instanceId: null }],
-      ['/work/small', { state: 'working', instanceId: 'agent-small' }],
-    ]));
-    fixture.detectChanges();
-    expect(progress()).toBe('Working on 3 of 3 projects');
-    expect(button().getAttribute('aria-disabled')).toBe('true');
-    button().click();
-    expect(all).toHaveLength(2);
-
-    fixture.componentRef.setInput('agents', new Map([
-      ['/work/big', { state: 'finished', instanceId: 'agent-big' }], ['/work/small', { state: 'finished', instanceId: 'agent-small' }],
-    ]));
-    fixture.detectChanges();
-    expect(progress()).toBe('Finished 2 of 3 projects. Each report is under Each project.');
-    expect(button().hasAttribute('aria-disabled')).toBe(false);
-  });
-
-  it('takes the tooltip for Go with your recommendations, and its busy reason, from the copy registry', () => {
-    const element = threeProjects();
-    const button = element.querySelector<HTMLButtonElement>('.pq-sort-out-all')!;
-    // The directive marks a disabled-reason host with this class; the reason text itself comes from the registry key.
-    expect(button.classList.contains('aio-reason-disabled')).toBe(false);
-    fixture.componentRef.setInput('agents', new Map([
-      ['/work/big', { state: 'working', instanceId: 'a' }], ['/work/middle', { state: 'working', instanceId: 'b' }],
-      ['/work/small', { state: 'working', instanceId: 'c' }],
-    ]));
-    fixture.detectChanges();
-    expect(button.classList.contains('aio-reason-disabled')).toBe(true);
-    expect(copyFor('planQueue.goWithRecommendationsBusy')).toBe('An agent is already working on every project, so there is nothing new to start.');
-    expect(copyFor('planQueue.goWithRecommendations')).toContain('set-aside list');
-  });
-
-  it('keeps the per-project controls folded under the one button', () => {
-    const element = threeProjects();
-    const each = element.querySelector<HTMLDetailsElement>('.pq-sort-out-each')!;
-    expect(each.open).toBe(false);
-    expect(each.querySelector('summary')?.textContent?.trim()).toBe('Each project');
-    expect(each.querySelectorAll('.pq-sort-out-project')).toHaveLength(3);
-  });
-
-  it('shows how each agent is getting on, and opens its session only when asked', () => {
-    const element = threeProjects();
-    fixture.componentRef.setInput('agents', new Map([
-      ['/work/big', { state: 'working', instanceId: 'agent-big' }],
-      ['/work/middle', { state: 'starting', instanceId: null }],
-      ['/work/small', { state: 'finished', instanceId: 'agent-small' }],
-    ]));
-    fixture.detectChanges();
-    expect(projectRows(element)).toEqual([
-      'big (2 jobs) Working… Watch it work',
-      'middle (1 job) Starting…',
-      'small (1 job) Finished Read its report Sort out again',
-    ]);
-    expect([...element.querySelectorAll('.pq-sort-out-open, .pq-sort-out-start')].map((button) => button.getAttribute('aria-label')))
-      .toEqual(['Watch it work: big', 'Read its report: small', 'Sort out again: small']);
-    const opened: string[] = [];
-    fixture.componentInstance.openAgent.subscribe((id) => opened.push(id));
-    const openButtons = [...element.querySelectorAll<HTMLButtonElement>('.pq-sort-out-open')];
-    openButtons[1].click();
-    expect(opened).toEqual(['agent-small']);
-
-    fixture.componentRef.setInput('agents', new Map([['/work/big', { state: 'stopped', instanceId: 'agent-big' }]]));
-    fixture.detectChanges();
-    expect(projectRows(element)[0]).toBe('big (2 jobs) Stopped before it finished Open its session Sort out again');
-  });
-
-  it('offers no Sort out button when nothing is set aside', () => {
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('.pq-sort-out')).toBeNull();
-  });
+  const ipc = { setAsideList: vi.fn(), setAsideCheckAgain: vi.fn(), onSetAsideChanged: vi.fn(() => () => undefined) };
 
   beforeEach(async () => {
     vi.clearAllMocks();
     store.diffstat.mockResolvedValue('1 file changed, 4 insertions(+)');
     await TestBed.configureTestingModule({
       imports: [PlanQueueParkedListComponent],
-      providers: [{ provide: PlanQueueStore, useValue: store }],
+      providers: [{ provide: PlanQueueStore, useValue: store }, { provide: PlanQueueIpcService, useValue: ipc }],
     }).compileComponents();
     fixture = TestBed.createComponent(PlanQueueParkedListComponent);
   });
@@ -375,6 +257,150 @@ describe('PlanQueueParkedListComponent', () => {
     expect(fixture.nativeElement.querySelector('.pq-bulk-preview').textContent).toContain('Will change (0)');
     expect(fixture.nativeElement.querySelector('.pq-bulk-confirm').disabled).toBe(true);
     expect(fixture.nativeElement.querySelector('.pq-resume-item')).not.toBeNull();
+  });
+
+  describe('jobs Harness is following', () => {
+    const element = (): HTMLElement => fixture.nativeElement;
+    const cards = (): string[] => [...element().querySelectorAll('.pq-parked-item')].map(text);
+    const section = (name: string): HTMLElement | null => element().querySelector(`[data-section="${name}"]`);
+    const show = async (...projects: Parameters<typeof progressOf>[]): Promise<void> => {
+      ipc.setAsideList.mockResolvedValue({ success: true, data: { projects: projects.map((project) => followed(progressOf(...project))) } });
+      await TestBed.inject(PlanQueueSetAsideStore).load();
+      fixture.detectChanges();
+    };
+    const setAside = (...ids: string[]): void => {
+      fixture.componentRef.setInput('runs', [{ id: 'run-1', workspaceCwd: '/work/a', config: {}, items: [] }]);
+      fixture.componentRef.setInput('items', ids.map((id) => makeItem({ id, sourceRef: `docs/${id}.md`, detail: `Old reason of ${id}` })));
+      fixture.detectChanges();
+    };
+
+    it('shows the status and the next step on the row, with the reason it stopped still there', async () => {
+      setAside('one', 'two');
+      await show(['/work/a', [followedJob('one', 'waiting-worker', { reason: 'Needs: a tool.', next: 'The repair is waiting for a worker.' })]]);
+      const [one, two] = cards().sort();
+      expect(one).toContain('Waiting for a worker Needs: a tool. The repair is waiting for a worker.');
+      expect(one).not.toContain('Repair in progress');
+      expect(one).toContain('Old reason of one');
+      expect(two).toContain('Not followed: it was set aside after the last press.');
+    });
+
+    it.each(Object.entries(SET_ASIDE_STATUS))('words the status %s', async (status, { label }) => {
+      setAside('one');
+      await show(['/work/a', [followedJob('one', status as keyof typeof SET_ASIDE_STATUS)]]);
+      expect(text(element().querySelector('.pq-followed-status strong'))).toBe(label);
+    });
+
+    it('lists each repair and check a job waits for under one heading, and checks one job again', async () => {
+      setAside('one');
+      const repair = { repairId: 'r1', status: 'repairing' as const, text: 'Needs: a tool.', checks: ['Windows start'], open: true, jobId: 'j1' };
+      await show(['/work/a', [followedJob('one', 'repairing', { canCheckAgain: true, others: ['Repair in progress: Needs: a tool.', 'A newer attempt has merged.'],
+        repairs: [repair, { ...repair, repairId: 'r2', status: 'waiting-worker', text: 'Needs: a login.', checks: ['Sign in'] }] })]]);
+      const more = element().querySelector('.pq-followed-more')!;
+      expect(text(more.querySelector('summary'))).toBe('Waiting for 2 repairs');
+      expect([...more.querySelectorAll(':scope > ul > li')].map(text)).toEqual(['Repair in progress: Needs: a tool. For the check: Windows start',
+        'Waiting for a worker: Needs: a login. For the check: Sign in', 'A newer attempt has merged.']);
+      ipc.setAsideCheckAgain.mockResolvedValue({ success: true, data: null });
+      element().querySelector<HTMLButtonElement>('.pq-check-again')!.click();
+      expect(ipc.setAsideCheckAgain).toHaveBeenCalledWith({ workspaceCwd: '/work/a', itemId: 'one' });
+    });
+
+    it('does not call a cancelled repair done beside one still going', async () => {
+      setAside('one');
+      const repair = { repairId: 'r1', status: 'repairing' as const, text: 'Needs: a tool.', checks: [], open: true, jobId: 'j1' };
+      await show(['/work/a', [followedJob('one', 'repairing', { others: ['Repair in progress: Needs: a tool.', 'A newer attempt has merged.'],
+        repairs: [repair, { ...repair, repairId: 'r2', status: 'stopped', text: 'The repair was cancelled.', open: false }, { ...repair, repairId: 'r3', status: 'landed', text: 'The repair is done.', open: false }] })]]);
+      expect([...element().querySelectorAll('.pq-followed-more > ul > li')].map(text)).toEqual(['Repair in progress: Needs: a tool.', `${SET_ASIDE_STATUS.stopped.label}: The repair was cancelled.`, 'Done: The repair is done.', 'A newer attempt has merged.']);
+    });
+
+    it('does not say a job is waiting once its repairs are done', async () => {
+      setAside('one');
+      const repair = { repairId: 'r1', status: 'landed' as const, text: 'The repair is done.', checks: ['Windows start'], open: false, jobId: 'j1' };
+      await show(['/work/a', [followedJob('one', 'working', { repairs: [repair] })]]);
+      expect(element().querySelector('.pq-followed-more')).toBeNull();
+      await show(['/work/a', [followedJob('one', 'working', { repairs: [repair], others: ['A newer attempt has merged.'] })], { revision: 2 }]);
+      const more = element().querySelector('.pq-followed-more')!;
+      expect(text(more)).toBe('More about this job A newer attempt has merged.');
+    });
+
+    it('keeps followed jobs reachable when nothing is set aside, away from the bulk actions', async () => {
+      setAside();
+      await show(['/work/a', [followedJob('gone', 'working', { onList: false }), followedJob('fix', 'repairing', { role: 'linked', onList: false })]]);
+      expect(text(element())).toContain('No work set aside.');
+      expect(cards()).toEqual([]);
+      section('followed')!.click(); section('linked')!.click();
+      fixture.detectChanges();
+      expect(cards()).toEqual(['gone a Working Why gone. Next for gone.', 'fix a Repair in progress Why fix. Next for fix.']);
+      expect(element().querySelector('.pq-bulk-resume, .pq-bulk-retry, .pq-parked-actions')).toBeNull();
+    });
+
+    it('narrows every list to one status, and together with a search', async () => {
+      setAside('one', 'two');
+      await show(['/work/a', [followedJob('one', 'waiting-worker'), followedJob('two', 'needs-you'), followedJob('three', 'waiting-worker', { onList: false }), followedJob('fix', 'waiting-worker', { role: 'linked', onList: false })]]);
+      fixture.componentRef.setInput('group', 'waiting');
+      fixture.detectChanges();
+      expect(cards().map((card) => card.split(' ')[0])).toEqual(['one.md', 'three']);
+      const search = element().querySelector<HTMLInputElement>('.pq-parked-search')!;
+      search.value = 'three'; search.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(cards().map((card) => card.split(' ')[0])).toEqual(['three']);
+      expect(text(element())).toContain('No set-aside work matches “three” with this status.');
+    });
+
+    it('counts a document once when a newer try has left the list, and shows that try on its row', async () => {
+      setAside('old');
+      await show(['/work/a', [followedJob('old', 'held-up'), followedJob('new', 'working', { documentKey: 'markdown:docs/old.md', onList: false })]]);
+      expect(section('followed')).toBeNull();
+      expect(cards()).toHaveLength(1);
+      expect(text(element().querySelector('.pq-followed-other'))).toBe('Another try: Working Why new. Next for new.');
+      fixture.componentRef.setInput('group', 'in-progress');
+      fixture.detectChanges();
+      expect(cards()).toHaveLength(1);
+    });
+
+    it('names the step on a row of a plan run in steps, and tells another step from another try', async () => {
+      setAside('old');
+      const same = { documentKey: 'markdown:docs/old.md', onList: false };
+      await show(['/work/a', [followedJob('old', 'held-up', { step: 1 }), followedJob('again', 'working', { ...same, step: 1 }), followedJob('next', 'waiting-worker', { ...same, step: 2 })]]);
+      expect(text(element().querySelector('.pq-followed-status'))).toContain('Step 1: ');
+      expect([...element().querySelectorAll('.pq-followed-other')].map((line) => text(line).split(':')[0]).sort()).toEqual(['Another try at step 1', 'Step 2']);
+    });
+
+    it('keeps what is open and searched through an update, and moves focus to where a job went', async () => {
+      document.body.append(element());
+      setAside('one', 'two');
+      await show(['/work/a', [followedJob('one', 'not-attempted'), followedJob('two', 'not-attempted')]]);
+      const row = (id: string) => element().querySelector<HTMLElement>(`[data-job="${id}"]`);
+      row('one')!.querySelector<HTMLButtonElement>('button')!.focus();
+      setAside('two');
+      await show(['/work/a', [followedJob('one', 'working', { onList: false }), followedJob('two', 'not-attempted')], { revision: 2 }]);
+      await fixture.whenStable();
+      expect(row('two')).not.toBeNull();
+      expect(document.activeElement).toBe(section('followed'));
+      element().remove();
+    });
+
+    it('keeps the keyboard on a job whose Check again goes away', async () => {
+      document.body.append(element());
+      setAside('one');
+      await show(['/work/a', [followedJob('one', 'held-up', { canCheckAgain: true })]]);
+      const button = element().querySelector<HTMLButtonElement>('.pq-check-again')!;
+      button.focus();
+      await show(['/work/a', [followedJob('one', 'held-up')], { revision: 2 }]);
+      await fixture.whenStable();
+      expect(button.isConnected).toBe(false);
+      expect(document.activeElement).toBe(element().querySelector('[data-job="one"]'));
+      element().remove();
+    });
+
+    it('takes a late job back into the list with its new status', async () => {
+      setAside();
+      await show(['/work/a', [followedJob('late', 'working', { onList: false })]]);
+      expect(section('followed')).not.toBeNull();
+      setAside('late');
+      await show(['/work/a', [followedJob('late', 'held-up', { reason: 'It came back to Set aside.' })], { revision: 2 }]);
+      expect(section('followed')).toBeNull();
+      expect(cards()[0]).toContain('Held up It came back to Set aside.');
+    });
   });
 
   describe('a document that merged in a newer attempt', () => {

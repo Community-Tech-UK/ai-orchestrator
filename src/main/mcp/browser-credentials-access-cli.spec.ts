@@ -119,6 +119,62 @@ describe('browser-credentials approved-access CLI', () => {
     }
   });
 
+  describe('one named vault field', () => {
+    const fieldArgs = [...requestArgs, '--purpose', 'secret_fill', '--field', 'Portal recovery phrase', '--selector', '#userIdentificationAnswer'];
+    const fieldResult = (status: 'pending' | 'approved') => {
+      const base = result(status);
+      return { ...base, data: { ...base.data, credentialAccess: { ...base.data.credentialAccess, purposes: ['secret_fill'], secretField: { name: 'Portal recovery phrase', selector: '#userIdentificationAnswer' } } } };
+    };
+
+    it('asks with names only and points at browser.fill_secret', async () => {
+      const h = harness(fieldResult('pending'));
+      await runBrowserCredentialsCli(fieldArgs, h.deps);
+      expect(h.call).toHaveBeenCalledExactlyOnceWith('orchestrator_tools.browser_credentials.request', {
+        profileId: 'profile-1', targetId: 'target-1', item: 'Portal test login', reason: 'Sign in for this task',
+        purposes: ['secret_fill'], fieldName: 'Portal recovery phrase', selector: '#userIdentificationAnswer',
+      });
+      expect(h.output.join('')).toContain('Retry browser.fill_secret (vaultItemRef item-1');
+    });
+
+    it('says what to retry once approved', async () => {
+      const h = harness(fieldResult('approved'));
+      await runBrowserCredentialsCli(['status', '--id', 'request-1'], h.deps);
+      expect(h.output.join('')).toContain('Retry browser.fill_secret');
+    });
+
+    it.each([
+      ['no field', fieldArgs.filter((arg) => arg !== '--field' && arg !== 'Portal recovery phrase')],
+      ['no selector', fieldArgs.slice(0, -2)],
+      ['a value', [...fieldArgs, '--value', 'TEST_ONLY_PLACEHOLDER']],
+      ['a second purpose', [...fieldArgs, '--purpose', 'login']],
+      ['a field without the purpose', [...requestArgs, '--field', 'Portal recovery phrase', '--selector', '#answer']],
+    ])('refuses %s before calling Harness', async (_case, args) => {
+      const h = harness(fieldResult('pending'));
+      await expect(runBrowserCredentialsCli(args, h.deps)).rejects.toThrow();
+      expect(h.call).not.toHaveBeenCalled();
+    });
+
+    it('explains a refused bank, card, tax, policy or ID field', async () => {
+      const h = harness({ decision: 'denied', outcome: 'not_run', auditId: 'audit-1', reason: 'secret_category_not_allowed', data: null });
+      await expect(runBrowserCredentialsCli(fieldArgs, h.deps)).rejects.toThrow(/Ask James to enter this value himself/);
+    });
+
+    it.each([
+      ['secret_field_needs_shared_tab', /Use a shared Chrome tab/],
+      ['secret_field_needs_tab_lock', /Ask him to switch it on/],
+    ])('explains %s', async (reason, advice) => {
+      const h = harness({ decision: 'denied', outcome: 'not_run', auditId: 'audit-1', reason, data: null });
+      await expect(runBrowserCredentialsCli(fieldArgs, h.deps)).rejects.toThrow(advice);
+    });
+
+    it('documents the request in the help', async () => {
+      const h = harness(null);
+      await runBrowserCredentialsCli(['--help'], h.deps);
+      expect(h.output.join('')).toContain('--purpose secret_fill');
+      expect(h.output.join('')).toContain('--field <exact field name>');
+    });
+  });
+
   it('says plainly that it needs a Harness session when run from an ordinary terminal', async () => {
     const output: string[] = [];
     const deps = { client: new OrchestratorToolsRpcClient({ env: {} }), stdout: (text: string) => output.push(text) };

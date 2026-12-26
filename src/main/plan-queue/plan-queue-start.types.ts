@@ -10,6 +10,10 @@ export interface StartRunInput {
   config?: Partial<PlanQueueRunConfig>;
   /** Per-run provider/account choices (`plan_queue_start`), used where James saved none. */
   routing?: PlanQueueRoutingOverride;
+  /** The blocked repair this run builds the missing prerequisite for; the queue sets it, saved with the run (plan-queue-set-aside-prerequisites.ts). */
+  correctsRepairId?: string;
+  /** Called after the last wait and before anything is written; throws when the caller may no longer start it. */
+  recheck?: () => void;
 }
 export interface StartRunResult {
   run: PlanQueueRunDto;

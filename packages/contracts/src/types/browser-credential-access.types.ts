@@ -1,5 +1,8 @@
-/** `register` is always alone: permission to create a new agent-owned login. */
-export type BrowserCredentialAccessPurpose = 'login' | 'totp' | 'email_code' | 'register';
+/**
+ * `register` is always alone: permission to create a new agent-owned login.
+ * `secret_fill` is always alone: permission to type one named vault field into one box.
+ */
+export type BrowserCredentialAccessPurpose = 'login' | 'totp' | 'email_code' | 'register' | 'secret_fill';
 
 /** Non-secret, trusted main-process metadata for a saved-login decision. */
 export interface BrowserCredentialAccessMetadata {
@@ -18,6 +21,8 @@ export interface BrowserCredentialAccessMetadata {
   purposes: BrowserCredentialAccessPurpose[];
   /** Declared senders of this website's emailed codes (email_code only). */
   senderDomains?: string[];
+  /** secret_fill only: the vault field's name and the one box it may be typed into. Never a value. */
+  secretField?: { name: string; selector: string };
   permission: 'task' | 'remember';
   permissionExpiresAt?: number;
   authorizationId?: string;
@@ -43,4 +48,8 @@ export interface BrowserRequestCredentialAccess {
   reason: string;
   purposes?: BrowserCredentialAccessPurpose[];
   senderDomains?: string[];
+  /** secret_fill only: the exact name of the vault item's field. */
+  fieldName?: string;
+  /** secret_fill only: the box the field will be typed into. */
+  selector?: string;
 }

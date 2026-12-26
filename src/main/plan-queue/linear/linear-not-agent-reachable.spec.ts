@@ -181,7 +181,7 @@ describe('the Linear call is not reachable by agents', () => {
 
   it('still refuses plan_queue_start for kind tickets, so no tool starts a Linear or spare-time run through the ordinary Start', async () => {
     // The tool operation ends in `createPlanQueueRun`, which refuses the kind before it reads anything (the host is never touched).
-    const coordinator = { startRun: (input: Parameters<PlanQueueCoordinator['startRun']>[0]) => createPlanQueueRun(input, {} as RunCreateHost) } as unknown as PlanQueueCoordinator;
+    const coordinator = { startRun: (input: Parameters<PlanQueueCoordinator['startRun']>[0]) => createPlanQueueRun(input, {} as RunCreateHost), setAside: { scope: { prepareStart: () => null } } } as unknown as PlanQueueCoordinator;
     const operations = createPlanQueueToolOperations(() => coordinator);
     await expect(operations.start('session-1', PlanQueueStartArgsSchema.parse({ kind: 'tickets' }))).rejects.toThrow(LINEAR_RUN_NOT_HERE_MESSAGE);
     // A spare-time marker smuggled into a plans run's config is refused the same way.

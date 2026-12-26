@@ -108,6 +108,7 @@ describe('explicit orphan Discard through the real queue flow', () => {
         workerProvider: null, workerModel: null, relaxation: null, startedAt: 1, endedAt: 1 });
       store.upsertItem(item);
       const control = new PlanQueueCoordinator();
+      vi.spyOn(control, 'setAside', 'get').mockReturnValue({ agents: { folderOf: () => undefined, checkRestart: () => undefined }, scope: { begin: () => null, assertItem: () => null } } as unknown as PlanQueueCoordinator['setAside']);
       // Resuming a job in a finished run runs the start checks, which choose a checker.
       Object.assign(control, { deps: { store, now: Date.now, selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }) }, worktreeService: service,
         parents: { follow: (value: unknown) => value }, authorizeControl: () => 'James',

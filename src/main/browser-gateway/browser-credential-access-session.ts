@@ -50,10 +50,11 @@ export function findCredentialAccessSession(taskScope: string, requesterInstance
 export type CredentialAccessGrantReason =
   | 'saved_login_access_approved'
   | 'saved_login_preapproved_by_setting'
-  | 'agent_login_creation_approved';
+  | 'agent_login_creation_approved'
+  | 'named_field_fill_approved';
 
 const CREDENTIAL_ACCESS_GRANT_REASONS: ReadonlySet<string> = new Set<CredentialAccessGrantReason>([
-  'saved_login_access_approved', 'saved_login_preapproved_by_setting', 'agent_login_creation_approved',
+  'saved_login_access_approved', 'saved_login_preapproved_by_setting', 'agent_login_creation_approved', 'named_field_fill_approved',
 ]);
 
 export function isCredentialAccessGrantReason(reason: string | undefined): boolean {

@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileRecentDirDto } from '../../core/models';
-import { sessionFolders } from './session-folders';
+import { isOtherComputerFolder, sessionFolders } from './session-folders';
 
 const folder = (path: string, extra: Partial<MobileRecentDirDto> = {}): MobileRecentDirDto =>
   ({ path, displayName: path, lastAccessed: 0, isPinned: false, ...extra });
 const kept = (...saved: MobileRecentDirDto[]) => sessionFolders(saved).map(({ path }) => path);
 
 describe('sessionFolders', () => {
+  it('checks historical and draft folders without excluding unlisted local projects', () => {
+    const saved = [folder('/Users/me/work', { onOtherComputer: false }), folder('/shared', { onOtherComputer: true })];
+    expect(isOtherComputerFolder('C:\\Documents\\Work', saved)).toBe(true);
+    expect(isOtherComputerFolder('/Users/me/other', saved)).toBe(false);
+    expect(isOtherComputerFolder('/shared', saved)).toBe(true);
+    expect(isOtherComputerFolder('/shared', [...saved, folder('/shared', { onOtherComputer: false })])).toBe(false);
+    expect(isOtherComputerFolder('/work', [folder('C:\\Work')])).toBe(true);
+    expect(isOtherComputerFolder('/work', [])).toBe(false);
+  });
+
   it('leaves out temporary and system folders, keeping the order of the rest', () => {
     expect(kept(
       folder('/Users/me/work/shop'),

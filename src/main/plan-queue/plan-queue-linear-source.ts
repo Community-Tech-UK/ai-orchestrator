@@ -53,6 +53,7 @@ export interface LinearWorkSourceDependencies {
   discover(folder: string): Promise<DiscoveryResult>;
   /** Why Linear work may not start now (the connection's own sentence), or null. */
   connectionReason(): string | null;
+  connectionNeedsJames(): boolean;
   /** What a ticket is called, by its Linear id. */
   namesFor(linearId: string): LinearTicketNames | undefined;
   /** The ticket table, which every worker turn and check is built from. Nothing a round does reads Linear. */
@@ -111,6 +112,7 @@ export function createLinearWorkSource(deps: LinearWorkSourceDependencies): Queu
     missingNote: async () => null,
     // The connection's own sentence: fixed words, so a run's reason can carry it. This is the caller pq-e1 built it for.
     reasonToHold: () => deps.connectionReason(),
+    holdNeedsJames: () => deps.connectionNeedsJames(),
     itemHold: (item, runItems) => deps.ticketGuard.itemHold(item, runItems),
     assertReadyForSession: (item, run) => deps.ticketGuard.check(item, run),
     async beginResume(item, run) {
@@ -221,6 +223,7 @@ export const linearWorkSource: QueueWorkSource = createLinearWorkSource({
     return readDiscoveryForFolder(folder, new LinearCallCounter(LINEAR_DISCOVERY_CALL_LIMIT), deps);
   },
   connectionReason: () => getLinearConnectionService().reasonToHold(),
+  connectionNeedsJames: () => getLinearConnectionService().needsJames(),
   namesFor: (linearId) => getPlanQueueLinearTicketStore()?.findNames(linearId),
   ticketRound: { record: (itemId) => getPlanQueueLinearTicketStore()?.get(itemId) },
   ticketGuard: { check: (item, run) => ticketGuard.check(item, run), itemHold: (item, runItems) => ticketGuard.itemHold(item, runItems) },

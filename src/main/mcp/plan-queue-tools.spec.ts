@@ -48,6 +48,7 @@ function fakeOps(): PlanQueueToolOperations & { calls: unknown[][] } {
     reportReady: record('reportReady'),
     setAside: vi.fn(async (...args: unknown[]) => record('setAside')(...args)),
     clearSetAside: vi.fn(async (...args: unknown[]) => record('clearSetAside')(...args)),
+    reportSetAside: vi.fn(async (...args: unknown[]) => record('reportSetAside')(...args)),
     discardItems: vi.fn(async () => ({ discarded: [], leftInPlace: [], failed: [] })),
     moveRun: vi.fn(async (_caller: string, _runId: string, targetInstanceId: string) => ({ ownerInstanceId: targetInstanceId })),
     isQueueInstance: (id) => id === WORKER,
@@ -74,10 +75,15 @@ describe('plan queue MCP tools', () => {
     await tools.find((tool) => tool.name === 'plan_queue_set_aside')!.handler({ offset: 40 });
     await tools.find((tool) => tool.name === 'plan_queue_set_aside')!.handler({});
     await tools.find((tool) => tool.name === 'plan_queue_set_aside_clear')!.handler({});
-    expect(ops.calls).toEqual([['setAside', PARENT, 40], ['setAside', PARENT, 0], ['clearSetAside', PARENT]]);
+    await tools.find((tool) => tool.name === 'plan_queue_set_aside')!.handler({ item_ids: ['a'] });
+    const report = { item_ids: ['a'], outcome: 'needs-james', need: 'decision', explanation: 'Two answers fit.', question: 'Which one?', recommendation: 'The first.', tried: 'Both.', unlocks: 'The merge.' };
+    await tools.find((tool) => tool.name === 'plan_queue_set_aside_report')!.handler({ reports: [report] });
+    expect(ops.calls).toEqual([['setAside', PARENT, { offset: 40 }], ['setAside', PARENT, {}], ['clearSetAside', PARENT], ['setAside', PARENT, { item_ids: ['a'] }],
+      ['reportSetAside', PARENT, { reports: [report] }]]);
     const queueTools = createPlanQueueToolDefinitions({ instanceId: WORKER, planQueueTools: ops }).map((tool) => tool.name);
     expect(queueTools).not.toContain('plan_queue_set_aside');
     expect(queueTools).not.toContain('plan_queue_set_aside_clear');
+    expect(queueTools).not.toContain('plan_queue_set_aside_report');
   });
 
   it('offers the live-test child tools only to queue sessions and passes the authenticated caller', async () => {

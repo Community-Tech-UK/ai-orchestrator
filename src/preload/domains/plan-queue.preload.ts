@@ -15,6 +15,9 @@ import type {
   PlanQueueLinearTeamsSavePayload,
   PlanQueuePreviewPayload,
   PlanQueueRouteChoice,
+  PlanQueueSetAsideCheckAgainPayload,
+  PlanQueueSetAsideFolderPayload,
+  PlanQueueStartSetAsideAgentPayload,
   PlanQueueTicketAskAnswerPayload,
   PlanQueueTicketAskReadPayload,
 } from '@contracts/schemas/plan-queue';
@@ -42,8 +45,22 @@ export function createPlanQueueDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
       config?: { keepOnThisMac?: boolean };
     }): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_START, payload),
 
-    planQueueStartSetAsideAgent: (payload: { workspaceCwd: string }): Promise<IpcResponse> =>
+    planQueueStartSetAsideAgent: (payload: PlanQueueStartSetAsideAgentPayload): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.PLAN_QUEUE_START_SET_ASIDE_AGENT, payload),
+
+    planQueueSetAsideList: (): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_SET_ASIDE_LIST, {}),
+
+    planQueueSetAsideStop: (payload: PlanQueueSetAsideFolderPayload): Promise<IpcResponse> =>
+      ipcRenderer.invoke(ch.PLAN_QUEUE_SET_ASIDE_STOP, payload),
+
+    planQueueSetAsideCheckAgain: (payload: PlanQueueSetAsideCheckAgainPayload): Promise<IpcResponse> =>
+      ipcRenderer.invoke(ch.PLAN_QUEUE_SET_ASIDE_CHECK_AGAIN, payload),
+
+    onPlanQueueSetAsideChanged: (callback: (project: unknown) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, data: unknown) => callback(data);
+      ipcRenderer.on(ch.PLAN_QUEUE_SET_ASIDE_CHANGED, listener);
+      return () => ipcRenderer.removeListener(ch.PLAN_QUEUE_SET_ASIDE_CHANGED, listener);
+    },
 
     /** Live-test copies only; every other app refuses. See plan-queue-livetest-fixture.ts. */
     planQueueLiveTestFixtureStart: (payload: {

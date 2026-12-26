@@ -26,6 +26,14 @@ export interface CapabilityRepair {
   operatorPaused?: boolean;
   /** What the repair's own job reported it still needs. Kept until its owner resumes or discards that job. */
   furtherPrerequisite?: string;
+  /** The whole report behind `furtherPrerequisite`, already checked for secrets. Absent on older records, which need investigating: their text is no instruction. */
+  prerequisite?: { itemId: string; reportedAt: number; gap: PlanQueueCapabilityGap };
+  /** Another repair's corrective run that builds this one's prerequisite too, so the same thing is not built twice. */
+  sharedCorrectiveRunId?: string;
+  /** Corrective runs that already had their one resume of this repair. */
+  usedCorrectiveRuns?: string[];
+  /** The repair is being resumed because this corrective run landed; `move` is its job's last move beforehand. */
+  correctiveResume?: { runId: string; move: string | null };
   /** The repository's owner queued this repair's plan in their own run; the repair record follows that run but never controls it. */
   ownerRun?: boolean;
   /** Cancelled, and Sort out has since asked for it to be built: the next report of the same gap starts a fresh repair. */
@@ -45,6 +53,9 @@ export interface CapabilityOrigin {
   retryIntent?: boolean;
   reportedBy: { instanceId: string; role: 'triage' | 'worker' | 'verifier'; round: number; at: number };
 }
+/** False when the repair had been cancelled before then. The queue cancels it only after its own job is discarded or skipped. */
+export const wasLiveAt = (repair: CapabilityRepair, at: number): boolean => repair.state !== 'cancelled' || repair.updatedAt >= at;
+export const REPAIR_NEEDS_AUTHORITY = 'The owning session must explicitly authorise repairs in this repository. Cross-project work requires its owner’s handoff.';
 export const FAILED_RERUN = 'The repaired control did not satisfy the original check.';
 /** Held after landing until its owner resumes the original job (records saved before the flag carry only the wording). */
 export const heldForOwner = (repair: CapabilityRepair): boolean =>
@@ -71,6 +82,9 @@ const authority = (config: PlanQueueRunConfig, rules: PlanQueueAccountRules): st
 ]);
 
 export class PlanQueueCapabilityStore {
+  /** Told of every repair whose state, or whose checks' state, was written. */
+  onChanged?: (repairId: string) => void;
+
   constructor(private readonly db: SqliteDriver, private readonly now: () => number = Date.now) {}
 
   get(id: string): CapabilityRepair | undefined {
@@ -92,11 +106,32 @@ export class PlanQueueCapabilityStore {
       .all<{ record_json: string }>(itemId).map(row => read(row)!);
   }
 
-  origins(repairId: string): CapabilityOrigin[] {
+  origins(repairId: string): CapabilityOrigin[] { return this.originsOf([repairId]); }
+
+  private originsOf(repairIds: readonly string[]): CapabilityOrigin[] {
     return this.db.prepare(`SELECT repair_id AS repairId, item_id AS itemId, check_key AS checkKey,
-      check_name AS "check", state, evidence_json FROM plan_queue_capability_origins WHERE repair_id = ? ORDER BY created_at, item_id, check_key`)
-      .all<Omit<CapabilityOrigin, 'gap'> & { evidence_json: string }>(repairId)
+      check_name AS "check", state, evidence_json FROM plan_queue_capability_origins WHERE repair_id IN (SELECT value FROM json_each(?))
+      ORDER BY created_at, item_id, check_key`)
+      .all<Omit<CapabilityOrigin, 'gap'> & { evidence_json: string }>(JSON.stringify(repairIds))
       .map(({ evidence_json, ...row }) => ({ ...row, ...JSON.parse(evidence_json) as Pick<CapabilityOrigin, 'gap' | 'verification' | 'reportedBy' | 'retryIntent'> }));
+  }
+
+  /** Every repair these jobs wait on or once waited on, and every repair one of them is the job of, oldest first, in two reads. */
+  linkedTo(itemIds: readonly string[]): { repair: CapabilityRepair; origins: CapabilityOrigin[] }[] {
+    const wanted = JSON.stringify(itemIds);
+    const repairs = this.db.prepare(`SELECT record_json FROM plan_queue_capability_repairs WHERE repair_item_id IN (SELECT value FROM json_each(?))
+      OR id IN (SELECT repair_id FROM plan_queue_capability_origins WHERE item_id IN (SELECT value FROM json_each(?))) ORDER BY created_at, id`)
+      .all<{ record_json: string }>(wanted, wanted).map(row => read(row)!);
+    const origins = this.originsOf(repairs.map(repair => repair.id));
+    return repairs.map(repair => ({ repair, origins: origins.filter(origin => origin.repairId === repair.id) }));
+  }
+
+  /** Every job these repairs concern: those that wait on them, and the repairs' own. */
+  jobsOf(repairIds: readonly string[]): string[] {
+    const wanted = JSON.stringify(repairIds);
+    return repairIds.length ? this.db.prepare(`SELECT item_id AS id FROM plan_queue_capability_origins WHERE repair_id IN (SELECT value FROM json_each(?))
+      UNION SELECT repair_item_id FROM plan_queue_capability_repairs WHERE repair_item_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))`)
+      .all<{ id: string }>(wanted, wanted).map(row => row.id) : [];
   }
 
   attach(input: AttachInput): CapabilityRepair {
@@ -145,11 +180,13 @@ export class PlanQueueCapabilityStore {
       repair_item_id = excluded.repair_item_id, record_json = excluded.record_json, updated_at = excluded.updated_at`)
       .run(saved.id, saved.identityKey, saved.repository, saved.sourceRunId, saved.state, saved.planPath,
         saved.repairRunId, saved.repairItemId, JSON.stringify(saved), saved.createdAt, saved.updatedAt);
+    this.onChanged?.(saved.id);
   }
 
   setOriginState(origin: CapabilityOrigin, state: CapabilityOrigin['state']): void {
     this.db.prepare(`UPDATE plan_queue_capability_origins SET state = ?, updated_at = ?
       WHERE repair_id = ? AND item_id = ? AND check_key = ?`).run(state, this.now(), origin.repairId, origin.itemId, origin.checkKey);
+    this.onChanged?.(origin.repairId);
   }
 
   recordRetryIntent(origin: CapabilityOrigin): void {

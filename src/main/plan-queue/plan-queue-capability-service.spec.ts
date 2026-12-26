@@ -21,6 +21,9 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 /** Runs here keep a live owner, so Sort out adopts none; each test using it checks it was not called. */
 const noAdopt = vi.fn(async (_runId: string) => undefined);
 
+/** Every job of these runs, as a press covers them. */
+const jobsIn = (...runIds: string[]) => runIds.flatMap(runId => store.listItems(runId).map(item => item.id));
+
 function fixture(role: 'worker' | 'triage' | 'verifier' = 'worker') {
   noAdopt.mockClear();
   const parent = fake.addParent();
@@ -129,7 +132,7 @@ describe('capability reporting and authority', () => {
     store.upsertRun({ ...coordinator.getRun('source'), config: DEFAULT_PLAN_QUEUE_CONFIG.livetests });
     const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
     await service.reconcile(); expect(launch).not.toHaveBeenCalled();
-    await authoriseSetAsideRepairs(coordinator, ['source', 'source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source', 'source'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
     expect(coordinator.getRun('source').config.capabilityRepairRepository).toBe(realpathSync(repo));
     expect(store.capabilities.get(repairId)?.state).toBe('planned');
@@ -166,7 +169,7 @@ describe('capability reporting and authority', () => {
     expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(before);
     expect(store.capabilities.get(repairId)?.state).toBe('cancelled');
 
-    await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
 
     expect(noAdopt).not.toHaveBeenCalled();
     expect(coordinator.getRun('source').config.capabilityRepairRepository).toBe(realpathSync(repo));
@@ -197,7 +200,7 @@ describe('capability reporting and authority', () => {
     store.setRunParent('source', 'gone-session', null);
     expect(coordinator.liveParentId(coordinator.getRun('source'))).toBeUndefined();
     const agent = fake.addParent();
-    await authoriseSetAsideRepairs(coordinator, ['source'], runId => coordinator.control({ action: 'adopt', runId }, agent.id));
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), runId => coordinator.control({ action: 'adopt', runId }, agent.id));
     expect(coordinator.liveParentId(coordinator.getRun('source'))).toBe(agent.id);
     expect(store.capabilities.get(repairId)?.state).toBe('planned');
   });
@@ -214,7 +217,7 @@ describe('capability reporting and authority', () => {
     store.setRunParent('source', 'gone-session', null);
     const agent = fake.addParent();
     agent.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo, [SET_ASIDE_TICKET_FREE_METADATA]: true };
-    await authoriseSetAsideRepairs(coordinator, ['source'], runId => coordinator.control({ action: 'adopt', runId }, agent.id));
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), runId => coordinator.control({ action: 'adopt', runId }, agent.id));
     expect(coordinator.liveParentId(coordinator.getRun('source'))).toBe(agent.id);
     expect(mayHoldLinearTicketText(fake.getInstance(agent.id)!.metadata)).toBe(!stillFree);
   });
@@ -233,7 +236,7 @@ describe('capability reporting and authority', () => {
     const repair = store.capabilities.get(repairId)!;
     store.capabilities.attach({ repository: repair.repository, sourceRunId: 'later', itemId: 'retry', gap, config: repair.config, accountRules: repair.accountRules,
       planDirectory: 'docs/plans', reportedBy: { instanceId: 'later-worker', role: 'worker', round: 1, at: Date.now() } });
-    await authoriseSetAsideRepairs(coordinator, ['later'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('later'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
     expect(coordinator.getRun('source').config.capabilityRepairRepository).toBe(realpathSync(repo));
     expect(store.capabilities.get(repairId)?.state).toBe('planned');
@@ -266,7 +269,7 @@ describe('capability reporting and authority', () => {
       launch.mockClear();
       // The queue may try to start the repair during any adoption, as each one asks for a pass.
       const adopt = vi.fn(async (runId: string) => { await coordinator.control({ action: 'adopt', runId }, agent.id); await service.reconcile(); });
-      await authoriseSetAsideRepairs(coordinator, order, adopt);
+      await authoriseSetAsideRepairs(coordinator, jobsIn(...order), adopt);
       expect(adopt.mock.calls.map(([runId]) => runId).sort()).toEqual(['later', 'source']);
       expect(store.capabilities.get(repairId)?.state).toBe('planned');
       await service.reconcile();
@@ -309,7 +312,7 @@ describe('capability reporting and authority', () => {
     store.capabilities.attach({ repository: repair.repository, sourceRunId: 'later', itemId: 'retry', gap: repair.gap, config: repair.config, accountRules: repair.accountRules,
       planDirectory: 'docs/plans', reportedBy: { instanceId: 'later-worker', role: 'worker', round: 1, at: Date.now() } });
     store.setRunParent('source', 'gone-session', null);
-    await authoriseSetAsideRepairs(coordinator, ['later'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('later'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
     expect(coordinator.getRun('source').config.capabilityRepairRepository).toBeUndefined();
   });
@@ -318,7 +321,7 @@ describe('capability reporting and authority', () => {
     fixture();
     store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'land-blocked', workerInstanceId: null });
     store.setRunParent('source', 'gone-session', null);
-    await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
   });
 
@@ -328,7 +331,7 @@ describe('capability reporting and authority', () => {
     store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'resolved' });
     store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'land-blocked', workerInstanceId: null });
     store.setRunParent('source', 'gone-session', null);
-    await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
   });
 
@@ -336,19 +339,102 @@ describe('capability reporting and authority', () => {
     const { service, gap } = fixture();
     const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
     store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
-    await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
     // Cancelled after the press, such as by the agent discarding the repair's own job.
     store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'cancelled' });
-    noteResumedCapabilityItem(coordinator, 'source', 'origin', false);
+    noteResumedCapabilityItem(coordinator, 'source', 'origin', null);
     expect(store.capabilities.get(repairId)?.reopenOnReport).toBeUndefined();
     expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['waiting']);
-    noteResumedCapabilityItem(coordinator, 'source', 'origin', true);
+    noteResumedCapabilityItem(coordinator, 'source', 'origin', Infinity);
     expect(store.capabilities.get(repairId)).toMatchObject({ state: 'cancelled', reopenOnReport: true });
     expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['withdrawn']);
     store.upsertItem({ ...coordinator.getItem('origin'), state: 'working', workerInstanceId: 'caller' });
     expect((await service.reportGap('caller', { item_id: 'origin', gap })).repairId).not.toBe(repairId);
     expect(noAdopt).not.toHaveBeenCalled();
+  });
+
+  it('leaves a repair James cancelled after his press cancelled, whatever the agent resumes or is allowed, until he presses again', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    const pressedAt = Date.now(), request = store.setAside.open(coordinator.getRun('source').workspaceCwd, 'press', pressedAt);
+    store.setAside.addMembers(request.id, 'press', 'original', [{ ...coordinator.getItem('origin'), move: null }], pressedAt);
+    store.upsertRun({ ...coordinator.getRun('source'), id: 'repair-run', status: 'cancelled', endedAt: pressedAt + 5 });
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'cancelled', repairRunId: 'repair-run' });
+    noteResumedCapabilityItem(coordinator, 'source', 'origin', store.setAside.includedAt('origin'));
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
+    expect(store.capabilities.get(repairId)?.reopenOnReport).toBeUndefined();
+    store.setAside.restartMember(request.id, 'origin', null, pressedAt + 10);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
+    expect(store.capabilities.get(repairId)?.reopenOnReport).toBe(true);
+  });
+
+  it('leaves a repair cancelled whose own job James discarded after his press, but not one the agent discarded', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    const pressedAt = Date.now() - 10;
+    store.upsertRun({ ...coordinator.getRun('source'), id: 'repair-run', kind: 'plans', status: 'completed', endedAt: pressedAt });
+    store.upsertItem(newPlanQueueItem('repair-item', 'repair-run', writeDoc('docs/plans/repair_plan.md', '# Repair\n'), pressedAt, { state: 'parked', parkReason: 'round-limit', discardedAt: pressedAt + 5, discardedBy: 'James' }));
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'cancelled', repairRunId: 'repair-run', repairItemId: 'repair-item' });
+    noteResumedCapabilityItem(coordinator, 'source', 'origin', pressedAt);
+    expect(store.capabilities.get(repairId)?.reopenOnReport).toBeUndefined();
+    store.upsertItem({ ...coordinator.getItem('repair-item'), discardedBy: 'the Set aside agent (session agent-1)' });
+    noteResumedCapabilityItem(coordinator, 'source', 'origin', pressedAt);
+    expect(store.capabilities.get(repairId)?.reopenOnReport).toBe(true);
+  });
+
+  it('keeps the time an already cancelled repair was cancelled when what is left of it is discarded', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertRun({ ...coordinator.getRun('source'), id: 'repair-run', kind: 'plans', status: 'completed', endedAt: 1 });
+    store.upsertItem(newPlanQueueItem('repair-item', 'repair-run', writeDoc('docs/plans/repair_plan.md', '# Repair\n'), 1, { state: 'parked', parkReason: 'needs-setup' }));
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'cancelled', repairRunId: 'repair-run', repairItemId: 'repair-item', furtherPrerequisite: 'A shared lease' });
+    const saved = vi.spyOn(store.capabilities, 'save');
+    noteCapabilityControl(coordinator, 'repair-run', 'discard-item', 'repair-item');
+    expect(saved).not.toHaveBeenCalled();
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'waiting' });
+    noteCapabilityControl(coordinator, 'repair-run', 'discard-item', 'repair-item');
+    expect(store.capabilities.get(repairId)!.furtherPrerequisite).toBeUndefined();
+  });
+
+  it.each(['the repair it was started for', 'a repair that shares its run', 'a repair further up'])('refuses a corrective job that reports what %s builds, and takes one that needs something else', async (which) => {
+    const { service, gap } = fixture();
+    const { repairId: above } = await service.reportGap('caller', { item_id: 'origin', gap });
+    const add = (id: string, correctsRepairId: string | undefined, sharedBy?: string) => {
+      store.upsertRun({ ...coordinator.getRun('source'), id: `${id}-run`, config: { ...coordinator.getRun('source').config, correctsRepairId } });
+      store.upsertItem(newPlanQueueItem(id, `${id}-run`, writeDoc(`docs/plans/${id}_livetest.md`, `# ${id}\n`), Date.now(), { state: 'working', workerInstanceId: `${id}-worker` }));
+      coordinator.registerRole(`${id}-worker`, { role: 'worker', runId: `${id}-run`, itemId: id });
+      if (sharedBy) store.capabilities.save({ ...store.capabilities.get(sharedBy)!, sharedCorrectiveRunId: `${id}-run` });
+    };
+    if (which === 'a repair further up') {
+      add('middle', above);
+      const { repairId } = await service.reportGap('middle-worker', { item_id: 'middle', gap: { ...gap, capabilityKey: 'lease' } });
+      add('lease', repairId);
+    } else add('lease', which === 'the repair it was started for' ? above : 'another-repair', which === 'a repair that shares its run' ? above : undefined);
+    await expect(service.reportGap('lease-worker', { item_id: 'lease', gap })).rejects.toThrow('go round in a circle');
+    expect(store.capabilities.forOrigin('lease')).toEqual([]);
+    await service.reportGap('lease-worker', { item_id: 'lease', gap: { ...gap, capabilityKey: 'other' } });
+    expect(store.capabilities.forOrigin('lease')).toHaveLength(1);
+  });
+
+  it('takes a repair whose run Harness ended itself as set aside, saves nothing more while it stays so, and a person\'s cancel as final', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    const source = coordinator.getRun('source');
+    store.upsertRun({ ...source, id: 'repair-run', kind: 'plans', status: 'cancelled', endedAt: Date.now(), config: { ...source.config, cancelledByHarness: true } });
+    store.upsertItem(newPlanQueueItem('repair-item', 'repair-run', writeDoc('docs/plans/repair_plan.md', '# Repair\n'), Date.now(), { state: 'parked', parkReason: 'cancelled' }));
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'running', repairRunId: 'repair-run', repairItemId: 'repair-item' });
+    await service.reconcile();
+    expect(store.capabilities.get(repairId)).toMatchObject({ state: 'waiting', detail: expect.stringContaining('may resume the existing job') });
+    const save = vi.spyOn(store.capabilities, 'save');
+    for (let pass = 0; pass < 3; pass += 1) await service.reconcile();
+    expect(save).not.toHaveBeenCalled();
+    store.upsertRun({ ...coordinator.getRun('repair-run'), config: source.config });
+    await service.reconcile();
+    expect(store.capabilities.get(repairId)?.state).toBe('cancelled');
   });
 
   it('lets a job whose run was cancelled wait again on a repair another job kept open, once it reports the gap again', async () => {
@@ -380,7 +466,7 @@ describe('capability reporting and authority', () => {
     const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap: { ...gap, classification: 'human-authority' } });
     const before = store.capabilities.get(repairId)!;
     expect(before.state).toBe('waiting');
-    await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
     expect(store.capabilities.get(repairId)).toMatchObject({ state: 'waiting', detail: before.detail });
   });
@@ -398,7 +484,7 @@ describe('capability reporting and authority', () => {
       const before = store.capabilities.get(repairId)!;
       expect(before.state).toBe('waiting');
       const notices = vi.spyOn(coordinator, 'notifyParent');
-      await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+      await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
       expect(noAdopt).not.toHaveBeenCalled();
       expect(store.capabilities.get(repairId)).toMatchObject({ state: 'waiting', detail: before.detail });
       await service.reconcile();
@@ -459,7 +545,7 @@ describe('capability reporting and authority', () => {
     store.upsertRun({ ...coordinator.getRun('source'), id: 'nested', workspaceCwd: join(repo, 'docs'), config: DEFAULT_PLAN_QUEUE_CONFIG.livetests });
     store.upsertRun({ ...coordinator.getRun('source'), id: 'elsewhere', workspaceCwd: outside, config: DEFAULT_PLAN_QUEUE_CONFIG.livetests });
     try {
-      await authoriseSetAsideRepairs(coordinator, ['nested', 'elsewhere', 'source'], noAdopt);
+      await authoriseSetAsideRepairs(coordinator, jobsIn('nested', 'elsewhere', 'source'), noAdopt);
       expect(noAdopt).not.toHaveBeenCalled();
       expect(coordinator.getRun('nested').config.capabilityRepairRepository).toBeUndefined();
       expect(coordinator.getRun('elsewhere').config.capabilityRepairRepository).toBeUndefined();
@@ -474,7 +560,7 @@ describe('capability reporting and authority', () => {
     const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
     const config = { ...DEFAULT_PLAN_QUEUE_CONFIG.livetests, capabilityRepairId: repairId };
     store.upsertRun({ ...coordinator.getRun('source'), config });
-    await authoriseSetAsideRepairs(coordinator, ['source'], noAdopt);
+    await authoriseSetAsideRepairs(coordinator, jobsIn('source'), noAdopt);
     expect(noAdopt).not.toHaveBeenCalled();
     expect(coordinator.getRun('source').config).toEqual(config);
   });
@@ -557,10 +643,12 @@ describe('the last open check of an unfinished repair', () => {
     landedRepair(store.capabilities.get(repairId)!);
     store.upsertItem({ ...coordinator.getItem('repair-item'), state: 'parked', parkReason: 'needs-setup', landedCommit: null, branchName: 'queue/repair' });
     for (const id of ['origin', 'second']) store.upsertItem({ ...coordinator.getItem(id), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    // Their documents are gone, so only the repair keeps either of them.
+    for (const id of ['origin', 'second']) rmSync(coordinator.getItem(id).sourceRef);
     const agent = fake.addParent();
     agent.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo };
 
-    expect(await coordinator.setAsideAgents.clear(agent.id)).toMatchObject({ cleared: 1, left: 2, failed: [] });
+    expect(await coordinator.setAside.agents.clear(agent.id)).toMatchObject({ cleared: 1, left: 2, failed: [] });
     await service.reconcile();
 
     expect(['origin', 'second'].filter(id => coordinator.getItem(id).discardedAt)).toHaveLength(1);

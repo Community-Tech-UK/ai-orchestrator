@@ -18,7 +18,7 @@ const addJob = (db: ReturnType<typeof migrated>) => db.prepare(`INSERT INTO auto
 describe('scheduled job model moves migration', () => {
   it('has its own number, comes just before the pause mode migration, and has a name no other migration uses', () => {
     expect(AUTOMATION_MODEL_MOVES_MIGRATION.name).toBe('089_automation_model_moves');
-    expect(MIGRATIONS.at(-2)).toBe(AUTOMATION_MODEL_MOVES_MIGRATION);
+    expect(MIGRATIONS[MIGRATIONS.indexOf(AUTOMATION_MODEL_MOVES_MIGRATION) + 1]?.name).toBe('090_global_pause_entry_yolo');
     expect(MIGRATIONS.filter(migration => migration.name === AUTOMATION_MODEL_MOVES_MIGRATION.name)).toHaveLength(1);
   });
 

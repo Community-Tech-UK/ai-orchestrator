@@ -159,7 +159,11 @@
     <app-mobile-sheet label="Folder" [returnFocusTo]="directoryReturnFocus()" (dismiss)="directorySheetOpen.set(false)">
       <header class="sheet-heading">
         <span class="sheet-eyebrow">Run on {{ hostName() }}</span>
-        <p>Choose a recent folder from the selected computer.</p>
+        @if (!selectedDir() && error()) {
+          <p role="alert">{{ error() }}</p>
+        } @else {
+          <p>Choose a recent folder from the selected computer.</p>
+        }
       </header>
 
       @if (loadingDirs()) {

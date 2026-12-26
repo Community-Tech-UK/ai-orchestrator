@@ -23,11 +23,18 @@ export const PLAN_QUEUE_CHANNELS = {
   /** The saved project-to-folder links, each re-checked against its folder on disk. */
   PLAN_QUEUE_LINEAR_LINKS: 'plan-queue:linear-links',
 
+  /** Where every followed folder's set-aside jobs stand, or its last report. */
+  PLAN_QUEUE_SET_ASIDE_LIST: 'plan-queue:set-aside-list',
+
   // Commands (renderer → main)
   /** Start a run with a chosen session as its parent. */
   PLAN_QUEUE_START: 'plan-queue:start',
-  /** Start, or return, the agent that sorts out one folder's set-aside jobs. */
+  /** "Go with your recommendations", or Sort out for one folder: follow its set-aside jobs, and start or join its agent. */
   PLAN_QUEUE_START_SET_ASIDE_AGENT: 'plan-queue:start-set-aside-agent',
+  /** Stop following one folder's set-aside jobs. Queued and running jobs carry on. */
+  PLAN_QUEUE_SET_ASIDE_STOP: 'plan-queue:set-aside-stop',
+  /** Look once more at one job, or every job of a folder, that Harness had stopped trying. */
+  PLAN_QUEUE_SET_ASIDE_CHECK_AGAIN: 'plan-queue:set-aside-check-again',
   /** Live-test copy only: make a disposable repository with a plan and start a run on it. */
   PLAN_QUEUE_LIVETEST_FIXTURE_START: 'plan-queue:livetest-fixture-start',
   /** Live-test copy only: cancel and take away a run made by the fixture start, and its repository. */
@@ -70,4 +77,6 @@ export const PLAN_QUEUE_CHANNELS = {
   // Events (main → renderer)
   /** A run or item changed; carries the run's full DTO. */
   PLAN_QUEUE_STATE_CHANGED: 'plan-queue:state-changed',
+  /** A followed folder's set-aside jobs moved; carries the folder's whole progress. */
+  PLAN_QUEUE_SET_ASIDE_CHANGED: 'plan-queue:set-aside-changed',
 } as const;

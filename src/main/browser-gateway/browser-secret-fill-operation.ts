@@ -11,6 +11,8 @@ import {
 } from './browser-credential-fill-targeting';
 import type { FillOperationDeps } from './browser-form-fill-operations';
 import { buildCredentialAuthorizationDenial } from './browser-credential-authorization-denial';
+import { resolveCredentialTaskScope } from './browser-credential-access-session';
+import { resolveCredentialComputerId } from './browser-credential-access-runtime';
 import { verifyFilledSecret, type GenericSecretKind } from './browser-credential-vault';
 
 /**
@@ -24,8 +26,10 @@ import { verifyFilledSecret, type GenericSecretKind } from './browser-credential
  *    secretType, non-secret fieldName, selector) — never a secret.
  *  - The secret is resolved in the main process (folder-jailed + origin-bound)
  *    and typed straight into the page via the raw driver.
- *  - Authorized ONLY by a standing `secret_fill` CredentialAuthorization bound to
- *    (profile scope, live origin, semantic secret type, optional selector).
+ *  - Authorized ONLY by a live `secret_fill` CredentialAuthorization: either an
+ *    operator's standing one (profile scope, live origin, semantic secret type,
+ *    optional selector), or James's approval of one browser.request_credential_access
+ *    request, which also binds the task, computer, vault item, field name and selector.
  *  - Verification is done IN THE WORKER by non-reversible digest comparison; the
  *    read-back value and the vault value both stay in-process. Only counts
  *    (filled / verified) are returned — never a value, digest, or masked shape.
@@ -129,14 +133,21 @@ export async function fillSecretOperation(
   // Per-field authorization: every field must be covered by a live secret_fill
   // authorization for (origin, secret type, selector). Checked up front so no
   // secret is resolved before every field is authorized.
+  // The session and computer are resolved on every check, so a change of either
+  // while the vault is being read withdraws the permission.
+  const checkField = (field: BrowserGatewayFillSecretRequest['fields'][number]) => authorizations.check({
+    profileId: authProfileId,
+    origin,
+    purpose: 'secret_fill',
+    secretType: field.secretType,
+    selector: field.selector,
+    fieldName: field.fieldName,
+    taskScope: resolveCredentialTaskScope(request.instanceId),
+    vaultItemRef: request.vaultItemRef,
+    computerId: (deps.resolveCredentialComputerId ?? resolveCredentialComputerId)(request.profileId, request.targetId),
+  });
   for (const field of request.fields) {
-    const decision = authorizations.check({
-      profileId: authProfileId,
-      origin,
-      purpose: 'secret_fill',
-      secretType: field.secretType,
-      selector: field.selector,
-    });
+    const decision = checkField(field);
     if (!decision.authorized) {
       const denial = buildCredentialAuthorizationDenial(authorizations.list?.bind(authorizations), {
         toolName,
@@ -158,10 +169,16 @@ export async function fillSecretOperation(
   // the loop still names a real field position.
   let fieldIndex = 1;
   try {
+    // Locking the vault cancels a fill already under way. A workspace secret does not come from the vault.
+    const assertFillUnlocked = request.vaultItemRef.startsWith('secret://') ? undefined : vault.captureFillGuard?.();
     for (const field of request.fields) {
       // Revalidate at the last secret-free boundary. A disconnect or service-
       // worker replacement during origin/authorization work must prevent the
       // vault resolver from being called for the now-untrusted generation.
+      step = 'authorization';
+      if (!checkField(field).authorized) {
+        return deny('credential_authorization_changed', `${toolName} permission is no longer valid`);
+      }
       step = 'secure_extension';
       if (isExistingTab && !deps.sharedTabSecureCredentialFillSupported?.(request.profileId, request.targetId)) {
         return deny(
@@ -227,6 +244,11 @@ export async function fillSecretOperation(
         );
       }
 
+      step = 'authorization';
+      if (!checkField(field).authorized) {
+        return deny('credential_authorization_changed', `${toolName} permission changed before filling`);
+      }
+
       step = 'dispatch';
       const writeResult = await deps.driverType(
         request.profileId,
@@ -235,7 +257,13 @@ export async function fillSecretOperation(
         secret,
         origin,
         'secret',
-        undefined,
+        // Runs at the last moment before the value leaves for the page.
+        () => {
+          step = 'pre_dispatch_guard';
+          assertFillUnlocked?.();
+          if (!checkField(field).authorized) throw new Error('credential_authorization_changed');
+          step = 'dispatch';
+        },
         // `origin` is the receiving FRAME's origin (possibly a cross-origin
         // embedded form); the navigation guard watches the tab's page origin.
         pageOrigin,

@@ -123,7 +123,8 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
   if (input.kind === 'tickets' || input.config?.linear !== undefined) throw new Error(LINEAR_RUN_NOT_HERE_MESSAGE);
   if (input.config?.capabilityRepairId !== undefined || input.config?.capabilityRepairAccountRules !== undefined
     || input.config?.startingProviderExclusions !== undefined || input.config?.capabilityRepairExcludedProviders !== undefined
-    || input.config?.linearRunSession !== undefined || input.config?.capabilityRepairLinearTeams !== undefined) {
+    || input.config?.linearRunSession !== undefined || input.config?.capabilityRepairLinearTeams !== undefined
+    || input.config?.capabilityRepairItemIds !== undefined || input.config?.correctsRepairId !== undefined) {
     throw new Error('Repair identity and inherited account restrictions are assigned only by the coordinator.');
   }
   const startingProviderExclusions = currentProviderExclusions(host);
@@ -142,7 +143,8 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
   const linearRun = isLinearRunSession(parent.metadata);
   const { config, routing, setAside, accountNotes, checklistSetAside } = await prepareRunConfig(place, input, host, {
     startingProviderExclusions,
-    extra: { ...(repair.repository === undefined ? {} : { capabilityRepairRepository: repair.repository }), ...(linearRun ? { linearRunSession: true } : {}) },
+    extra: { ...(repair.repository === undefined ? {} : { capabilityRepairRepository: repair.repository }), ...(linearRun ? { linearRunSession: true } : {}),
+      ...(input.correctsRepairId ? { correctsRepairId: input.correctsRepairId } : {}) },
     ...(linearRun ? {
       checkRouting: (routing: PlanQueueRouting) => assertLinearRunSessionRouting(routing, parent),
       excludedProviders: providersWithoutLinearRun(),
@@ -161,6 +163,7 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
       catch (error) { logger.warn('Landed steps could not be settled', { document: document.ref, error: error instanceof Error ? error.message : String(error) }); }
     }
   }
+  input.recheck?.();
   // No await from here until the items are written: reading the owned set and
   // claiming documents is atomic on the main thread, so two concurrent starts
   // cannot both claim one document.

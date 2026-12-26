@@ -102,6 +102,26 @@ describe('BrowserApprovalsBannerComponent', () => {
     );
   });
 
+  it('shows one vault field with its exact box, offers no length, and approves it for this session', async () => {
+    const pending = makeApproval({ credentialAccess: {
+      ...savedLoginAccess(), purposes: ['secret_fill'], secretField: { name: 'Portal recovery phrase', selector: '#userIdentificationAnswer' },
+    } });
+    const fixture = setup([pending]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    for (const expected of ['https://login.example.com', 'windows-pc', 'Example saved login', 'Portal recovery phrase', '#userIdentificationAnswer', '8 hours at most']) {
+      expect(element.textContent).toContain(expected);
+    }
+    expect(element.textContent).not.toContain('undefined');
+    expect(element.querySelector('.credential-access-duration')).toBeNull();
+    element.querySelector<HTMLButtonElement>('.banner-btn.primary')?.click();
+    await fixture.whenStable();
+    expect(gateway.approveRequest).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: pending.requestId, credentialAccess: { permission: 'task' },
+    }));
+  });
+
   it('shows a new-login request with its website, computer and reason, and approves it in one click', async () => {
     const { vaultItemRef: _ref, itemTitle: _title, ...access } = savedLoginAccess();
     const pending = makeApproval({ credentialAccess: { ...access, purposes: ['register'], moveIntoFolder: false, vaultFolder: 'AIO-Agent' } });

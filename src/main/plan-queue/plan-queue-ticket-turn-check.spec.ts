@@ -48,7 +48,7 @@ async function turnAfterCopilotRefresh(changeDuringRefresh: boolean) {
   store.upsertRun(run); store.upsertItem(item);
   const manager = Object.assign(new EventEmitter(), {
     getInstance: (id: string) => id === worker.id ? worker : undefined,
-    getAllInstances: () => [worker], adoptOrphanInstance: () => false,
+    getAllInstances: () => [worker], adoptOrphanInstance: () => false, interruptInstance: () => false,
     createInstance: async () => { throw new Error('No session is created in this test'); },
     terminateInstance: vi.fn(async () => undefined),
     restartFreshInstance: async (id: string) => {

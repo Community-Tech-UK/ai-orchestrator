@@ -3,9 +3,11 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { CapabilityRepair } from './plan-queue-capability-store';
+import { mayBuildRepair } from './plan-queue-capability-control';
 import { ensureCapabilityPlan } from './plan-queue-capability-plan';
 import { preflightResumedRun } from './plan-queue-run-preflight';
 import { assertRoutingInstalled, defaultPlanQueueRoutingDeps } from './plan-queue-routing';
+import { configForReopen } from './plan-queue-run-window';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueRunConfig } from '@contracts/schemas/plan-queue';
 import type { PlanQueueRun } from './plan-queue.types';
@@ -52,7 +54,8 @@ export async function launchCapabilityRun(host: PlanQueueFlowHost, repair: Capab
   const run: PlanQueueRun = {
     ...source, id: repair.repairRunId!, parentInstanceId: parent, kind: 'plans', status: 'running',
     workspaceCwd: repair.repository, startedAt: Date.now(), endedAt: null, holdReason: null, relaxation: null,
-    config: { ...repair.config, capabilityRepairId: repair.id, capabilityRepairRepository: undefined,
+    // An end time that has passed would end the repair as soon as it began.
+    config: { ...configForReopen({ config: repair.config }, Date.now()), cancelledByHarness: undefined, capabilityRepairId: repair.id, capabilityRepairRepository: undefined, capabilityRepairItemIds: undefined, correctsRepairId: undefined,
       capabilityRepairAccountRules: repair.accountRules, relaxSettings: false, ...linearWorkOf(host, repair, source),
       verifierGates: [...new Set([...gates.verifierGates, ...repair.config.verifierGates])],
       postMergeGate: [...new Set([...gates.postMergeGate, ...repair.config.postMergeGate])],
@@ -71,6 +74,8 @@ export async function launchCapabilityRun(host: PlanQueueFlowHost, repair: Capab
     const run = item && host.store.getRun(item.runId);
     return origin.state === 'waiting' && run && run.status !== 'paused' && run.status !== 'cancelled';
   })) return;
+  // Stop on the Set aside tab takes back what its press allowed. A repair already begun carries on.
+  if (!host.store.getRun(run.id) && !mayBuildRepair(host.getRun(source.id), current, host.store.capabilities.origins(repair.id).map(origin => origin.itemId))) return;
   host.store.capabilities.atomic(() => {
     if (!host.store.getRun(run.id)) host.store.upsertRun(run);
     if (!host.store.getItem(repair.repairItemId!)) host.store.upsertItem(newPlanQueueItem(repair.repairItemId!, run.id, repair.planPath, Date.now(), { state: 'queued' }));

@@ -12,11 +12,14 @@ import {
   PlanQueueDiffstatPayloadSchema,
   PlanQueueGetPayloadSchema,
   PlanQueueListPayloadSchema,
+  PlanQueueSetAsideCheckAgainPayloadSchema,
+  PlanQueueSetAsideFolderPayloadSchema,
   PlanQueueStartPayloadSchema,
   PlanQueueStartSetAsideAgentPayloadSchema,
   PlanQueueTicketAskAnswerPayloadSchema,
   PlanQueueTicketAskReadPayloadSchema,
   PlanQueuePreviewPayloadSchema,
+  type PlanQueueSetAsideProject,
   type PlanQueueStateChangedEvent,
 } from '@contracts/schemas/plan-queue';
 import { getPlanQueueCoordinator } from '../../plan-queue/plan-queue-coordinator';
@@ -36,6 +39,10 @@ export function registerPlanQueueHandlers(deps: { windowManager: WindowManager }
 
   coordinator.on('state-changed', (event: PlanQueueStateChangedEvent) => {
     deps.windowManager.sendToRenderer(IPC_CHANNELS.PLAN_QUEUE_STATE_CHANGED, event);
+  });
+
+  coordinator.on('set-aside-changed', (project: PlanQueueSetAsideProject) => {
+    deps.windowManager.sendToRenderer(IPC_CHANNELS.PLAN_QUEUE_SET_ASIDE_CHANGED, project);
   });
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LIST, 'PLAN_QUEUE_LIST_FAILED', (payload) => {
@@ -65,7 +72,22 @@ export function registerPlanQueueHandlers(deps: { windowManager: WindowManager }
 
   handle(IPC_CHANNELS.PLAN_QUEUE_START_SET_ASIDE_AGENT, 'PLAN_QUEUE_START_SET_ASIDE_AGENT_FAILED', async (payload) => {
     const validated = validateIpcPayload(PlanQueueStartSetAsideAgentPayloadSchema, payload, 'PLAN_QUEUE_START_SET_ASIDE_AGENT');
-    return { instanceId: await coordinator.setAsideAgents.start(validated.workspaceCwd) };
+    return { projects: await coordinator.setAside.followUp.press(validated.workspaceCwd) };
+  });
+
+  handle(IPC_CHANNELS.PLAN_QUEUE_SET_ASIDE_LIST, 'PLAN_QUEUE_SET_ASIDE_LIST_FAILED', () => ({
+    projects: coordinator.isInitialized() ? coordinator.setAside.followUp.list() : [],
+  }));
+
+  handle(IPC_CHANNELS.PLAN_QUEUE_SET_ASIDE_STOP, 'PLAN_QUEUE_SET_ASIDE_STOP_FAILED', (payload) => {
+    coordinator.setAside.followUp.stop(validateIpcPayload(PlanQueueSetAsideFolderPayloadSchema, payload, 'PLAN_QUEUE_SET_ASIDE_STOP').workspaceCwd);
+    return null;
+  });
+
+  handle(IPC_CHANNELS.PLAN_QUEUE_SET_ASIDE_CHECK_AGAIN, 'PLAN_QUEUE_SET_ASIDE_CHECK_AGAIN_FAILED', (payload) => {
+    const validated = validateIpcPayload(PlanQueueSetAsideCheckAgainPayloadSchema, payload, 'PLAN_QUEUE_SET_ASIDE_CHECK_AGAIN');
+    coordinator.setAside.followUp.checkAgain(validated.workspaceCwd, validated.itemId);
+    return null;
   });
 
   // Live-test copies only; the fixtures refuse everywhere else (plan-queue-livetest-fixture.ts).

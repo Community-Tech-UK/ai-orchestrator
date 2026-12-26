@@ -33,6 +33,7 @@
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
 import { isSpareTimeRun, SPARE_TIME_ACTOR, SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
+import { SET_ASIDE_AGENT_ACTOR } from './plan-queue-state';
 import type { PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueControlAuthority');
@@ -115,7 +116,7 @@ export function authorizePlanQueueControl(
   if (callerInstanceId === undefined) return 'James';
   // Checked before ownership so the audit trail names the agent, not James, on runs it started or adopted too.
   if (SET_ASIDE_AGENT_ACTIONS.has(action) && lookup.setAsideFolder(callerInstanceId) !== undefined) {
-    return `the Set aside agent (session ${callerInstanceId})`;
+    return `${SET_ASIDE_AGENT_ACTOR} (session ${callerInstanceId})`;
   }
   if (callerInstanceId === run.parentInstanceId) return 'James';
   if (DISCARD_ACTIONS.has(action) && !lookup.isQueueInstance(callerInstanceId)) {

@@ -99,6 +99,16 @@ export const AUTOMATION_RUN_NEEDS_ATTENTION_MIGRATION: Migration = {
   ),
 };
 
+/**
+ * The exact vault field names a secret_fill permission covers. Null on every existing row: an operator's own type-wide
+ * permission is unchanged.
+ */
+export const BROWSER_CREDENTIAL_FIELD_NAMES_MIGRATION: Migration = {
+  name: '091_browser_credential_field_names',
+  up: `ALTER TABLE browser_credential_authorizations ADD COLUMN allowed_field_names_json TEXT;`,
+  down: `ALTER TABLE browser_credential_authorizations DROP COLUMN allowed_field_names_json;`,
+};
+
 export const RLM_MIGRATIONS_081_085: Migration[] = [
   // These migrations came from separate branches and may already be applied. The
   // ledger keys by full name, so preserve both names and SQL checksums.

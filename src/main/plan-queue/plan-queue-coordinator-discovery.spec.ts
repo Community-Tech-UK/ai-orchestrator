@@ -27,7 +27,7 @@ function makeInstances() {
     sendInput: vi.fn(async () => undefined),
     terminateInstance: vi.fn(async () => undefined),
     restartFreshInstance: vi.fn(async () => undefined),
-    adoptOrphanInstance: () => false,
+    adoptOrphanInstance: () => false, interruptInstance: () => false,
   });
 }
 

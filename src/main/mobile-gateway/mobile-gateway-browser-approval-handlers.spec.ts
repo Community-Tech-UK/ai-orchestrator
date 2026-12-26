@@ -105,6 +105,25 @@ describe('presentPhoneBrowserApproval', () => {
     expect(approve?.credentialAccess).toEqual({ permission: 'task' });
   });
 
+  it('allows one vault field for this session only, naming the website, item, field and box', () => {
+    const { prompt, approve } = presentPhoneBrowserApproval(request({
+      ...savedLogin,
+      credentialAccess: {
+        ...savedLogin.credentialAccess!, itemTitle: 'Example portal', purposes: ['secret_fill'],
+        secretField: { name: 'Portal recovery phrase', selector: '#userIdentificationAnswer' },
+      },
+    }), ctx);
+    expect(prompt).toMatchObject({
+      title: "Fill in 'Portal recovery phrase' from 'Example portal' on https://www.example.test (windows-pc)",
+      allowLabel: 'Allow for this session', denyLabel: 'Deny',
+    });
+    for (const line of [
+      'Computer: windows-pc.', 'Vault item: Example portal.',
+      'Vault field: Portal recovery phrase.', 'Goes into: #userIdentificationAnswer.', '8 hours at most.',
+    ]) expect(prompt.message).toContain(line);
+    expect(approve?.credentialAccess).toEqual({ permission: 'task' });
+  });
+
   it('allows one browser access recovery with the unchanged proposal, and states the risk', () => {
     const { prompt, approve } = presentPhoneBrowserApproval(recovery, ctx);
     expect(prompt).toMatchObject({ allowLabel: 'Recover access', denyLabel: 'Keep protected' });

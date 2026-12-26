@@ -3313,13 +3313,15 @@
     "id": "56c7f3080f55b717",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-parked-list.component.ts",
     "text": "Starts an agent on each project’s set-aside list. It does what each job’s recommendation says, such as merging finished work or restarting jobs a worker can fix.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "The button moved to the follow-up panel and now follows jobs until each has an outcome, which its new tooltip says."
   },
   {
     "id": "6c23b1427a8c67e3",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-parked-list.component.ts",
     "text": "An agent is already working on every project, so there is nothing new to start.",
-    "why": "long"
+    "why": "long",
+    "retired": "Pressing the button again now adds newly set-aside jobs to the agent already working, so it is no longer unavailable."
   },
   {
     "id": "f85067c73cca18c8",
@@ -3368,5 +3370,29 @@
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-linear-start-preview.component.ts",
     "text": "This ticket cannot be picked for a run yet. The reason is under it.",
     "why": "consequence"
+  },
+  {
+    "id": "760f61d846436890",
+    "owner": "src/renderer/app/features/instance-list/instance-row.component.ts",
+    "text": "waiting for you to sign in to ",
+    "why": "long"
+  },
+  {
+    "id": "726ba425f46cc4c1",
+    "owner": "src/renderer/app/features/instance-list/status-indicator.component.ts",
+    "text": "waiting for you to sign in to ",
+    "why": "long"
+  },
+  {
+    "id": "c7e851121344e4c4",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-follow-up.component.ts",
+    "text": "Follows every set-aside job in every project until it has an outcome or needs you. Pressing it again adds jobs set aside since.",
+    "why": "long"
+  },
+  {
+    "id": "6dad7cda9a2a0295",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-follow-up.component.ts",
+    "text": "Follows the set-aside jobs in this project until each has an outcome or needs you.",
+    "why": "long"
   }
 ]

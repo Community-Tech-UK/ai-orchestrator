@@ -146,6 +146,9 @@ export function presentBrowserApproval(
   ctx: BrowserApprovalContext = {},
 ): BrowserApprovalView {
   if (approval.deviceLogin) return presentDeviceLogin(approval, approval.deviceLogin, ctx);
+  if (approval.credentialAccess?.secretField) {
+    return presentNamedField(approval, approval.credentialAccess, approval.credentialAccess.secretField, ctx);
+  }
   if (approval.credentialAccess) return presentSavedLogin(approval, approval.credentialAccess, ctx);
   if (approval.secretRecovery) return presentSecretRecovery(approval, approval.secretRecovery, ctx);
 
@@ -307,6 +310,49 @@ function presentSavedLogin(
     ]),
     choices: [],
     note: null,
+    phrase: null,
+    denyLabel: 'Deny',
+  };
+}
+
+/** One vault field into one box: every part of what is allowed is on the card, and it is never remembered. */
+function presentNamedField(
+  approval: BrowserApprovalRequest,
+  access: NonNullable<BrowserApprovalRequest['credentialAccess']>,
+  field: NonNullable<NonNullable<BrowserApprovalRequest['credentialAccess']>['secretField']>,
+  ctx: BrowserApprovalContext,
+): BrowserApprovalView {
+  const format = ctx.formatTime ?? ((timestamp: number) => new Date(timestamp).toLocaleString());
+  const computer = computerOf(approval, ctx)!;
+  return {
+    approval,
+    kind: 'saved-login',
+    kindLabel: 'Vault field',
+    // The whole address: the phone shows the website only here.
+    headline: `Fill in '${field.name}' from '${access.itemTitle}' on ${access.origin} (${computer.name})`,
+    facts: [
+      { label: 'Session', value: access.sessionName },
+      { label: 'Reason', value: access.reason },
+      { label: 'Website', value: access.origin },
+      { label: 'Computer', value: computer.name },
+      { label: 'Vault item', value: access.itemTitle ?? '' },
+      { label: 'Vault field', value: field.name },
+      { label: 'Goes into', value: field.selector },
+      { label: 'Vault folder', value: credentialAccessMovement(approval) },
+      { label: 'Lasts', value: `${capitalise(PERMISSION_SCOPE_WORDS.session.lasts)}, 8 hours at most.` },
+      { label: 'Reply before', value: format(approval.expiresAt) },
+    ],
+    details: compact([
+      ['Tool', approval.toolName],
+      ['Profile', approval.profileId],
+      ['Target', approval.targetId],
+      ['Scope', access.scope],
+      ['Computer id', access.computerId],
+      ['Vault item id', access.vaultItemRef],
+      ['Last vault error', access.operationError],
+    ]),
+    choices: [],
+    note: 'Harness types the value itself, only into this box on this website and computer. It is not given to the agent.',
     phrase: null,
     denyLabel: 'Deny',
   };

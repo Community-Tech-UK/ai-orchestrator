@@ -27,7 +27,7 @@ beforeEach(() => {
     createInstance: async () => { throw new Error('No session expected'); },
     sendInput: async () => undefined, terminateInstance: async () => undefined,
     restartFreshInstance: async () => undefined, getInstance: () => undefined,
-    getAllInstances: () => [], adoptOrphanInstance: () => false,
+    getAllInstances: () => [], adoptOrphanInstance: () => false, interruptInstance: () => false,
   });
   coordinator.initialize({ store, instances,
     worktreeCreator: { getAllSessions: () => [], createWorktree: async () => { throw new Error('No checkout expected'); }, cleanupWorktree: async () => undefined },

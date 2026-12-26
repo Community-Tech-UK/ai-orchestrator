@@ -2,6 +2,16 @@ import type { QueueJobComputer } from '../../../shared/types/plan-queue-computer
 import type { PlanQueueItem, PlanQueueRun } from '../plan-queue.types';
 import type { QueueJobAccount } from './plan-queue-remote-account';
 
+export const MERGE_COPY_WAIT = 'Waiting for the previous copy before resolving a merge.';
+
+/** Avoid reattaching the same conflicted folder every pass. A collectible turn or a confirmed
+ * handover proceeds immediately. Recheck once a minute for edits made outside Harness. */
+export function waitingForMergeCopy(item: PlanQueueItem, now: number): boolean {
+  if (item.state !== 'queued' || item.detail !== MERGE_COPY_WAIT || !item.remote || item.remote.turnId) return false;
+  const age = now - item.updatedAt;
+  return age >= 0 && age < 60_000 && !safelyReturned(item);
+}
+
 /** An old row has no explicit hand-back mark. Only a completed exchange at the checkpoint
  * followed by the transition out of work proves the previous turn is over. */
 export function safelyReturned(item: PlanQueueItem): boolean {

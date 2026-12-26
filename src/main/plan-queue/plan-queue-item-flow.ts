@@ -33,6 +33,7 @@ import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-
 import { getLogger } from '../logging/logger';
 import { logQueuePrompt } from './plan-queue-prompt-surface';
 import { holdFromReclaim, releaseReclaimHold } from '../process/reclaim-holds';
+import { LAND_ANYWAY_AUTHORISED } from './plan-queue-history-store';
 import { workSourceFor } from './plan-queue-work-sources';
 import {
   branchExists,
@@ -50,7 +51,7 @@ import { isNeverAutoRetried } from './plan-queue-park-policy';
 import { directChangesForItem, UNDO_DIRECT_CHANGE_REFUSAL } from './plan-queue-direct-changes';
 import { findingKind, refuseInconsistentVerdict, refuseUnclosedPlanPass } from './plan-queue-deferred-checks';
 import { settleFindings } from './plan-queue-findings-settle';
-import { hasPendingLandingCleanup, PlanQueueItemLanding, isAncestor } from './plan-queue-item-landing';
+import { dropParkNote, hasPendingLandingCleanup, PlanQueueItemLanding } from './plan-queue-item-landing';
 import type { LandAnywayApproval } from './plan-queue-land-anyway-authority';
 import { PlanQueueLandingWaits } from './plan-queue-landing-wait';
 import { isLandingWait } from './plan-queue-state';
@@ -77,8 +78,6 @@ import { terminateRemoteSession } from './remote/queue-job-session';
 import type { VerifierSelection } from './plan-queue-verifier-select';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
-/** Event note kept when a parked item is landed without a PASS: who authorised it and which message, never the message text. */
-export const LAND_ANYWAY_AUTHORISED = 'land-anyway-authorised';
 
 const logger = getLogger('PlanQueueItemFlow');
 
@@ -537,14 +536,14 @@ export class PlanQueueItemFlow {
     });
   }
 
-  /** James answered a worker's question from the panel or the parent session. */
-  answerWorker(itemId: string, choice: PlanQueueAnswerChoice): Promise<void> {
+  /** James answered a worker's question from the panel or the parent session. The Set aside agent parking one is not his stop: the question stays his. */
+  answerWorker(itemId: string, choice: PlanQueueAnswerChoice, byProjectAgent = false): Promise<void> {
     return this.withItemLock(itemId, async () => {
       const item = this.host.getItem(itemId);
       if (!item.question || (item.state !== 'working' && item.state !== 'fixing')) return;
       if ('optionId' in choice && choice.optionId === 'park') {
-        await this.parkUnlocked(item, 'cancelled', 'Parked at James\'s request while the worker waited for input.');
-        return;
+        if (byProjectAgent) return this.parkUnlocked(item, 'needs-james', `The project agent did not answer its worker's question: ${item.question.question}`);
+        return this.parkUnlocked(item, 'cancelled', 'Parked at James\'s request while the worker waited for input.');
       }
       const cleared = this.host.save({ ...item, question: null });
       await this.runWorkerTurn(cleared, 'ownAnswer' in choice ? `James says: ${choice.ownAnswer}` : 'James says: carry on using your best judgement.');
@@ -884,14 +883,15 @@ export class PlanQueueItemFlow {
   }
 
   /** Explicit Discard: stop the job's sessions, then clear it away; see plan-queue-discard.ts. */
-  discard(itemId: string, actor = 'James'): Promise<void> {
+  discard(itemId: string, actor = 'James', allowed: () => boolean = () => true): Promise<void> {
     return this.withItemLock(itemId, async () => {
       const item = this.host.getItem(itemId);
       if (item.state !== 'parked') throw new Error('Only a parked item can be discarded');
       await Promise.all([item.workerInstanceId, item.verifierInstanceId].filter((id): id is string => Boolean(id)).map((id) => this.stopInstance(id)));
+      if (!allowed()) return;
       // Work still on a computer that was kept for James to look at is dropped; an away computer removes it when it is back.
       if (item.remote && this.remoteFlow) await this.remoteFlow.release(item);
-      await discardParkedItem(this.host, this.host.getItem(itemId), actor);
+      if (allowed()) await discardParkedItem(this.host, this.host.getItem(itemId), actor);
     });
   }
 
@@ -904,7 +904,7 @@ export class PlanQueueItemFlow {
    * parked → landing without a verifier PASS ("Land anyway"). Resolves once queued to land.
    * The caller has already been authorised (`plan-queue-land-anyway-authority.ts`); the queue's event record keeps who, and which message.
    */
-  landAnyway(itemId: string, approval: LandAnywayApproval): Promise<void> {
+  landAnyway(itemId: string, approval: LandAnywayApproval, allowed: () => boolean = () => true): Promise<void> {
     return this.withItemLock(itemId, async () => {
       const item = this.host.getItem(itemId);
       if (item.state !== 'parked' || !item.branchName) throw new Error('Only a parked item with a branch can be landed');
@@ -912,9 +912,10 @@ export class PlanQueueItemFlow {
         // Taking the job's version is James's alone and covers only the lines he was shown. A checked job keeps its PASS.
         if (approval.reference.actor !== 'page') throw new Error(UNDO_DIRECT_CHANGE_REFUSAL);
         this.host.history.recordDirectChangeFingerprints(item, 'approved', this.host.history.directChangeFingerprints(item.id, 'found'));
-        if (item.verdict?.verdict === 'PASS') return this.landPassedAgain(item, false);
+        if (item.verdict?.verdict === 'PASS') return this.landPassedAgain(item, false, allowed);
       }
       const reattached = await this.host.worktrees.reattach(item, this.host.getRun(item.runId).workspaceCwd);
+      if (!allowed()) return;
       this.host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
         reason: LAND_ANYWAY_AUTHORISED, detailHead: JSON.stringify(approval.reference), round: item.round, tokens: 0 });
       this.host.transition(reattached, 'landing', { verifiedMainCommit: null, parkReason: null, detail: null, landAnyway: { by: approval.by, over: item.detail?.slice(0, 200) } });
@@ -923,24 +924,22 @@ export class PlanQueueItemFlow {
   }
 
   /** Retry only a verified landing blockage; preserve its PASS and round. `automatic`: Harness's own retry (step 3.2). */
-  retryLanding(itemId: string, options: { automatic?: boolean } = {}): Promise<void> {
+  retryLanding(itemId: string, options: { automatic?: boolean; allowed?: () => boolean } = {}): Promise<void> {
     return this.withItemLock(itemId, async () => {
       const item = this.host.getItem(itemId);
       const blocked = item.parkReason === 'land-blocked' || (options.automatic === true && item.parkReason === 'merge-conflict');
       if (item.state !== 'parked' || !blocked || item.verdict?.verdict !== 'PASS' || !item.branchName) throw new Error('Only a land-blocked parked item with a verifier PASS can retry landing');
-      await this.landPassedAgain(item, options.automatic === true);
+      await this.landPassedAgain(item, options.automatic === true, options.allowed);
     });
   }
 
-  /** A parked item with a PASS back to an ordinary, checked landing, without its park note. Lock held. */
-  private async landPassedAgain(item: PlanQueueItem, automatic: boolean): Promise<void> {
+  /** A parked item with a PASS back to an ordinary, checked landing, without its park note. Lock held; `allowed` is asked after each wait. */
+  private async landPassedAgain(item: PlanQueueItem, automatic: boolean, allowed: () => boolean = () => true): Promise<void> {
     const run = this.host.getRun(item.runId);
     const reattached = await this.host.worktrees.reattach(item, run.workspaceCwd);
-    const change = await workSourceFor(reattached.sourceKind).removeParkNote(reattached, reattached.branchName!);
-    this.host.history.recordDocumentTransformation(reattached, change);
-    // A commit not yet on the base carries the document as it was before the note, which no longer matches: build it again.
-    const stale = change && reattached.landedCommit
-      && !await isAncestor(reattached.landedCommit, `refs/heads/${run.config.baseBranch}`, run.workspaceCwd);
+    if (!allowed()) return;
+    const stale = await dropParkNote(this.host, reattached, run);
+    if (!allowed()) return;
     this.host.transition(reattached, 'landing', { parkReason: null, detail: null, landingAutomatic: automatic, ...(stale ? { landedCommit: null } : {}) });
     void this.enqueueLanding(item.id);
   }

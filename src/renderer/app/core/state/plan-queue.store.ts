@@ -209,14 +209,6 @@ export class PlanQueueStore {
     return res;
   }
 
-  /** The session sorting out this folder's set-aside jobs; null when it could not start. */
-  async startSetAsideAgent(workspaceCwd: string): Promise<string | null> {
-    const res = await this.ipc.startSetAsideAgent(workspaceCwd);
-    if (res.success && res.data) return res.data.instanceId;
-    this.setError(res.error?.message ?? 'Failed to start the set-aside agent');
-    return null;
-  }
-
   async answer(itemId: string, choice: PlanQueueAnswerChoice): Promise<void> {
     const res = await this.ipc.answer(itemId, choice);
     if (!res.success) this.setError(res.error?.message ?? 'Failed to submit answer');

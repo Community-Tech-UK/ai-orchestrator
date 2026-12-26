@@ -168,7 +168,7 @@ verifier and worker sessions and are refused from anyone else (a worker may repo
 only its own item). These are MCP tools, not `$AIO_MCP` CLI
 subcommands, though `plan-queue discard` does the same as `discard-item`.
 
-Plan Queue action tools reply with what to do next: an accepted call ends with `Accepted. Do not send this again.`, a refused one with `Refused: <reason>. Do not retry unless the reason has changed.`, and a call that timed out says the action may still have been applied, so check the status before retrying. `plan_queue_set_aside_clear` and `plan_queue_report_triage` are the two exceptions, because their reply can mean "call again".
+Plan Queue action tools reply with what to do next: an accepted call ends with `Accepted. Do not send this again.`, a refused one with `Refused: <reason>. Do not retry unless the reason has changed.`, and a call that timed out says the action may still have been applied, so check the status before retrying. `plan_queue_set_aside_clear` and `plan_queue_report_triage` are the two exceptions, because their reply can mean "call again". `plan_queue_set_aside_report` names the jobs that still need an outcome instead.
 
 `plan_queue_control` with `action: "put-checker-back"` and `provider` (for example `antigravity`) puts a reviewer Harness left out back into use. A reviewer that could not start twice in a row is left out; Harness tries it once a day for 14 days and puts it back at its first start, and after 14 days with no start it is held out until this is called. Use it when James asks. A Plan Queue worker, checker or triage session is refused.
 
@@ -538,7 +538,7 @@ $AIO_MCP browser-credentials cancel --id <requestId> --json
 
 Use the live `profileId` and `targetId` reported by Browser Gateway. Default
 purpose is `login`; `--purpose login` and `--purpose totp` may repeat. Agents
-cannot set the lifetime, request other purposes or approve their own request.
+cannot set the lifetime or approve their own request.
 James's visible approval defaults to the current task. A separate explicit
 choice can remember permission for a limited period (up to one year, never
 indefinitely), and the approval tells him whether the saved login will move
@@ -559,9 +559,30 @@ computer and task. It refuses with `vault_organization_not_configured` until
 `$AIO_MCP settings set`), so a new login never lands in the personal vault. Never
 suggest `browser-credentials authorize`: session RPC refuses it.
 
+When `browser.fill_secret` is refused with `secret_not_authorized` for one named
+custom field of a vault item, ask for exactly that fill:
+
+```bash
+$AIO_MCP browser-credentials request --profile <profileId> --target <targetId> \
+    --purpose secret_fill --item <exact vault item name or id> \
+    --field <exact field name> --selector <css selector> --reason <task reason> --json
+```
+
+Give names only, never a value. Once approved, retry `browser.fill_secret` with
+the returned vault item reference, `secretType: "arbitrary_named_vault_field"`,
+and the same `fieldName` and `selector`. The permission covers only that website,
+computer, vault item, field, box and task, for 8 hours at most. Bank, card, tax,
+policy and ID details are refused with `secret_category_not_allowed`: nothing in
+Harness can allow those yet, so ask James to enter the value himself, and never
+rename a field to get round it. It works on shared Chrome tabs only
+(`secret_field_needs_shared_tab` otherwise), only while James's "Lock shared tabs
+after a credential fill" setting is on (`secret_field_needs_tab_lock` otherwise),
+and not for a box inside another website's frame.
+
 If the shell cannot connect, use `browser.request_credential_access` with
 `{profileId, targetId, item, reason, purposes?}` (or `{profileId, targetId,
-purposes: ["register"], origin?, reason}`). Read the decision with
+purposes: ["register"], origin?, reason}`, or `{profileId, targetId, item,
+purposes: ["secret_fill"], fieldName, selector, reason}`). Read the decision with
 `browser.get_credential_access_status({requestId})` or cancel with
 `browser.cancel_credential_access({requestId})`. Both routes use the same
 permission service. New requests remain pending in YOLO mode too; existing valid

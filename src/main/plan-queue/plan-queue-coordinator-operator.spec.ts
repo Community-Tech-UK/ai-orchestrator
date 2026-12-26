@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlanQueueStateChangedEvent } from '@contracts/schemas/plan-queue';
@@ -46,28 +46,87 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
   }
 
   it('the Set aside agent clears only an empty job, and adopts only like any other session', async () => {
-    const { runId, branch } = await parkedAtRoundLimit();
+    const { runId, itemId, branch } = await parkedAtRoundLimit();
     const agent = fake.addParent();
     agent.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo };
     const events: PlanQueueStateChangedEvent[] = [];
     coordinator.on('state-changed', (event: PlanQueueStateChangedEvent) => events.push(event));
 
-    expect(await coordinator.setAsideAgents.clear(agent.id)).toMatchObject({ cleared: 0, left: 1 });
+    expect(await coordinator.setAside.agents.clear(agent.id)).toMatchObject({ cleared: 0, left: 1 });
     expect(git(['rev-parse', '--verify', branch])).toBeTruthy();
     await expect(coordinator.control({ action: 'adopt', runId }, agent.id)).rejects.toThrow('still has a live parent');
 
     git(['merge', '-q', '--no-edit', branch]);
-    expect(await coordinator.setAsideAgents.clear(agent.id)).toMatchObject({ cleared: 0, left: 1 });
+    expect(await coordinator.setAside.agents.clear(agent.id)).toMatchObject({ cleared: 0, left: 1 });
+    // An open document with no other attempt still has to be built; once it is closed nothing is left to do for the job.
+    renameSync(store.getItem(itemId)!.sourceRef, store.getItem(itemId)!.sourceRef.replace(/\.md$/, '_completed.md'));
     const fresh = fake.addParent();
     fresh.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo };
     await coordinator._whenSettledForTesting();
     events.length = 0;
-    expect(await coordinator.setAsideAgents.clear(fresh.id)).toMatchObject({ cleared: 1, left: 0 });
+    expect(await coordinator.setAside.agents.clear(fresh.id)).toMatchObject({ cleared: 1, left: 0 });
     await coordinator._whenSettledForTesting();
     expect(events.map(event => event.runId)).toEqual([runId]);
     expect(events[0]!.run?.items[0]).toMatchObject({ branchName: null });
     expect(coordinator.getRunDto(runId)!.items[0]).toMatchObject({ branchName: null });
     expect(coordinator.getRunDto(runId)!.items[0].discardedBy).toContain('the Set aside agent');
+  });
+
+  it.each(['land-anyway', 'retry-landing', 'discard-item'] as const)('drops a %s the Set aside agent asked for when James stops or cancels while it is prepared', async (action) => {
+    const { runId, itemId } = await parkedAtRoundLimit();
+    if (action === 'retry-landing') store.upsertItem({ ...store.getItem(itemId)!, parkReason: 'land-blocked', verdict: { ...store.getItem(itemId)!.verdict!, verdict: 'PASS' } });
+    fake.scripts.worker = never;
+    const { setAside } = coordinator, main = git(['rev-parse', 'main']);
+    const during = async (act: () => void, message: string): Promise<void> => {
+      const agent = (await setAside.followUp.press(repo))[0]!.instanceId!;
+      const begin = vi.spyOn(setAside.scope, 'begin').mockImplementationOnce((...args) => { begin.mockRestore(); const attempt = setAside.scope.begin(...args); queueMicrotask(act); return attempt; });
+      await expect(coordinator.control({ action, itemId }, agent)).rejects.toThrow(message);
+      await coordinator._whenSettledForTesting();
+      expect([store.getItem(itemId)!.state, store.getItem(itemId)!.discardedAt ?? null]).toEqual(['parked', null]);
+      expect(git(['rev-parse', 'main'])).toBe(main);
+    };
+    await during(() => setAside.followUp.stop(repo), 'James stopped');
+    await during(() => { store.upsertRun({ ...store.getRun(runId)!, status: 'cancelled', endedAt: Date.now() + 1 }); }, 'James stopped this job');
+    expect(store.getRun(runId)!.status).toBe('cancelled');
+  });
+
+  it.each([true, false])('a job parked at its worker\'s question is James\'s stop only when he parked it (project agent: %s)', async (byAgent) => {
+    const { runId, itemId } = await parkedAtRoundLimit();
+    fake.scripts.worker = never;
+    const agent = (await coordinator.setAside.followUp.press(repo))[0]!.instanceId!;
+    store.setRunParent(runId, agent, null);
+    store.upsertItem({ ...store.getItem(itemId)!, state: 'working', parkReason: null, workerInstanceId: null,
+      question: { question: 'Which price applies?', options: [{ id: 'continue', label: 'Carry on' }, { id: 'park', label: 'Set it aside' }] } as never });
+    await coordinator.answer(itemId, { optionId: 'park' }, byAgent ? agent : undefined);
+    expect(store.getItem(itemId)).toMatchObject({ state: 'parked', parkReason: byAgent ? 'needs-james' : 'cancelled' });
+    const [project] = coordinator.setAside.followUp.list();
+    expect(project!.ok && project!.progress.jobs[0]).toMatchObject(byAgent
+      ? { status: 'held-up', reason: expect.stringContaining('The project agent did not answer its worker\'s question: Which price applies?') } : { status: 'stopped' });
+  });
+
+  it.each(['James', 'Harness'] as const)('a job already set aside when %s cancels its run counts as stopped only for James, and still does once another job reopens the run', async (by) => {
+    const { runId, itemId } = await parkedAtRoundLimit();
+    const item = store.getItem(itemId)!;
+    store.upsertItem({ ...item, id: 'other', sourceRef: item.sourceRef.replace(/_plan\.md$/, '-other_plan.md'), branchName: null, worktreePath: null });
+    fake.scripts.worker = never;
+    const agent = (await coordinator.setAside.followUp.press(repo))[0]!.instanceId!;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    // With nothing left to do the run ends by itself, so it is open only up to the cancel.
+    store.upsertRun({ ...store.getRun(runId)!, status: 'running', endedAt: null });
+    if (by === 'James') await coordinator.control({ action: 'cancel', runId }, undefined);
+    else await (coordinator as unknown as { cancelRun(run: unknown, actor: string): Promise<void> }).cancelRun(coordinator.getRun(runId), 'Harness');
+    expect(store.getRun(runId)!.status).toBe('cancelled');
+    await coordinator.control({ action: 'resume-item', itemId }, undefined);
+    expect(store.getRun(runId)!.status).toBe('running');
+    expect(coordinator.setAside.scope.stoppedByJames(agent, coordinator.getItem('other'))).toBe(by === 'James');
+    expect(coordinator.setAside.scope.stoppedByJames(agent, coordinator.getItem(itemId))).toBe(false);
+  });
+
+  it('asks once more whether a run may start just before it is saved', async () => {
+    planDoc('2026-01-02-late');
+    const agent = fake.addParent();
+    await expect(coordinator.startRun({ parentInstanceId: agent.id, kind: 'plans', recheck: () => { throw new Error('James changed what this session may act on'); } })).rejects.toThrow('James changed');
+    expect(store.listRuns(50)).toEqual([]);
   });
 
   it('the Set aside agent may start a run of its own', async () => {

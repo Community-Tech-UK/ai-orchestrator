@@ -51,15 +51,19 @@ export async function runBrowserCredentialsCli(
 
   switch (command) {
     case 'request': {
-      assertAccessFlags(flags, ['profile', 'target', 'item', 'origin', 'reason', 'purpose', 'sender-domain']);
+      assertAccessFlags(flags, ['profile', 'target', 'item', 'origin', 'reason', 'purpose', 'sender-domain', 'field', 'selector']);
       // A new login (register) has no saved item yet; --origin defaults to the tab's website.
       // Anything given is passed on, so the schema refuses a mixed request rather than dropping a flag.
       const item = flags.values.get('purpose')?.includes('register') ? optionalOne(flags, 'item') : requireOne(flags, 'item');
       const origin = optionalOne(flags, 'origin');
+      const fieldName = optionalOne(flags, 'field');
+      const selector = optionalOne(flags, 'selector');
       const payload = BrowserCredentialsCliRequestPayloadSchema.parse({
         profileId: requireOne(flags, 'profile'), targetId: requireOne(flags, 'target'),
         ...(item !== undefined ? { item } : {}),
         ...(origin !== undefined ? { origin } : {}),
+        ...(fieldName !== undefined ? { fieldName } : {}),
+        ...(selector !== undefined ? { selector } : {}),
         reason: requireOne(flags, 'reason'),
         ...(flags.values.has('purpose') ? { purposes: [...new Set(flags.values.get('purpose'))] } : {}),
         ...(flags.values.has('sender-domain') ? { senderDomains: [...new Set(flags.values.get('sender-domain'))] } : {}),
@@ -166,10 +170,12 @@ async function reportAccessResult(
   json: boolean, stdout: (text: string) => void,
 ): Promise<void> {
   const result = parseResult(BrowserCredentialsCliAccessResultSchema, await call(deps, method, payload), 'credential access');
-  if (!result.data) throw new Error(result.reason ?? 'Credential access request unavailable');
+  if (!result.data) throw withRemedy(new Error(result.reason ?? 'Credential access request unavailable'));
   if (json) { stdout(formatJson(result)); return; }
-  const retry = result.data.credentialAccess?.purposes.includes('register')
-    ? 'browser.create_agent_credential' : 'secure fill';
+  const access = result.data.credentialAccess;
+  const retry = access?.purposes.includes('register') ? 'browser.create_agent_credential'
+    : access?.secretField ? `browser.fill_secret (vaultItemRef ${access.vaultItemRef}, arbitrary_named_vault_field, same field and selector)`
+      : 'secure fill';
   stdout(`Credential access request ${result.data.id}: ${result.data.status}\n`);
   if (result.data.status === 'pending') stdout(`Waiting for James's approval in Harness. Retry ${retry} only when approved.\n`);
   else if (result.data.status === 'approved') stdout(`Credential access approved. Retry ${retry} for the same website and computer.\n`);
@@ -316,6 +322,26 @@ function withRemedy(error: unknown): Error {
         + 'which is a deliberate widening of what an authorized fill can reach.',
     );
   }
+  if (/custom_field_not_found|custom_field_ambiguous/.test(message)) {
+    return new Error(`${message}\n--field must be the exact name of one filled-in custom field on that vault item.`);
+  }
+  if (/secret_category_not_allowed/.test(message)) {
+    return new Error(
+      `${message}\nAgents cannot be allowed to fill bank, card, tax, policy or ID details. `
+        + 'Ask James to enter this value himself. If only the selector reads that way, use another one for the same box and say so in --reason.',
+    );
+  }
+  if (/secret_field_needs_shared_tab/.test(message)) {
+    return new Error(
+      `${message}\nUse a shared Chrome tab: only there can Harness stop the box being read back after the fill.`,
+    );
+  }
+  if (/secret_field_needs_tab_lock/.test(message)) {
+    return new Error(
+      `${message}\nJames has switched off "Lock shared tabs after a credential fill", so the box could be read back after `
+        + 'the fill. Ask him to switch it on or to enter the value himself.',
+    );
+  }
   if (/item_not_found|Could not parse bw item/i.test(message)) {
     return new Error(
       `${message}\nCheck the item exists in the vault and that --item is its exact `
@@ -430,6 +456,14 @@ function formatHelp(): string {
     '             [--origin <url>] --reason <task reason>',
     '             Permission to create a new agent-owned login on that website',
     '             (default: the tab\'s website), then use browser.create_agent_credential.',
+    '  request    --profile <id> --target <id> --purpose secret_fill',
+    '             --item <vault item name|id> --field <exact field name>',
+    '             --selector <css selector> --reason <task reason>',
+    '             Permission to type that one vault field into that one box on the',
+    '             tab\'s website, for this task only, then use browser.fill_secret.',
+    '             Shared Chrome tabs only, not a Harness-managed profile.',
+    '             Give names only, never a value. Bank, card, tax, policy and ID',
+    '             fields are refused: James has to enter those himself.',
     '  status     --id <requestId>',
     '  cancel     --id <requestId>',
     '             Access stays pending until James approves in Harness, including',

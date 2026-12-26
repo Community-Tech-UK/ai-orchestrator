@@ -20,7 +20,7 @@ import type { PlanQueueFlowHost } from './plan-queue-host';
 import { getPlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store-singleton';
 import { openTicketAskHash, type PlanQueueLinearTicketRecord, type PlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store';
 import { PRE_START_STATES } from './plan-queue-readiness';
-import { isTerminalItemState } from './plan-queue-state';
+import { isTerminalItemState, TICKET_STOPPED_UNSTARTED } from './plan-queue-state';
 import { TICKET_ANSWER_FIRST } from '../../shared/utils/plan-queue-item-display';
 import type { ApprovedTicketText } from './plan-queue-ticket-approved-text';
 import { buildTicketBrief } from './plan-queue-ticket-brief';
@@ -34,8 +34,6 @@ export const PAGE_ONLY_REFUSAL = 'Answer this one on the Plan Queue page.';
 const ASK_OPEN_REFUSAL = TICKET_ANSWER_FIRST;
 const ALREADY_ANSWERED = TICKET_ASK_ALREADY_ANSWERED;
 const CHANGED_AGAIN = TICKET_ASK_CHANGED_AGAIN;
-const STOPPED_SKIP = 'James chose to stop work on this ticket.';
-const STOPPED_PARK = 'James chose to stop work on this ticket. Resume it from Set aside when ready.';
 
 /** `plan_queue_answer` and the phone's answer route: a question only James may answer is refused, whoever asks. */
 export function refuseJamesOnlyAnswer(item: Pick<PlanQueueItem, 'question'>, callerInstanceId: string | undefined): void {
@@ -106,7 +104,7 @@ export interface TicketAnswerInput {
   askHash: string;
 }
 
-type AnswerHost = Pick<PlanQueueFlowHost, 'getItem' | 'save' | 'transition' | 'requestPump'>;
+type AnswerHost = Pick<PlanQueueFlowHost, 'getItem' | 'save' | 'transition' | 'requestPump' | 'history'>;
 interface Parker { park(itemId: string, reason: PlanQueueParkReason, detail: string): Promise<void> }
 
 /**
@@ -129,13 +127,16 @@ export async function answerTicketAsk(host: AnswerHost, flow: Parker, input: Tic
     const item = host.getItem(input.itemId);
     if (!isTerminalItemState(item.state)) {
       if (PRE_START_STATES.has(item.state) && !item.branchName && !item.worktreePath) {
-        host.transition(item, 'skipped', { workerSession: undefined, question: null, heldAt: null, detail: STOPPED_SKIP, answer });
+        host.transition(item, 'skipped', { workerSession: undefined, question: null, heldAt: null, detail: TICKET_STOPPED_UNSTARTED, answer });
       } else {
         // Set aside first and close the question after: a stop between them leaves a set-aside job with a question open, never a
         // job that goes on because its question was closed.
-        await flow.park(input.itemId, 'needs-james', STOPPED_PARK);
+        await flow.park(input.itemId, 'needs-james', `${TICKET_STOPPED_UNSTARTED} Resume it from Set aside when ready.`);
       }
     }
+    // Once the question has gone, only this keeps the project agent from resuming the job.
+    const now = host.getItem(input.itemId);
+    if (now.state === 'parked') host.history.noteStop(now, answer);
     host.save({ ...host.getItem(input.itemId), question: null, answer });
     // A job that is skipped has had its text cleared with the question, which is the stop, not an earlier answer.
     const stopped = host.getItem(input.itemId).state === 'skipped';

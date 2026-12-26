@@ -42,7 +42,7 @@ beforeEach(() => {
   const instances = Object.assign(new EventEmitter(), {
     getInstance: (id: string) => id === parent.id ? parent : undefined, getAllInstances: () => [parent], createInstance,
     sendInput: vi.fn(async () => undefined), terminateInstance: vi.fn(async () => undefined),
-    restartFreshInstance: vi.fn(async () => undefined), adoptOrphanInstance: () => false,
+    restartFreshInstance: vi.fn(async () => undefined), adoptOrphanInstance: () => false, interruptInstance: () => false,
   });
   vi.spyOn(queueGit, 'repositoryRoot').mockResolvedValue(root);
   vi.spyOn(queueGit, 'currentBranch').mockResolvedValue('main');

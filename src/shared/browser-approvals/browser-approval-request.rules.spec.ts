@@ -575,3 +575,39 @@ describe('presentBrowserApproval: a new agent-owned login', () => {
       .toBe('For 7 days. Any session can create new logins on dashboard.example.com without asking again.');
   });
 });
+
+describe('presentBrowserApproval: one vault field', () => {
+  const approval = makeApproval({
+    toolName: 'browser.request_credential_access', action: 'request_credential_access', actionClass: 'credential',
+    origin: 'https://portal.example.com:8443',
+    credentialAccess: {
+      ...savedLogin().credentialAccess!, origin: 'https://portal.example.com:8443', itemTitle: 'Example portal', moveIntoFolder: false,
+      purposes: ['secret_fill'], secretField: { name: 'Portal recovery phrase', selector: '#userIdentificationAnswer' },
+    },
+  });
+
+  it('shows the exact website, computer, vault item, field and box, and offers no longer choice', () => {
+    const view = presentBrowserApproval(approval, { ...ctx, credentialDuration: '7d' });
+    expect(view.kindLabel).toBe('Vault field');
+    expect(view.headline).toBe("Fill in 'Portal recovery phrase' from 'Example portal' on https://portal.example.com:8443 (windows-pc)");
+    expect(view.facts).toEqual(expect.arrayContaining([
+      { label: 'Website', value: 'https://portal.example.com:8443' },
+      { label: 'Computer', value: 'windows-pc' },
+      { label: 'Vault item', value: 'Example portal' },
+      { label: 'Vault field', value: 'Portal recovery phrase' },
+      { label: 'Goes into', value: '#userIdentificationAnswer' },
+      { label: 'Lasts', value: 'Until this session ends, 8 hours at most.' },
+    ]));
+    expect(view.choices).toEqual([]);
+    expect(JSON.stringify(view)).not.toMatch(/undefined|7 days/);
+  });
+
+  it('says what moving the whole vault item opens up', () => {
+    const moving = { ...approval, credentialAccess: { ...approval.credentialAccess!, moveIntoFolder: true } };
+    expect(presentBrowserApproval(moving, ctx).facts).toContainEqual({
+      label: 'Vault folder',
+      value: 'Approval will move this vault item into the AgentVault agent vault folder. '
+        + 'Agents can then also ask to sign in with it, or do so without asking if you turned that on for agent-folder logins.',
+    });
+  });
+});

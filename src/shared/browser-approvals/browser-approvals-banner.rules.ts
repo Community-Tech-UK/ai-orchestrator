@@ -61,6 +61,7 @@ export function credentialAccessPurpose(approval: BrowserApprovalRequest): strin
   const access = approval.credentialAccess;
   return access?.purposes.map((purpose) => {
     if (purpose === 'register') return 'create a new agent-owned login';
+    if (purpose === 'secret_fill') return `fill in '${access.secretField?.name}'`;
     if (purpose === 'totp') return 'use a one-time sign-in code';
     if (purpose === 'email_code') {
       return access.senderDomains?.length
@@ -75,9 +76,13 @@ export function credentialAccessMovement(approval: BrowserApprovalRequest): stri
   const access = approval.credentialAccess;
   if (!access) return '';
   if (!access.vaultItemRef) return `The new login will be saved in the ${access.vaultFolder} agent vault folder.`;
-  return access.moveIntoFolder
-    ? `Approval will move this login into the ${access.vaultFolder} agent vault folder.`
-    : `This login will stay in its current vault folder (${access.vaultFolder}).`;
+  const what = access.secretField ? 'vault item' : 'login';
+  if (!access.moveIntoFolder) return `This ${what} will stay in its current vault folder (${access.vaultFolder}).`;
+  const move = `Approval will move this ${what} into the ${access.vaultFolder} agent vault folder.`;
+  // The approval is for one field, but the move is of the whole item, sign-in details included.
+  return access.secretField
+    ? `${move} Agents can then also ask to sign in with it, or do so without asking if you turned that on for agent-folder logins.`
+    : move;
 }
 
 const CREDENTIAL_ACCESS_ERROR_TEXT: Readonly<Record<string, string>> = {
@@ -105,6 +110,9 @@ const CREDENTIAL_ACCESS_ERROR_TEXT: Readonly<Record<string, string>> = {
   origin_mismatch: 'The website in the tab, or the website this saved login is already linked to, does not match this request. If the tab is on a normal web page and this keeps happening, deny it.',
   item_outside_agent_folder: 'The saved login is not in the agent vault folder.',
   secret_field_empty: 'The saved login is missing its username or password.',
+  custom_field_not_found: 'The vault item has no filled-in field with this name.',
+  custom_field_ambiguous: 'More than one field on the vault item has this name, so Harness cannot tell which to use.',
+  secret_field_task_only: 'One vault field can only be allowed for this session.',
   item_changed: 'The saved login changed in the vault while approving, so this request can no longer be approved.',
   shared_tab_credential_fill_not_allowed: 'Saved logins on shared browser tabs are turned off in settings.',
   shared_tab_secure_credential_fill_unavailable: 'The browser extension on that computer needs updating or reconnecting before it can use saved logins.',
@@ -113,6 +121,11 @@ const CREDENTIAL_ACCESS_ERROR_TEXT: Readonly<Record<string, string>> = {
 /** A request to create a new agent-owned login rather than use a saved one. */
 export function isNewLoginRequest(approval: BrowserApprovalRequest): boolean {
   return approval.credentialAccess?.purposes.includes('register') === true;
+}
+
+/** A request to type one named vault field into one box. It is only ever allowed for this session. */
+export function isNamedFieldRequest(approval: BrowserApprovalRequest): boolean {
+  return approval.credentialAccess?.secretField !== undefined;
 }
 
 /** What the chosen length allows, including who else may use a longer one. */

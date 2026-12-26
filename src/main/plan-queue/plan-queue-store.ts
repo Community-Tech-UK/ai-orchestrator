@@ -32,6 +32,7 @@ import { PlanQueueCapabilityStore } from './plan-queue-capability-store';
 import { rowToItem, type ItemRow } from './plan-queue-item-row';
 import { PlanQueueStepLandingsStore } from './plan-queue-step-landings-store';
 import { PlanQueueCheckerHealth } from './plan-queue-checker-health';
+import { PlanQueueSetAsideStore } from './plan-queue-set-aside-store';
 
 const logger = getLogger('PlanQueueStore');
 
@@ -60,12 +61,13 @@ export class PlanQueueStore {
   readonly history: PlanQueueHistoryStore;
   readonly stepLandings: PlanQueueStepLandingsStore;
   readonly checkerHealth: PlanQueueCheckerHealth;
+  readonly setAside: PlanQueueSetAsideStore;
   /** Slot waits the scheduler measures (in memory); they are written to the history when the item starts. */
   readonly waits: PlanQueueSlotWaits;
   constructor(
     private readonly db: SqliteDriver,
     private readonly now: () => number = Date.now,
-  ) { this.history = new PlanQueueHistoryStore(db, now); this.waits = new PlanQueueSlotWaits(this.history, now); this.capabilities = new PlanQueueCapabilityStore(db, now); this.stepLandings = new PlanQueueStepLandingsStore(db); this.checkerHealth = new PlanQueueCheckerHealth(db, now); }
+  ) { this.history = new PlanQueueHistoryStore(db, now); this.waits = new PlanQueueSlotWaits(this.history, now); this.capabilities = new PlanQueueCapabilityStore(db, now); this.stepLandings = new PlanQueueStepLandingsStore(db); this.checkerHealth = new PlanQueueCheckerHealth(db, now); this.setAside = new PlanQueueSetAsideStore(db); }
 
   /** Runs `fn` as one unit: all its writes are kept or none, and it must not await. Writes by other stores over this database join it. */
   inTransaction<R>(fn: () => R): R { return this.db.transaction(fn)(); }
@@ -381,6 +383,35 @@ export class PlanQueueStore {
     return row ? rowToItem(row) : null;
   }
 
+  /** Every listed job that still has a row, in no particular order. */
+  getItems(itemIds: readonly string[]): PlanQueueItem[] {
+    return this.db.prepare('SELECT * FROM plan_queue_items WHERE id IN (SELECT value FROM json_each(?))').all<ItemRow>(JSON.stringify(itemIds)).map(rowToItem);
+  }
+
+  getRuns(runIds: readonly string[]): PlanQueueRun[] {
+    return this.db.prepare('SELECT * FROM plan_queue_runs WHERE id IN (SELECT value FROM json_each(?))').all<RunRow>(JSON.stringify(runIds)).map(rowToRun);
+  }
+
+  /** Project folders with set-aside work that has not been discarded. */
+  listSetAsideFolders(): string[] {
+    return this.db.prepare(`SELECT DISTINCT run.workspace_cwd AS folder FROM plan_queue_items item JOIN plan_queue_runs run ON run.id = item.run_id
+      WHERE item.state = 'parked' AND item.discarded_at IS NULL ORDER BY run.workspace_cwd`).all<{ folder: string }>().map(row => row.folder);
+  }
+
+  /** Which of these jobs had their document, or step of it, tried again since: whether a later attempt merged (`newerAttemptLanded`, in one read) or is under way. */
+  newerAttempts(itemIds: readonly string[]): Map<string, { landed: boolean; active: boolean }> {
+    return new Map(this.db.prepare(`SELECT item.id, MAX(newer.state = 'landed') AS landed, MAX(newer.state NOT IN ('landed', 'parked', 'skipped')) AS active
+      FROM plan_queue_items item JOIN plan_queue_items newer ON newer.document_path = item.document_path AND COALESCE(newer.section, -1) = COALESCE(item.section, -1) AND newer.created_at > item.created_at
+      WHERE item.id IN (SELECT value FROM json_each(?)) GROUP BY item.id`).all<{ id: string; landed: number; active: number }>(JSON.stringify(itemIds))
+      .map(row => [row.id, { landed: row.landed === 1, active: row.active === 1 }]));
+  }
+
+  /** The runs that build the missing prerequisite of one of these repairs (`correctsRepairId`). */
+  listCorrectiveRuns(repairIds: readonly string[]): PlanQueueRun[] {
+    return this.db.prepare(`SELECT * FROM plan_queue_runs WHERE json_extract(config_json, '$.correctsRepairId') IN (SELECT value FROM json_each(?))
+      ORDER BY started_at, id`).all<RunRow>(JSON.stringify(repairIds)).map(rowToRun);
+  }
+
   findLatestParkedItem(sourceRef: string, parentInstanceId: string): PlanQueueItem | null {
     const row = this.db.prepare(`SELECT item.* FROM plan_queue_items item
       JOIN plan_queue_runs run ON run.id = item.run_id
@@ -408,6 +439,12 @@ export class PlanQueueStore {
       .prepare('SELECT * FROM plan_queue_items WHERE run_id = ? ORDER BY sort_key, created_at, id')
       .all<ItemRow>(runId)
       .map(rowToItem);
+  }
+
+  /** The jobs of several runs, each run's in its own order. */
+  listItemsOfRuns(runIds: readonly string[]): PlanQueueItem[] {
+    return this.db.prepare('SELECT * FROM plan_queue_items WHERE run_id IN (SELECT value FROM json_each(?)) ORDER BY run_id, sort_key, created_at, id')
+      .all<ItemRow>(JSON.stringify(runIds)).map(rowToItem);
   }
 
   /** Parked items in one project folder, newest attempt first, each saying whether a newer attempt merged. */

@@ -1,23 +1,22 @@
 /** Remote turns reserve a computer, send and prepare the folder, then collect the worker's report
  * and changes. A saved checkpoint can wait for a new placement without occupying a worker place. */
 import { workerRun, type rankedQueueWorker } from './queue-job-worker-choice';
-import type { PlanQueueRouteChoice } from '@contracts/schemas/plan-queue';
 import { loadavg } from 'node:os';
 import { queueAdmission } from '../../work-admission/queue-admission';
 import { queueActivity, recordQueuePlacement } from './queue-activity';
 import { nodesFor, refusedThere } from './queue-job-sign-ins';
 import { portableLive } from './queue-live';
 import { QueueProjectProbes } from './queue-project-probes';
-import { readOnlyComputer, type ReadOnlyDestination, type ReadOnlyRole } from './queue-read-only-placement';
+import { independentReader, needsLocalPlanReview, readOnlyComputer, type ReadOnlyDestination, type ReadOnlyRole } from './queue-read-only-placement';
 import { getWorkAdmission } from '../../work-admission/work-admission';
 import { bothBusy, chooseChecks, type pairedTestMachines, type CheckPlacement } from './queue-check-placement';
 import { findThisRepository } from '../plan-queue-default-gates';
 import { QueueWorkScope } from './queue-work-scope';
-import { copyAfterWait, QueuePlacementPreview, QueueWorkerPlaces, safelyReturned } from './queue-worker-places';
+import { copyAfterWait, MERGE_COPY_WAIT, QueuePlacementPreview, QueueWorkerPlaces, safelyReturned, waitingForMergeCopy } from './queue-worker-places';
 import type { QueueProcessorSample } from '../../remote-node/queue-processor-samples';
 import { randomUUID } from 'node:crypto';
 import type { InstanceCreateConfig } from '../../../shared/types/instance.types';
-import { PlanQueueReportReadyArgsSchema, type PlanQueueReportReadyArgs } from '@contracts/schemas/plan-queue';
+import { PlanQueueReportReadyArgsSchema, type PlanQueueReportReadyArgs, type PlanQueueRouteChoice } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../../logging/logger';
 import { gitText } from './queue-job-git';
 import { unresolvedMergeFiles } from '../plan-queue-git';
@@ -35,7 +34,6 @@ import type { QueueJobComputerSource } from '../../../shared/types/plan-queue-co
 import { RemoteDefectReservationRequestSchema, reserveRemoteDefectIdentifiers } from './remote-defect-reservation';
 
 export class QueuePlacementWait extends Error {}
-
 const logger = getLogger('PlanQueueRemoteTurns');
 
 export interface PlanQueueRemoteDeps {
@@ -113,7 +111,6 @@ export class PlanQueueRemoteTurns {
   }
 
   jobsOn(nodeId: string, excluding?: string): number { return this.places().jobs(nodeId, excluding); }
-
   isConnectionRepair(item: PlanQueueItem, run: PlanQueueRun): boolean {
     try { return this.scope.forJob(item, run) === 'link'; }
     catch { return false; } // Placement still checks the restriction and waits if it cannot be read.
@@ -151,7 +148,7 @@ export class PlanQueueRemoteTurns {
     try {
       if (!this.deps.loadPair?.()) return true;
       const scope = this.scope.forJob(item, run);
-      return scope !== 'unclear' && (scope !== 'portable' || bothBusy(this.deps));
+      return scope !== 'unclear' && (scope !== 'portable' || needsLocalPlanReview(item, run) || bothBusy(this.deps));
     } catch { return false; }
   }
 
@@ -182,7 +179,9 @@ export class PlanQueueRemoteTurns {
     const wait = { kind: 'wait' as const, reason: 'Waiting for an approved computer with a free session and the required sign-in.' };
     const item = items[0];
     if (!item) return wait;
-    if (!this.strictPlacement() || role !== 'live' && items.every(candidate => this.mayReview(candidate, run))) return { kind: 'here' };
+    if (!this.strictPlacement()) return { kind: 'here' };
+    if (needsLocalPlanReview(item, run) && (role !== 'review' || !independentReader(route))) return wait;
+    if (role !== 'live' && items.every(candidate => this.mayReview(candidate, run))) return { kind: 'here' };
     const routing = JSON.stringify(run.config.routing);
     const choose = () => {
       const current = this.host.getRun(run.id);
@@ -359,6 +358,7 @@ export class PlanQueueRemoteTurns {
   computerPlacement(item: PlanQueueItem, run: PlanQueueRun, places?: QueueWorkerPlaces): { kind: 'there' | 'here' } | { kind: 'wait'; reason: string } {
     if (item.remote?.awaySince && this.watch.isWatching(item.id)) return { kind: 'wait',
       reason: this.isAway(item) ? `${item.remote.label} went away; waiting for it` : 'Waiting for the previous worker to stop and return its work.' };
+    if (waitingForMergeCopy(item, (this.deps.now ?? Date.now)())) return { kind: 'wait', reason: MERGE_COPY_WAIT };
     if (item.remote && item.remote.turnId && !safelyReturned(item) && !this.strictPlacement()) {
       if (!this.isAway(item)) return { kind: 'there' };
       // Held for its computer while the away check runs: a start here would find it away, hold it again and restart that check,
@@ -411,7 +411,7 @@ export class PlanQueueRemoteTurns {
     this.mergeHere.delete(item.id);
     if (item.remote?.launchPending) return this.waitForComputer(item, 'Waiting for confirmation that the previous worker stopped. Its copy has been kept.');
     if ((await unresolvedMergeFiles(item.worktreePath))?.length) {
-      if (item.remote && !safelyReturned(item)) return this.waitForComputer(item, 'Waiting for the previous copy before resolving a merge.');
+      if (item.remote && !safelyReturned(item)) return this.waitForComputer(item, MERGE_COPY_WAIT);
       this.mergeHere.add(item.id);
       this.reserved.delete(item.id);
       return this.keepRoundHere(item, run);

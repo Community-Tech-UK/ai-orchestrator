@@ -32,7 +32,7 @@ it('forwards the real queue continuation restart to its manager and retains dura
   const operations: string[] = [];
   const manager = Object.assign(new EventEmitter(), {
     getInstance: (id: string) => id === worker.id ? worker : undefined,
-    getAllInstances: () => [worker], adoptOrphanInstance: () => false,
+    getAllInstances: () => [worker], adoptOrphanInstance: () => false, interruptInstance: () => false,
     createInstance: async () => { throw new Error('Must keep the owning instance'); },
     terminateInstance: vi.fn(async () => undefined),
     restartFreshInstance: async (id: string) => {

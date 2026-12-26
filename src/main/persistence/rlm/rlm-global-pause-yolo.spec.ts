@@ -7,9 +7,9 @@ const databases: ReturnType<typeof defaultDriverFactory>[] = [];
 afterEach(() => databases.splice(0).forEach(db => db.close()));
 
 describe('pause entry auto-approve migration', () => {
-  it('has its own number, comes last, and has a name no other migration uses', () => {
+  it('has its own number and place in the order, and a name no other migration uses', () => {
     expect(GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION.name).toBe('090_global_pause_entry_yolo');
-    expect(MIGRATIONS.at(-1)).toBe(GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION);
+    expect(MIGRATIONS[MIGRATIONS.indexOf(GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION) + 1]?.name).toBe('091_browser_credential_field_names');
     expect(MIGRATIONS.filter(migration => migration.name === GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION.name)).toHaveLength(1);
   });
 

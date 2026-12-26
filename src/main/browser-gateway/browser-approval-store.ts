@@ -240,9 +240,12 @@ export class BrowserApprovalStore {
         AND json_extract(credential_access_json, '$.vaultItemRef') IS ?
         AND json_extract(credential_access_json, '$.purposes') = ?
         AND json_extract(credential_access_json, '$.senderDomains') IS ?
+        AND json_extract(credential_access_json, '$.secretField.name') IS ?
+        AND json_extract(credential_access_json, '$.secretField.selector') IS ?
       ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC, id DESC LIMIT 1`).get<BrowserApprovalRequestRow>(metadata.taskScope,
         metadata.origin, metadata.scope, metadata.computerId, metadata.vaultItemRef ?? null, JSON.stringify(metadata.purposes),
-        metadata.senderDomains ? JSON.stringify(metadata.senderDomains) : null);
+        metadata.senderDomains ? JSON.stringify(metadata.senderDomains) : null,
+        metadata.secretField?.name ?? null, metadata.secretField?.selector ?? null);
     return row ? this.map(row) : null;
   }
 

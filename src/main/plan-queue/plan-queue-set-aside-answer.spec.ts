@@ -31,7 +31,7 @@ function setup() {
   const worker: PlanQueueInstanceRecord = { id: 'old-worker', status: 'idle', workingDirectory: '/fixture', outputBuffer: [] };
   const manager = Object.assign(new EventEmitter(), {
     getInstance: (id: string) => id === worker.id ? worker : undefined,
-    getAllInstances: () => [worker], adoptOrphanInstance: () => false,
+    getAllInstances: () => [worker], adoptOrphanInstance: () => false, interruptInstance: () => false,
     createInstance: vi.fn(async () => { throw new Error('Load gate must prevent dispatch'); }),
     terminateInstance: vi.fn(async () => { entered(); await held; }),
     restartFreshInstance: async () => undefined, sendInput: async () => undefined,

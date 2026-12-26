@@ -2,6 +2,7 @@ import { generateStrongPassword, hostOf, isFolderSummaryArray, originsMatch, saf
 import { ProviderSecretItems } from './browser-credential-vault-provider-secret';
 import { organizationPlacement, type VaultOrganization } from './browser-credential-vault-organization';
 import { isStaleSessionFailure } from './browser-credential-stale-session';
+import { requireNamedField, findCustomField, type VaultCustomField } from './browser-credential-vault-fields';
 export { generateStrongPassword, secretVerificationDigest, verifyFilledSecret } from './browser-credential-secret-utils';
 export { isStaleSessionFailure } from './browser-credential-stale-session';
 
@@ -117,6 +118,7 @@ export type CredentialVaultErrorCode =
   | 'bw_command_failed'
   | 'secret_field_empty'
   | 'custom_field_not_found'
+  | 'custom_field_ambiguous'
   | 'vault_organization_not_configured'
   | 'vault_organization_mismatch'
   | `vault_relock_failed:${CredentialVaultReauthenticationFailureReason}`;
@@ -141,25 +143,6 @@ export type GenericSecretKind =
 
 /** Every semantic secret type the broker + credential fill understand. */
 export type SecretFieldKind = CredentialFieldKind | GenericSecretKind;
-
-/**
- * Accepted normalized custom-field names per generic kind. Names are normalized
- * (lower-cased, non-alphanumerics stripped) before comparison so a Bitwarden
- * field labelled "Account Number", "account_number" or "accountNumber" all
- * resolve `bank_account_number`.
- */
-const GENERIC_FIELD_ALIASES: Record<Exclude<GenericSecretKind, 'arbitrary_named_vault_field'>, string[]> = {
-  bank_account_number: ['bankaccountnumber', 'accountnumber', 'account'],
-  bank_sort_code: ['sortcode', 'sort'],
-  iban: ['iban'],
-  bic_swift: ['bicswift', 'swiftbic', 'bic', 'swift'],
-  tax_identifier: ['taxidentifier', 'taxid', 'taxnumber', 'utr', 'vatnumber', 'vat'],
-  policy_number: ['policynumber', 'policyno', 'policy'],
-};
-
-function normalizeFieldName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
-}
 
 export interface CreateAgentCredentialInput {
   origin: string;
@@ -188,6 +171,8 @@ export interface EnrolExistingCredentialInput {
   moveIntoFolder?: boolean;
   /** Pin enrolment to the exact item shown in the human approval. */
   expectedVaultItemRef?: string;
+  /** Enrol for one named field: that field must be filled in, a username and password need not be. */
+  fieldName?: string;
 }
 
 export interface ExistingCredentialInspection {
@@ -244,7 +229,7 @@ interface BwItem {
     uris?: { uri?: string | null }[] | null;
   };
   /** Bitwarden custom fields — where generic (non-login) secrets live. */
-  fields?: { name?: string | null; value?: string | null; type?: number }[];
+  fields?: VaultCustomField[];
 }
 
 const DEFAULT_FOLDER = 'AIO-Agent';
@@ -366,13 +351,15 @@ export class CredentialVault {
     this.assertExistingBinding(item.id, input.origin);
     const folderId = existingFolderId ?? await this.resolveFolderId();
     const username = typeof item.login?.username === 'string' ? item.login.username : '';
-    if (username === '') {
+    if (input.fieldName !== undefined) {
+      requireNamedField(item.fields ?? [], input.fieldName);
+    } else if (username === '') {
       throw new CredentialVaultError(
         `Vault item ${item.id} has no username to enrol`,
         'secret_field_empty',
       );
     }
-    if (typeof item.login?.password !== 'string' || item.login.password === '') {
+    if (input.fieldName === undefined && (typeof item.login?.password !== 'string' || item.login.password === '')) {
       throw new CredentialVaultError(
         `Vault item ${item.id} has no password to enrol`,
         'secret_field_empty',
@@ -403,9 +390,10 @@ export class CredentialVault {
   }
 
   /** Read only the non-secret facts needed by a human approval. No vault mutation. */
-  async inspectExistingCredential(input: { item: string; origin: string }): Promise<ExistingCredentialInspection> {
+  async inspectExistingCredential(input: { item: string; origin: string; fieldName?: string }): Promise<ExistingCredentialInspection> {
     await this.syncBestEffort();
     const item = await this.resolveExistingItem(input.item);
+    if (input.fieldName !== undefined) requireNamedField(item.fields ?? [], input.fieldName);
     const binding = this.assertExistingBinding(item.id, input.origin);
     const folderId = await this.findFolderId();
     return {
@@ -470,7 +458,7 @@ export class CredentialVault {
    */
   async getGenericSecretForFill(input: GetGenericSecretForFillInput): Promise<string> {
     const item = await this.resolveJailedItem(input.vaultItemRef, input.origin);
-    const field = this.findCustomField(item, input.kind, input.fieldName);
+    const field = findCustomField(item.fields ?? [], input.kind, input.fieldName);
     if (!field) {
       // Names only — never echo field values in the error.
       throw new CredentialVaultError(
@@ -510,28 +498,6 @@ export class CredentialVault {
       );
     }
     return item;
-  }
-
-  private findCustomField(
-    item: BwItem,
-    kind: GenericSecretKind,
-    fieldName: string | undefined,
-  ): { name?: string | null; value?: string | null } | undefined {
-    const fields = item.fields ?? [];
-    if (kind === 'arbitrary_named_vault_field') {
-      if (!fieldName) {
-        throw new CredentialVaultError(
-          'arbitrary_named_vault_field requires an explicit fieldName',
-          'custom_field_not_found',
-        );
-      }
-      const wanted = normalizeFieldName(fieldName);
-      return fields.find((field) => typeof field.name === 'string' && normalizeFieldName(field.name) === wanted);
-    }
-    const aliases = GENERIC_FIELD_ALIASES[kind];
-    return fields.find(
-      (field) => typeof field.name === 'string' && aliases.includes(normalizeFieldName(field.name)),
-    );
   }
 
   private requireNonEmpty(secret: string): string {

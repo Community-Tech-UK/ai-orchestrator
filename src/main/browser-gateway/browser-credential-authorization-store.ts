@@ -6,6 +6,8 @@
  * primitive allowed to bypass it, and only when a live authorization from this
  * store covers (profileId, live origin, purpose).
  *
+ * `browser.fill_secret` is checked the same way, for the `secret_fill` purpose.
+ *
  * Authorizations are created through the approval dialog or, since 2026-08-29
  * and on the operator's explicit instruction, the privileged `aio-mcp
  * browser-credentials` CLI. Still never through an MCP tool. There is a third
@@ -58,6 +60,12 @@ export interface CredentialAuthorization {
    * only into one of these selectors — binds the grant to specific controls.
    */
   allowedSelectors?: string[];
+  /**
+   * For `secret_fill` of an `arbitrary_named_vault_field`: the exact vault field
+   * names this authorization permits. When present, even empty, any other name is
+   * refused. Absent keeps an operator's own type-wide permission.
+   */
+  allowedFieldNames?: string[];
   /**
    * For `email_code`: sender domains that may carry this origin's one-time codes
    * even though they are unrelated to it. Needed because many services send
@@ -142,6 +150,8 @@ export interface AuthorizationCheck {
   secretType?: SecretFieldKind;
   /** The target selector, checked against an authorization's selector allowlist. */
   selector?: string;
+  /** The vault field being filled, checked against an authorization's field-name list. */
+  fieldName?: string;
   now?: number;
 }
 
@@ -156,6 +166,7 @@ export interface AuthorizationDecision {
     | 'purpose_not_authorized'
     | 'secret_type_not_authorized'
     | 'selector_not_authorized'
+    | 'field_name_not_authorized'
     | 'task_scope_not_authorized'
     | 'vault_item_not_authorized'
     | 'computer_not_authorized'
@@ -220,6 +231,7 @@ export class CredentialAuthorizationService {
     let sawPurpose = false;
     let sawSecretType = false;
     let sawSelector = false;
+    let sawFieldName = false;
     let sawRevokedMatch = false;
     let sawTaskScope = false;
     let sawVaultItem = false;
@@ -256,6 +268,9 @@ export class CredentialAuthorizationService {
         !auth.allowedSelectors ||
         auth.allowedSelectors.length === 0 ||
         (input.selector !== undefined && auth.allowedSelectors.includes(input.selector));
+      const fieldNameOk =
+        !auth.allowedFieldNames ||
+        (input.fieldName !== undefined && auth.allowedFieldNames.includes(input.fieldName));
       // Track the *most specific* failure only over candidates that already match
       // origin+purpose (so an unrelated auth can't mask a real secret-type/selector
       // rejection in the reported reason). The authorize/deny decision itself is
@@ -266,16 +281,19 @@ export class CredentialAuthorizationService {
       if (originOk && purposeOk && secretTypeOk && selectorOk) {
         sawSelector = true;
       }
-      if (originOk && purposeOk && secretTypeOk && selectorOk && taskScopeOk) {
+      if (originOk && purposeOk && secretTypeOk && selectorOk && fieldNameOk) {
+        sawFieldName = true;
+      }
+      if (originOk && purposeOk && secretTypeOk && selectorOk && fieldNameOk && taskScopeOk) {
         sawTaskScope = true;
       }
-      if (originOk && purposeOk && secretTypeOk && selectorOk && taskScopeOk && vaultItemOk) {
+      if (originOk && purposeOk && secretTypeOk && selectorOk && fieldNameOk && taskScopeOk && vaultItemOk) {
         sawVaultItem = true;
       }
-      if (originOk && purposeOk && secretTypeOk && selectorOk && taskScopeOk && vaultItemOk && computerOk) {
+      if (originOk && purposeOk && secretTypeOk && selectorOk && fieldNameOk && taskScopeOk && vaultItemOk && computerOk) {
         sawComputer = true;
       }
-      if (!originOk || !purposeOk || !secretTypeOk || !selectorOk || !taskScopeOk || !vaultItemOk || !computerOk) {
+      if (!originOk || !purposeOk || !secretTypeOk || !selectorOk || !fieldNameOk || !taskScopeOk || !vaultItemOk || !computerOk) {
         continue;
       }
       if (auth.expiresAt <= now) {
@@ -315,6 +333,9 @@ export class CredentialAuthorizationService {
     }
     if (!sawSelector) {
       return { authorized: false, reason: 'selector_not_authorized' };
+    }
+    if (!sawFieldName) {
+      return { authorized: false, reason: 'field_name_not_authorized' };
     }
     if (!sawTaskScope) {
       return { authorized: false, reason: 'task_scope_not_authorized' };

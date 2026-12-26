@@ -47,6 +47,7 @@ describe('Plan Queue cancellation across live page updates', () => {
       provideZonelessChangeDetection(), provideRouter([]), PlanQueueStore,
       { provide: PlanQueueIpcService, useValue: {
         list, control,
+        setAsideList: async () => ({ success: true, data: { projects: [] } }), onSetAsideChanged: () => () => undefined,
         onStateChanged: (callback: typeof push) => { push = callback; return () => undefined; },
       } },
       { provide: InstanceStore, useValue: { rootInstances: signal([]), instances: signal([]) } },

@@ -16,6 +16,7 @@ import { _setPlanQueueDataDirForTesting } from './plan-queue-data-dir';
 import { _setLinearProviderPolicyForTesting, LinearProviderPolicy } from './plan-queue-linear-providers';
 import { _resetLinearTicketGuardForTesting, _setLinearTicketReadForTesting } from './plan-queue-linear-source';
 import { PlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store';
+import { personEndedAt } from './plan-queue-state';
 import { readTicketAsk } from './plan-queue-ticket-answer';
 import { hashTicketText } from './plan-queue-linear-ticket-hash';
 import { FakeLinearTickets, RUN_ID, ticketText, writeTicketsRun, type TestTicket } from './plan-queue-ticket-round.test-helpers';
@@ -54,6 +55,8 @@ const checkers = (instances = fake) => instances.created.filter((instance: FakeI
 const table = () => new PlanQueueLinearTicketStore(driver);
 const itemOf = () => store.listItems(RUN_ID)[0];
 const askOf = () => table().get(itemOf().id)?.openAsk ?? null;
+/** When James stopped the job, as whatever follows it reads that. */
+const stoppedAt = () => personEndedAt(itemOf(), store.history.lastMoves([itemOf().id]).get(itemOf().id));
 const heldHashOfLinear = () => hashTicketText({ title: ORC12.title, description: HELD, comments: [] });
 const fail = (instance: FakeInstance): void => {
   coordinator.reportVerdict(instance.id, {
@@ -193,6 +196,7 @@ describe.each(HELD_STATES)('a job held $name', (state) => {
       expect(table().get(itemOf().id)?.approvedText?.description).toBe('The button does nothing.');
       expect(itemOf()).toMatchObject({ state: 'parked', parkReason: 'needs-james', question: null, heldAt: null });
       expect(itemOf().answer).toBe('ORC-12 changed in Linear → Stop work on this ticket');
+      expect(stoppedAt()).toBeGreaterThan(0);
       await waitForRun(RUN_ID);
       expect(fake.created).toHaveLength(seen.created);
       expect(toSessions()).toHaveLength(sent);
@@ -243,6 +247,19 @@ describe('a ticket that has gone', { timeout: 60_000 }, () => {
 });
 
 describe('a question open before the job has a work folder', { timeout: 60_000 }, () => {
+  it('stop on a ticket already set aside for another reason is recorded as his, and undone by a resume', async () => {
+    const { items } = writeTicketsRun([ORC12], { repo });
+    store.upsertItem({ ...itemOf(), state: 'parked', parkReason: 'round-limit', detail: 'Its checks failed.', updatedAt: 1 });
+    table().openAsk(items[0].id, { kind: 'gone', openedAt: 5 });
+    expect(stoppedAt()).toBeNull();
+    await answer('stop');
+    expect(itemOf()).toMatchObject({ state: 'parked', parkReason: 'round-limit', question: null });
+    expect(stoppedAt()).toBeGreaterThan(0);
+    store.upsertItem({ ...itemOf(), state: 'queued', parkReason: null, updatedAt: Date.now() });
+    store.upsertItem({ ...itemOf(), state: 'parked', parkReason: 'round-limit', updatedAt: Date.now() });
+    expect(stoppedAt()).toBeNull();
+  });
+
   it('stop skips the ticket, which has not started, and starts nothing', async () => {
     const { items } = writeTicketsRun([ORC12], { repo });
     table().openAsk(items[0].id, { kind: 'gone', openedAt: 5 });

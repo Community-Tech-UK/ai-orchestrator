@@ -96,7 +96,7 @@ describe.skipIf(!existsSync(guard))('coordinator history closure with the instal
       documentReview: await readDocumentReview(item.sourceRef),
       notChecked: [], worktreeHead: item.checkpointCommit, documentSha256: createHash('sha256').update(readFileSync(item.sourceRef)).digest('hex') });
     const instances = Object.assign(new EventEmitter(), {
-      getInstance: () => undefined, getAllInstances: () => [], adoptOrphanInstance: () => false,
+      getInstance: () => undefined, getAllInstances: () => [], adoptOrphanInstance: () => false, interruptInstance: () => false,
       createInstance: vi.fn(), sendInput: vi.fn(), terminateInstance: vi.fn(), restartFreshInstance: vi.fn(),
     });
     const coordinator = PlanQueueCoordinator.getInstance();

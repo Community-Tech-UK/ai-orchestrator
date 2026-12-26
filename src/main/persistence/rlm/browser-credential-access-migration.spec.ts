@@ -33,7 +33,7 @@ describe('saved login access scope migration', () => {
     runMigrations(database);
     runMigrations(database);
     expect(database.prepare('SELECT * FROM browser_credential_authorizations').get())
-      .toEqual({ ...oldRow as object, task_scope: null, vault_item_ref: null, computer_id: null });
+      .toEqual({ ...oldRow as object, task_scope: null, vault_item_ref: null, computer_id: null, allowed_field_names_json: null });
     expect(database.prepare('SELECT status, credential_access_json FROM browser_approval_requests').get())
       .toEqual({ status: 'denied', credential_access_json: null });
 

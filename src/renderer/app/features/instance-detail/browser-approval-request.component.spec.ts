@@ -487,6 +487,23 @@ describe('BrowserApprovalRequestComponent', () => {
       expect(buttons().map((candidate) => candidate.textContent?.trim())).toEqual(['Deny', 'Allow for this session']);
     });
 
+    it('shows one vault field with its exact box and approves it for this session in one click', async () => {
+      const approval = login({ purposes: ['secret_fill'], secretField: { name: 'Portal recovery phrase', selector: '#userIdentificationAnswer' } });
+      await show(approval);
+      const facts = new Map(Array.from(element.querySelectorAll('.browser-approval-facts dt'))
+        .map((term) => [term.textContent?.trim() ?? '', term.nextElementSibling?.textContent?.trim() ?? '']));
+      expect(Object.fromEntries(facts)).toMatchObject({
+        Website: 'https://login.example.com', Computer: 'windows-pc', 'Vault item': 'Example login',
+        'Vault field': 'Portal recovery phrase', 'Goes into': '#userIdentificationAnswer',
+      });
+      expect(element.querySelector('.credential-access-duration')).toBeNull();
+      expect(buttons().map((candidate) => candidate.textContent?.trim())).toEqual(['Deny', 'Allow for this session']);
+      await press('Allow for this session');
+      expect(fakeBrowserGateway.approveRequest).toHaveBeenCalledWith(expect.objectContaining({
+        requestId: 'browser-request-1', credentialAccess: { permission: 'task' },
+      }));
+    });
+
     it('never calls the permission a task', async () => {
       await show(login());
       expect(element.textContent?.toLowerCase()).not.toContain('task');

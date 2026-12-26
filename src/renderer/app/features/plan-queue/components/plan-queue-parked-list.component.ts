@@ -1,9 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import type { PlanQueueItemDto, PlanQueueParkReason, PlanQueueRunDto } from '@contracts/schemas/plan-queue';
+import type { PlanQueueItemDto, PlanQueueParkReason, PlanQueueRunDto, PlanQueueSetAsideGroup, PlanQueueSetAsideJob } from '@contracts/schemas/plan-queue';
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { PlanQueueStore } from '../../../core/state/plan-queue.store';
+import { PlanQueueSetAsideStore, type PlanQueueFollowedJob } from '../../../core/state/plan-queue-set-aside.store';
+import { projectName } from '../plan-queue-project-name';
+import { PlanQueueFollowedJobComponent } from './plan-queue-followed-job.component';
 import { planQueueDocumentBasename } from './plan-queue-item-list.component';
 
 import { planQueueDisplayParkReason, planQueueParkReasonLabel, type PlanQueueParkReasonDisplay } from '../plan-queue-park-reason-help';
@@ -12,13 +15,6 @@ import { foldDetail, planQueueTicketAnswerBlock, planQueueWaitsForTicketAnswer, 
 import { planQueueBulkResumePreview, planQueueBulkRetryPreview, type PlanQueueBulkPreview } from '../plan-queue-bulk-preview';
 
 type ParkedAction = 'land-anyway' | 'discard-item';
-
-/** Where a project's Set aside agent has got to; a folder with no agent has no entry. */
-export interface PlanQueueSetAsideAgentView {
-  state: 'starting' | 'working' | 'finished' | 'stopped';
-  /** Null while it is starting. */
-  instanceId: string | null;
-}
 
 /** Documents shown per section before "Show more". */
 const SECTION_PAGE_SIZE = 25;
@@ -50,21 +46,34 @@ interface ParkedSection {
   documents: ParkedDocument[];
 }
 
+/** A followed document with nothing left on the Set aside list, or one linked repair job. */
+interface FollowedRow {
+  key: string;
+  label: string;
+  project: string;
+  job: PlanQueueSetAsideJob;
+  otherTries: PlanQueueSetAsideJob[];
+}
+
 /**
  * Parked items across every run, sectioned by why they stopped so each reason is explained once. Only open sections
  * render, a page at a time, and only rendered rows fetch their `git diff --shortstat`. Resume is reversible so it
  * fires immediately; Land anyway and Discard are bigger steps, so both require an explicit confirm click.
+ * Followed jobs that have left the list are shown in their own section, which no bulk action reads.
  */
 @Component({
   selector: 'app-plan-queue-parked-list',
   standalone: true,
-  imports: [AioTooltipDirective, NgTemplateOutlet],
+  imports: [AioTooltipDirective, NgTemplateOutlet, PlanQueueFollowedJobComponent],
   templateUrl: './plan-queue-parked-list.component.html',
   styleUrl: './plan-queue-parked-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanQueueParkedListComponent {
   private readonly store = inject(PlanQueueStore);
+  private readonly setAside = inject(PlanQueueSetAsideStore);
+  private readonly host: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
   private readonly requestedDiffstats = new Set<string>();
   private readonly diffstatQueue: string[] = [];
   private diffstatsInFlight = 0;
@@ -73,38 +82,8 @@ export class PlanQueueParkedListComponent {
   runs = input<readonly PlanQueueRunDto[]>([]);
   busyDocuments = input<readonly string[]>([]);
   chooseChecker = output<string>();
-  /** Each project folder's Set aside agent, keyed by folder. */
-  agents = input<ReadonlyMap<string, PlanQueueSetAsideAgentView>>(new Map());
-  sortOut = output<string>();
-  sortOutAll = output<string[]>();
-  openAgent = output<string>();
-  /** One entry per project folder with set-aside jobs, biggest first. */
-  protected readonly agentFolders = computed(() => {
-    const folderOf = new Map(this.runs().map(run => [run.id, run.workspaceCwd]));
-    const jobs = new Map<string, number>();
-    for (const item of this.items()) {
-      const folder = folderOf.get(item.runId);
-      if (folder) jobs.set(folder, (jobs.get(folder) ?? 0) + 1);
-    }
-    const agents = this.agents();
-    return [...jobs].map(([folder, count]) => ({ folder, name: projectName(folder) || folder, count, agent: agents.get(folder) ?? null }))
-      .sort((a, b) => b.count - a.count || a.folder.localeCompare(b.folder));
-  });
-  /** Folders whose agent is not already starting or working, so Go with your recommendations never starts a second one. */
-  protected readonly idleAgentFolders = computed(() => this.agentFolders()
-    .filter(entry => entry.agent?.state !== 'starting' && entry.agent?.state !== 'working').map(entry => entry.folder));
-  /** How many projects have an agent starting or working, for the line beside the button. */
-  protected readonly busyAgentCount = computed(() => this.agentFolders().length - this.idleAgentFolders().length);
-  /** How many projects' agents have finished, shown once none is still working so the end of a run is visible. */
-  protected readonly finishedAgentCount = computed(() => this.agentFolders().filter(entry => entry.agent?.state === 'finished').length);
-  /** Starts an agent for every project that has none running; the button explains itself when there is none left. */
-  protected goWithRecommendations(): void {
-    const folders = this.idleAgentFolders();
-    if (folders.length) this.sortOutAll.emit(folders);
-  }
-  protected openAgentLabel(agent: PlanQueueSetAsideAgentView | null): string {
-    return agent?.state === 'working' ? 'Watch it work' : agent?.state === 'finished' ? 'Read its report' : 'Open its session';
-  }
+  /** Shows only documents with this status; null shows everything. */
+  group = input<PlanQueueSetAsideGroup | null>(null);
   protected readonly pluralise = pluralise;
   protected readonly detailFor = foldDetail;
   protected readonly query = signal('');
@@ -132,10 +111,12 @@ export class PlanQueueParkedListComponent {
   });
 
   protected readonly sections = computed<ParkedSection[]>(() => {
-    const needle = this.query().trim().toLowerCase();
+    const needle = this.query().trim().toLowerCase(), group = this.group();
     const sections = new Map<string, ParkedSection>();
     for (const document of this.documents()) {
-      if (needle && ![document.latest, ...document.older].some(row => rowMatches(row, needle))) continue;
+      const rows = [document.latest, ...document.older];
+      if (needle && !rows.some(row => rowMatches(row, needle))) continue;
+      if (group && !rows.some(row => this.isInGroup(row.item.id, group))) continue;
       const { sectionKey, display, item, mergedSince } = document.latest;
       const section = sections.get(sectionKey) ?? {
         key: sectionKey,
@@ -152,6 +133,41 @@ export class PlanQueueParkedListComponent {
     return [...sections.values()].sort((a, b) => Number(b.key === READY_SECTION) - Number(a.key === READY_SECTION)
       || b.documents.length - a.documents.length || a.title.localeCompare(b.title));
   });
+
+  protected readonly followed = this.setAside.jobs;
+
+  /** Followed documents with no job left on the list, narrowed like the sections above. */
+  protected readonly followedDocuments = computed<FollowedRow[]>(() => {
+    const group = this.group();
+    return this.setAside.current().flatMap(progress => {
+      const jobs = new Map(progress.jobs.map(job => [job.itemId, job]));
+      return progress.documents.filter(document => !group || document.group === group).flatMap((document): FollowedRow[] => {
+        const own = document.itemIds.flatMap(id => jobs.get(id) ?? []);
+        if (own.some(job => this.parkedIds().has(job.itemId))) return [];
+        const job = own.find(candidate => candidate.status === document.status);
+        if (!job) return [];
+        return [{ key: `${progress.workspaceCwd}#${document.key}`, label: document.label, project: projectName(progress.workspaceCwd), job, otherTries: own.filter(other => other !== job) }];
+      });
+    }).filter(row => this.followedMatches(row));
+  });
+
+  /** Repairs and other work started for followed jobs. The status counts are about the original documents, so a status hides these. */
+  protected readonly linkedJobs = computed<FollowedRow[]>(() => {
+    if (this.group()) return [];
+    const rows = new Map<string, FollowedRow>();
+    for (const progress of this.setAside.current()) for (const job of progress.jobs) {
+      if (job.role !== 'linked' || this.parkedIds().has(job.itemId) || rows.has(job.itemId)) continue;
+      rows.set(job.itemId, { key: job.itemId, label: job.label, project: projectName(progress.workspaceCwd), job, otherTries: [] });
+    }
+    return [...rows.values()].filter(row => this.followedMatches(row));
+  });
+
+  protected readonly followedSections = computed(() => [
+    { key: 'followed', title: 'Followed, no longer set aside', count: pluralise(this.followedDocuments().length, 'document'), rows: this.followedDocuments() },
+    { key: 'linked', title: 'Repairs and other linked work', count: pluralise(this.linkedJobs().length, 'job'), rows: this.linkedJobs() },
+  ].filter(section => section.rows.length > 0));
+
+  private readonly parkedIds = computed(() => new Set(this.items().map(item => item.id)));
 
   /** Stays the same while its section exists, so a background re-sort never closes what is being read. */
   private readonly openByDefaultKey = linkedSignal<string[], string | null>({
@@ -198,6 +214,33 @@ export class PlanQueueParkedListComponent {
     };
   });
 
+  private isInGroup(itemId: string, group: PlanQueueSetAsideGroup): boolean {
+    const followed = this.followed().get(itemId);
+    return !!followed?.document && followed.group === group && this.setAside.current().some(progress => progress.workspaceCwd === followed.folder);
+  }
+
+  private followedMatches(row: FollowedRow): boolean {
+    const needle = this.query().trim().toLowerCase();
+    return !needle || `${row.label} ${row.project} ${row.job.documentKey}`.toLowerCase().includes(needle);
+  }
+
+  /** Tries at a document that have left the list while this one is still on it. */
+  protected otherTries({ document, folder }: PlanQueueFollowedJob, itemId: string): PlanQueueSetAsideJob[] {
+    return (document?.itemIds ?? []).flatMap(id => id === itemId || this.parkedIds().has(id) ? [] : this.setAside.jobs().get(id)?.job ?? [])
+      .filter(job => this.setAside.jobs().get(job.itemId)?.folder === folder);
+  }
+
+  /** Its project is being followed, but this job was set aside after the last press. */
+  protected isLeftOut(row: ParkedRow): boolean {
+    const folder = this.runs().find(run => run.id === row.item.runId)?.workspaceCwd;
+    return !this.followed().has(row.item.id) && this.setAside.projects().some(project => project.folder === folder && project.progress?.state === 'open');
+  }
+
+  onCheckAgain(itemId: string): void {
+    const followed = this.followed().get(itemId);
+    if (followed) void this.setAside.checkAgain(followed.folder, itemId);
+  }
+
   onSearch(event: Event): void {
     const query = (event.target as HTMLInputElement).value;
     if (Boolean(query.trim()) !== Boolean(this.query().trim())) this.sectionChoices.set(new Map());
@@ -205,9 +248,9 @@ export class PlanQueueParkedListComponent {
     this.bulkPreview.set(null);
   }
 
-  /** The first section starts open; a search opens every section with a match. */
+  /** The first section starts open; a search or a chosen status opens every section with a match. */
   isOpen(key: string): boolean {
-    return this.sectionChoices().get(key) ?? (Boolean(this.query().trim()) || this.openByDefaultKey() === key);
+    return this.sectionChoices().get(key) ?? (Boolean(this.query().trim()) || this.group() !== null || this.openByDefaultKey() === key);
   }
 
   toggleSection(key: string): void {
@@ -236,6 +279,14 @@ export class PlanQueueParkedListComponent {
 
   shownIn(section: ParkedSection): ParkedDocument[] {
     return section.documents.slice(0, this.shownDocuments().get(section.key) ?? SECTION_PAGE_SIZE);
+  }
+
+  protected shownFollowed(section: { key: string; rows: FollowedRow[] }): FollowedRow[] {
+    return section.rows.slice(0, this.shownDocuments().get(section.key) ?? SECTION_PAGE_SIZE);
+  }
+
+  protected showMoreFollowed(section: { key: string; rows: FollowedRow[] }): void {
+    this.shownDocuments.update(old => new Map(old).set(section.key, this.shownFollowed(section).length + SECTION_PAGE_SIZE));
   }
 
   showMore(section: ParkedSection): void {
@@ -296,6 +347,18 @@ export class PlanQueueParkedListComponent {
       const opened = this.bulkPreview();
       if (opened && !this.sections().some(section => section.key === opened.sectionKey)) this.bulkPreview.set(null);
     });
+    let group = this.group();
+    effect(() => {
+      if (this.group() === group) return;
+      group = this.group();
+      // As with a new search: what is open follows the new choice, and a preview reviewed under the old one closes.
+      this.sectionChoices.set(new Map());
+      this.bulkPreview.set(null);
+    });
+    effect(() => {
+      this.items(); this.sections(); this.followedSections();
+      this.keepFocus();
+    });
     effect(() => {
       for (const item of this.renderedItems()) {
         if (!item.branchName || this.requestedDiffstats.has(item.id)) continue;
@@ -304,6 +367,20 @@ export class PlanQueueParkedListComponent {
       }
       this.fetchDiffstats();
     });
+  }
+
+  /** Runs before the list is redrawn. If the button in use then goes, focus moves to its row, or to where the job went, instead of being lost. */
+  private keepFocus(): void {
+    const used = document.activeElement, focused = used?.closest<HTMLElement>('[data-job]');
+    if (!used || !focused || !this.host.contains(focused)) return;
+    const itemId = focused.dataset['job'];
+    afterNextRender(() => {
+      if (used.isConnected) return;
+      if (focused.isConnected) { focused.focus(); return; }
+      const moved = [...this.host.querySelectorAll<HTMLElement>('[data-job]')].find(row => row.dataset['job'] === itemId);
+      const section = this.followedDocuments().some(row => row.job.itemId === itemId) ? 'followed' : this.linkedJobs().some(row => row.job.itemId === itemId) ? 'linked' : null;
+      (moved ?? (section && this.host.querySelector<HTMLElement>(`[data-section="${section}"]`)) ?? this.host.querySelector<HTMLElement>('.pq-parked-list'))?.focus();
+    }, { injector: this.injector });
   }
 
   private fetchDiffstats(): void {
@@ -385,10 +462,6 @@ export class PlanQueueParkedListComponent {
     if (action === 'land-anyway') this.landAnyway.emit(itemId);
     else this.discardItem.emit(itemId);
   }
-}
-
-function projectName(folder: string | undefined): string {
-  return folder?.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 }
 
 function rowMatches(row: ParkedRow, needle: string): boolean {

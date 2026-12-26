@@ -4,13 +4,16 @@ import { getDomain } from 'tldts';
 import { generateId } from '../../shared/utils/id-generator';
 import { BrowserApprovalStore } from './browser-approval-store';
 import type { BrowserGrantStore } from './browser-grant-store';
-import type { CredentialAuthorizationService } from './browser-credential-authorization-store';
+import type { AuthorizationCheck, CredentialAuthorizationService } from './browser-credential-authorization-store';
 import { CredentialVaultError, type CredentialVault } from './browser-credential-vault';
 import type { CredentialAccessGrantReason, CredentialAccessSession } from './browser-credential-access-session';
 import type { BrowserGatewayContext } from './browser-gateway-service-types';
 import type { BrowserGatewayResultInput } from './browser-gateway-result';
 import { createCredentialAccessDependencies } from './browser-credential-access-runtime';
 import { normaliseBindableOrigin } from './browser-credential-origin';
+import { namesProtectedSecret } from './browser-credential-vault-fields';
+import { existingTabGrantNodeId } from './browser-grant-scope';
+import { isSecretObservationProtectionEnabled } from './browser-secret-observation-stamp';
 
 export interface BrowserCredentialAccessDependencies {
   store: BrowserApprovalStore;
@@ -32,7 +35,7 @@ const PRE_APPROVABLE_PURPOSES: ReadonlySet<string> = new Set(['login', 'totp']);
 
 const PENDING_MS = 30 * 60_000;
 
-/** What a request is for: one saved login, or a new agent-owned login (register). */
+/** What a request is for: one saved login (or one named field of it), or a new agent-owned login (register). */
 interface CredentialSubject {
   origin: string;
   vaultItemRef?: string;
@@ -55,7 +58,7 @@ export class BrowserCredentialAccessService {
   constructor(private readonly deps: BrowserCredentialAccessDependencies) {}
 
   request(input: BrowserRequestCredentialAccessPayload, context: BrowserGatewayContext): Promise<BrowserGatewayResult<BrowserApprovalRequest | null>> {
-    const key = JSON.stringify([context.instanceId, input.profileId, input.targetId, input.item, input.origin, input.purposes, input.senderDomains]);
+    const key = JSON.stringify([context.instanceId, input.profileId, input.targetId, input.item, input.origin, input.purposes, input.senderDomains, input.fieldName, input.selector]);
     const existing = this.requests.get(key);
     if (existing) return existing;
     const run = this.createRequest(input, context).finally(() => this.requests.delete(key));
@@ -69,10 +72,24 @@ export class BrowserCredentialAccessService {
       const input = BrowserRequestCredentialAccessSchema.parse(raw);
       const session = this.deps.resolveSession(context.instanceId);
       if (!session) return this.report(null, context, 'denied', 'session_unavailable');
+      const secretField = input.fieldName !== undefined && input.selector !== undefined
+        ? { name: input.fieldName, selector: input.selector } : undefined;
+      // Bank, card, tax, policy and ID details keep their own rule: no agent request can open them.
+      if (secretField && (namesProtectedSecret(secretField.name) || namesProtectedSecret(secretField.selector))) {
+        return this.report(null, context, 'denied', 'secret_category_not_allowed');
+      }
+      // The agent must not be able to read the box back after the fill. Only a shared tab can be locked for that, and
+      // only while James's "Lock shared tabs after a credential fill" setting is on.
+      if (secretField && !existingTabGrantNodeId(input.profileId)) {
+        return this.report(null, context, 'denied', 'secret_field_needs_shared_tab');
+      }
+      if (secretField && !isSecretObservationProtectionEnabled()) {
+        return this.report(null, context, 'denied', 'secret_field_needs_tab_lock');
+      }
       const target = await this.deps.readTarget(input.profileId, input.targetId, context);
       const subject = input.item === undefined
         ? this.newLoginSubject(input.origin ?? target.origin)
-        : await this.savedLoginSubject(input.item, target.origin);
+        : await this.savedLoginSubject(input.item, target.origin, secretField?.name);
       const purposes: BrowserCredentialAccessMetadata['purposes'] = [...new Set(input.purposes ?? ['login' as const])].sort();
       const senderDomains = requestedSenderDomains(input.senderDomains);
       const metadata: BrowserCredentialAccessMetadata = {
@@ -80,7 +97,7 @@ export class BrowserCredentialAccessService {
         origin: subject.origin, scope: target.scope, computerName: target.computerName, computerId: target.computerId ?? target.scope,
         ...(subject.vaultItemRef ? { vaultItemRef: subject.vaultItemRef, itemTitle: subject.itemTitle } : {}),
         vaultFolder: subject.vaultFolder, moveIntoFolder: subject.moveIntoFolder,
-        purposes, ...(senderDomains ? { senderDomains } : {}), permission: 'task',
+        purposes, ...(senderDomains ? { senderDomains } : {}), ...(secretField ? { secretField } : {}), permission: 'task',
       };
       // James's setting covers only items already in the agent folder, on a site the item itself lists.
       let preApprovable = this.deps.preApproveAgentFolderLogins?.() === true && subject.settingMayApprove && !senderDomains
@@ -115,7 +132,7 @@ export class BrowserCredentialAccessService {
       });
       // Standing consent can be reused, but never enrol or move an item implicitly.
       if (subject.reusable) {
-        const decisions = purposes.map((purpose) => this.deps.authorizations.check({ profileId: target.scope, origin: subject.origin, purpose, taskScope: session.taskScope, vaultItemRef: subject.vaultItemRef, computerId: metadata.computerId }));
+        const decisions = purposes.map((purpose) => this.deps.authorizations.check({ profileId: target.scope, origin: subject.origin, purpose, taskScope: session.taskScope, vaultItemRef: subject.vaultItemRef, computerId: metadata.computerId, ...secretFieldCheck(metadata) }));
         const id = decisions[0]?.authorizationId;
         // Standing consent must already name every requested sender; otherwise ask.
         const sendersCovered = (senderDomains ?? []).every((domain) =>
@@ -147,8 +164,8 @@ export class BrowserCredentialAccessService {
     return senderDomains ? { ...request, credentialAccess: { ...m, senderDomains } } : request;
   }
 
-  private async savedLoginSubject(item: string, origin: string): Promise<CredentialSubject> {
-    const inspected = await this.deps.vault.inspectExistingCredential({ item, origin });
+  private async savedLoginSubject(item: string, origin: string, fieldName?: string): Promise<CredentialSubject> {
+    const inspected = await this.deps.vault.inspectExistingCredential({ item, origin, ...(fieldName !== undefined ? { fieldName } : {}) });
     return {
       origin, vaultItemRef: inspected.vaultItemRef, itemTitle: inspected.title,
       vaultFolder: inspected.folderName, moveIntoFolder: inspected.requiresMoveIntoFolder,
@@ -239,9 +256,12 @@ export class BrowserCredentialAccessService {
       const session = this.deps.findSession(request.credentialAccess!.taskScope, request.instanceId);
       if (!session) throw new Error('session_unavailable');
       const m = request.credentialAccess!;
+      // One named field is only ever allowed for the task that asked, never remembered.
+      if (m.secretField && choice.permission !== 'task') throw new Error('secret_field_task_only');
+      const field = m.secretField ? { fieldName: m.secretField.name } : {};
       await this.validateTarget(request, m, session);
       if (m.vaultItemRef) {
-        const preview = await this.deps.vault.inspectExistingCredential({ item: m.vaultItemRef, origin: m.origin });
+        const preview = await this.deps.vault.inspectExistingCredential({ item: m.vaultItemRef, origin: m.origin, ...field });
         if (preview.vaultItemRef !== m.vaultItemRef || preview.title !== m.itemTitle || preview.folderName !== m.vaultFolder || (preview.requiresMoveIntoFolder && !m.moveIntoFolder)) throw new Error('saved_login_changed');
       }
       this.requirePending(request);
@@ -255,13 +275,14 @@ export class BrowserCredentialAccessService {
       request = this.deps.store.updateCredentialAccess(requestId, accepted, { instanceId: session.instanceId, profileId: request.profileId, targetId: request.targetId! })!;
       if (!request) throw new Error('request_no_longer_pending');
       // A new login (register) has nothing to enrol yet.
-      if (m.vaultItemRef) await this.deps.vault.enrolExistingCredential({ item: m.vaultItemRef, expectedVaultItemRef: m.vaultItemRef, origin: m.origin, moveIntoFolder: m.moveIntoFolder });
+      if (m.vaultItemRef) await this.deps.vault.enrolExistingCredential({ item: m.vaultItemRef, expectedVaultItemRef: m.vaultItemRef, origin: m.origin, moveIntoFolder: m.moveIntoFolder, ...field });
       this.requirePending(request);
       await this.validateTarget(request, accepted, session);
       this.requirePending(request);
       if (accepted.permissionExpiresAt! <= this.deps.now()) throw new Error('permission_expired');
       const savedRequest = request;
       const grantReason: CredentialAccessGrantReason = decidedBy === 'setting' ? 'saved_login_preapproved_by_setting'
+        : m.secretField ? 'named_field_fill_approved'
         : m.vaultItemRef ? 'saved_login_access_approved' : 'agent_login_creation_approved';
       let createdGrant: BrowserPermissionGrant | undefined;
       let createdAuthorizationId: string | undefined;
@@ -273,6 +294,7 @@ export class BrowserCredentialAccessService {
           if (!auth) auth = this.deps.authorizations.create({
             profileId: m.scope, allowedOrigins: [{ scheme: new URL(m.origin).protocol.slice(0, -1) as 'http' | 'https', hostPattern: new URL(m.origin).host, includeSubdomains: false }], purposes: m.purposes, computerId: m.computerId,
             vaultFolder: m.vaultFolder, ...(m.vaultItemRef ? { vaultItemRef: m.vaultItemRef } : {}), ...(m.senderDomains ? { allowedSenderDomains: m.senderDomains } : {}),
+            ...(m.secretField ? { allowedSecretTypes: ['arbitrary_named_vault_field' as const], allowedSelectors: [m.secretField.selector], allowedFieldNames: [m.secretField.name] } : {}),
             ...(choice.permission === 'task' ? { taskScope: m.taskScope } : {}), expiresAt: accepted.permissionExpiresAt!,
           }, accepted.authorizationId!);
           createdAuthorizationId = auth.id;
@@ -400,6 +422,13 @@ export class BrowserCredentialAccessService {
       action: 'credential_access', toolName: 'browser.request_credential_access', actionClass: 'credential', summary: 'Saved login access decision',
       requestId: request?.requestId, profileId: request?.profileId, targetId: request?.targetId, origin: request?.origin });
   }
+}
+
+/** What browser.fill_secret will present for this field, so existing consent is reused only if it covers the same fill. */
+function secretFieldCheck(m: BrowserCredentialAccessMetadata): Pick<AuthorizationCheck, 'secretType' | 'fieldName' | 'selector'> {
+  return m.secretField
+    ? { secretType: 'arbitrary_named_vault_field', fieldName: m.secretField.name, selector: m.secretField.selector }
+    : {};
 }
 
 /**

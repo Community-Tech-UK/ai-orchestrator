@@ -46,7 +46,7 @@
  * by James's answer) reads it from the transcript, where Harness's own inputs are `system` messages, not `user` ones.
  */
 
-import type { InstanceEventEnvelope, InstanceStatus } from '@contracts/types/instance-events';
+import type { InstanceEventEnvelope, InstanceStatus, InterruptOrigin } from '@contracts/types/instance-events';
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
 import {
   AUTOMATION_FAILURE_STATUSES,
@@ -89,6 +89,8 @@ export interface AccountMoveSource {
 export interface PlanQueueInstanceEventSource {
   on(event: 'provider:normalized-event', listener: (envelope: ProviderRuntimeEventEnvelope) => void): unknown;
   on(event: 'instance:event', listener: (envelope: InstanceEventEnvelope) => void): unknown;
+  /** Announced just before an interruption is tried. */
+  on(event: 'instance:interrupt-requested', listener: (request: { instanceId: string; origin: InterruptOrigin }) => void): unknown;
   on(event: 'instance:removed', listener: (instanceId: string) => void): unknown;
   on(event: 'instance:provider-limit-parked', listener: (parked: ProviderLimitParkedEvent) => void): unknown;
   on(event: 'instance:account-resend-failed', listener: (instanceId: string) => void): unknown;

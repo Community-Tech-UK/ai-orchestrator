@@ -68,6 +68,7 @@ describe('createOrchestratorToolsForwarderTools', () => {
       'plan_queue_control',
       'plan_queue_set_aside',
       'plan_queue_set_aside_clear',
+      'plan_queue_set_aside_report',
       'plan_queue_report_triage',
       'plan_queue_report_ready',
       'plan_queue_report_verdict',

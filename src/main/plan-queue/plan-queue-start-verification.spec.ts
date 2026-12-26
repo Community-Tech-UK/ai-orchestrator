@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueItem } from './plan-queue.types';
 import { newPlanQueueItem } from './plan-queue-state';
-import { NO_CHANGE_LANDED, startQueueVerification } from './plan-queue-start-verification';
+import { NO_CHANGE_LANDED } from './plan-queue-history-store';
+import { startQueueVerification } from './plan-queue-start-verification';
 
 describe('a job whose plan is gone when its checks start', () => {
   let repo: string;

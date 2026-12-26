@@ -120,6 +120,7 @@ export const markdownWorkSource: QueueWorkSource = {
   missingNote: (item, run) => missingDocumentNote(item.sourceRef, run.workspaceCwd),
   // Files on disk are always there to read; nothing outside the app can make a markdown run wait.
   reasonToHold: () => null,
+  holdNeedsJames: () => false,
   itemHold: () => null,
   // A document is read when a prompt is built, so there is nothing to check before a session.
   assertReadyForSession: async () => undefined,

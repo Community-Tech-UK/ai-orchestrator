@@ -27,10 +27,11 @@ function harness(queueSessions: string[] = [], setAsideSessions: string[] = []) 
       state: 'parked', round: 3, erroredRounds: 0, branchName: 'queue/a', worktreePath: null, baseCommit: null, checkpointCommit: null, landedCommit: null,
       workerInstanceId: null, verifierInstanceId: null, question: null, answer: null, parkReason: 'round-limit', detail: null, verdict: null, createdAt: 1, updatedAt: 1 }] }]]);
   vi.spyOn(coordinator, 'getRunDto').mockImplementation(id => runs.get(id) ?? null);
+  vi.spyOn(coordinator, 'getRun').mockImplementation(id => runs.get(id) as never);
   const getItem = vi.spyOn(coordinator, 'getItem').mockReturnValue({ branchName: null, worktreePath: null } as PlanQueueItem);
   vi.spyOn(coordinator, 'isQueueInstance').mockImplementation(id => queueSessions.includes(id));
-  vi.spyOn(coordinator, 'setAsideAgents', 'get').mockReturnValue(
-    { folderOf: (id: string) => (setAsideSessions.includes(id) ? '/repo' : undefined) } as unknown as PlanQueueCoordinator['setAsideAgents']);
+  vi.spyOn(coordinator, 'setAside', 'get').mockReturnValue(
+    { agents: { folderOf: (id: string) => (setAsideSessions.includes(id) ? '/repo' : undefined) }, scope: { requestOf: () => null, assertRun: () => undefined } } as unknown as PlanQueueCoordinator['setAside']);
   const server = new OrchestratorToolsRpcServer({ userDataPath: '/tmp', operatorDbPath: '/tmp/unused-plan-queue-cli-tests.db',
     isKnownLocalInstance: id => ['caller', 'worker', 'set-aside'].includes(id), registerCleanup: () => undefined,
     planQueueTools: createPlanQueueToolOperations(() => coordinator), toolFactory: context => createPlanQueueToolDefinitions(context) });

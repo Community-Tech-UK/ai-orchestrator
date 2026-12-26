@@ -195,9 +195,10 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
     reason: { ...stringProp, description: 'Why this session needs to sign in. Do not include credentials.' },
     purposes: {
       type: 'array',
-      items: { type: 'string', enum: ['login', 'totp', 'email_code', 'register'] },
+      items: { type: 'string', enum: ['login', 'totp', 'email_code', 'register', 'secret_fill'] },
       description: 'Default login. email_code lets browser.fill_credential read this website\'s emailed sign-in codes from the agent mailbox. '
-        + 'register (alone) allows browser.create_agent_credential.',
+        + 'register (alone) allows browser.create_agent_credential. '
+        + 'secret_fill (alone, with fieldName and selector; shared tabs): one named field for browser.fill_secret; no bank, card, tax, policy or ID.',
     },
     senderDomains: {
       type: 'array',
@@ -206,6 +207,8 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
         + '(read the From address of a real code email, e.g. britishcouncil.org for tap.tcsapps.com). The approver sees each one. '
         + 'Leave it out to reuse a saved permission; the result lists its senders.',
     },
+    fieldName: { ...stringProp, description: 'secret_fill: exact field name, never its value.' },
+    selector: { ...stringProp, description: 'secret_fill: the one box it goes into.' },
   }, ['profileId', 'targetId', 'reason']),
   'browser.get_credential_access_status': objectSchema({ requestId: requestIdProp }, ['requestId']),
   'browser.cancel_credential_access': objectSchema({ requestId: requestIdProp }, ['requestId']),
@@ -508,12 +511,10 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
     vaultItemRef: {
       ...stringProp,
       description:
-        'Opaque vault item reference (NOT a secret). Generic secrets (bank account '
-        + 'number, sort code, IBAN, BIC/SWIFT, tax id, policy number, or a named field) '
-        + 'are resolved from named custom fields in the main process and typed directly '
-        + 'into the page — never sent to or returned from the model, logged, or audited. '
-        + "Requires a standing 'secret_fill' authorization bound to the live origin and "
-        + 'the semantic secret type.',
+        'Opaque vault item reference (NOT a secret). Values come from its custom fields '
+        + 'and are never returned or logged. '
+        + "Requires a 'secret_fill' authorization: ask with browser.request_credential_access for a named field; "
+        + 'other types cannot be allowed yet.',
     },
     fields: {
       type: 'array',
@@ -531,15 +532,13 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
             'arbitrary_named_vault_field',
           ],
           description:
-            'The semantic secret type to resolve from the vault item. Bank fields are '
-            + 'financial_identity; tax/arbitrary fields are sensitive_identity. The value '
-            + 'is resolved and verified in the worker and never returned.',
+            'Which secret to read from the vault item. Bank fields are financial_identity; '
+            + 'tax/arbitrary fields are sensitive_identity.',
         },
         fieldName: {
           ...stringProp,
           description:
-            "Required only for 'arbitrary_named_vault_field': the NON-secret custom-field "
-            + 'name to resolve (e.g. "Charity Number").',
+            "Only for 'arbitrary_named_vault_field': the custom field's name (e.g. \"Charity Number\"), never its value.",
         },
       }, ['selector', 'secretType']),
     },
@@ -871,7 +870,7 @@ function toolDescription(name: BrowserMcpToolName): string {
   if (name === 'browser.recover_secret_observation') return SECRET_RECOVERY_TOOL_DESCRIPTION;
   if (name === 'browser.request_credential_access') {
     return 'Request visible operator approval to enrol and use one saved login on this exact website and computer, '
-      + 'or (purposes register) to create a new agent-owned login there. '
+      + 'or (purposes register) to create a new agent-owned login there, or (secret_fill) fill one named vault field. '
       + 'Pending until the operator approves (YOLO too) unless their agent-folder setting allows this login and site. '
       + 'Default permission is this task; the operator may explicitly remember a limited period. '
       + 'Returns a real requestId, status and non-secret vaultItemRef. Retry only after approved. Does not require shell CLI connection.';

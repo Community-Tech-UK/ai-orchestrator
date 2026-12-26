@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueCapabilityGap } from '@contracts/schemas/plan-queue';
 import { coordinator, fake, repo, store, git, writeDoc } from './plan-queue-coordinator.test-helpers';
 import { newPlanQueueItem } from './plan-queue-state';
+import { withdrawSetAsideRepairAuthority } from './plan-queue-capability-control';
 import { launchCapabilityRun } from './plan-queue-capability-launch';
 import { preflightResumedRun } from './plan-queue-run-preflight';
 import type { CapabilityRepair } from './plan-queue-capability-store';
@@ -104,6 +105,18 @@ describe('coordinator-owned capability run launch', () => {
     vi.mocked(preflightResumedRun).mockImplementationOnce(async () => { store.upsertRun({ ...coordinator.getRun('source'), status }); });
     await launchCapabilityRun(coordinator, repair, () => true);
     expect(store.listActiveRuns().filter(run => run.id !== 'source')).toEqual([]);
+  });
+
+  it('does not launch when James stops the Set aside follow-up that allowed it during preflight, and starts once allowed again', async () => {
+    const source = coordinator.getRun('source');
+    store.upsertRun({ ...source, config: { ...source.config, capabilityRepairItemIds: ['origin'] } });
+    vi.mocked(preflightResumedRun).mockImplementationOnce(async () => { withdrawSetAsideRepairAuthority(coordinator, ['origin']); });
+    await launchCapabilityRun(coordinator, repair, () => true);
+    expect(store.listActiveRuns().filter(run => run.id !== 'source')).toEqual([]);
+    expect(store.capabilities.get(repair.id)!.state).not.toBe('running');
+    store.upsertRun({ ...source, config: { ...source.config, capabilityRepairItemIds: ['origin'] } });
+    await launchCapabilityRun(coordinator, store.capabilities.get(repair.id)!, () => true);
+    expect(store.listActiveRuns().filter(run => run.id !== 'source')).toHaveLength(1);
   });
 
   it('does not start under the previous owner after a handover during preflight', async () => {

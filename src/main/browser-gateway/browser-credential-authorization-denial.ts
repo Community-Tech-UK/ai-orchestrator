@@ -58,7 +58,7 @@ export function formatCredentialAuthorizationDenial(input: {
   if (input.authorizedOrigins && input.authorizedOrigins.length > 0) {
     parts.push(`This scope already covers: ${input.authorizedOrigins.join(', ')}.`);
   }
-  parts.push(nextStep(input.origin, input.purpose));
+  parts.push(nextStep(input.origin, input.purpose, input.detail));
   const message = parts.join(' ');
   return {
     reason: `${codePrefix}: ${message}`,
@@ -84,7 +84,7 @@ export function buildCredentialAuthorizationDenial(
   });
 }
 
-function nextStep(origin: string, purpose: string): string {
+function nextStep(origin: string, purpose: string, detail?: string): string {
   if (purpose === 'login' || purpose === 'totp') {
     return 'Call browser.request_credential_access with this profileId, targetId, exact saved login name and reason. '
       + 'Wait for its approved status, then retry secure fill. It works without the shell CLI connection.';
@@ -99,6 +99,12 @@ function nextStep(origin: string, purpose: string): string {
       + `origin ${origin} and a reason (no item). Wait for its approved status, then retry `
       + 'browser.create_agent_credential. It works without the shell CLI connection.';
   }
-  return 'Only James can allow this: ask him to create a secret_fill permission for this website in '
-    + 'Browser Gateway > Permissions. Agents cannot request secret_fill.';
+  if (detail === 'arbitrary_named_vault_field') {
+    return 'Call browser.request_credential_access with this profileId, targetId, purposes ["secret_fill"], the exact '
+      + 'vault item name, fieldName, selector and a reason. Wait for its approved status, then retry browser.fill_secret '
+      + 'with the returned vaultItemRef and the same fieldName and selector. It works only on a shared Chrome tab, and only '
+      + "for a box on the tab's own website: if that is not the website above, the box is in another site's frame, so stop and tell James.";
+  }
+  return 'Agents cannot request secret_fill for bank, tax or policy details, and Harness has no setting that allows it. '
+    + 'Ask James to enter this value himself, and do not ask for it as a named field.';
 }

@@ -1,4 +1,5 @@
 import type { InstanceCreateConfig } from '../../../shared/types/instance.types';
+import { canonicalProvider } from '../../../shared/utils/plan-queue-provider-id';
 import { isUsableSignIn } from '../../remote-node/node-eligibility';
 import { getWorkAdmission } from '../../work-admission/work-admission';
 import { portableLive } from './queue-live';
@@ -18,6 +19,18 @@ export interface ReadOnlyComputer {
 export type ReadOnlyDestination = { kind: 'here' } | { kind: 'wait'; reason: string }
   | ({ kind: 'there'; send(input: string, binding: string): Promise<string> } & ReadOnlyComputer);
 
+// The only remote reader cannot independently review its own provider's work.
+// Use the actual author of this turn. A run's preferred worker can change.
+const REMOTE_READER = 'claude';
+export function needsLocalPlanReview(item: PlanQueueItem, run: PlanQueueRun): boolean {
+  return run.kind === 'plans' && (item.state === 'awaiting-slot' || item.state === 'verifying')
+    && !!item.workerProvider && canonicalProvider(item.workerProvider) === REMOTE_READER;
+}
+
+export function independentReader(route: InstanceCreateConfig): boolean {
+  return !!route.provider && route.provider !== 'auto' && canonicalProvider(route.provider) !== REMOTE_READER;
+}
+
 /** No forwarded sign-in. Only the tool and account available on the worker itself can run these tasks. */
 export function readOnlyComputer(deps: PlanQueueRemoteDeps, run: PlanQueueRun, item: PlanQueueItem,
   role: ReadOnlyRole, places: QueueWorkerPlaces, started: (node: string, at: number) => boolean,
@@ -29,7 +42,7 @@ export function readOnlyComputer(deps: PlanQueueRemoteDeps, run: PlanQueueRun, i
   const kind = role === 'live' ? 'queue-job' : role === 'review' ? 'queue-check' : 'queue-triage';
   if (!getWorkAdmission().check(kind, { otherComputer: true, activeCount: 0 }).allowed) return;
   const profile = route && deps.readOnlyProfile?.(route, run);
-  if (route && (route.provider !== 'claude' || !profile || route.accountProfileId && route.accountProfileId !== profile
+  if (route && (route.provider !== REMOTE_READER || !profile || route.accountProfileId && route.accountProfileId !== profile
     || route.allowedAccountProfileIds?.length && !route.allowedAccountProfileIds.includes(profile)
     || route.accountPreferences?.avoid.includes(profile))) return;
   const tests = role === 'live' ? deps.testMachines?.() : undefined;
@@ -50,7 +63,7 @@ export function readOnlyComputer(deps: PlanQueueRemoteDeps, run: PlanQueueRun, i
     const excluding = role === 'live' ? item.id : undefined;
     if (places.jobs(nodeId, excluding) >= computer.jobsAtOnce || !caps.maxConcurrentInstances
       || deps.sessions(nodeId) + places.pending(nodeId, excluding) >= caps.maxConcurrentInstances) continue;
-    const signIn = caps.signIns?.find(entry => entry.provider === 'claude' && isUsableSignIn(entry.state)
+    const signIn = caps.signIns?.find(entry => entry.provider === REMOTE_READER && isUsableSignIn(entry.state)
       && (!profile || entry.profileId === profile) && (!allowedLiveProfiles || allowedLiveProfiles.has(entry.profileId)));
     if (!signIn) continue;
     best = { nodeId, label, nodeName: machine?.nodeName ?? '', profileId: signIn.profileId };

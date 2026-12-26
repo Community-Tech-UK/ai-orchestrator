@@ -23,6 +23,7 @@ function make(overrides: Partial<LinearWorkSourceDependencies> = {}) {
   const deps: LinearWorkSourceDependencies = {
     discover,
     connectionReason: () => null,
+    connectionNeedsJames: () => false,
     namesFor: (id) => (id === 'uuid-ORC-3' ? { identifier: 'ORC-3', approvedTitle: 'Fix the login page, now!' } : undefined),
     ticketRound: { record: () => undefined },
     ticketGuard: { check: async () => undefined, itemHold: () => null },

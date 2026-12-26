@@ -107,3 +107,8 @@ export class PlanQueueRunBreaker {
 function holdError(run: PlanQueueRun): string {
   return run.holdReason?.split(LAST_ERROR).at(-1) ?? '';
 }
+
+/** Why a held run starts nothing new, and whether Harness still tries by itself. Null for a run that is not held. */
+export function runHoldOf(run: PlanQueueRun): { gaveUp: boolean; error: string } | null {
+  return run.holdReason ? { gaveUp: run.holdReason.includes(GAVE_UP), error: holdError(run) } : null;
+}

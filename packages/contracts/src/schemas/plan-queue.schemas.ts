@@ -21,6 +21,7 @@ export * from './plan-queue-linear-run.schemas';
 export * from './plan-queue-linear-preview.schemas';
 export * from './plan-queue-ticket-ask.schemas';
 export * from './plan-queue-triage.schemas';
+export * from './plan-queue-set-aside.schemas';
 
 // -------------------------------------------------------------------------
 // Enum schemas
@@ -259,6 +260,10 @@ export const DEFAULT_PLAN_QUEUE_ACCOUNT_RULES: PlanQueueAccountRules = { never: 
 export const PlanQueueRunConfigSchema = z.object({
   /** Explicit repair authority, limited to this run's canonical repository. Absent means handoff only. */
   capabilityRepairRepository: z.string().min(1).max(4000).optional(),
+  /** Limits that authority to these jobs of the run, as "Go with your recommendations" gives it. Absent means every job. */
+  capabilityRepairItemIds: z.array(z.string().min(1).max(200)).max(2000).optional(),
+  /** Coordinator-owned: the blocked repair this ordinary run builds the missing prerequisite for. */
+  correctsRepairId: z.string().min(1).max(200).optional(),
   /** Coordinator-owned derived-run identity. Never accepted from an agent's start arguments. */
   capabilityRepairId: z.string().min(1).max(200).optional(),
   /** Original account restrictions remain in force if global rules are later relaxed. */
@@ -303,6 +308,8 @@ export const PlanQueueRunConfigSchema = z.object({
   linear: PlanQueueLinearRunQuerySchema.optional(),
   /** Harness ends the run itself at this time (epoch milliseconds): the nightly live-check run. Absent on every other run. */
   scheduledWindow: z.object({ endsAt: z.number().int() }).optional(),
+  /** The last cancel was Harness's own (an end time, a spare-time stop, a repair nothing waited for any more), not a person's. */
+  cancelledByHarness: z.boolean().optional(),
 });
 
 // -------------------------------------------------------------------------
@@ -498,8 +505,6 @@ export const PlanQueueGetPayloadSchema = z.object({ runId: IdSchema });
 
 export const PlanQueueDiffstatPayloadSchema = z.object({ itemId: IdSchema });
 
-export const PlanQueueStartSetAsideAgentPayloadSchema = z.object({ workspaceCwd: PathSchema });
-
 export const PlanQueueListPayloadSchema = z.object({
   limit: z.number().int().min(1).max(200).optional(),
 });
@@ -575,6 +580,8 @@ export const PlanQueueRouteChoiceArgsSchema = z.object({
 /** Strict like the tool's advertised schema: a stale `worker` argument is refused, never silently dropped. */
 export const PlanQueueStartArgsSchema = z.object({
   capability_repair_repository: z.string().trim().min(1).max(4000).optional(),
+  /** The set-aside repair job this run builds the missing prerequisite for. */
+  corrects_item_id: IdSchema.optional(),
   kind: PlanQueueKindSchema,
   glob: z.string().max(1000).optional(),
   worker_slots: z.number().int().min(1).max(8).optional(),
@@ -603,8 +610,6 @@ export const PlanQueueStatusArgsSchema = z.object({
   evidence: z.boolean().optional(),
   sinceVersion: z.string().min(1).max(100).optional(),
 });
-
-export const PlanQueueSetAsideArgsSchema = z.object({ offset: z.number().int().min(0).optional() });
 
 export const PlanQueueAnswerArgsSchema = z.object({
   item_id: IdSchema,

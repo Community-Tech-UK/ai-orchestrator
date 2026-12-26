@@ -91,6 +91,27 @@ function fixture() {
 }
 
 describe('a scheduling pass across runs', () => {
+  it.each([false, true])('skips repeated merge preparation but rechecks a retained copy (load rule %s)', async strict => {
+    const f = fixture();
+    if (!strict) f.deps.loadPair = () => null;
+    const { job, run } = f.add('merge');
+    job.worktreePath = f.root;
+    job.remote = { nodeId: 'mac', label: 'mac', branch: 'job', turnId: null, instanceId: 'old',
+      lastExchangedCommit: 'saved', turnStartCommit: 'saved' };
+    job.detail = 'Waiting for the previous copy before resolving a merge.';
+    f.deps.now = () => job.updatedAt + 59_999;
+    await pumpPlanQueue(f.host);
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    expect(f.remote.jobsOn('mac')).toBe(1);
+    expect(f.deps.jobs.send).not.toHaveBeenCalled();
+    expect(f.remote.computerPlacement({ ...job, remote: { ...job.remote, returned: true } }, run).kind).toBe('there');
+    expect(f.remote.computerPlacement({ ...job, remote: { ...job.remote, turnId: 'collect' } }, run).kind).toBe('there');
+    f.deps.now = () => job.updatedAt + 60_000;
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual(['merge-there']);
+  });
+
   it('keeps a resumed job’s reservation across passes even if the saved copy names the previous session', async () => {
     const f = fixture();
     f.deps.loadPair = () => null;
@@ -334,6 +355,78 @@ function restrictedFixture() {
 
 describe('a session without coordinator tools', () => {
   const route = { provider: 'claude', workingDirectory: '/job' } as const;
+  const codex = { ...route, provider: 'codex' } as const;
+
+  it.each([[40, 60, 'pc'], [95, 65, 'mac']] as const)('keeps work remote at %i/%i but admits one independent review here', async (pc, mac, node) => {
+    const f = restrictedFixture();
+    Object.assign(f.load, { pc, mac, local: 0 });
+    const { run, job } = f.add('first');
+    const second = f.add('second');
+    for (const entry of [job, second.job]) {
+      entry.state = 'awaiting-slot';
+      entry.workerProvider = 'claude';
+    }
+    f.host.flow.hasSavedChecks = () => true;
+    const reviews: string[] = [];
+    f.host.flow.startVerification = async item => {
+      item.state = 'verifying';
+      const destination = f.remote.readOnlyDestination([item], f.host.getRun(item.runId), codex, 'review');
+      reviews.push(item.id + '-' + destination.kind);
+    };
+    await pumpPlanQueue(f.host);
+    expect(reviews).toEqual(['first-here']);
+    expect(f.remote.checkPlacement(job, run)).toEqual({ kind: 'there', nodeName: node });
+    const worker = f.add('worker');
+    await f.remote.refreshProject(worker.run);
+    expect(f.remote.computerPlacement(worker.job, worker.run).kind).toBe('there');
+    await pumpPlanQueue(f.host);
+    expect(reviews).toEqual(['first-here']);
+    job.state = 'landed';
+    await pumpPlanQueue(f.host);
+    expect(reviews).toEqual(['first-here', 'second-here']);
+  });
+
+  it('keeps the local load limit, Hold and Pause for saved independent reviews', async () => {
+    const f = restrictedFixture();
+    getWorkAdmission().setWorkloadLevel(3); // Keep the run's limit of 54 regardless of the test host's CPU count.
+    const { run, job } = f.add('saved');
+    job.state = 'awaiting-slot';
+    job.workerProvider = 'claude';
+    f.host.flow.hasSavedChecks = () => true;
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    f.load.local = 0;
+    getWorkAdmission().setGlobalPhase('holding');
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    getWorkAdmission().setGlobalPhase('none');
+    run.status = 'paused';
+    Object.assign(f.host.store.waits, { paused: vi.fn() });
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toEqual([]);
+    run.status = 'running';
+    await pumpPlanQueue(f.host);
+    expect(f.starts).toHaveLength(1);
+  });
+
+  it('uses the recorded plan author and never grants triage, live checks or unclear work the exception', async () => {
+    const f = restrictedFixture();
+    const { run, job } = f.add('review');
+    job.state = 'verifying';
+    await f.remote.refreshProject(run);
+    expect(f.remote.mayReview(job, run)).toBe(false);
+    job.workerProvider = 'codex';
+    expect(f.remote.readOnlyDestination([job], run, route, 'review').kind).toBe('there');
+    f.deps.sessions = () => 10;
+    expect(f.remote.readOnlyDestination([job], run, route, 'review').kind).toBe('wait');
+    job.workerProvider = 'claude';
+    expect(f.remote.readOnlyDestination([job], run, codex, 'review').kind).toBe('here');
+    expect(f.remote.readOnlyDestination([job], run, route, 'review').kind).toBe('wait');
+    expect(f.remote.mayReview({ ...job, state: 'discovered' }, run)).toBe(false);
+    expect(f.remote.mayReview(job, { ...run, kind: 'livetests' })).toBe(false);
+    expect(f.remote.mayReview({ ...job, sourceRef: join(f.root, 'missing') }, run)).toBe(false);
+  });
+
   it('rechecks the sign-in, pause and place before sending and consumes one report for all roles', async () => {
     const f = restrictedFixture();
     const { run, job } = f.add('review');

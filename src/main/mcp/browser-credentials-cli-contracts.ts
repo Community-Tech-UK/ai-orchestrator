@@ -28,8 +28,9 @@ import {
  * What was kept, deliberately:
  *   - The payload schemas are the SAME objects the renderer IPC uses, not
  *     parallel copies, so the CLI cannot accept a shape the panel would refuse.
- *   - `secret_fill` is not an offerable purpose here, matching the IPC surface.
- *     Financial and identity secret fills stay off this door entirely.
+ *   - `authorize` cannot offer `secret_fill`, matching the IPC surface. `request`
+ *     can ask James for one named vault field, bound to one site, computer, item,
+ *     selector and task. Bank, card, tax, policy and ID fields are refused there.
  *   - The 1-year standing-consent cap is enforced through the shared
  *     `assertAuthorizationExpiry`, not re-implemented.
  *   - No operation returns a secret. Enrol returns a vault item reference and a
@@ -104,6 +105,7 @@ export const BrowserCredentialsCliAuthorizationSchema = z
     ),
     allowedSecretTypes: z.array(z.string()).optional(),
     allowedSelectors: z.array(z.string()).optional(),
+    allowedFieldNames: z.array(z.string()).optional(),
     allowedSenderDomains: z.array(z.string()).optional(),
     vaultFolder: z.string().min(1),
     createdAt: z.number(),

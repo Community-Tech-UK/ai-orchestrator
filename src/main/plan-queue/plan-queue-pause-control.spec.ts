@@ -41,6 +41,7 @@ class Instances extends EventEmitter {
   getInstance = (id: string) => this.live.get(id);
   getAllInstances = () => [...this.live.values()];
   adoptOrphanInstance = () => false;
+  interruptInstance = () => false;
   async createInstance(config: InstanceCreateConfig) {
     this.created.push(config);
     const id = `new-${this.created.length}`;

@@ -1,48 +1,16 @@
-<div class="pq-parked-list">
+<div class="pq-parked-list" tabindex="-1">
   @if (items().length === 0) {
     <div class="pq-parked-empty">No work set aside.</div>
-  } @else {
+  }
+  @if (items().length > 0 || followedSections().length > 0 || query()) {
     <div class="pq-parked-toolbar">
       <input class="pq-parked-search" type="search" placeholder="Search by document, branch or project…"
         aria-label="Search set-aside work" [value]="query()" (input)="onSearch($event)" />
-      <span class="pq-parked-total">{{ pluralise(items().length, 'job') }} across {{ pluralise(documentCount(), 'document') }}@if (readyCount()) { · {{ readyCount() }} ready to merge }</span>
+      @if (items().length > 0) { <span class="pq-parked-total">{{ pluralise(items().length, 'job') }} across {{ pluralise(documentCount(), 'document') }}@if (readyCount()) { · {{ readyCount() }} ready to merge }</span> }
       @if (retryProgress(); as progress) {
         <span class="pq-parked-retrying" role="status">{{ progress.stopping ? 'Stopping after' : 'Merging' }} {{ progress.done + 1 }} of {{ progress.total }}…</span>
         <button type="button" class="pq-stop-retrying" (click)="stopRetrying.emit()">{{ progress.stopping ? 'Stop waiting' : 'Stop after this one' }}</button>
       }
-    </div>
-  }
-  @if (agentFolders().length > 0) {
-    <div class="pq-sort-out">
-      <div class="pq-sort-out-go">
-        <button type="button" class="pq-sort-out-all" [appTooltip]="copyFor('planQueue.goWithRecommendations')"
-          [appTooltipDisabledReason]="idleAgentFolders().length ? null : copyFor('planQueue.goWithRecommendationsBusy')"
-          (click)="goWithRecommendations()">Go with your recommendations</button>
-        <span class="pq-sort-out-progress" role="status">@if (busyAgentCount(); as busy) {Working on {{ busy }} of {{ pluralise(agentFolders().length, 'project') }}} @else if (finishedAgentCount(); as finished) {Finished {{ finished }} of {{ pluralise(agentFolders().length, 'project') }}. Each report is under Each project.}</span>
-      </div>
-      <p>An agent works through each project's list and does what it recommends. It merges finished work, restarts jobs a worker can fix, discards jobs whose work already merged, and fixes problems that stopped jobs, including bugs in Harness. When a job is missing a test tool, command or setup, the agent has it built so the job can finish. It can merge without the final checks when a failure isn't the job's fault, and it commits its fixes to the project or to Harness's source on this computer, but never pushes. It leaves you only big decisions, such as work that would otherwise be lost. Retries and restarts use provider usage.</p>
-      <details class="pq-sort-out-each">
-        <summary>Each project</summary>
-        <ul class="pq-sort-out-projects">
-          @for (entry of agentFolders(); track entry.folder) {
-            <li class="pq-sort-out-project">
-              <span class="pq-sort-out-name">{{ entry.name }} ({{ pluralise(entry.count, 'job') }})</span>
-              @switch (entry.agent?.state) {
-                @case ('starting') { <span class="pq-sort-out-state" role="status">Starting…</span> }
-                @case ('working') { <span class="pq-sort-out-state" role="status">Working…</span> }
-                @case ('finished') { <span class="pq-sort-out-state" role="status">Finished</span> }
-                @case ('stopped') { <span class="pq-sort-out-state" role="status">Stopped before it finished</span> }
-              }
-              @if (entry.agent?.instanceId; as instanceId) {
-                <button type="button" class="pq-sort-out-open" [attr.aria-label]="openAgentLabel(entry.agent) + ': ' + entry.name" (click)="openAgent.emit(instanceId)">{{ openAgentLabel(entry.agent) }}</button>
-              }
-              @if (entry.agent?.state !== 'starting' && entry.agent?.state !== 'working') {
-                <button type="button" class="pq-sort-out-start" [attr.aria-label]="(entry.agent ? 'Sort out again' : 'Sort out') + ': ' + entry.name" (click)="sortOut.emit(entry.folder)">{{ entry.agent ? 'Sort out again' : 'Sort out' }}</button>
-              }
-            </li>
-          }
-        </ul>
-      </details>
     </div>
   }
   @for (section of sections(); track section.key) {
@@ -90,7 +58,7 @@
           </section>
         }
         @for (document of shownIn(section); track document.path) {
-          <ng-container *ngTemplateOutlet="card; context: {$implicit: document.latest, section}" />
+          <ng-container *ngTemplateOutlet="card; context: {$implicit: document.latest, section, document}" />
           @if (document.older.length) {
             <details class="pq-earlier-tries" [open]="openAttempts().has(document.path)" (toggle)="onAttemptsToggle(document.path, $event)"><summary>{{ pluralise(document.older.length, 'earlier try', 'earlier tries') }}</summary>
               @if (openAttempts().has(document.path)) {
@@ -106,12 +74,42 @@
       }
     </section>
   } @empty {
-    @if (items().length > 0) { <div class="pq-parked-empty">No set-aside work matches “{{ query().trim() }}”.</div> }
+    @if (items().length > 0 && (query().trim() || group())) {
+      <div class="pq-parked-empty">No set-aside work matches {{ query().trim() ? '“' + query().trim() + '”' : 'this status' }}{{ query().trim() && group() ? ' with this status' : '' }}.</div>
+    }
+  }
+  @for (section of followedSections(); track section.key) {
+    <section class="pq-parked-section">
+      <div class="pq-parked-section-head">
+        <div class="pq-parked-section-title">
+          <h3>
+            <button type="button" class="pq-parked-section-toggle" [attr.data-section]="section.key" [attr.aria-expanded]="isOpen(section.key)"
+              [attr.aria-controls]="isOpen(section.key) ? 'pq-parked-body-' + section.key : null" (click)="toggleSection(section.key)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{{ section.title }}</button>
+          </h3>
+          <span class="pq-parked-section-count">{{ section.count }}</span>
+        </div>
+      </div>
+      @if (isOpen(section.key)) {
+        <div class="pq-parked-section-body" [id]="'pq-parked-body-' + section.key">
+          @for (row of shownFollowed(section); track row.key) {
+            <div class="pq-parked-item pq-followed-item" tabindex="-1" [attr.data-job]="row.job.itemId">
+              <span class="pq-parked-doc">{{ row.label }}</span>
+              <div class="pq-parked-branch"><span class="pq-parked-project">{{ row.project }}</span></div>
+              <app-plan-queue-followed-job [job]="row.job" [otherTries]="row.otherTries" (checkAgain)="onCheckAgain($event)" />
+            </div>
+          }
+          @if (section.rows.length > shownFollowed(section).length) {
+            <button type="button" class="pq-parked-more" [attr.aria-label]="'Show more (' + (section.rows.length - shownFollowed(section).length) + ' left): ' + section.title" (click)="showMoreFollowed(section)">Show more ({{ section.rows.length - shownFollowed(section).length }} left)</button>
+          }
+        </div>
+      }
+    </section>
   }
 </div>
-<ng-template #card let-row let-section="section">
+<ng-template #card let-row let-section="section" let-document="document">
   @let item = row.item;
-  <div class="pq-parked-item">
+  <div class="pq-parked-item" tabindex="-1" [attr.data-job]="item.id">
     <div class="pq-parked-head">
       <div class="pq-parked-name">
         <span class="pq-parked-doc" tabindex="0" [appTooltip]="item.sourceRef">{{ documentBasename(item.sourceRef) }}</span>
@@ -146,6 +144,11 @@
         </div>
       }
     </div>
+    @if (followed().get(item.id); as entry) {
+      <app-plan-queue-followed-job [job]="entry.job" [otherTries]="row === document?.latest ? otherTries(entry, item.id) : []" (checkAgain)="onCheckAgain($event)" />
+    } @else if (isLeftOut(row)) {
+      <div class="pq-parked-extra">Not followed: it was set aside after the last press. Go with your recommendations adds it.</div>
+    }
     @if (item.question && waitsForTicketAnswer(item)) { <div class="pq-parked-reason">Waiting for your answer. {{ item.question.question }}</div> }
     @if (rowNote(row, section); as note) { <div class="pq-parked-reason">{{ note }}</div> }
     @if (row.display && blockedNote(item, row.display.actions); as reason) { <div class="pq-parked-reason">{{ reason }}</div> }

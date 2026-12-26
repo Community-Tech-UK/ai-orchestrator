@@ -14,6 +14,7 @@ import { DraftStore } from '../../core/draft-store';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
+import { MobileBrowseStateStore } from '../../core/mobile-browse-state.store';
 import { AppLockService } from '../../core/app-lock.service';
 import { AttachmentService } from '../../core/attachment.service';
 import type { MobileQuotaStateDto, MobileSessionPlan } from '../../core/models';
@@ -233,6 +234,75 @@ async function setupSession(options: { quota?: () => MobileQuotaStateDto; recent
 }
 
 describe('New Session folder and submission behavior', () => {
+  it('checks a late draft against the folders already loaded in the picker', async () => {
+    let restore!: (value: unknown) => void;
+    const { root, gateway, settle } = await setupSession({
+      navigationState: {},
+      draftLoad: vi.fn().mockImplementation(() => new Promise(resolve => { restore = resolve; })),
+      recentDirs: vi.fn().mockResolvedValue([
+        { path: '/remote/work', displayName: 'Work', onOtherComputer: true, isPinned: false, lastAccessed: 1 },
+        { path: '/local/work', displayName: 'Work', onOtherComputer: false, isPinned: false, lastAccessed: 2 },
+      ]),
+    });
+    buttonContaining(root, 'Folder ·').click(); await settle();
+    expect(root.textContent).toContain('/local/work');
+    restore({ text: 'Keep this', directory: '/remote/work', provider: 'claude' });
+    await settle();
+    await settle();
+    expect(root.querySelector('textarea')!.value).toBe('Keep this');
+    expect(root.textContent).not.toContain('/remote/work');
+    expect(root.querySelector('app-mobile-sheet[label="Folder"]')?.textContent).toContain('another computer');
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(gateway.createInstance).not.toHaveBeenCalled();
+    expect(gateway.recentDirs).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a restored folder before submitting when Projects has not loaded', async () => {
+    let finish!: (value: unknown[]) => void;
+    const { root, gateway, settle } = await setupSession({
+      navigationState: {},
+      draft: JSON.stringify({ text: 'Keep this', directory: 'C:\\Documents\\Work', provider: 'codex' }),
+      recentDirs: vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; })),
+    });
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(gateway.createInstance).not.toHaveBeenCalled();
+    finish([{ path: '/Users/me/work', displayName: 'work', onOtherComputer: false, isPinned: false, lastAccessed: 1 }]);
+    await settle();
+    expect(root.textContent).toContain('/Users/me/work');
+    expect(root.textContent).not.toContain('C:\\Documents');
+    expect(root.querySelector('textarea')!.value).toBe('Keep this');
+  });
+
+  it.each(['codex', 'claude'])('asks for a local folder for a remote %s project or draft and keeps the prompt', async provider => {
+    const directory = provider === 'codex' ? '/work/a' : 'C:\\Documents\\Work';
+    const folders = [
+      { path: directory, displayName: 'Work', onOtherComputer: true, isPinned: false, lastAccessed: 1 },
+      { path: '/Users/me/work', displayName: 'work', onOtherComputer: false, isPinned: false, lastAccessed: 2 },
+    ];
+    const cached = vi.spyOn(MobileBrowseStateStore.prototype, 'read').mockReturnValue({
+      query: '', filter: 'all', mode: 'project', expandedKeys: null, showAllKeys: [], scrollTop: 0, recentDirs: folders,
+    });
+    try {
+      const { root, gateway, settle } = await setupSession({
+        navigationState: provider === 'codex' ? undefined : {},
+        draft: JSON.stringify({ text: 'My first message', directory, provider }),
+        recentDirs: vi.fn().mockResolvedValue(folders),
+      });
+      expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+      expect(root.textContent).not.toContain(directory);
+      expect(root.querySelector('textarea')!.value).toBe('My first message');
+      root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(gateway.createInstance).not.toHaveBeenCalled();
+      buttonContaining(root, '/Users/me/work').click(); await settle();
+      root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle();
+      expect(gateway.createInstance).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        workingDirectory: '/Users/me/work', initialPrompt: 'My first message', provider,
+      }));
+    } finally {
+      cached.mockRestore();
+    }
+  });
+
   it('never warns for a full Claude plan with unknown credits through the real projection and usage store', async () => {
     const now = Date.now();
     const state: ProviderQuotaState = { snapshots: { claude: {

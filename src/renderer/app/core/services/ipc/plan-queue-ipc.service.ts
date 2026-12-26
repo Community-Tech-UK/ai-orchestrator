@@ -21,6 +21,9 @@ import type {
   PlanQueueLinearTeamMembers,
   PlanQueueLinearTeamsCheck,
   PlanQueueLinearTeamsSaveResult,
+  PlanQueueSetAsideCheckAgainPayload,
+  PlanQueueSetAsideProject,
+  PlanQueueSetAsideStartResult,
   PlanQueueStateChangedEvent,
   PlanQueueTicketAskAnswerPayload,
   PlanQueueTicketAskView,
@@ -72,9 +75,35 @@ export class PlanQueueIpcService {
     return (await this.api.planQueueDiffstat({ itemId })) as IpcResponse<{ diffstat: string }>;
   }
 
-  async startSetAsideAgent(workspaceCwd: string): Promise<IpcResponse<{ instanceId: string }>> {
+  /** Records and starts the follow-up of set-aside jobs; with no folder, every project that has some. */
+  async startSetAsideAgent(workspaceCwd?: string): Promise<IpcResponse<{ projects: PlanQueueSetAsideStartResult[] }>> {
     if (!this.api) return notInElectron();
-    return (await this.api.planQueueStartSetAsideAgent({ workspaceCwd })) as IpcResponse<{ instanceId: string }>;
+    return (await this.api.planQueueStartSetAsideAgent(workspaceCwd === undefined ? {} : { workspaceCwd })) as IpcResponse<{ projects: PlanQueueSetAsideStartResult[] }>;
+  }
+
+  /** How every followed project stands, from the saved requests. */
+  async setAsideList(): Promise<IpcResponse<{ projects: PlanQueueSetAsideProject[] }>> {
+    if (!this.api) return notInElectron();
+    return (await this.api.planQueueSetAsideList()) as IpcResponse<{ projects: PlanQueueSetAsideProject[] }>;
+  }
+
+  /** Stops following a project. Its queued and running jobs carry on. */
+  async setAsideStop(workspaceCwd: string): Promise<IpcResponse<null>> {
+    if (!this.api) return notInElectron();
+    return (await this.api.planQueueSetAsideStop({ workspaceCwd })) as IpcResponse<null>;
+  }
+
+  /** Looks once more at one job, or at every job of the project, that Harness had stopped trying. */
+  async setAsideCheckAgain(payload: PlanQueueSetAsideCheckAgainPayload): Promise<IpcResponse<null>> {
+    if (!this.api) return notInElectron();
+    return (await this.api.planQueueSetAsideCheckAgain(payload)) as IpcResponse<null>;
+  }
+
+  onSetAsideChanged(cb: (project: PlanQueueSetAsideProject) => void): () => void {
+    if (!this.api) return () => { /* noop */ };
+    return this.api.onPlanQueueSetAsideChanged((payload) => {
+      this.zone.run(() => cb(payload as PlanQueueSetAsideProject));
+    });
   }
 
   async start(payload: {

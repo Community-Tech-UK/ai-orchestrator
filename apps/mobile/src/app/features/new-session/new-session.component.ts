@@ -19,6 +19,7 @@ import { ConversationDraftRecoveryService, joinDraftText } from '../../core/conv
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
+import { MobileBrowseStateStore } from '../../core/mobile-browse-state.store';
 import { assertAttachmentsFit, AttachmentService, type AttachmentSource } from '../../core/attachment.service';
 import type {
   MobileAttachmentDto,
@@ -49,7 +50,7 @@ import {
 import { migrateRetiredProviderSelection } from '../../../../../../src/shared/utils/retired-gemini-provider';
 import { LastSessionChoiceService } from './last-session-choice.service';
 import { trustedNewSessionDirectory } from './new-session.navigation';
-import { sessionFolders } from './session-folders';
+import { isOtherComputerFolder, sessionFolders } from './session-folders';
 import { UsageStore } from '../usage/usage.store';
 import { isOwnerPhone } from '../../core/owner';
 
@@ -77,6 +78,7 @@ export class NewSessionComponent implements OnInit {
   private readonly gateway = inject(GatewayClient);
   private readonly usage = inject(UsageStore);
   private readonly hostStore = inject(HostStore);
+  private readonly browse = inject(MobileBrowseStateStore);
   private readonly files = inject(AttachmentService);
   private readonly drafts = inject(DraftStore);
   private readonly draftRecovery = inject(ConversationDraftRecoveryService);
@@ -98,7 +100,8 @@ export class NewSessionComponent implements OnInit {
   /** Both distinguish an expired pairing from an ordinary network drop. */
   protected readonly hostAvailability = computed(() => hostAvailabilityText(this.gateway.state()));
   protected readonly composerBlocked = computed(() => composerBlockedText(this.gateway.state()));
-  protected readonly dirs = signal<MobileRecentDirDto[]>([]);
+  private readonly savedFolders = signal<readonly MobileRecentDirDto[] | null>(null);
+  protected readonly dirs = computed(() => sessionFolders(this.savedFolders() ?? []));
   protected readonly loadingDirs = signal(true);
   protected readonly dirsError = signal<string | null>(null);
   protected readonly selectedDir = signal('');
@@ -217,16 +220,11 @@ export class NewSessionComponent implements OnInit {
       online: this.online(),
       directory: this.selectedDir(),
       hostChoosesDirectory: !this.isOwner(),
-      busy: this.busy() || this.attachBusy() || this.voiceBusy() || this.listening() || !this.draftReady() || this.submitted || !this.isCurrentHost(),
+      busy: this.busy() || this.loadingDirs() || this.attachBusy() || this.voiceBusy() || this.listening() || !this.draftReady() || this.submitted || !this.isCurrentHost(),
     }),
   );
 
   constructor() {
-    effect(() => {
-      const preset = this.presetDir();
-      if (preset && !this.selectedDir()) this.selectedDir.set(preset);
-    });
-
     // Another person's phone has no Auto: the host cannot resolve it for them, so start on Claude.
     // Waits for the saved choice, which would otherwise look already changed and be ignored.
     effect(() => {
@@ -295,7 +293,17 @@ export class NewSessionComponent implements OnInit {
       });
     }
     await ready;
-    if (this.isCurrentHost() && !this.selectedDir() && this.isOwner()) await this.openDirectorySheet();
+    if (this.isCurrentHost() && this.isOwner() && !this.selectedDir() && !this.directorySheetOpen()) await this.openDirectorySheet();
+  }
+
+  // Projects and history include worker sessions. A preset or draft can bypass the folder picker.
+  private applyFolders(saved: readonly MobileRecentDirDto[]): void {
+    this.savedFolders.set(saved);
+    if (isOtherComputerFolder(this.selectedDir(), saved)) {
+      this.selectedDir.set('');
+      this.error.set('That folder is on another computer. Choose a folder on this one.');
+      this.directorySheetOpen.set(true);
+    }
   }
 
   private async restoreDraft(initial: NewSessionDraft, preset: string, initialAttachments: MobileAttachmentDto[]): Promise<void> {
@@ -326,6 +334,11 @@ export class NewSessionComponent implements OnInit {
       .filter((item) => !initialAttachments.includes(item)) : [];
     this.attachments.update((current) => [...new Set([...current, ...lateAttachments])]);
     this.legacyDraft.set(legacy);
+    if (this.isOwner() && this.selectedDir()) {
+      const saved = this.savedFolders() ?? this.browse.read('/projects', this.draftHostId).recentDirs;
+      if (saved?.length) this.applyFolders(saved);
+      else if (!this.directoriesRequest) void this.loadDirectories();
+    }
     this.draftReady.set(true);
     this.persistDraft();
   }
@@ -334,7 +347,7 @@ export class NewSessionComponent implements OnInit {
     if (this.busy()) return;
     this.directoryReturnFocus.set(event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
     this.directorySheetOpen.set(true);
-    await this.loadDirectories();
+    if (!this.loadingDirs() && !this.dirsError()) await this.loadDirectories();
   }
 
   protected async loadDirectories(): Promise<void> {
@@ -343,7 +356,7 @@ export class NewSessionComponent implements OnInit {
     this.dirsError.set(null);
     try {
       const directories = await this.gateway.recentDirs();
-      if (request === this.directoriesRequest && this.isCurrentHost()) this.dirs.set(sessionFolders(directories));
+      if (request === this.directoriesRequest && this.isCurrentHost()) this.applyFolders(directories);
     } catch (err) {
       if (request === this.directoriesRequest) this.dirsError.set(this.errorMessage(err));
     } finally {
@@ -352,6 +365,7 @@ export class NewSessionComponent implements OnInit {
   }
 
   protected chooseDirectory(path: string): void {
+    this.error.set(null);
     this.selectedDir.set(path);
     this.directorySheetOpen.set(false);
     this.haptics.tap();

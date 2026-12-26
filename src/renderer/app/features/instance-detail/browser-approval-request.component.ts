@@ -21,6 +21,7 @@ import {
   credentialAccessChoice,
   credentialAccessErrorText,
   credentialAccessWords,
+  isNamedFieldRequest,
   isNewLoginRequest,
   secretRecoverySites,
 } from '../../../../shared/browser-approvals/browser-approvals-banner.rules';
@@ -77,6 +78,7 @@ export class BrowserApprovalRequestComponent implements OnInit, OnDestroy {
   readonly credentialDurations = CREDENTIAL_ACCESS_DURATIONS;
   credentialError = credentialAccessErrorText;
   newLogin = isNewLoginRequest;
+  namedField = isNamedFieldRequest;
 
   /** What each pending request says, in plain words, and which buttons it can take. */
   readonly views = computed(() => {

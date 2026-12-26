@@ -69,6 +69,20 @@ describe('unattended SQLite stores (migration 040)', () => {
     expect(store.get('auth-1')?.revokedAt).toBe(500);
   });
 
+  it('keeps the allowed field names, and reads damaged ones as none rather than any', () => {
+    const store = new SqliteCredentialAuthorizationStore(db);
+    const auth = {
+      id: 'auth-f', profileId: 'profile-1', allowedOrigins: [{ scheme: 'https' as const, hostPattern: 'a.example', includeSubdomains: false }],
+      purposes: ['secret_fill' as const], vaultFolder: 'AIO-Agent', createdAt: 1, expiresAt: 1_000,
+    };
+    store.insert(auth);
+    expect(store.get('auth-f')?.allowedFieldNames).toBeUndefined();
+    store.replace({ ...auth, allowedFieldNames: ['Portal recovery phrase'] });
+    expect(store.get('auth-f')?.allowedFieldNames).toEqual(['Portal recovery phrase']);
+    db.prepare("UPDATE browser_credential_authorizations SET allowed_field_names_json = '{broken' WHERE id = 'auth-f'").run();
+    expect(store.get('auth-f')?.allowedFieldNames).toEqual([]);
+  });
+
   it('replace() upserts every column, and inserts when nothing is there', () => {
     // This is the only production implementation of `replace`. Everything else
     // in the change exercises an in-memory double, and the whole reason the

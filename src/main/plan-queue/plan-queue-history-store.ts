@@ -18,9 +18,15 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import { planQueueFindingId } from './plan-queue-progress';
 import type { PlanQueueItemPin } from './plan-queue-plan-pins';
 import type { PlanQueueItem } from './plan-queue.types';
+import { STOP_NOTED } from './plan-queue-state';
 import { NOT_TIMING_SQL, TIMING_REASONS, USAGE_WAIT_BEGAN } from './plan-queue-timings';
 import { roundsKey } from './plan-queue-sections';
 import { VERDICT_RECEIPT_REASON } from './plan-queue-verdict-receipts';
+
+/** The event saved when a worker found nothing to change, so its job lands without a review. */
+export const NO_CHANGE_LANDED = 'no-change-landed';
+/** The event saved when a parked item is landed without a PASS: who authorised it and which message, never the message text. */
+export const LAND_ANYWAY_AUTHORISED = 'land-anyway-authorised';
 
 export interface PlanQueueItemEvent {
   id: string;
@@ -140,6 +146,14 @@ export class PlanQueueHistoryStore {
       randomUUID(), event.itemId, event.runId, event.at ?? this.now(),
       event.fromState, event.toState, event.reason, detailHead(event.detailHead), event.round, event.tokens,
     );
+  }
+
+  /**
+   * A person stopped this set-aside job without moving it, or with a note its move may not carry whole. Like a move, the
+   * next one replaces it, so a resume takes it back.
+   */
+  noteStop(item: Pick<PlanQueueItem, 'id' | 'runId' | 'round'>, detail: string): void {
+    this.recordEvent({ itemId: item.id, runId: item.runId, fromState: 'parked', toState: 'parked', reason: STOP_NOTED, detailHead: detail, round: item.round, tokens: 0 });
   }
 
   /** Unlike a timeline page, a dispatch restriction cannot age out of the read window. */
@@ -330,6 +344,29 @@ export class PlanQueueHistoryStore {
     return this.db.prepare(`SELECT 1 FROM plan_queue_item_events WHERE item_id = ? AND reason = ?
       AND rowid > (SELECT MAX(rowid) FROM plan_queue_item_events WHERE item_id = ? AND reason = ?) LIMIT 1`)
       .get(itemId, reason, itemId, USAGE_WAIT_BEGAN) !== undefined;
+  }
+
+  /** Those of these items whose last landing has this note, such as `NO_CHANGE_LANDED`. One sent back to be fixed or checked again lands afresh. */
+  landedWith(itemIds: readonly string[], reason: string): Set<string> {
+    return new Set(this.db.prepare(`SELECT DISTINCT event.item_id FROM json_each(?) wanted JOIN plan_queue_item_events event ON event.item_id = wanted.value
+        WHERE event.reason = ? AND NOT EXISTS (SELECT 1 FROM plan_queue_item_events later
+          WHERE later.item_id = event.item_id AND later.rowid > event.rowid AND later.to_state IN ('parked', 'fixing', 'verifying'))`)
+      .all<{ item_id: string }>(JSON.stringify(itemIds), reason).map(row => row.item_id));
+  }
+
+  /** The last time each item changed state, or a person's stop was noted on it, by item. The event's id marks its place: unlike a time it never repeats. */
+  lastMoves(itemIds: readonly string[]): Map<string, PlanQueueItemEvent> {
+    const rows = this.db.prepare(`SELECT event.* FROM json_each(?) wanted JOIN plan_queue_item_events event ON event.rowid = (
+        SELECT MAX(rowid) FROM plan_queue_item_events WHERE item_id = wanted.value AND (from_state IS NOT to_state OR reason = '${STOP_NOTED}') AND ${NOT_TIMING_SQL})`)
+      .all<EventRow>(JSON.stringify(itemIds));
+    return new Map(rows.map(row => [row.item_id, rowToEvent(row)]));
+  }
+
+  /** When someone last resumed each item from Set aside. Harness's own reruns don't count: nobody decided anything. */
+  lastResumed(itemIds: readonly string[]): Map<string, number> {
+    return new Map(this.db.prepare(`SELECT event.item_id, MAX(event.at) AS at FROM json_each(?) wanted JOIN plan_queue_item_events event ON event.item_id = wanted.value
+        WHERE event.from_state = 'parked' AND event.to_state = 'queued' AND event.detail_head LIKE 'Resumed by %' AND event.detail_head NOT LIKE 'Resumed by Harness%' GROUP BY event.item_id`)
+      .all<{ item_id: string; at: number }>(JSON.stringify(itemIds)).map(row => [row.item_id, row.at]));
   }
 
   /**

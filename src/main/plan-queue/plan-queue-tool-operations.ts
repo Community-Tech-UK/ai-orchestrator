@@ -60,7 +60,7 @@ function itemSummary(item: PlanQueueItemDto) {
  */
 function clearTicketFreeMarkForTickets(coordinator: PlanQueueCoordinator, callerInstanceId: string, runs: readonly Pick<PlanQueueRunDto, 'kind' | 'config' | 'items'>[]): void {
   if (runs.some((run) => runMayCarryTicketText(run, run.items))) {
-    coordinator.setAsideAgents.clearTicketFreeMark(callerInstanceId);
+    coordinator.setAside.agents.clearTicketFreeMark(callerInstanceId);
   }
 }
 
@@ -141,7 +141,12 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       const workspaceCwd = args.workspace === undefined
         ? undefined
         : await resolveListedWorkspace(args.workspace, [...readSavedPlanQueueFolders(), ...readLinkedPlanQueueFolders()]);
-      const { run, excluded, routingSetAside, accountNotes, checklistSetAside, leftOut } = await coordinator().startRun({
+      const queue = coordinator();
+      const following = queue.setAside.scope.prepareStart(callerInstanceId, { workspaceCwd, glob: args.glob, correctsItemId: args.corrects_item_id });
+      if (following?.sharedRunId) return { runId: following.sharedRunId, message: 'That is already being built for another repair, so no second run was started. Harness resumes this repair by itself when that run has merged.' };
+      const start = async () => queue.startRun({
+        ...(following ? { recheck: following.recheck } : {}),
+        ...(following?.correctsRepairId ? { correctsRepairId: following.correctsRepairId } : {}),
         parentInstanceId: callerInstanceId,
         ...(workspaceCwd === undefined ? {} : { workspaceCwd }),
         kind: args.kind,
@@ -164,6 +169,8 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
           ...(args.step_up ? { stepUp: routeChoiceFromArgs(args.step_up) } : {}),
         },
       });
+      const { run, excluded, routingSetAside, accountNotes, checklistSetAside, leftOut } = await start().finally(() => following?.end());
+      following?.started(run.id);
       return {
         ...runSummary(run),
         excluded,
@@ -226,8 +233,9 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       }
       return { discarded, leftInPlace, failed };
     }),
-    setAside: (callerInstanceId, offset) => coordinator().setAsideAgents.review(callerInstanceId, offset),
-    clearSetAside: (callerInstanceId) => coordinator().setAsideAgents.clear(callerInstanceId),
+    setAside: (callerInstanceId, args) => coordinator().setAside.agents.review(callerInstanceId, args),
+    clearSetAside: (callerInstanceId) => coordinator().setAside.agents.clear(callerInstanceId),
+    reportSetAside: (callerInstanceId, args) => coordinator().setAside.report(callerInstanceId, args),
     reportVerdict: (callerInstanceId, args) => coordinator().reportVerdict(callerInstanceId, args),
     reportTriage: (callerInstanceId, args) => coordinator().reportTriage(callerInstanceId, args),
     async reportReady(callerInstanceId, args) {
@@ -241,6 +249,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       if (queue.isQueueInstance(callerInstanceId)) throw new Error('Plan Queue workers, checkers and triage cannot move a run.');
       const run = queue.getRunDto(runId);
       if (!run) throw new Error(`Plan queue run not found: ${runId}`);
+      queue.setAside.scope.assertRun(callerInstanceId, queue.getRun(runId), 'handover');
       if (!planQueueRunCanMove(run)) throw new Error(`Plan Queue run ${runId} has finished and holds no set-aside work; there is nothing to move.`);
       // No caller: the move carries James's authority, like the panel. The MCP handover stays owner-only.
       await queue.control({ action: 'handover', runId, targetInstanceId }, undefined);

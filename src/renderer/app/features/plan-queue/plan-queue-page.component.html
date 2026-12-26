@@ -127,14 +127,13 @@
       @if (store.parkedItems().length > 0) { <p class="pq-purpose">
         Work kept from stopped or cancelled runs, grouped by why it stopped. Resume puts a job back in the queue and clears its last check result. Discard deletes its branch, including any work that never reached main; Harness keeps that work for 30 days.
       </p> }
+      <app-plan-queue-follow-up [items]="store.parkedItems()" [runs]="store.allRuns()" [agents]="setAsideAgents()" [answerable]="answerableItems()" [openThreads]="openThreads()" [reopening]="reopeningAgent()"
+        [(group)]="asideGroup" (openAgent)="onOpenAgent($event)" (showQuestions)="onShowQuestions()" />
       <app-plan-queue-parked-list
+        [group]="asideGroup()"
         [items]="store.parkedItems()"
         [runs]="store.allRuns()" [busyDocuments]="busyDocuments()"
         (chooseChecker)="onChooseChecker($event)"
-        [agents]="setAsideAgents()"
-        (sortOut)="onSortOut($event)"
-        (sortOutAll)="onSortOutAll($event)"
-        (openAgent)="onOpenAgent($event)"
         (resumeItem)="onResumeItem($event)"
         (resumeItems)="onResumeItems($event)"
         [retryProgress]="store.retryProgress()"

@@ -100,6 +100,7 @@ class FakeInstances extends EventEmitter {
   getInstance(id: string): FakeInstance | undefined { return this.live.get(id); }
   getAllInstances(): FakeInstance[] { return [...this.live.values()]; }
   adoptOrphanInstance(): boolean { return false; }
+  interruptInstance(): boolean { return false; }
   setStatus(instance: FakeInstance, status: FakeInstance['status']): void {
     const previousStatus = instance.status; instance.status = status;
     this.emit('instance:event', { eventId: 'e', seq: 0, timestamp: 0, instanceId: instance.id, event: { kind: 'status_changed', previousStatus, status } });

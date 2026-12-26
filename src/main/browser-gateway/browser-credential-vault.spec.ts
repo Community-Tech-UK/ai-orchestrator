@@ -635,14 +635,11 @@ describe('CredentialVault.getGenericSecretForFill (bank / generic secrets)', () 
     const { vault, bindings } = makeVault(bw);
     const ref = seedBoundItemWithFields(bw, bindings, [{ name: 'Charity Number', value: 'CH-9981' }]);
 
-    expect(
-      await vault.getGenericSecretForFill({
-        vaultItemRef: ref,
-        origin: 'https://portal.example.gov.uk',
-        kind: 'arbitrary_named_vault_field',
-        fieldName: 'charity number',
-      }),
-    ).toBe('CH-9981');
+    const read = (fieldName: string) => vault.getGenericSecretForFill({
+      vaultItemRef: ref, origin: 'https://portal.example.gov.uk', kind: 'arbitrary_named_vault_field', fieldName,
+    });
+    expect(await read('Charity Number')).toBe('CH-9981');
+    await expect(read('charity number')).rejects.toMatchObject({ code: 'custom_field_not_found' });
   });
 
   it('enforces the SAME folder-jail and origin-binding guarantees as login secrets', async () => {

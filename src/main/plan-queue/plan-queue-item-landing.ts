@@ -76,8 +76,15 @@ function requireBaseBranch(run: PlanQueueRun): string {
   return run.config.baseBranch;
 }
 
-export async function isAncestor(commit: string, of: string, repoRoot: string): Promise<boolean> {
+async function isAncestor(commit: string, of: string, repoRoot: string): Promise<boolean> {
   return gitExec(['merge-base', '--is-ancestor', commit, of], repoRoot).then(() => true, () => false);
+}
+
+/** Takes the park note out of the document before a job lands again. True when its squash commit is not on the base yet: it carries the document as it was before the note, which no longer matches, so it is built again. */
+export async function dropParkNote(host: PlanQueueFlowHost, item: PlanQueueItem, run: PlanQueueRun): Promise<boolean> {
+  const change = await workSourceFor(item.sourceKind).removeParkNote(item, item.branchName!);
+  host.history.recordDocumentTransformation(item, change);
+  return !!change && !!item.landedCommit && !await isAncestor(item.landedCommit, `refs/heads/${run.config.baseBranch}`, run.workspaceCwd);
 }
 
 /** Landed rows retain session IDs until their post-promotion cleanup has completed. */

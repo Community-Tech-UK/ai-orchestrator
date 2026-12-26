@@ -30,8 +30,9 @@ export const browserGrantLabels = {
   action(toolName: string): string {
     return Object.hasOwn(ACTIONS, toolName) ? ACTIONS[toolName] : 'Use a browser page';
   },
-  /** A pending request's action: a credential request may create a new login rather than use a saved one. */
+  /** A pending request's action: a credential request may create a new login, or fill in one vault field, rather than use a saved one. */
   request(approval: Pick<BrowserApprovalRequest, 'toolName' | 'credentialAccess'>): string {
+    if (approval.credentialAccess?.secretField) return 'Fill in one vault field';
     return approval.credentialAccess?.purposes.includes('register')
       ? 'Create a new login'
       : browserGrantLabels.action(approval.toolName);

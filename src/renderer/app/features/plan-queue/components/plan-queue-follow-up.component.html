@@ -1,0 +1,100 @@
+@if (store.loadError(); as problem) {
+  <p class="pq-follow-trouble" role="alert">
+    Could not check progress{{ store.projects().length ? ', so this may be out of date' : '' }}. {{ problem }}
+    <button type="button" class="pq-follow-retry" (click)="store.load()">Retry</button>
+  </p>
+}
+@if (store.actionError(); as problem) { <p class="pq-follow-trouble" role="alert">{{ problem }}</p> }
+@if (rows().length > 0) {
+  <div class="pq-sort-out">
+    @if (hasSetAsideWork()) {
+      <button type="button" class="pq-sort-out-all" [appTooltip]="copyFor('planQueue.goWithRecommendations')"
+        [appTooltipDisabledReason]="store.startingAll() ? copyFor('planQueue.goWithRecommendationsStarting') : null"
+        (click)="startAll()">Go with your recommendations</button>
+      <p>Covers every set-aside job in every project, including any a search or status hides. An agent for each project deals with them, and Harness keeps following each job until it has an outcome or needs you. It merges finished work, restarts jobs and has missing tools or setup built. It can merge without the final checks when a failure isn't the job's fault. It discards jobs whose work already merged, and Harness keeps discarded work for 30 days. It can also fix faults in a project or in Harness itself, and commits those fixes on this computer but never pushes. All of this uses provider usage.</p>
+    }
+    <div class="pq-follow-summary">
+      <span class="pq-follow-news" role="status">@if (reopening()) { Reopening its session… } @else if (store.startingAll()) { Starting… } @else if (startSummary(); as line) { {{ line }} }</span>
+      <span role="status">@if (summary(); as line) { <span class="pq-follow-line" id="pq-follow-line" tabindex="-1">{{ line }}</span> }</span>
+    </div>
+    @if (filters().length > 0) {
+      <div class="pq-follow-filters" role="group" aria-label="Show documents by status">
+        <button type="button" class="pq-follow-filter" [attr.aria-pressed]="group() === null" (click)="group.set(null)">All</button>
+        @for (filter of filters(); track filter.group) {
+          <button type="button" class="pq-follow-filter" [attr.aria-pressed]="group() === filter.group" (click)="toggle(filter.group)">{{ groupWords[filter.group].label }} ({{ filter.count }})</button>
+        }
+      </div>
+    }
+    @for (trouble of troubles(); track trouble.row.folder + trouble.action) {
+      <p class="pq-follow-trouble">
+        {{ trouble.row.name }}: {{ trouble.text }}{{ trouble.action === 'reload' && trouble.row.progress ? ' The last figures are still shown.' : '' }}
+        @if (trouble.action === 'open') {
+          @if (trouble.row.instanceId; as instanceId) {
+            <button type="button" class="pq-sort-out-open" [attr.aria-label]="'Open its session: ' + trouble.row.name" (click)="openAgent.emit(instanceId)">Open its session</button>
+          }
+        } @else if (trouble.action === 'reload') {
+          <button type="button" class="pq-follow-retry" [attr.aria-label]="'Retry: ' + trouble.row.name" (click)="store.load()">Retry</button>
+        } @else {
+          <button type="button" class="pq-check-again" [attr.aria-label]="'Check again: ' + trouble.row.name" (click)="store.checkAgain(trouble.row.folder)">Check again</button>
+        }
+      </p>
+    }
+    @if (questions().length > 0) {
+      <section class="pq-follow-questions" aria-labelledby="pq-follow-questions-heading">
+        <h3 id="pq-follow-questions-heading">Only you can settle these</h3>
+        <ul>
+          @for (question of questions(); track question.key) {
+            <li>
+              <p><strong>{{ question.question }}</strong> {{ question.project }}, {{ pluralise(question.itemIds.length, 'job') }}.</p>
+              @if (question.recommendation) { <p>Recommended: {{ question.recommendation }}</p> }
+              @if (question.tried) { <p>Already tried: {{ question.tried }}</p> }
+              @if (question.unlocks) { <p>What it unlocks: {{ question.unlocks }}</p> }
+              @if (question.onNow) {
+                <button type="button" class="pq-follow-answer" [attr.aria-label]="'Answer on the Now tab: ' + question.question" (click)="showQuestions.emit()">Answer on the Now tab</button>
+              } @else if (question.recommendation && question.instanceId; as instanceId) {
+                @let answer = question.session === 'gone' ? 'Reopen its session to answer' : 'Answer in its session';
+                <button type="button" class="pq-follow-answer" [attr.aria-label]="answer + ': ' + question.question" (click)="openAgent.emit(instanceId)">{{ answer }}</button>
+              } @else if (question.next) { <p>{{ question.next }}</p> }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+    <details class="pq-sort-out-each">
+      <summary>Each project</summary>
+      <ul class="pq-sort-out-projects">
+        @for (row of rows(); track row.folder) {
+          <li class="pq-sort-out-project">
+            <div class="pq-sort-out-row">
+              <span class="pq-sort-out-name">{{ row.name }} ({{ pluralise(row.jobs, 'job') }} set aside)</span>
+              @if (row.starting) { <span class="pq-sort-out-state">Session starting…</span> }
+              @else if (row.session) { <span class="pq-sort-out-state">{{ session[row.session] }}</span> }
+              @if (row.instanceId && !row.starting) {
+                <button type="button" class="pq-sort-out-open" [attr.aria-label]="openLabel(row.session) + ': ' + row.name" (click)="openAgent.emit(row.instanceId)">{{ openLabel(row.session) }}</button>
+              }
+              @if (row.jobs > 0) {
+                <button type="button" class="pq-sort-out-start" [attr.aria-label]="(row.progress || row.session ? 'Sort out again' : 'Sort out') + ': ' + row.name"
+                  [appTooltip]="copyFor('planQueue.sortOutProject')" [appTooltipDisabledReason]="row.starting ? copyFor('planQueue.goWithRecommendationsStarting') : null"
+                  (click)="store.start(row.folder)">{{ row.progress || row.session ? 'Sort out again' : 'Sort out' }}</button>
+              }
+              @if (row.canCheckAgain) {
+                <button type="button" class="pq-check-again" [attr.aria-label]="'Check again: ' + row.name" (click)="store.checkAgain(row.folder)">Check again</button>
+              }
+            </div>
+            @if (row.progress; as progress) {
+              <p>{{ stateOf(progress) }} {{ summaryOf(progress) }}@if (linkedOf(progress); as linked) { {{ linked }}}</p>
+              @if (row.open) {
+                <div class="pq-sort-out-row">
+                  <button type="button" class="pq-follow-stop" [attr.aria-label]="'Stop following this project: ' + row.name" (click)="store.stop(row.folder)">Stop following this project</button>
+                  <span class="pq-sort-out-state">Queued and running jobs carry on.</span>
+                </div>
+              } @else if (progress.state === 'stopped') {
+                <p>{{ row.jobs ? 'Queued and running jobs carried on. Sort out again starts following from here.' : 'Queued and running jobs carried on.' }}</p>
+              }
+            }
+          </li>
+        }
+      </ul>
+    </details>
+  </div>
+}

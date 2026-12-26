@@ -41,6 +41,7 @@ export type InterruptOrigin =
   | 'pause'
   | 'tool-loop-auto'
   | 'usage-overage'
+  | 'plan-queue-stop'
   | 'unknown';
 
 export type InstanceFailureClass =

@@ -9,13 +9,16 @@ import type { PlanQueueHealth, PlanQueueItemDto, PlanQueueRouting, PlanQueueRunD
 import { CopilotAccountIpcService } from '../../core/services/ipc/copilot-account-ipc.service';
 import { PlanQueueIpcService } from '../../core/services/ipc/plan-queue-ipc.service';
 import { ProviderAccountIpcService } from '../../core/services/ipc/provider-account-ipc.service';
+import { HistoryStore } from '../../core/state/history.store';
 import { InstanceStore } from '../../core/state/instance.store';
 import { PlanQueueStore } from '../../core/state/plan-queue.store';
+import { PlanQueueSetAsideStore } from '../../core/state/plan-queue-set-aside.store';
 import { SettingsStore } from '../../core/state/settings.store';
 import { SpareTimeStore } from '../../core/state/spare-time.store';
 import { By } from '@angular/platform-browser';
 import { PlanQueueStartFormComponent } from './components/plan-queue-start-form.component';
 import { PlanQueuePageComponent } from './plan-queue-page.component';
+import { followed, followedJob, progressOf } from './plan-queue-set-aside.test-helpers';
 
 const specDirectory = dirname(fileURLToPath(import.meta.url));
 const componentsDirectory = resolve(specDirectory, './components');
@@ -116,7 +119,6 @@ describe('PlanQueuePageComponent', () => {
     needsAnswerItems: ReturnType<typeof signal<unknown[]>>;
     questionGroups: ReturnType<typeof signal<unknown[]>>;
     parkedItems: ReturnType<typeof signal<unknown[]>>;
-    startSetAsideAgent: ReturnType<typeof vi.fn>;
     needJamesReal: ReturnType<typeof signal<unknown[]>>;
     policyGatedCount: ReturnType<typeof signal<number>>;
     queueHealth: ReturnType<typeof signal<PlanQueueHealth | null>>;
@@ -134,6 +136,9 @@ describe('PlanQueuePageComponent', () => {
   let rootInstances: ReturnType<typeof signal<Record<string, unknown>[]>>;
   let instances: ReturnType<typeof signal<Record<string, unknown>[]>>;
   let ipcControl: ReturnType<typeof vi.fn>;
+  let history: { entries: ReturnType<typeof signal<Record<string, unknown>[]>>; error: ReturnType<typeof signal<string | null>>; loadHistory: ReturnType<typeof vi.fn>; restoreEntry: ReturnType<typeof vi.fn> };
+  const setInstanceMessages = vi.fn(), setInstanceRestoreMode = vi.fn();
+  let setAsideIpc: Record<'setAsideList' | 'startSetAsideAgent' | 'setAsideStop' | 'setAsideCheckAgain' | 'onSetAsideChanged', ReturnType<typeof vi.fn>>;
 
   function clickTab(label: string): void {
     const tab = Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]') as NodeListOf<HTMLButtonElement>)
@@ -148,7 +153,11 @@ describe('PlanQueuePageComponent', () => {
       { id: 'inst-1', displayName: 'Root session', provider: 'claude', workingDirectory: '/repo-a' },
     ]);
     instances = signal<Record<string, unknown>[]>([]);
+    history = { entries: signal<Record<string, unknown>[]>([]), error: signal<string | null>(null), loadHistory: vi.fn().mockResolvedValue(undefined), restoreEntry: vi.fn() };
+    setInstanceMessages.mockClear(); setInstanceRestoreMode.mockClear();
     ipcControl = vi.fn().mockResolvedValue({ success: true, data: null });
+    setAsideIpc = { setAsideList: vi.fn().mockResolvedValue({ success: true, data: { projects: [] } }), startSetAsideAgent: vi.fn().mockResolvedValue({ success: true, data: { projects: [] } }),
+      setAsideStop: vi.fn().mockResolvedValue({ success: true, data: null }), setAsideCheckAgain: vi.fn().mockResolvedValue({ success: true, data: null }), onSetAsideChanged: vi.fn(() => () => undefined) };
     store = {
       allRuns: signal([]),
       reconcilerAlerts: signal([]),
@@ -171,7 +180,6 @@ describe('PlanQueuePageComponent', () => {
       answer: vi.fn().mockResolvedValue(undefined),
       control: vi.fn().mockResolvedValue(undefined),
       diffstat: vi.fn().mockResolvedValue(''),
-      startSetAsideAgent: vi.fn().mockResolvedValue('agent-1'),
     };
     setSelectedInstance = vi.fn();
 
@@ -180,7 +188,7 @@ describe('PlanQueuePageComponent', () => {
       providers: [
         provideRouter([{ path: 'plan-queue', children: [] }]),
         { provide: PlanQueueStore, useValue: store },
-        { provide: PlanQueueIpcService, useValue: { control: ipcControl, linearList: vi.fn().mockResolvedValue({ success: true, data: { connectors: [], connection: NOT_SET_UP } }), linearLinks: vi.fn().mockResolvedValue({ success: true, data: { links: [] } }), linearProjects: vi.fn().mockResolvedValue({ success: true, data: { teams: [] } }), linearTeamChoices: vi.fn().mockResolvedValue({ success: true, data: { teams: [], providers: [], routingProviders: [] } }), linearTeamsCheck: vi.fn().mockResolvedValue({ success: true, data: { checkedAt: 1, teams: [] } }), preview: vi.fn().mockResolvedValue({ success: true, data: { found: 1, hiddenCopies: 0, hiddenCountComplete: true } }) } },
+        { provide: PlanQueueIpcService, useValue: { ...setAsideIpc, control: ipcControl, linearList: vi.fn().mockResolvedValue({ success: true, data: { connectors: [], connection: NOT_SET_UP } }), linearLinks: vi.fn().mockResolvedValue({ success: true, data: { links: [] } }), linearProjects: vi.fn().mockResolvedValue({ success: true, data: { teams: [] } }), linearTeamChoices: vi.fn().mockResolvedValue({ success: true, data: { teams: [], providers: [], routingProviders: [] } }), linearTeamsCheck: vi.fn().mockResolvedValue({ success: true, data: { checkedAt: 1, teams: [] } }), preview: vi.fn().mockResolvedValue({ success: true, data: { found: 1, hiddenCopies: 0, hiddenCountComplete: true } }) } },
         {
           provide: SettingsStore,
           useValue: {
@@ -195,8 +203,9 @@ describe('PlanQueuePageComponent', () => {
         { provide: CopilotAccountIpcService, useValue: { list: vi.fn().mockResolvedValue([]) } },
         {
           provide: InstanceStore,
-          useValue: { rootInstances, instances, setSelectedInstance },
+          useValue: { rootInstances, instances, setSelectedInstance, setInstanceMessages, setInstanceRestoreMode },
         },
+        { provide: HistoryStore, useValue: history },
       ],
     }).compileComponents();
 
@@ -614,39 +623,113 @@ describe('PlanQueuePageComponent', () => {
     expect(store.control).toHaveBeenCalledWith({ action: 'discard-item', itemId: 'item-parked' });
   });
 
-  it('starts a Set aside agent without leaving the page, and shows it starting, then working', async () => {
+  it('presses once for every project, hidden ones included, without leaving the page, and opens a session on request', async () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    let started!: (id: string) => void;
-    store.startSetAsideAgent.mockReturnValue(new Promise<string>((resolve) => { started = resolve; }));
     store.parkedItems.set([PARKED_ITEM]);
     store.allRuns.set([makeRun({ id: 'run-x', status: 'completed', workspaceCwd: '/repo' })]);
     clickTab('Set aside');
-    const row = () => [...(fixture.nativeElement.querySelector('.pq-sort-out-project') as HTMLElement).children].map((part) => part.textContent?.trim()).join(' ');
-
-    const sorting = fixture.componentInstance.onSortOut('/repo');
-    fixture.detectChanges();
-    expect(row()).toBe('repo (1 job) Starting…');
-
-    instances.set([{ id: 'agent-1', displayName: 'Sort out set-aside work: repo', provider: 'claude', status: 'busy', parentId: null,
-      workingDirectory: '/repo', createdAt: 2, metadata: { planQueueSetAsideFolder: '/repo' } }]);
-    started('agent-1');
-    await sorting;
-    fixture.detectChanges();
-    expect(store.startSetAsideAgent).toHaveBeenCalledWith('/repo');
-    expect(row()).toBe('repo (1 job) Working… Watch it work');
-    expect(setSelectedInstance).not.toHaveBeenCalled();
+    const search = fixture.nativeElement.querySelector('.pq-parked-search') as HTMLInputElement;
+    search.value = 'nothing like it'; search.dispatchEvent(new Event('input'));
+    // A busy project outside the runs this page has loaded.
+    setAsideIpc.setAsideList.mockResolvedValue({ success: true, data: { projects: [followed(progressOf('/unseen', [followedJob('far', 'working', { onList: false })]))] } });
+    (fixture.nativeElement.querySelector('.pq-sort-out-all') as HTMLButtonElement).click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(setAsideIpc.startSetAsideAgent.mock.calls).toEqual([[undefined]]);
+    expect(fixture.nativeElement.querySelector('.pq-follow-line').textContent).toContain('Of 1 document, 1 in progress.');
     expect(navigate).not.toHaveBeenCalled();
-
+    instances.set([{ id: 'agent-1', status: 'idle', metadata: {} }]);
     (fixture.nativeElement.querySelector('.pq-sort-out-open') as HTMLButtonElement).click();
     expect(setSelectedInstance).toHaveBeenCalledWith('agent-1');
     expect(navigate).toHaveBeenCalledWith(['/']);
   });
 
-  it('follows each folder\'s newest Set aside agent, and clears Starting when the start fails', async () => {
-    store.startSetAsideAgent.mockResolvedValue(null);
-    await fixture.componentInstance.onSortOut('/repo');
-    expect(fixture.componentInstance['setAsideAgents']().has('/repo')).toBe(false);
+  describe('opening a session that has closed', () => {
+    const question = { need: 'decision' as const, question: 'Keep it?', recommendation: null, tried: null, unlocks: null, itemIds: ['a'] };
+    const open = async (overrides: Parameters<typeof progressOf>[2] = {}): Promise<void> => {
+      setAsideIpc.setAsideList.mockResolvedValue({ success: true, data: { projects: [followed(progressOf('/repo', [followedJob('a', 'needs-you')], { ...overrides, agent: { status: 'gone', ...overrides.agent } }))] } });
+      clickTab('Now'); clickTab('Set aside');
+      await fixture.whenStable(); fixture.detectChanges();
+      const button = fixture.nativeElement.querySelector('.pq-sort-out-open') as HTMLButtonElement;
+      button.click(); button.click();
+      await fixture.whenStable(); fixture.detectChanges();
+    };
+    const entry = (id: string, endedAt: number) => ({ id, originalInstanceId: 'agent-1', endedAt, historyThreadId: 'thread-1', workingDirectory: '/repo' });
+    let navigate: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true); });
 
+    it('brings the newest copy back from History once, with its messages, and goes to it', async () => {
+      history.entries.set([entry('older', 1), entry('newest', 2), { ...entry('someone else', 3), originalInstanceId: 'other', historyThreadId: 'thread-9' }]);
+      history.restoreEntry.mockResolvedValue({ success: true, instanceId: 'agent-2', restoredMessages: [{ id: 'm' }], restoreMode: 'native-resume' });
+      await open();
+      expect(history.restoreEntry.mock.calls).toEqual([['newest', '/repo']]);
+      expect(setInstanceMessages).toHaveBeenCalledWith('agent-2', [{ id: 'm' }]);
+      expect(setInstanceRestoreMode).toHaveBeenCalledWith('agent-2', 'native-resume');
+      expect(setSelectedInstance.mock.calls).toEqual([['agent-2']]);
+      expect(navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('finds a conversation that was reopened and closed again, by its thread', async () => {
+      history.entries.set([{ ...entry('again', 5), originalInstanceId: 'agent-2' }]);
+      history.restoreEntry.mockResolvedValue({ success: true, instanceId: 'agent-3' });
+      await open({ state: 'finished', endedAt: 200 });
+      expect(history.restoreEntry.mock.calls).toEqual([['again', '/repo']]);
+    });
+
+    it('goes to a copy that is already open instead of making another', async () => {
+      history.entries.set([entry('newest', 2)]);
+      instances.set([{ id: 'agent-1', status: 'terminated', historyThreadId: 'thread-1', metadata: {} }, { id: 'agent-3', status: 'idle', historyThreadId: 'thread-1', metadata: {} }]);
+      // A request that never recorded its conversation finds it through History.
+      await open({ agent: { threadId: null } });
+      expect(setSelectedInstance.mock.calls).toEqual([['agent-3']]);
+      setSelectedInstance.mockClear(); history.loadHistory.mockClear();
+      await open({ revision: 2 });
+      expect(setSelectedInstance).toHaveBeenLastCalledWith('agent-3');
+      expect(history.loadHistory).not.toHaveBeenCalled();
+      expect(history.restoreEntry).not.toHaveBeenCalled();
+    });
+
+    it('stays on the page and says so when it cannot be reopened', async () => {
+      const trouble = () => (fixture.nativeElement.querySelector('app-plan-queue-follow-up [role="alert"]') as HTMLElement).textContent!.trim();
+      await open({ state: 'finished', endedAt: 200, questions: [question] });
+      expect(trouble()).toBe('That session is no longer in History.');
+      await open({ revision: 2, questions: [question] });
+      expect(trouble()).toBe('That session is no longer in History. Put your answer in the job\'s document, then press Resume on the job.');
+      history.entries.set([entry('newest', 2)]);
+      history.restoreEntry.mockResolvedValue({ success: false, error: 'Its folder is missing.' });
+      (fixture.nativeElement.querySelector('.pq-sort-out-open') as HTMLButtonElement).click();
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(trouble()).toBe('That session could not be reopened. Its folder is missing.');
+      expect(setSelectedInstance).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+      // Once it does open, the page no longer says it could not be.
+      history.restoreEntry.mockResolvedValue({ success: true, instanceId: 'agent-2' });
+      (fixture.nativeElement.querySelector('.pq-sort-out-open') as HTMLButtonElement).click();
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(setSelectedInstance).toHaveBeenCalledWith('agent-2');
+      expect(TestBed.inject(PlanQueueSetAsideStore).actionError()).toBeNull();
+    });
+  });
+
+  it('listens from the start and reads the followed projects again each time Set aside opens', async () => {
+    expect(setAsideIpc.onSetAsideChanged).toHaveBeenCalledTimes(1);
+    expect(setAsideIpc.setAsideList).not.toHaveBeenCalled();
+    clickTab('Set aside'); clickTab('Now'); clickTab('Set aside');
+    await fixture.whenStable();
+    expect(setAsideIpc.setAsideList).toHaveBeenCalledTimes(2);
+  });
+
+  it('narrows the list from the status buttons', async () => {
+    store.allRuns.set([makeRun({ id: 'run-x', status: 'completed', workspaceCwd: '/repo' })]);
+    store.parkedItems.set([PARKED_ITEM, { ...PARKED_ITEM, id: 'item-two', sourceRef: 'docs/plans/two_plan.md' }]);
+    setAsideIpc.setAsideList.mockResolvedValue({ success: true, data: { projects: [followed(progressOf('/repo', [followedJob('item-parked', 'needs-you'), followedJob('item-two', 'working')]))] } });
+    clickTab('Set aside');
+    await fixture.whenStable(); fixture.detectChanges();
+    const filter = [...fixture.nativeElement.querySelectorAll('.pq-follow-filter') as NodeListOf<HTMLButtonElement>].find((button) => button.textContent?.includes('Need you'))!;
+    filter.click(); fixture.detectChanges();
+    expect([...fixture.nativeElement.querySelectorAll('.pq-parked-item') as NodeListOf<HTMLElement>].map((card) => card.dataset['job'])).toEqual(['item-parked']);
+  });
+
+  it('follows each folder\'s newest Set aside session', () => {
     instances.set([
       { id: 'old', status: 'idle', createdAt: 1, metadata: { planQueueSetAsideFolder: '/repo' } },
       { id: 'new', status: 'failed', createdAt: 2, metadata: { planQueueSetAsideFolder: '/repo' } },
@@ -656,12 +739,6 @@ describe('PlanQueuePageComponent', () => {
     expect([...fixture.componentInstance['setAsideAgents']()]).toEqual([
       ['/repo', { state: 'stopped', instanceId: 'new' }], ['/other', { state: 'finished', instanceId: 'done' }],
     ]);
-  });
-
-  it('starts every project\'s agent from Go with your recommendations', async () => {
-    fixture.componentInstance.onSortOutAll(['/a', '/b']);
-    await fixture.whenStable();
-    expect(store.startSetAsideAgent.mock.calls).toEqual([['/a'], ['/b']]);
   });
 
   it('warns that Discard deletes work', async () => {
