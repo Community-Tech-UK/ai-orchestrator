@@ -107,7 +107,7 @@ remediation plan is not extended.
 
 | ID | Current status |
 | --- | --- |
-| LT-1463 | **OPEN. Reproduced live on 22 December 2026 in the installed app (three of three new one-off job sessions); not fixed. Priority P2.** A session's connectors use up its 30-calls-in-10-seconds allowance while they start, so its first Harness tool call is refused with "Orchestrator-tools RPC rate limit exceeded". See [LT-1463](#lt-1463). |
+| LT-1463 | **FIXED ON MAIN 26 December 2026; covered by a test and independently reviewed; live check pending in a rebuilt app. Priority P2.** Reproduced live on 22 December 2026 in the installed app (three of three new one-off job sessions). A session's connectors use up its 30-calls-in-10-seconds allowance while they start, so its first Harness tool call is refused with "Orchestrator-tools RPC rate limit exceeded". See [LT-1463](#lt-1463). |
 
 ### Masked read withheld on a site that was released once, 22 December 2026
 
@@ -21901,8 +21901,11 @@ real browser computer needs the new extension loaded.
 
 ## LT-1463
 
-**Status: OPEN. Reproduced live on 22 December 2026; not fixed. Priority P2 (a scheduled job acts within seconds of
-starting, so its first Harness call, including its own result report, can be refused).**
+**Status: FIXED ON MAIN 26 December 2026; live check pending in a rebuilt app. Priority P2 (a
+scheduled job acts within seconds of starting, so its first Harness call, including its own result report, can be
+refused).** Connector start-up lookups no longer count towards the limit (`src/main/mcp/connector-rpc-rate-limit.ts`, test
+`connector-rate-limit.spec.ts`); tool calls and forced sign-in renewals still do. Seen again on 26 December: a session that
+started twice within 13 seconds lost all four connectors' tools.
 Found while running the refusal check of
 [the capability e6639333 live check](capability-e6639333-0316-4308-a6a2-6a08d7e2477f_plan_livetest.md).
 

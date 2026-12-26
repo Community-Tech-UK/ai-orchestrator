@@ -10,6 +10,7 @@ import { parseOrchestratorToolsRpcParams, type OrchestratorToolsRpcParams } from
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { dispatchConnectorRpc } from './connector-rpc';
+import { isConnectorSetupLookup } from './connector-rpc-rate-limit';
 import type { ConnectorCallGuard } from './connector-agent-tools';
 import { automationInvocations } from '../automations/automation-invocation-context';
 import { app } from 'electron';
@@ -405,7 +406,7 @@ export class OrchestratorToolsRpcServer {
     }
     if (invocation && request.method !== 'orchestrator_tools.automation_result') throw new Error('This scheduled invocation is scoped to automation_result');
     assertToolAllowed(this.restrictedTools(params.instanceId), request.method);
-    this.enforceRateLimit(params.instanceId);
+    if (!isConnectorSetupLookup(request.method, params.payload)) this.enforceRateLimit(params.instanceId);
     this.enforcePayloadSize(params.payload);
     if (request.method.startsWith('connectors.')) {
       const guard = this.connectorCallGuard(params.instanceId);
