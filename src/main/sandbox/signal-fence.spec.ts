@@ -100,6 +100,33 @@ describe('Playwright Chromium exception', () => {
   });
 });
 
+describe('process listing', () => {
+  function fencedShell(script: string) {
+    const fenced = applySignalFence({ command: '/bin/sh', args: ['-c', script], enabled: true });
+    return spawnSync(fenced.command, fenced.args, { encoding: 'utf8' });
+  }
+
+  it('starts nothing but ps and the Chromium builds outside the fence', () => {
+    expect(SIGNAL_FENCE_POLICY.split('\n').filter((line) => line.includes('no-sandbox'))).toEqual([
+      expect.stringContaining('ms-playwright/chromium'),
+      '(allow process-exec (literal "/bin/ps") (with no-sandbox))',
+    ]);
+  });
+
+  // macOS starts no setuid program from inside a sandbox, and `ps` is one.
+  it.runIf(isSignalFenceAvailable())('a fenced process can list processes with ps', () => {
+    const result = fencedShell('ps -o pid= -p $$');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toMatch(/^\d+$/);
+  });
+
+  it.runIf(isSignalFenceAvailable())('a fenced process still cannot start another setuid program', () => {
+    const result = fencedShell('/usr/bin/top -l 1 -n 0');
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/Operation not permitted/i);
+  });
+});
+
 describe('signal fence process isolation', () => {
   it.runIf(isSignalFenceAvailable())(
     'a fenced process cannot signal a process outside its sandbox',

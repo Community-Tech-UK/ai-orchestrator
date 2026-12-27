@@ -643,7 +643,7 @@ export function createOrchestratorToolsStep(
           ...args,
           issuedBy: { instanceId, name: instanceManager.getInstance(instanceId)?.displayName ?? instanceId },
         }),
-        // Host process tools run here, unsandboxed, because a session's own sandbox cannot exec ps/top.
+        // Host process tools run here, unsandboxed: a session's sandbox cannot exec `top`, a hardened one not `ps` either.
         listHostProcesses: (args) => listHostProcesses(hostProcessRuntime, args),
         stopLeftoverProcesses: (args) => stopLeftoverProcesses(hostProcessRuntime, args),
         // Automation MCP tools (create/list/delete/update/postpone) — logic

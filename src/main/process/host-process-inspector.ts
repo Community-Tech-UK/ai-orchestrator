@@ -2,8 +2,8 @@
  * Host process tools: a read-only CPU/memory listing and a tightly-ruled
  * "stop leftovers" action. Runs in the unsandboxed Harness main process and is
  * exposed to sessions as deferred `orchestrator` MCP tools, because a session's
- * own Seatbelt sandbox cannot exec the setuid `ps`/`top` and the signal fence
- * stops it signalling processes outside its sandbox.
+ * own sandbox cannot exec the setuid `top` (a hardened one not `ps` either) and
+ * the signal fence stops it signalling processes outside its sandbox.
  *
  * Everything that touches the machine goes through `HostProcessRuntime` so the
  * logic is unit-testable with fixture `ps` output.

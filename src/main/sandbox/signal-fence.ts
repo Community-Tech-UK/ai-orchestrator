@@ -21,6 +21,12 @@
  * themselves. Everything else a session runs stays fenced. This guards against
  * the accident above, not a session determined to leave: anything copied into
  * those folders would start outside the fence too.
+ *
+ * macOS also starts no setuid program from inside a sandbox, and `ps` is one.
+ * Harness's own scripts identify processes with it, so their specs could not
+ * pass in any fenced session. `/bin/ps` alone starts outside the fence too: it
+ * only reads, and a fenced session can already see other processes through
+ * `pgrep` and `lsof`.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -49,6 +55,7 @@ export const SIGNAL_FENCE_POLICY = [
   '(allow signal (target children))',
   '(allow signal (target same-sandbox))',
   `(allow process-exec (regex #"${PLAYWRIGHT_CHROMIUM_PATTERN}") (with no-sandbox))`,
+  '(allow process-exec (literal "/bin/ps") (with no-sandbox))',
   '',
 ].join('\n');
 

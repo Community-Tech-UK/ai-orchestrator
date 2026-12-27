@@ -13,7 +13,7 @@ export const STOP_LEFTOVER_PROCESSES_TOOL = 'stop_leftover_processes';
 
 const LIST_HOST_PROCESSES_DESCRIPTION =
   'List the busiest programs running on this Mac, with CPU and memory use for each process, so you can see what is slowing it down. '
-  + 'Harness reads this for you because your own sandbox cannot run ps or top. Read-only: it never stops anything. '
+  + 'Harness reads this for you, even where your sandbox cannot run ps or top. Read-only: it never stops anything. '
   + 'Returns up to `limit` programs (default 20, max 100) sorted by CPU, plus the total count, CPU count and load average. '
   + 'cpuPercent is the ps figure, a short decaying average, so a program that only just started spinning may rank low; '
   + 'list again a few seconds later if in doubt. '
