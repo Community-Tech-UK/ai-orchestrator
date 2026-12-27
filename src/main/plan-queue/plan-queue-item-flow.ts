@@ -554,13 +554,14 @@ export class PlanQueueItemFlow {
   private releaseChecklistTurn(itemId: string): void { if (this.checklistTurns.delete(itemId)) this.host.requestPump(); }
 
   /** awaiting-slot → verifying. The slot and turn are taken synchronously, because the pump starts several checks in one pass. */
-  startVerification(waiting: PlanQueueItem): Promise<void> {
+  startVerification(waiting: PlanQueueItem, resume?: (member: PlanQueueItem) => boolean): Promise<void> {
     const run = this.host.getRun(waiting.runId);
     if (run.config.verifierGates.length) this.checklistTurns.add(waiting.id);
     const finished = (): void => { this.releaseChecklistTurn(waiting.id); this.verification.groups.release(waiting.id); };
     try {
-      this.verification.groups.reserve(waiting, run);
-      this.host.transition(waiting, 'verifying', { verdict: null, landedCommit: null });
+      const grouped = this.verification.groups.reserve(waiting, run, { verification: this.verification,
+        resume: member => !!resume && !this.locks.has(member.id) && resume(member) });
+      this.host.transition(waiting, 'verifying', { verdict: null, landedCommit: null, ...(grouped && { heldAt: null }) });
     } catch (error) { this.checklistTurns.delete(waiting.id); this.verification.groups.release(waiting.id); throw error; }
     return this.withItemLock(waiting.id, () => startQueueVerification({
       host: this.host, verification: this.verification, hold: item => this.holdUnlocked(item),

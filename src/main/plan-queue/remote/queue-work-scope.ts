@@ -16,9 +16,11 @@ export function declaredQueueScope(document: string, section?: number | null): Q
   }
   const body = lines.filter(line => !/^\s*#/.test(line)).join('\n');
   const component = /\b(?:worker[- ](?:link|transport|pairing|update|connection|reconnect|recovery|startup|restart|service)|remote[- ](?:update|pairing|transport|link)|pairing (?:flow|protocol|service)|node connection)\b/i;
-  const path = /\bsrc\/(?:main\/(?:remote-node\/|plan-queue\/remote\/)|worker-agent\/(?:worker-(?:agent|config|coordinator-addresses|supervisor)\.|index\.|service\/|discovery-client\.|coordinator-network-readiness\.|cli\/(?:pair|update-connection|install-agent|service-cli)|wait-for-pairing|(?:worker-)?(?:self-update|reconnect|pairing|transport|update|connection|recovery|rpc|extension-relay)[-./]))/i;
+  // Match the relevant directory at any depth. Plans can omit the project, src or main prefix.
+  const path = /\b(?:remote-node\/|plan-queue\/remote\/|remote\/queue-|worker-agent\/(?:worker-(?:agent|config|coordinator-addresses|supervisor)\.|index\.|service\/|discovery-client\.|coordinator-network-readiness\.|cli\/(?:pair|update-connection|install-agent|service-cli)|wait-for-pairing|(?:worker-)?(?:self-update|reconnect|pairing|transport|update|connection|recovery|rpc|extension-relay)[-./]))/i;
   const paths = body.replaceAll('\\', '/');
-  if (path.test(paths)) return 'link';
+  const moduleName = /\b(?:plan-queue-remote-|queue-job-(?:link|remote)|connection-disconnect-|worker-node-connection)(?:\*|[\w.-]*\.ts\b)/i;
+  if (path.test(paths) || moduleName.test(paths)) return 'link';
   // An instruction can name the two ends of the link in either order. Keep file names
   // out of this test so an unfamiliar worker file still needs a declared scope.
   const prose = paths.replace(/\bsrc\/[^\s`]+/gi, '');
@@ -30,9 +32,22 @@ export function declaredQueueScope(document: string, section?: number | null): Q
     if (service.test(sentence) || action.test(sentence) && (component.test(sentence)
       || endpoint.test(sentence) && connection.test(sentence))) return 'link';
   }
-  if (endpoint.test(prose) && connection.test(prose)) return 'unclear';
-  if (/\bsrc\/worker-agent\/[\w./-]*(?:pairing|reconnect|connection|transport|self-update|recovery)/i.test(paths)) return 'unclear';
-  if (/\bsrc\/worker-agent\//i.test(paths) && /\b(?:reconnect|rediscovery|restart|recovery|pairing|transport)\b/i.test(body)) return 'unclear';
+  // Keep cross-line instructions together, including a worker named in one paragraph
+  // and a repair in another. Exclude only references clearly about a different service.
+  if (endpoint.test(prose) && connection.test(prose)) {
+    for (const line of prose.split('\n')) {
+      const labels = /\bLinear connection\b/i.test(line) && !endpoint.test(line)
+        ? line.replace(/`(?:save|check|test) the connection`/gi, '') : line;
+      const otherWork = labels.replace(/\b(?:mail|linear)[ -]connection\b/gi, '');
+      // Preserving a model selection across a restart does not recover a computer.
+      const modelChoice = /\b(?:queueWorkerChoices|model selection|model choice)\b/i.test(line);
+      if (connection.test(modelChoice
+        ? otherWork.replace(/\brestart recovery(?=[^.]*\b(?:keep|preserve|retain) (?:the |its )?(?:choice|selection|model)\b)/gi, '')
+        : otherWork)) return 'unclear';
+    }
+  }
+  if (/\bworker-agent\//i.test(paths) && (connection.test(body) || /\brestart\b/i.test(body)
+    || /\bworker-agent\/[\w./-]*(?:pairing|reconnect|connection|transport|self-update|recovery)/i.test(paths))) return 'unclear';
   if (component.test(body) || /\b(?:pairing|unpair|re-pairing|reconnect|transport)\b/i.test(prose)) return 'unclear';
   return 'portable';
 }

@@ -18,6 +18,7 @@ import { PlanQueueCheckGroups, type CheckGroupFlow } from './plan-queue-check-gr
 import { deferredPassProblems } from './plan-queue-deferred-checks';
 import { canStepUp } from './plan-queue-step-up';
 import { directChangesForItem } from './plan-queue-direct-changes';
+import { recordTiming, TIMING_REASONS } from './plan-queue-timings';
 
 /** `retryMs` holds the job back that long before the pump tries again. */
 type Preparation = { kind: 'ready' } | { kind: 'wait'; detail: string; retryMs?: number }
@@ -40,6 +41,7 @@ export class PlanQueueVerification {
   private readonly checkedBases = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly checkedDocuments = new Map<string, DocumentReview>();
+  private readonly thoroughReviews = new Set<string>();
   readonly progress = new QueueCheckProgress();
   readonly groups: PlanQueueCheckGroups;
   constructor(private readonly host: PlanQueueFlowHost, private readonly gates: PlanQueueGateRunner, flow: CheckGroupFlow) {
@@ -49,7 +51,10 @@ export class PlanQueueVerification {
   cancel(itemId: string): void { this.groups.cancel(itemId); this.controllers.get(itemId)?.abort(); }
   /** Called under the item lock once its review has stopped. */
   forgetResults(head: string): void { this.gates.forgetCommit(head); }
-  forgetCheck(itemId: string): void { this.progress.forget(itemId); this.groups.forget(itemId); this.checkedBases.delete(itemId); this.checkedDocuments.delete(itemId); this.receipts.delete(itemId); this.checksLeftOut.delete(itemId); }
+  forgetCheck(itemId: string): void {
+    this.progress.forget(itemId); this.groups.forget(itemId); this.checkedBases.delete(itemId);
+    this.checkedDocuments.delete(itemId); this.receipts.delete(itemId); this.checksLeftOut.delete(itemId); this.thoroughReviews.delete(itemId);
+  }
   cancelAll(): void { this.groups.cancelAll(); for (const controller of this.controllers.values()) controller.abort(); }
 
   rememberWorkerClaim(item: PlanQueueItem, text: string): void {
@@ -71,7 +76,7 @@ export class PlanQueueVerification {
   }
 
   reviewInput(id: string) {
-    return { receipts: this.receipts.get(id) ?? [], document: this.checkedDocuments.get(id) };
+    return { receipts: this.receipts.get(id) ?? [], document: this.checkedDocuments.get(id), thorough: this.thoroughReviews.has(id) };
   }
 
   checkedBase(itemId: string): string {
@@ -153,6 +158,10 @@ export class PlanQueueVerification {
         extraEnv: placement?.kind === 'there' ? { AIO_QUEUE_CHECK_NODE: placement.nodeName } as Record<string, string>
           : placement?.kind === 'here' ? { AIO_REMOTE_CHECKS: 'off' } as Record<string, string> : undefined,
         onExecution: () => this.host.history.recordChecklistRun(item, [item.id]),
+        onConfirmed: (node: string | null) => recordTiming(this.host.history, item, TIMING_REASONS.placement, {
+          role: 'checks', phase: 'confirmed', where: node ? 'computer' : 'here', label: node,
+          note: `${node || 'This Mac'} returned a check result.`,
+        }),
         withBaseline: <T>(action: (cwd: string) => Promise<T>) => this.host.worktrees.withBaseline(run.workspaceCwd, baseSha, action) };
       const receipts = split ? await this.progress.run(this.host, this.gates, item, run, input)
         : grouped ?? this.gates.cached(input) ?? await this.groups.run(item, run, input) ?? await this.gates.run(input);
@@ -263,7 +272,9 @@ export class PlanQueueVerification {
       this.checkedDocuments.set(item.id, current);
     }
     // "No code checks ran" is said only when this job's checks were left out; a documents-only job checked in a group did get receipts.
-    const scope = run.kind === 'plans' ? await describeChangeScope(item.worktreePath!, baseBranch) : undefined;
+    const scope = run.kind === 'plans' ? await describeChangeScope(item.worktreePath!, item.verifiedMainCommit ?? baseBranch) : undefined;
+    if (scope?.depth === 'thorough') this.thoroughReviews.add(item.id);
+    else this.thoroughReviews.delete(item.id);
     return source.checkerPrompt({ run, item, baseBranch, receipts,
       diffStat: await gitExec(['diff', '--stat', `${baseBranch}...HEAD`], item.worktreePath!),
       earlierRounds: rows.length ? buildEarlierRoundsBlock(earlier, diff) : undefined, pin: this.host.history.getPin(item.id) ?? undefined,

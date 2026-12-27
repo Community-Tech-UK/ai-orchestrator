@@ -120,6 +120,27 @@ describe('this Mac with the worker\'s real host', () => {
     expect(readFileSync(join(jobFolder, 'src/a.txt'), 'utf8')).toBe('one\n');
   });
 
+  it('compares a legacy copy without applying anything, including a checkpoint saved during Pause', async () => {
+    const start = runGit(['rev-parse', 'HEAD'], jobFolder);
+    await remote.send({ computer: PC, repoRoot: root, item, commit: start, baseBranch: 'main', startCommit: start, lastExchanged: null });
+    const far = await remote.prepare({ computer: PC, repoRoot: root, item, commit: start, turnId: 'turn-1' });
+    const args = { computer: PC, repoRoot: root, item, jobFolder, expectedParent: start };
+    expect(await remote.matchesCheckpoint(args, start)).toBe(true);
+    fx.folders.busy = true;
+    expect(await remote.matchesCheckpoint(args, start)).toBe(false);
+    fx.folders.busy = false;
+    writeIn(far.jobFolder, 'src/a.txt', 'saved before pause\n');
+    expect(await remote.matchesCheckpoint(args, start)).toBe(false);
+    expect(readFileSync(join(jobFolder, 'src/a.txt'), 'utf8')).toBe('one\n');
+    writeIn(jobFolder, 'src/a.txt', 'saved before pause\n');
+    const saved = commitAll(jobFolder, 'paused');
+    expect(await remote.matchesCheckpoint(args, saved)).toBe(true);
+    writeIn(far.planningFolder, PLAN, '# pending plan change\n');
+    expect(await remote.matchesCheckpoint(args, saved)).toBe(false);
+    expect(readFileSync(join(root, PLAN), 'utf8')).toBe('# plan\n');
+    expect(readFileSync(join(far.jobFolder, 'src/a.txt'), 'utf8')).toBe('saved before pause\n');
+  });
+
   it('runs a project check through the real host', async () => {
     const result = await remote.projectCheck({ computer: PC, repoRoot: root, baseBranch: 'main' });
     expect(result).toMatchObject({ ok: false, failure: 'missing-script', revision: runGit(['rev-parse', 'main'], root) });

@@ -332,6 +332,8 @@ export const PlanQueueItemStageSchema = z.object({
   name: z.enum(['checks', 'landing', 'waiting-for-checks', 'waiting-to-land', 'waiting-for-edits']),
   startedAt: z.number().int().nullable(),
   checkWait: PlanQueueCheckWaitSchema.optional(),
+  /** The scheduler's specific reason when it could not choose a computer for these checks. */
+  routeWait: z.string().min(1).max(500).optional(),
 });
 
 export const PlanQueueRoundActivitySchema = z.object({

@@ -21,6 +21,7 @@ import { logQueuePrompt } from '../plan-queue-prompt-surface';
 import type { PlanQueueItem, PlanQueueRun } from '../plan-queue.types';
 
 export interface QueueReviewEvidence {
+  thorough: boolean;
   document: DocumentReview | undefined;
   receipts: readonly PlanQueueGateReceipt[];
 }

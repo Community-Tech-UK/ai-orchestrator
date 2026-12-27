@@ -81,33 +81,56 @@ async function downloadPack(args: CollectAndApplyArgs, packId: string, chunks: n
   }
 }
 
-export async function collectAndApply(args: CollectAndApplyArgs): Promise<CollectAndApplyResult> {
-  const { link, nodeId, repoRoot, jobFolder, expectedParent } = args;
-  const there = args.computerLabel;
-  const head = await gitText(['rev-parse', 'HEAD'], jobFolder);
-  if (head !== expectedParent) {
-    return refuse('folder-moved', `The job's folder on this Mac has moved since its code was last sent to ${there}, so ${there}'s changes were not copied back. They are kept on ${there}.`);
-  }
+async function collectSnapshot(args: CollectAndApplyArgs, scratch: string) {
+  const { link, nodeId, expectedParent, repoRoot, computerLabel: there } = args;
   const collected = await link.collect(nodeId, {
     project: args.project, jobId: args.jobId, branch: args.branch, expectedParent,
   });
   if ('refused' in collected) return refuse(collected.refused.reason, collected.refused.message);
 
+  if (collected.packChunks > 0) {
+    const packFile = path.join(scratch, 'back.pack');
+    await downloadPack(args, collected.packId, collected.packChunks, packFile);
+    await runGit(['index-pack', '--stdin', '--fix-thin'], repoRoot, { stdinFrom: createReadStream(packFile), timeoutMs: 10 * 60_000 });
+  }
+  if (!(await hasCommit(repoRoot, collected.commit))) {
+    return refuse('wrong-commit', `${there} sent changes that Harness could not unpack, so nothing was copied back.`);
+  }
+  const parents = (await gitText(['rev-list', '--parents', '--max-count=1', collected.commit], repoRoot)).split(' ').slice(1);
+  if (parents.length !== 1 || parents[0] !== expectedParent) {
+    return refuse('wrong-commit', `${there}'s changes do not follow the code that was last sent there, so nothing was copied back.`);
+  }
+  return collected;
+}
+
+/** A legacy saved copy can be rechecked even during a local merge. Collection refuses a
+ * running session. Compare complete trees without applying a patch or moving either branch. */
+export async function matchesCheckpoint(args: CollectAndApplyArgs, checkpoint: string): Promise<boolean> {
+  const { jobFolder, branch, expectedParent } = args;
+  if (![checkpoint, expectedParent].every(value => /^[0-9a-f]{40}$/.test(value))) return false;
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'aio-queue-compare-'));
+  try {
+    const snapshot = await collectSnapshot(args, scratch);
+    if ('refused' in snapshot || snapshot.deleted.length || snapshot.documents.length) return false;
+    const [tree, saved] = (await gitText(['rev-parse', snapshot.commit + '^{tree}', checkpoint + '^{tree}'], jobFolder)).split('\n');
+    return !!tree && tree === saved && await gitText(['branch', '--show-current'], jobFolder) === branch
+      && await gitText(['rev-parse', 'HEAD'], jobFolder) === checkpoint;
+  } finally {
+    await fs.rm(scratch, { recursive: true, force: true });
+  }
+}
+
+export async function collectAndApply(args: CollectAndApplyArgs): Promise<CollectAndApplyResult> {
+  const { repoRoot, jobFolder, expectedParent } = args;
+  const there = args.computerLabel;
+  const head = await gitText(['rev-parse', 'HEAD'], jobFolder);
+  if (head !== expectedParent) {
+    return refuse('folder-moved', `The job's folder on this Mac has moved since its code was last sent to ${there}, so ${there}'s changes were not copied back. They are kept on ${there}.`);
+  }
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'aio-queue-back-'));
   try {
-    if (collected.packChunks > 0) {
-      const packFile = path.join(scratch, 'back.pack');
-      await downloadPack(args, collected.packId, collected.packChunks, packFile);
-      await runGit(['index-pack', '--stdin', '--fix-thin'], repoRoot, { stdinFrom: createReadStream(packFile), timeoutMs: 10 * 60_000 });
-    }
-    if (!(await hasCommit(repoRoot, collected.commit))) {
-      return refuse('wrong-commit', `${there} sent changes that Harness could not unpack, so nothing was copied back.`);
-    }
-    const parents = (await gitText(['rev-list', '--parents', '--max-count=1', collected.commit], repoRoot)).split(' ').slice(1);
-    if (parents.length !== 1 || parents[0] !== expectedParent) {
-      return refuse('wrong-commit', `${there}'s changes do not follow the code that was last sent there, so nothing was copied back.`);
-    }
-
+    const collected = await collectSnapshot(args, scratch);
+    if ('refused' in collected) return collected;
     const range = ['--no-renames', '--no-ext-diff', '--no-textconv', expectedParent, collected.commit];
     const entries = parseNameStatus((await runGit(['diff', '--name-status', '-z', ...range], repoRoot)).toString('utf8'));
     if (entries.some(({ file }) => file.split('/').includes('.git'))) {

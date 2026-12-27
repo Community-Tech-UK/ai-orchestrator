@@ -296,7 +296,8 @@ describe('a scheduling pass across runs', () => {
     expect(f.starts).toEqual([]);
     getWorkAdmission().setGlobalPhase('none');
     await pumpPlanQueue(f.host);
-    expect(f.starts).toEqual(['ordinary-there', 'check-mac']);
+    // Finishing the waiting work has priority. The worker still starts in this same pass.
+    expect(f.starts).toEqual(['check-mac', 'ordinary-there']);
     expect(f.remote.jobsOn('mac')).toBe(1);
     expect(f.remote.mayReview(f.items[1], run)).toBe(false);
   });

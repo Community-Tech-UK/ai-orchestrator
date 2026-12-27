@@ -7,6 +7,7 @@ import { pathCompareKey } from '../util/path-helpers';
 import { blockingGateReceipts, notRunReasonOf, onlyTimedOut, type GateInput, type PlanQueueGateReceipt, type PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { recordCheckTimeout } from './plan-queue-check-timeouts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
+import type { PlanQueueVerification } from './plan-queue-verification';
 import { machineGroupCoversMovedBase, groupRoundStillIntact } from './plan-queue-group-landing';
 import type { DocumentReview } from './plan-queue-document-review';
 import { readProvisionedPaths } from './plan-queue-worktree';
@@ -19,6 +20,10 @@ import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 export interface CheckGroupFlow {
   lock<T>(itemId: string, action: () => Promise<T>): Promise<T>;
   waiting(itemId: string): boolean;
+}
+interface GroupAdmission {
+  verification: Pick<PlanQueueVerification, 'hasSavedChecks' | 'progress'>;
+  resume(member: PlanQueueItem): boolean;
 }
 interface Reservation { id: string; members: Set<string>; controller: AbortController }
 interface Member { itemId: string; head: string; documentReview: DocumentReview }
@@ -37,20 +42,26 @@ export class PlanQueueCheckGroups {
   constructor(private readonly host: PlanQueueFlowHost, private readonly gates: PlanQueueGateRunner,
     private readonly flow: CheckGroupFlow) {}
 
-  /** Synchronous reservation stops the pump admitting members into other slots. */
-  reserve(leader: PlanQueueItem, run: PlanQueueRun): void {
-    if ((run.config.checkBatchSize ?? 1) <= 1 || !run.config.verifierGates.length || run.status !== 'running') return;
+  /** Reserve synchronously. When a group forms the leader too must be active before the shared results can be reused. */
+  reserve(leader: PlanQueueItem, run: PlanQueueRun, admission?: GroupAdmission): boolean {
+    if ((run.config.checkBatchSize ?? 1) <= 1 || !run.config.verifierGates.length || run.status !== 'running') return false;
+    const shareable = (item: PlanQueueItem, owner: PlanQueueRun) => !admission || !admission.verification.hasSavedChecks(item.id)
+      && !admission.verification.progress.split(this.host, item, owner);
+    if (this.pending.has(leader.id) || leader.heldAt != null && leader.detail !== 'Paused' || !shareable(leader, run)) return false;
     const candidates = this.host.store.listActiveRuns().filter(other => this.compatible(run, other))
       .flatMap(other => this.host.store.listItems(other.id)).filter(item => item.id !== leader.id && this.eligible(item))
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, run.config.checkBatchSize! - 1);
-    if (!candidates.length) return;
+      .sort((a, b) => Number(a.heldAt != null) - Number(b.heldAt != null) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    if (!candidates.length) return false;
     const group: Reservation = { id: randomUUID(), members: new Set(), controller: new AbortController() };
-    this.groups.set(leader.id, group);
     try {
       for (const item of candidates) {
+        if (group.members.size >= run.config.checkBatchSize! - 1) break;
+        if (item.heldAt != null && (item.detail !== 'Paused' || !shareable(item, this.host.getRun(item.runId)) || !admission?.resume(item))) continue;
+        if (!group.members.size) this.groups.set(leader.id, group);
         group.members.add(item.id); this.claims.set(item.id, leader.id);
-        this.host.save({ ...item, detail: `Waiting to be checked together with ${workSourceFor(leader.sourceKind).fullName(leader)}` });
+        this.host.save({ ...item, heldAt: null, detail: `Waiting to be checked together with ${workSourceFor(leader.sourceKind).fullName(leader)}` });
       }
+      return group.members.size > 0;
     } catch (error) { this.release(leader.id); throw error; }
   }
 
@@ -153,7 +164,7 @@ export class PlanQueueCheckGroups {
       this.claims.delete(memberId);
       try {
         const item = this.host.getItem(memberId);
-        if (item.state === 'awaiting-slot' && (item.detail?.startsWith('Waiting to be checked together with ') || detail)) {
+        if (item.state === 'awaiting-slot' && item.heldAt == null && (item.detail?.startsWith('Waiting to be checked together with ') || detail)) {
           this.host.save({ ...item, detail });
         }
       } catch (error) { failure ??= error; }
@@ -253,7 +264,7 @@ export class PlanQueueCheckGroups {
   }
 
   private eligible(item: PlanQueueItem): boolean {
-    return item.state === 'awaiting-slot' && !!item.worktreePath && !item.heldAt
+    return item.state === 'awaiting-slot' && !!item.worktreePath && !this.pending.has(item.id)
       && !this.flow.waiting(item.id) && !this.claims.has(item.id) && !this.groups.has(item.id);
   }
 

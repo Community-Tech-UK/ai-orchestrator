@@ -16,7 +16,7 @@ const logger = getLogger('PlanQueueTimings');
 
 /** Event reasons that carry a timing. Payloads are JSON in `detail_head` (bounded, path-free). */
 export const TIMING_REASONS = {
-  /** `{ role: 'worker' | 'checker', instanceId, provider, model }` */
+  /** `{ role: 'worker' | 'checker', instanceId, provider, model, phase?, where?, label? }` */
   sessionStart: 'session-start',
   /** `{ role, instanceId }` */
   sessionEnd: 'session-end',
@@ -78,10 +78,16 @@ export function recordItemTiming(host: Pick<PlanQueueFlowHost, 'getItem' | 'hist
 }
 
 /** A worker or checker session began. `provider` and `model` are what the queue asked for or the session reported. */
-export function recordSessionStart(host: Pick<PlanQueueFlowHost, 'getItem' | 'history'>, itemId: string, role: 'worker' | 'checker',
+export function recordSessionStart(host: Pick<PlanQueueFlowHost, 'getItem' | 'history' | 'remote'>, itemId: string, role: 'worker' | 'checker',
   instanceId: string, provider: string | null | undefined, model: string | null | undefined): void {
   closeUsageStretch(host, itemId, role === 'worker' ? 'worker' : 'check');
-  recordItemTiming(host, itemId, TIMING_REASONS.sessionStart, { role, instanceId, provider: provider ?? null, model: model ?? null });
+  // A read-only session id reserves a place. Only the bound response confirms execution.
+  const pending = instanceId.startsWith('queue-readonly-');
+  let item;
+  try { item = host.getItem(itemId); } catch { return; }
+  const label = role === 'worker' && item.remote?.instanceId === instanceId ? item.remote.label : undefined;
+  recordTiming(host.history, item, TIMING_REASONS.sessionStart, { role, instanceId, provider: provider ?? null, model: model ?? null,
+    ...(host.remote && (pending ? { phase: 'reserved' } : { phase: 'started', where: label ? 'computer' : 'here', label })) });
 }
 
 /**
@@ -141,6 +147,8 @@ export class LandingTimer {
   }
 }
 
+export type CheckWait = PlanQueueCheckWait | { routeWait: string };
+
 /**
  * Slot waits, in memory. An item is "waiting for a slot" only while the scheduler had it ready and no slot was free:
  * every item exists from the start of a run, so time since creation is not a wait. A wait in progress when the app
@@ -151,7 +159,7 @@ export class LandingTimer {
  */
 export class PlanQueueSlotWaits {
   private readonly blockedSince = new Map<string, number>();
-  private readonly checkWaits = new Map<string, PlanQueueCheckWait>();
+  private readonly checkWaits = new Map<string, CheckWait>();
   private readonly freedAt: Record<'worker' | 'check', number> = { worker: 0, check: 0 };
 
   constructor(private readonly history: Pick<PlanQueueHistoryStore, 'recordEvent'>, private readonly now: () => number = Date.now) {}
@@ -163,13 +171,14 @@ export class PlanQueueSlotWaits {
   waitingSince(itemId: string): number | undefined { return this.blockedSince.get(itemId); }
 
   /** Why the scheduler's latest pass left this item's checks unstarted. True when that changed, so the screen can be told. */
-  explain(itemId: string, why: PlanQueueCheckWait): boolean {
-    if (this.checkWaits.get(itemId) === why) return false;
+  explain(itemId: string, why: CheckWait): boolean {
+    const previous = this.checkWaits.get(itemId);
+    if (previous === why || typeof previous === 'object' && typeof why === 'object' && previous.routeWait === why.routeWait) return false;
     this.checkWaits.set(itemId, why);
     return true;
   }
 
-  whyWaiting(itemId: string): PlanQueueCheckWait | undefined { return this.checkWaits.get(itemId); }
+  whyWaiting(itemId: string): CheckWait | undefined { return this.checkWaits.get(itemId); }
 
   /** A slot of this kind opened: an item left the states that hold one. */
   freed(kind: 'worker' | 'check'): void { this.freedAt[kind] = this.now(); }

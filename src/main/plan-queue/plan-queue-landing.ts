@@ -116,7 +116,15 @@ export async function syncItemWithBase(item: PlanQueueItem, baseBranch: string, 
 /** Run the deterministic post-merge commands in the item worktree; stop at the first failure. */
 export async function runPostMergeGate(
   commands: readonly string[], cwd: string, signal?: AbortSignal, placement: () => CheckPlacement = () => ({ kind: 'default' }),
+  activity?: { itemId: string; checking?: Map<string, string>; confirmed(nodeName: string): void },
 ): Promise<GateResult> {
+  // Track the runner only. Choosing a destination does not prove it accepted the command.
+  async function assigned<T>(nodeName: string, execute: () => Promise<T>): Promise<T> {
+    activity?.checking?.set(activity.itemId, nodeName);
+    try { return await execute(); }
+    finally { activity?.checking?.delete(activity.itemId); }
+  }
+
   let firstRoute: CheckPlacement | undefined;
   let head: string | undefined;
   for (const command of commands) {
@@ -130,11 +138,12 @@ export async function runPostMergeGate(
     if (route.kind === 'there') {
       head ??= await gitExec(['rev-parse', 'HEAD'], cwd);
       // Use the same trusted runner and destination proof as verification, one command at a time to stop on failure.
-      const gates = new PlanQueueGateRunner((program, folder, abort, extraEnv, args) => runInProcessGroup(program, args!, {
+      const gates = new PlanQueueGateRunner((program, folder, abort, extraEnv, args) => assigned(route.nodeName, () => runInProcessGroup(program, args!, {
         cwd: folder, env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_TEST_SUMMARY: '0', ...extraEnv },
         timeoutMs: GATE_TIMEOUT_MS, outputTail: GATE_OUTPUT_TAIL, label: command, signal: abort,
-      }));
+      })));
       const [receipt] = await gates.executeCommands({ cwd, head, commands: [command], signal, extraEnv: { AIO_QUEUE_CHECK_NODE: route.nodeName } });
+      if (receipt.ranOn && !receipt.timedOut && !receipt.notRun) activity?.confirmed(route.nodeName);
       if (receipt.classification !== 'passed') {
         return { ok: false, command, output: receipt.tail, timedOut: receipt.timedOut, notRun: receipt.notRun };
       }
@@ -143,12 +152,15 @@ export async function runPostMergeGate(
       }
       continue;
     }
-    const { exitCode, output, timedOut } = await runShell(command, cwd, signal, route.kind === 'here');
+    const { exitCode, output, timedOut } = route.kind === 'here'
+      ? await assigned('', () => runShell(command, cwd, signal, true))
+      : await runShell(command, cwd, signal, false);
     if (exitCode !== 0) {
       const notRun = !timedOut && exitCode === NOT_RUN_EXIT_CODE
         ? stripVTControlCharacters(output).match(/^\s*Not run: (.+?)\s*$/m)?.[1] : undefined;
       return { ok: false, command, output: output.slice(-GATE_OUTPUT_TAIL), ...(timedOut ? { timedOut } : {}), ...(notRun ? { notRun } : {}) };
     }
+    if (route.kind === 'here') activity?.confirmed('');
   }
   return { ok: true };
 }

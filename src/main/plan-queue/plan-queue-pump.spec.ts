@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueItemState } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueItemDtoSchema, type PlanQueueItemState } from '@contracts/schemas/plan-queue';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { requeueResumed } from './plan-queue-resume-base';
 import { newPlanQueueItem, PLAN_CHANGED_HOLD_PREFIX } from './plan-queue-state';
@@ -12,6 +12,8 @@ import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driv
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { PlanQueueSlotWaits } from './plan-queue-timings';
+import { itemStages } from './plan-queue-item-stage';
+import { planQueueStageLine } from '../../shared/utils/plan-queue-stage-text';
 
 // Work admission reads the real load average on the light levels; keep this Mac's load out of the result.
 const machine = vi.hoisted(() => ({ load: 0 }));
@@ -328,6 +330,53 @@ describe('Plan Queue admission wiring', () => {
     /** Both test computers set up, with nobody free to review. */
     const remote = (answers: object) => ({ places: () => ({ local: new Set(), reviews: new Set() }), strictPlacement: () => true, isConnectionRepair: () => false,
       mayReview: () => false, mayStartReview: () => false, checkPlacement: () => ({ kind: 'there' }), refreshProject: async () => undefined, ...answers });
+
+    it('stops adding ordinary folders across runs until a checklist can start, even with no folder cap', async () => {
+      const { host, starts, items } = setUp(0, { a: ['queued', 'queued', 'queued'], b: ['awaiting-slot'] });
+      items[1].worktreePath = '/work/a';
+      let ready = false;
+      Object.assign(host, { remote: remote({ isConnectionRepair: (item: PlanQueueItem) => item.id === 'a-2',
+        checkPlacement: () => ready ? { kind: 'there' } : { kind: 'wait', reason: 'Waiting for the computer settings to be readable.' } }) });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-2', 'a-1']);
+      expect(items[0].detail).toContain('checks');
+      ready = true;
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-2', 'a-1', 'check b-0', 'a-0']);
+    });
+
+    it('shows a changed check destination problem once and leaves the saved note alone', async () => {
+      const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn() } as never);
+      const { host, items } = setUp(4, { a: ['awaiting-slot'] }, { waits });
+      const announce = vi.fn();
+      let reason = 'Waiting for the computer settings to be readable.';
+      Object.assign(host, { remote: remote({ checkPlacement: () => ({ kind: 'wait', reason }) }), announceRun: announce });
+      items[0].detail = 'Work saved.';
+      const line = () => {
+        const stage = itemStages({ stageMarks: () => new Map() }, items, 0, waits).get(items[0].id);
+        return planQueueStageLine(PlanQueueItemDtoSchema.parse({ ...items[0], stage }), Date.now());
+      };
+      await pumpPlanQueue(host);
+      await pumpPlanQueue(host);
+      expect(line()?.text).toContain(reason);
+      expect(announce).toHaveBeenCalledTimes(1);
+      reason = 'Waiting for the original job and its computer restrictions.';
+      await pumpPlanQueue(host);
+      expect(line()?.text).toContain(reason);
+      expect(announce).toHaveBeenCalledTimes(2);
+      expect(items[0].detail).toBe('Work saved.');
+    });
+
+    it('waits for a reviewer before adding folders but allows new work while other checks run', async () => {
+      const { host, starts, items, runs } = setUp(5, { a: ['queued'], b: ['awaiting-slot'], c: ['working'] });
+      runs[1].config = { ...runs[1].config, verifierGates: [] };
+      Object.assign(host, { remote: remote({}) });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual([]);
+      items[2].state = 'verifying';
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-0']);
+    });
 
     it('keeps no folder for checks this Mac is too busy for at a light workload level', async () => {
       const { host, starts } = setUp(1, { a: ['queued'], b: ['held awaiting-slot'] });

@@ -443,6 +443,12 @@ export class PlanQueueItemLanding {
         if (route.kind === 'default' || route.kind === 'wait') return route;
         return host.checksAdmitted(run, route.kind === 'there', 'landing')
           ? route : { kind: 'wait', reason: 'Checks are paused or the computer is busy.' };
+      }, {
+        itemId: item.id, checking: host.remote?.checking,
+        confirmed: nodeName => recordTiming(host.history, item, TIMING_REASONS.placement, {
+          role: 'post-merge', phase: 'confirmed', where: nodeName ? 'computer' : 'here', label: nodeName || undefined,
+          note: `A check ran on ${nodeName || 'this Mac'} after merging.`,
+        }),
       }));
     if (gate.ok) return item;
     // Whatever happens next, the merged work hasn't passed this check; only a new verdict on it settles that.

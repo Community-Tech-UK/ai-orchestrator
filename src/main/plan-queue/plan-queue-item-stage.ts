@@ -3,9 +3,9 @@
  * checks), or waiting for either. Worker and checker sessions are in the session list already; these steps are
  * ordinary programs the queue runs, so without this the list looked empty while a job was busy. Display only.
  */
-import type { PlanQueueCheckWait, PlanQueueItemStage } from '@contracts/schemas/plan-queue';
+import type { PlanQueueItemStage } from '@contracts/schemas/plan-queue';
 import type { PlanQueueHistoryStore, PlanQueueStageMarks } from './plan-queue-history-store';
-import type { PlanQueueSlotWaits } from './plan-queue-timings';
+import type { CheckWait, PlanQueueSlotWaits } from './plan-queue-timings';
 import { isLandingWait } from './plan-queue-state';
 import type { PlanQueueItem } from './plan-queue.types';
 
@@ -16,7 +16,10 @@ const latest = (a: number | null, b: number | null): number | null => a === null
  * turn recorded before it died with the previous session: until its new turn starts the item is waiting.
  */
 export function itemStage(item: PlanQueueItem, marks: PlanQueueStageMarks | undefined, sessionStartedAt: number,
-  checkWait?: PlanQueueCheckWait, waitingSince?: number): PlanQueueItemStage | null {
+  checkWait?: CheckWait, waitingSince?: number): PlanQueueItemStage | null {
+  if (item.state === 'awaiting-slot' && typeof checkWait === 'object') {
+    return { name: 'waiting-for-checks', startedAt: item.heldAt == null ? marks?.enteredAt ?? null : waitingSince ?? null, routeWait: checkWait.routeWait };
+  }
   if (item.heldAt != null) {
     // A held job shows as paused, unless it is ready to resume its checks and only a free work folder is missing.
     // Its time counts from when its checks were first held back after the pause, not from entering awaiting-slot.
@@ -26,7 +29,7 @@ export function itemStage(item: PlanQueueItem, marks: PlanQueueStageMarks | unde
   const enteredAt = marks?.enteredAt ?? null;
   switch (item.state) {
     case 'awaiting-slot':
-      return { name: 'waiting-for-checks', startedAt: enteredAt, ...(checkWait ? { checkWait } : {}) };
+      return { name: 'waiting-for-checks', startedAt: enteredAt, ...(typeof checkWait === 'string' ? { checkWait } : {}) };
     case 'verifying':
       return item.verifierInstanceId ? null : { name: 'checks', startedAt: latest(enteredAt, marks?.checksAt ?? null) };
     case 'landing': {

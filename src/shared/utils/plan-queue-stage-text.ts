@@ -61,6 +61,8 @@ export function planQueueStageLine(item: PlanQueueItemDto, now: number): PlanQue
       return line('landing', `Landing ${name}: commit checks running`,
         'Harness is adding this job to the base branch and running the commit checks, so no session shows it.');
     case 'waiting-for-checks': {
+      const reason = foldDetail(stage.routeWait)?.text;
+      if (reason) return line('waiting', `${name}: ${time ? reason.replace(/\.$/, '') : reason}`, 'Harness will try again when a computer can take these checks.');
       const wait = stage.checkWait ? CHECK_WAITS[stage.checkWait] : CHECK_WAIT_UNKNOWN;
       // The queue's own note is more exact when it has one (usage, a closed checker), but a held job's note only says
       // it was paused, which is no longer why it waits.

@@ -36,19 +36,22 @@ export function queueActivity(deps: PlanQueueRemoteDeps, items: PlanQueueItem[],
 }
 
 export function recordQueuePlacement(history: PlanQueueHistoryStore, deps: PlanQueueRemoteDeps,
-  item: PlanQueueItem, placement: Placement, role: string): void {
+  item: PlanQueueItem, placement: Placement, role: string, phase: 'chosen' | 'confirmed'): void {
   const label = placement.kind === 'there' ? placement.computer.label : undefined;
-  const note = placement.kind === 'there' ? role === 'worker' ? `This job runs on ${label}.` : `Running ${role} on ${label}.` : placement.reason;
-  if (!note) return;
+  const work = role === 'live' ? 'live check' : role === 'worker' ? 'job' : role;
+  const note = placement.kind === 'there'
+    ? phase === 'confirmed' ? `${label} returned the result.` : `${label} was chosen for this ${work}.`
+    : placement.reason ?? 'This Mac was chosen for this job.';
   let pair: [string, string] | null | undefined;
   let computers: QueueJobComputer[] | undefined;
   try { pair = deps.loadPair?.(); if (pair) computers = deps.computers().list(); }
   catch { pair = null; }
+  if (!pair && placement.kind === 'here' && !placement.reason) return;
   const readings = pair?.map(node => deps.processor?.(node));
   const limits = pair?.map(node => computers?.find(c => c.nodeId === node)?.jobsAtOnce);
   const now = (deps.now ?? Date.now)();
   recordTiming(history, item, TIMING_REASONS.placement, {
-    where: label ? 'computer' : placement.kind, label, note, role,
+    where: label ? 'computer' : placement.kind, label, note, role, phase: placement.kind === 'wait' ? 'waiting' : phase,
     firstLimit: limits?.[0], secondLimit: limits?.[1],
     firstPercent: readings?.[0]?.percent, secondPercent: readings?.[1]?.percent,
     firstAgeMs: readings?.[0] && now - readings[0].at, secondAgeMs: readings?.[1] && now - readings[1].at,

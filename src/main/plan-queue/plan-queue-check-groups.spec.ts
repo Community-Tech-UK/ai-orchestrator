@@ -10,7 +10,7 @@ import { gitExec } from '../workspace/git/git-exec';
 import { PlanQueueCheckGroups } from './plan-queue-check-groups';
 import { PlanQueueGateRunner, type GateInput } from './plan-queue-gate-receipts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { newPlanQueueItem } from './plan-queue-state';
+import { newPlanQueueItem, PLAN_CHANGED_HOLD_PREFIX } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { PlanQueueItemFlow } from './plan-queue-item-flow';
@@ -66,11 +66,12 @@ function setup(execute = vi.fn(async (_command: string, _cwd: string) => ({ exit
 }
 
 describe('combined queue checks', () => {
-  it.each([{ level: 5 as const, fails: false }, { level: 1 as const, fails: false }, { level: 5 as const, fails: true }])('uses the real pump and flow at workload $level, combined failure $fails', async ({ level, fails }) => {
+  it.each([{ level: 5 as const, fails: false, resumed: false }, { level: 1 as const, fails: false, resumed: false }, { level: 5 as const, fails: true, resumed: false },
+    { level: 5 as const, fails: false, resumed: true }])('uses the real pump and flow at workload $level, combined failure $fails, resumed $resumed', async ({ level, fails, resumed }) => {
     // The pending-member proof now asks Git for real object identities and a clean status.
     for (const [index, id] of ['leader', 'member'].entries()) {
       const head = String(index + 1).repeat(40); heads.set(item(id).worktreePath!, head);
-      host.save({ ...item(id), checkpointCommit: head });
+      host.save({ ...item(id), checkpointCommit: head, ...(resumed && { heldAt: 1, detail: 'Paused' }) });
     }
     vi.mocked(gitExec).mockImplementation(async (args, cwd) => args[0] === 'rev-parse'
       ? args[1].startsWith('refs/') ? '3'.repeat(40) : heads.get(cwd)! : '');
@@ -95,13 +96,27 @@ describe('combined queue checks', () => {
       liveParentId: () => 'parent', registerRole: vi.fn(), tracker: { track: vi.fn() },
     });
     const flow = new PlanQueueItemFlow(host);
-    const pumpHost = { ...host, flow, triage: null, loadAverage: () => [0, 0, 0], queueFolderLimit: () => 0, followParent: (value: PlanQueueRun) => value,
+    if (resumed) {
+      for (const [id, detail] of [['hold', PLAN_CHANGED_HOLD_PREFIX + 'another computer'], ['usage', 'Paused'], ['extra', 'Paused']]) {
+        const source = join(root, id + '_plan.md'); writeFileSync(source, '# Work');
+        host.save(newPlanQueueItem(id, 'run', source, id === 'extra' ? 3 : 2,
+          { state: 'awaiting-slot', worktreePath: join(root, id), heldAt: 1, detail }));
+      }
+      const waits = flow.isWaitingForUsage.bind(flow);
+      vi.spyOn(flow, 'isWaitingForUsage').mockImplementation(id => id === 'usage' || waits(id));
+    }
+    const pumpHost = { ...host, flow, triage: null, loadAverage: () => [0, 0, 0], queueFolderLimit: () => resumed ? 2 : 0, followParent: (value: PlanQueueRun) => value,
       isShuttingDown: () => false, isControlling: () => false, resolveRunParent: () => 'parent', finishRun: vi.fn(),
       notifyParent: vi.fn(), logItemError: (_value: PlanQueueItem, error: unknown) => { throw error; }, announceRun: vi.fn() };
     try {
       await pumpPlanQueue(pumpHost);
       await vi.waitFor(() => expect(executions).toEqual(['/combined']));
-      expect(store.listItems('run').map(value => value.state)).toEqual(['verifying', 'awaiting-slot']);
+      expect(store.listItems('run').map(value => value.state)).toEqual(resumed
+        ? ['verifying', 'awaiting-slot', 'awaiting-slot', 'awaiting-slot', 'awaiting-slot'] : ['verifying', 'awaiting-slot']);
+      if (resumed) {
+        expect([item('leader').heldAt, item('member').heldAt]).toEqual([null, null]);
+        for (const id of ['hold', 'usage', 'extra']) expect(item(id)).toMatchObject({ heldAt: 1, state: 'awaiting-slot' });
+      }
       expect(flow.checklistTurns.size).toBe(1);
       expect(create).not.toHaveBeenCalled();
       release(); await flow.whenSettled();

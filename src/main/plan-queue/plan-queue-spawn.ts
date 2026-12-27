@@ -206,6 +206,10 @@ export async function spawnQueueInstance(
       || !live && (!queueInput || (role === 'triage' ? queueInput.role !== 'triage' || queueInput.ids.length !== batch.length : queueInput.role !== 'review'))) {
       throw new PlanQueueReviewWait('Waiting for the current review instructions.');
     }
+    // A thorough review needs tools to follow callers. Check local permission after account selection.
+    if (queueInput?.role === 'review' && queueInput.thorough && !host.remote.mayReview(batch[0], latest)) {
+      throw new PlanQueueReviewWait('This change needs a thorough review on this Mac. Waiting for both other computers to reach 80%.');
+    }
     const destination = host.remote.readOnlyDestination(batch, latest, route, live ? 'live' : role === 'triage' ? 'triage' : 'review');
     if (destination.kind === 'wait') {
       if (live) throw new QueuePlacementWait(destination.reason);

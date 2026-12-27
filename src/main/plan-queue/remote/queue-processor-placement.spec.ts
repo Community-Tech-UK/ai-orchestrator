@@ -96,4 +96,26 @@ describe('two approved computers', () => {
     expect(declaredQueueScope('Repair the Windows worker status icon.')).toBe('portable');
     expect(declaredQueueScope('Edit src/main/remote-node/worker-node-connection.ts')).toBe('link');
   });
+  it('recognises abbreviated source paths and distinguishes unrelated connections across instructions', () => {
+    expect(declaredQueueScope('Edit main/plan-queue/remote/queue-job-link.ts')).toBe('link');
+    expect(declaredQueueScope('Edit ./main/plan-queue/remote/queue-job-link.ts')).toBe('link');
+    expect(declaredQueueScope('Edit .\\main\\remote-node\\worker-node-connection.ts')).toBe('link');
+    expect(declaredQueueScope('Fix disconnects in remote-node/connection-disconnect-lifecycle.ts')).toBe('link');
+    expect(declaredQueueScope('Fix the connection in plan-queue/remote/queue-job-link.ts.')).toBe('link');
+    expect(declaredQueueScope('Edit remote/queue-job-link.ts')).toBe('link');
+    expect(declaredQueueScope('Fix the connection in connection-disconnect-lifecycle.ts.')).toBe('link');
+    expect(declaredQueueScope('Repair the connection in worker-agent/router-reachability.ts.')).toBe('link');
+    expect(declaredQueueScope('Fix the websocket handshake in worker-agent/local-network-address.ts.')).toBe('link');
+    expect(declaredQueueScope('Fix disconnects in worker-agent/local-instance-manager.ts.')).toBe('link');
+    expect(declaredQueueScope('Repair the connection in src/worker-agent/router-reachability.ts.')).toBe('unclear');
+    expect(declaredQueueScope('Check worker-agent/worker-agent.ts')).toBe('link');
+    expect(declaredQueueScope('Fix plan-queue-remote-* after a disconnect.')).toBe('link');
+    expect(declaredQueueScope('Review workers.\nLeave out the mail connection.')).toBe('portable');
+    expect(declaredQueueScope('Show the worker name.\nRead the Linear connection.')).toBe('portable');
+    expect(declaredQueueScope('Show the worker name.\n\nFix the connection.')).toBe('unclear');
+    expect(declaredQueueScope('Windows PC worker.\n`test the connection`')).toBe('unclear');
+    expect(declaredQueueScope('Windows PC worker.\nCheck restart recovery, Pause and Resume.')).toBe('unclear');
+    expect(declaredQueueScope('Worker model choice. Restart recovery must preserve the selection.')).toBe('portable');
+    expect(declaredQueueScope('Review the worker.\nFix the Linear connection and the other connection.')).toBe('unclear');
+  });
 });

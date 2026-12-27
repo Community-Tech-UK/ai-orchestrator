@@ -37,6 +37,8 @@ export interface GateInput {
   scope?: string;
   documentKey?: string;
   onExecution?: () => void;
+  /** First result proving that this batch ran on the assigned computer. Null means a forced local run. */
+  onConfirmed?: (node: string | null) => void;
   baseSha?: string;
   withBaseline?: <T>(action: (cwd: string) => Promise<T>) => Promise<T>;
   extraEnv?: Record<string, string>;
@@ -200,6 +202,7 @@ export class PlanQueueGateRunner {
       announced = true;
     };
     const assigned = input.extraEnv?.['AIO_QUEUE_CHECK_NODE'];
+    let confirmed = false;
     const pending: GateExecution[] = [];
     const mixedLocal = input.extraEnv?.['AIO_REMOTE_CHECKS'] === 'off' && batch.length !== input.commands.length;
     if (assigned === undefined && !mixedLocal && batch.length && existsSync(join(input.cwd, CHECKS_SCRIPT))) {
@@ -222,6 +225,10 @@ export class PlanQueueGateRunner {
       const timedOut = result.timedOut === true;
       const notRun = !timedOut && (result.notRun ?? (result.exitCode === NOT_RUN_EXIT_CODE ? notRunReason(result.output) : undefined));
       const machine = result.ranOn?.slice(0, MAX_MACHINE_CHARS) ?? ranOn(result.output);
+      if (!confirmed && !timedOut && !notRun && (assigned ? machine : input.extraEnv?.['AIO_REMOTE_CHECKS'] === 'off' && result.exitCode === 0)) {
+        input.onConfirmed?.(assigned ?? null);
+        confirmed = true;
+      }
       const output = result.output.replaceAll(input.cwd, '');
       const tests = failedTestNames(output).slice(0, MAX_FAILING_TESTS).map(name => name.slice(0, MAX_TEST_NAME_CHARS));
       receipts.push({ command, head: input.head, testedTree, exitCode: timedOut ? 1 : result.exitCode, timedOut,

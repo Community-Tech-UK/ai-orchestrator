@@ -1,7 +1,7 @@
 /** Queue dispatch remains separate from run control and persistence. */
 import type { PlanQueueLandingRetries } from './plan-queue-landing-retries';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import type { PlanQueueCheckWait } from '@contracts/schemas/plan-queue';
+import type { CheckWait } from './plan-queue-timings';
 import type { PlanQueueDiscardedRefs } from './plan-queue-discard';
 import type { PlanQueueItemFlow } from './plan-queue-item-flow';
 import type { PlanQueueKeptFolders } from './plan-queue-kept-folders';
@@ -76,7 +76,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       return sourceReasons.get(run.id) != null;
     };
     /** Why this job's checks could not start even with a folder and a turn free: no computer or reviewer can take them. */
-    const whyNowhereToCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): { why: PlanQueueCheckWait | null; elsewhere: boolean } => {
+    const whyNowhereToCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): { why: CheckWait | null; elsewhere: boolean } => {
       // A saved result may need rerunning once the base, document and tree have been rechecked.
       // Choose the reviewer for admission, but keep the checklist limit until that check finishes.
       const review = !checklist || strict && flow.hasSavedChecks?.(item.id);
@@ -84,10 +84,11 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       const portableReview = strict && review && !host.remote!.mayReview(item, run) && host.remote!.mayStartReview(item, run, places);
       const elsewhere = route?.kind === 'there' || !!portableReview;
       const { maxLoadAverage } = queueAdmission(run.config, totalJobs, verifying, elsewhere);
-      if (route?.kind === 'wait' || !elsewhere && (oneMinute > maxLoadAverage || fiveMinute > maxLoadAverage)) return { why: 'computer-busy', elsewhere };
+      if (route?.kind === 'wait') return { why: { routeWait: route.reason }, elsewhere };
+      if (!elsewhere && (oneMinute > maxLoadAverage || fiveMinute > maxLoadAverage)) return { why: 'computer-busy', elsewhere };
       return { why: strict && !elsewhere && !host.remote?.mayReview(item, run) ? 'other-checks' : null, elsewhere };
     };
-    const whyNoCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): PlanQueueCheckWait | null => {
+    const whyNoCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): CheckWait | null => {
       if (sourceHolds(run) || !flow.breaker.canStart(run)) return 'run-on-hold';
       // A held job's kept folder starts counting again when its checks start.
       if (item.heldAt && !folderFree()) return 'no-free-folder';
@@ -120,8 +121,15 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
     const lastPlaceKept = (): boolean => folderLimit > 0 && totalJobs === folderLimit - 1
       && (heldJobWaits ??= all.some(item => item.state === 'awaiting-slot' && item.heldAt != null && needsOnlyFolder(item)));
     const explainedRuns = new Set<string>();
-    const explain = (item: PlanQueueItem, why: PlanQueueCheckWait): void => { if (store.waits.explain(item.id, why)) explainedRuns.add(item.runId); };
-    const noCheckYet = (item: PlanQueueItem, why: PlanQueueCheckWait): void => { store.waits.blocked(item.id); explain(item, why); };
+    let checksBlocked = false;
+    const explain = (item: PlanQueueItem, why: CheckWait): void => { if (store.waits.explain(item.id, why)) explainedRuns.add(item.runId); };
+    const noCheckYet = (item: PlanQueueItem, why: CheckWait): void => {
+      // A resting job has given up its place. A held run must not stop other runs.
+      if (item.heldAt == null && why !== 'run-on-hold') checksBlocked = true;
+      store.waits.blocked(item.id);
+      explain(item, why);
+    };
+    const pausedChecks = new Map<string, PlanQueueItem>();
     const startCheck = (item: PlanQueueItem, run: PlanQueueRun): void => {
       flow.breaker.started(run, item.id);
       store.waits.started(item, 'check');
@@ -131,7 +139,22 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       runChecks.set(run.id, (runChecks.get(run.id) ?? 0) + 1);
       const folder = pathCompareKey(run.workspaceCwd);
       folderChecks.set(folder, (folderChecks.get(folder) ?? 0) + 1);
-      try { void flow.startVerification(item).catch((error: unknown) => host.logItemError(item, error)); }
+      // A shared checklist takes one turn. Each resumed member still takes a folder, synchronously with its claim.
+      const resume = (member: PlanQueueItem): boolean => {
+        const listed = pausedChecks.get(member.id);
+        if (!listed || listed.updatedAt !== member.updatedAt || listed.heldAt !== member.heldAt || member.question
+          || run.holdReason || host.isShuttingDown() || !folderFree()) return false;
+        const owner = host.getRun(member.runId);
+        if (owner.holdReason || !needsOnlyFolder(member)) return false;
+        const route = host.remote?.checkPlacement(member, owner);
+        const leader = host.remote?.checkPlacement(item, run);
+        if (route?.kind === 'wait' || route?.kind !== leader?.kind
+          || route?.kind === 'there' && leader?.kind === 'there' && route.nodeName !== leader.nodeName
+          || !queueAdmission(owner.config, totalJobs, verifying, route?.kind === 'there').canStartWorker(0)) return false;
+        totalJobs += 1;
+        return true;
+      };
+      try { void flow.startVerification(item, resume).catch((error: unknown) => host.logItemError(item, error)); }
       catch (error) { host.logItemError(item, error); }
     };
     const checklists: { item: PlanQueueItem; run: PlanQueueRun }[] = [];
@@ -210,21 +233,23 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
         // and does not wait for this Mac's spare load. It still holds a folder here (the folder limit above).
         // A waiting landing keeps its folder (counted in totalJobs and the app-wide limit) but not its worker slot.
         let inFlight = items.filter(item => strict ? places?.local.has(item.id) : itemHoldsWorkerSlot(item) && !item.remote).length;
-        const startWorker = (item: PlanQueueItem) => {
+        const startWorker = (item: PlanQueueItem, waitForChecks: boolean) => {
           // The run hold is the reason to show, so the folder note is written only when nothing else stops this job,
           // and a folder note left from before the hold started is taken off once a folder is free again.
           const runHeld = sourceHolds(run) || !flow.breaker.canStart(run);
           const ownsFolder = kept.has(item.id);
           const placeKept = lastPlaceKept();
-          const room = ownsFolder || folderFree() && !placeKept;
+          const room = ownsFolder || folderFree() && !placeKept && !waitForChecks;
           const activeOthers = ownsFolder ? totalJobs - 1 : totalJobs;
-          const folderNote = `Waiting for a free work folder (${placeKept ? folderLimit : totalJobs} in use)`;
+          const checksNote = 'Waiting for checks on existing jobs to start before opening another work folder.';
+          const folderNote = waitForChecks && folderFree() && !placeKept ? checksNote
+            : `Waiting for a free work folder (${placeKept ? folderLimit : totalJobs} in use)`;
           const fresh = host.getItem(item.id);
           if (fresh.state === 'queued') {
             // Starting the worker clears the note (`startItem`).
             if (!room && !runHeld && fresh.detail !== folderNote && (!fresh.detail || fresh.detail.startsWith('Waiting for '))) {
               store.upsertItem({ ...fresh, detail: folderNote, updatedAt: Date.now() }); explainedRuns.add(fresh.runId);
-            } else if (room && runHeld && fresh.detail?.startsWith('Waiting for a free work folder')) {
+            } else if (room && (fresh.detail === checksNote || runHeld && fresh.detail?.startsWith('Waiting for a free work folder'))) {
               store.upsertItem({ ...fresh, detail: null, updatedAt: Date.now() }); explainedRuns.add(fresh.runId);
             }
           }
@@ -259,13 +284,13 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           const hold = stepHold(items, item);
           if (hold?.leftOut) { host.transition(item, 'skipped', { detail: `Left out because Step ${hold.waitingFor} was ${hold.leftOut}.` }); continue; }
           if (hold) continue;
-          if (!strict || host.remote!.isConnectionRepair(item, run)) startWorker(item);
+          if (!strict || host.remote!.isConnectionRepair(item, run)) startWorker(item, false);
           else ordinary.push(() => {
             if (!stillRunning(run)) return;
             const current = host.getItem(item.id);
             if (current.state !== 'queued' || current.updatedAt !== item.updatedAt || isHeldForJames(current)
               || flow.isWaitingForUsage(current.id)) return;
-            startWorker(current);
+            startWorker(current, checksBlocked && !verifying);
           });
         }
         if (!overloaded || strict) {
@@ -274,7 +299,11 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
             if (flow.isWaitingForUsage(item.id)) { explain(item, 'trying-later'); continue; }
             if (flow.isClaimed(item.id)) { explain(item, 'checked-together'); continue; }
             // Checklists are chosen across every run below. Runs are visited oldest first, so a busy old run would otherwise always win.
-            if (run.config.verifierGates.length) { checklists.push({ item, run }); continue; }
+            if (run.config.verifierGates.length) {
+              checklists.push({ item, run });
+              if (run.kind === 'plans' && item.heldAt != null && item.detail === 'Paused') pausedChecks.set(item.id, item);
+              continue;
+            }
             const why = whyNoCheck(run, item, false);
             if (why) noCheckYet(item, why); else startCheck(item, run);
           }
@@ -285,16 +314,17 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
         host.finishRun(host.getRun(run.id), 'completed');
       }
     }
-    for (const start of ordinary) start();
     // The job that has waited longest goes first. Earlier passes of this loop awaited, so judge each as it is now.
     const waited = ({ item }: { item: PlanQueueItem }): number => store.waits.waitingSince(item.id) ?? item.updatedAt;
     for (const { item: listed, run } of checklists.sort((a, b) => waited(a) - waited(b) || a.item.id.localeCompare(b.item.id))) {
       const item = host.getItem(listed.id);
       if (host.isShuttingDown() || item.state !== 'awaiting-slot' || host.getRun(run.id).status !== 'running' || flow.isClaimed(item.id)
-        || host.isControlling(run.id) || host.triage?.isStopping(run.id)) continue;
+        || isHeldForJames(item) || flow.isWaitingForUsage(item.id) || host.isControlling(run.id) || host.triage?.isStopping(run.id)) continue;
       const why = whyNoCheck(host.getRun(run.id), item, true);
       if (why) noCheckYet(item, why); else startCheck(item, host.getRun(run.id));
     }
+    // Only the 80% option defers ordinary workers. All checklists have now had a chance to start.
+    for (const start of ordinary) start();
     for (const start of triage) start();
     for (const runId of explainedRuns) host.announceRun(runId);
     // Across every run, ended ones included: a parked attempt's folder outlives its run.

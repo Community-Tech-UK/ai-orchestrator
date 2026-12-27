@@ -12,7 +12,7 @@
 import type { PlanQueueItem } from '../plan-queue.types';
 import type { QueueJobProjectCheck } from '../../../shared/types/plan-queue-computers.types';
 import type { QueueDeleteLeftOutResult, QueuePrepareResult } from '../../remote-node/queue-job-rpc-schemas';
-import { collectAndApply, type CopyBackRefusalReason } from './queue-job-copy-back';
+import { collectAndApply, matchesCheckpoint, type CopyBackRefusalReason } from './queue-job-copy-back';
 import { queueProjectRevision } from './queue-project-revision';
 import { QueueJobLinkError, createQueueJobLink, queueProjectKeyFor, type QueueJobLink } from './queue-job-link';
 import {
@@ -150,6 +150,19 @@ export class RemoteQueueJobs {
     });
   }
 
+  private snapshotArgs(args: RemoteCollectArgs) {
+    const { computer, repoRoot, item } = args;
+    return {
+      link: this.link, nodeId: computer.nodeId, computerLabel: computer.label, repoRoot,
+      project: queueProjectKeyFor(repoRoot), jobId: item.id, branch: requireBranch(item),
+      jobFolder: args.jobFolder, expectedParent: args.expectedParent,
+    };
+  }
+
+  matchesCheckpoint(args: RemoteCollectArgs, checkpoint: string): Promise<boolean> {
+    return matchesCheckpoint(this.snapshotArgs(args), checkpoint);
+  }
+
   /**
    * Take the agent's changes back: the code into the job's folder as uncommitted changes, the planning documents into
    * the main checkout. A refusal returns `outcome: 'refused'` and changes nothing; an unreachable computer throws
@@ -157,11 +170,7 @@ export class RemoteQueueJobs {
    */
   async collect(args: RemoteCollectArgs): Promise<RemoteCollectResult> {
     const { computer, repoRoot, item } = args;
-    const back = await collectAndApply({
-      link: this.link, nodeId: computer.nodeId, computerLabel: computer.label, repoRoot,
-      project: queueProjectKeyFor(repoRoot), jobId: item.id, branch: requireBranch(item),
-      jobFolder: args.jobFolder, expectedParent: args.expectedParent,
-    });
+    const back = await collectAndApply(this.snapshotArgs(args));
     if ('refused' in back) return { outcome: 'refused', reason: back.refused.reason, message: back.refused.message };
     const { sent, ...documents } = await applyReturnedDocuments({
       repoRoot, itemId: item.id, computerLabel: computer.label, sent: await readSentRecord(repoRoot, item.id),

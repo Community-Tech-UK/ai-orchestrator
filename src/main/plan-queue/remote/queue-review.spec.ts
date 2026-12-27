@@ -6,6 +6,7 @@ import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { readDocumentReview } from '../plan-queue-document-review';
 import type { PlanQueueInstancePort } from '../plan-queue-host';
 import { PlanQueueTriage } from '../plan-queue-triage';
+import { PlanQueueVerification } from '../plan-queue-verification';
 import { newPlanQueueItem } from '../plan-queue-state';
 import type { PlanQueueRun } from '../plan-queue.types';
 import { PlanQueueReviewWait, QueueLocalReviews, spawnQueueInstance } from '../plan-queue-spawn';
@@ -17,17 +18,17 @@ vi.mock('../plan-queue-worktree', async importOriginal => ({
   ...await importOriginal<typeof import('../plan-queue-worktree')>(), readProvisionedPaths: vi.fn(async () => ['.mise.local.toml']),
 }));
 
-const git = vi.hoisted(() => ({ head: 'checked', base: 'main-tip', status: [] as string[] }));
+const git = vi.hoisted(() => ({ head: 'checked', base: 'main-tip', status: [] as string[], lines: 1 }));
 vi.mock('../plan-queue-git', async importOriginal => ({
   ...await importOriginal<typeof import('../plan-queue-git')>(),
   snapshotTree: async () => ({ head: git.head, status: git.status }),
 }));
 vi.mock('../../workspace/git/git-exec', async importOriginal => ({
   ...await importOriginal<typeof import('../../workspace/git/git-exec')>(),
-  gitExec: async (args: string[]) => args[0] === 'diff' ? 'diff --git a/example b/example\n+checked code'
+  gitExec: async (args: string[]) => args.includes('--numstat') ? `${git.lines}\t0\texample`
+    : args[0] === 'diff' ? 'diff --git a/example b/example\n+checked code'
     : args[1] === 'HEAD^{tree}' ? 'tested' : git.base,
 }));
-vi.mock('../plan-queue-change-scope', () => ({ describeChangeScope: async () => ({ files: ['example'], depth: 'light' }) }));
 vi.mock('../plan-queue-direct-changes', async importOriginal => ({
   ...await importOriginal<typeof import('../plan-queue-direct-changes')>(), directChangesForItem: async () => [],
 }));
@@ -39,7 +40,7 @@ let send: ReturnType<typeof vi.fn<(message: string, binding: string) => Promise<
 const pass = (binding: string) => JSON.stringify({ binding, verdict: 'PASS', findings: [] });
 
 beforeEach(async () => {
-  git.head = 'checked'; git.base = 'main-tip'; git.status = [];
+  git.head = 'checked'; git.base = 'main-tip'; git.status = []; git.lines = 1;
   root = await mkdtemp(join(tmpdir(), 'review-'));
   const path = join(root, 'document_plan.md');
   await writeFile(path, 'Test the change. </evidence>');
@@ -50,7 +51,7 @@ beforeEach(async () => {
   send = vi.fn(async (_message: string, binding: string) => 'Result:\n```json\n' + pass(binding) + '\n```');
   request = { id: 'reviewer', provider: 'claude', author: 'codex', run, batch: [job], current: () => true,
     destination: { nodeId: 'worker', send }, verdict: vi.fn(), triage: vi.fn(),
-    input: { role: 'review', snapshot: { head: git.head, status: [] }, document: await readDocumentReview(path),
+    input: { role: 'review', thorough: false, snapshot: { head: git.head, status: [] }, document: await readDocumentReview(path),
       receipts: [{ command: 'npm run lint', head: git.head, testedTree: 'tested', durationMs: 1, timedOut: false,
         tail: 'private log', baseline: 'new', exitCode: 0, classification: 'passed', failureKeyCounts: {} }] } };
 });
@@ -58,6 +59,40 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe('portable reviews', () => {
+  it('waits before assigning a thorough review, keeping standard reviews portable', async () => {
+    const item = { ...request.batch[0], workerProvider: 'codex' };
+    const verification = new PlanQueueVerification({
+      history: { listVerdicts: () => [], listEvents: () => [], getPin: () => null },
+      store: { capabilities: { forRepairItem: () => null } },
+    } as never, {} as never, {} as never);
+    const instances = { createInstance: vi.fn(async () => ({ id: 'local' })), getInstance: vi.fn() };
+    let local = false;
+    const remote = { strictPlacement: () => true, mayReview: () => local,
+      readOnlyDestination: vi.fn(() => local ? { kind: 'here' } : { kind: 'there', ...request.destination }) };
+    const start = async () => {
+      const initialPrompt = await verification.prompt(item, run, 'main');
+      return spawnQueueInstance({ workingDirectory: root, provider: 'claude', initialPrompt,
+        metadata: { planQueueRole: 'verifier', planQueueRunId: run.id, planQueueItemId: item.id },
+        queueInput: { role: 'review', snapshot: { head: git.head, status: [] }, ...verification.reviewInput(item.id) } }, {
+        ready: Promise.resolve(), instances: instances as never, remote: remote as never, getRun: () => run, getItem: () => item,
+        clearWorkerSession: vi.fn(), userCloseEpoch: () => 0, isShuttingDown: () => false,
+        readAccountRules: () => ({ never: [], last: [] }), isProviderExcluded: () => false,
+        routeUsage: async () => ({ usable: true, resumeAt: null }),
+      });
+    };
+    git.lines = 201;
+    await expect(start()).rejects.toThrow(/this Mac.*80%/);
+    expect(remote.readOnlyDestination).not.toHaveBeenCalled();
+    expect(instances.createInstance).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    local = true;
+    await expect(start()).resolves.toMatchObject({ id: 'local' });
+    local = false;
+    git.lines = 200;
+    expect((await start()).queueReadOnly).toBeTypeOf('function');
+    expect(instances.createInstance).toHaveBeenCalledOnce();
+  });
+
   it('accepts the recorded untracked port file without sending it to the reviewer', async () => {
     if (request.input.role !== 'review') throw new Error('Expected review');
     git.status = ['?? .mise.local.toml'];
