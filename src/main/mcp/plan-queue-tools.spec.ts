@@ -142,7 +142,7 @@ describe('plan queue MCP tools', () => {
   it('advertises window_ends_at, forwards a good time and refuses a malformed one', async () => {
     const ops = fakeOps();
     const start = createPlanQueueToolDefinitions({ instanceId: PARENT, planQueueTools: ops }).find(tool => tool.name === 'plan_queue_start')!;
-    expect((start.inputSchema['properties'] as Record<string, unknown>)['window_ends_at']).toMatchObject({ type: 'string', description: expect.stringContaining('Local clock time (24-hour, HH:MM)') });
+    expect((start.inputSchema['properties'] as Record<string, unknown>)['window_ends_at']).toMatchObject({ type: 'string', description: expect.stringContaining('Clock time (24-hour, HH:MM), in the scheduled job\'s time zone') });
     const rpc = server(ops);
     await call(rpc, PARENT, 'plan_queue_start', { kind: 'livetests', window_ends_at: '01:30' });
     expect(ops.calls).toEqual([['start', PARENT, { kind: 'livetests', window_ends_at: '01:30' }]]);

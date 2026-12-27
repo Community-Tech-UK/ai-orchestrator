@@ -20,6 +20,9 @@ import { readLinkedPlanQueueFolders } from './plan-queue-saved-folders';
 
 const saved = vi.hoisted(() => ({ folders: [] as string[], links: [] as { folder: string }[] }));
 const questionsDestination = vi.hoisted(() => ({ value: 'queue-page' }));
+// The caller's running scheduled run, when it is one; `start` reads its job's time zone.
+const scheduledRunFor = vi.hoisted(() => vi.fn((_instanceId: string): unknown => null));
+vi.mock('../automations', () => ({ getAutomationStore: () => ({ getRunByInstance: scheduledRunFor }) }));
 vi.mock('../core/config/settings-manager', () => ({
   // The run summary's account-rules line reads these; none are set here. `planQueueFolders` is James's saved folder list.
   getSettingsManager: () => ({
@@ -87,7 +90,38 @@ describe('Plan Queue tool operation adoption routing', () => {
       config: DEFAULT_PLAN_QUEUE_CONFIG.livetests, workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] },
     excluded: [], routingSetAside: [], accountNotes: [], checklistSetAside: false };
 
-    afterEach(() => { vi.useRealTimers(); });
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); scheduledRunFor.mockReset(); });
+
+    /** A `livetests` start at 09:00 UTC on 8 December 2026 with the app's clock in London; gives the end time stored. */
+    const storedEndsAt = async (windowEndsAt: string): Promise<number | undefined> => {
+      vi.stubEnv('TZ', 'Europe/London');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.UTC(2026, 11, 8, 9, 0));
+      const coordinator = new PlanQueueCoordinator();
+      const startRun = vi.spyOn(coordinator, 'startRun').mockResolvedValue(livetestRun as never);
+      await createPlanQueueToolOperations(() => coordinator).start('caller', { kind: 'livetests', window_ends_at: windowEndsAt });
+      return startRun.mock.calls[0]![0].config?.scheduledWindow?.endsAt;
+    };
+
+    it.each([
+      // 05:30 on 9 December in Auckland (UTC+13) is 16:30 UTC on the 8th.
+      ['ahead of', 'Pacific/Auckland', Date.UTC(2026, 11, 8, 16, 30)],
+      // 05:30 on 8 December in New York (UTC-5) is 10:30 UTC that day.
+      ['behind', 'America/New_York', Date.UTC(2026, 11, 8, 10, 30)],
+    ])('reads the time in the calling scheduled job\'s zone when it is %s the app\'s', async (_side, timezone, expected) => {
+      scheduledRunFor.mockReturnValue({ configSnapshot: { schedule: { type: 'cron', expression: '0 22 * * *', timezone } } });
+      expect(await storedEndsAt('05:30')).toBe(expected);
+      expect(scheduledRunFor).toHaveBeenCalledWith('caller');
+    });
+
+    it.each([
+      ['is not a scheduled job', null],
+      ['is a scheduled job with no zone', { configSnapshot: { schedule: { type: 'oneTime', runAt: 1 } } }],
+      ['is a scheduled run with no saved settings', { configSnapshot: null }],
+    ])('reads the time on the app\'s own clock when the caller %s', async (_name, run) => {
+      scheduledRunFor.mockReturnValue(run);
+      expect(await storedEndsAt('05:30')).toBe(Date.UTC(2026, 11, 9, 5, 30));
+    });
 
     it('turns the local time into the next such moment and passes it as the run window, for a livetests run', async () => {
       const coordinator = new PlanQueueCoordinator();

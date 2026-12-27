@@ -5,6 +5,7 @@
 
 import { DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, type PlanQueueControlArgs, type PlanQueueControlPayload, type PlanQueueItemDto, type PlanQueueItemState, type PlanQueueRunDto } from '@contracts/schemas/plan-queue';
 import type { PlanQueueToolOperations } from '../mcp/plan-queue-tools';
+import { getAutomationStore } from '../automations';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getLogger } from '../logging/logger';
 import type { PlanQueueCoordinator } from './plan-queue-coordinator';
@@ -19,7 +20,7 @@ import { describeQueueHealth } from '../../shared/utils/plan-queue-health-lines'
 import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
 import { providerName } from '../../shared/display-names';
 import { CHECKER_PUT_BACK } from './plan-queue-checker-health';
-import { nextLocalClockTime } from './plan-queue-run-window';
+import { nextClockTimeInZone, nextLocalClockTime } from './plan-queue-run-window';
 import { describeLeftOut } from './plan-queue-nightly-selection';
 
 const logger = getLogger('PlanQueueToolOperations');
@@ -30,6 +31,12 @@ function accountRulesLine(): string | null {
   return describeAccountRules(settings.planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, (ref) => (ref.provider === 'copilot'
     ? copilotLabel(settings.copilotAccountProfiles ?? [], ref.accountId)
     : poolLabel(settings.providerAccountProfiles ?? [], ref.provider, ref.accountId)));
+}
+
+/** When a run asked to end at `hhmm` ends: in the calling scheduled job's time zone, else on the app's own clock. */
+function windowEndsAt(callerInstanceId: string, hhmm: string): number {
+  const zone = getAutomationStore().getRunByInstance(callerInstanceId)?.configSnapshot?.schedule.timezone;
+  return zone ? nextClockTimeInZone(Date.now(), hhmm, zone) : nextLocalClockTime(Date.now(), hhmm);
 }
 
 /** "workers, checkers and the step-up worker". */
@@ -161,7 +168,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
           ...(args.keep_on_this_mac !== undefined ? { keepOnThisMac: args.keep_on_this_mac } : {}),
           ...(args.verifier_gates ? { verifierGates: args.verifier_gates } : {}),
           ...(args.post_merge_gate ? { postMergeGate: args.post_merge_gate } : {}),
-          ...(args.window_ends_at ? { scheduledWindow: { endsAt: nextLocalClockTime(Date.now(), args.window_ends_at) } } : {}),
+          ...(args.window_ends_at ? { scheduledWindow: { endsAt: windowEndsAt(callerInstanceId, args.window_ends_at) } } : {}),
         },
         routing: {
           ...(args.workers ? { workers: args.workers.map(routeChoiceFromArgs) } : {}),

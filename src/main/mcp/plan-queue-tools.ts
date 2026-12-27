@@ -180,7 +180,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
         step_up: { ...ROUTE_CHOICE_SCHEMA, description: STEP_UP_DESCRIPTION },
         workspace: { type: 'string', description: 'Start the run in this project folder (the full path of its Git project\'s top folder) instead of this session\'s own folder. Allowed only for a folder on James\'s Plan Queue folder list, or one he has linked to a project in his issue tracker on that page (when he asks, add one with `$AIO_MCP settings set planQueueFolders`); others are refused. Omit to use this session\'s own folder.' },
         corrects_item_id: { type: 'string', description: 'Set aside agent only: the own job of the repair this run unblocks. Harness starts that repair again by itself when the run has merged.' },
-        window_ends_at: { type: 'string', description: 'Local clock time (24-hour, HH:MM) at which Harness ends this run on its own. Only for livetests runs; used for the nightly live-check run.' },
+        window_ends_at: { type: 'string', description: 'Clock time (24-hour, HH:MM), in the scheduled job\'s time zone, at which Harness ends this run on its own. Only for livetests runs.' },
       },
       required: ['kind'],
       additionalProperties: false,

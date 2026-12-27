@@ -7,7 +7,7 @@ import type { AutomationSchedule } from '../types/automation.types';
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** How far the zone is ahead of UTC at that moment, in milliseconds. Throws a RangeError for an unknown zone. */
-function zoneOffsetMs(utcMs: number, timeZone: string): number {
+export function zoneOffsetMs(utcMs: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
   }).formatToParts(new Date(utcMs));

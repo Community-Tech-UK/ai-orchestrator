@@ -603,7 +603,7 @@ export const PlanQueueStartArgsSchema = z.object({
   step_up: PlanQueueRouteChoiceArgsSchema.optional(),
   /** Start the run in this project folder (an absolute path) instead of the session's own; only a folder on James's saved Plan Queue folder list or linked by him to a Linear project. */
   workspace: z.string().min(1).max(4000).optional(),
-  /** Local clock time (24-hour HH:MM) at which Harness ends a livetests run on its own: the nightly live-check run. */
+  /** Clock time (24-hour HH:MM) at which Harness ends a livetests run on its own: the nightly live-check run. Read in the calling scheduled job's time zone, else the app's. */
   window_ends_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
 }).strict();
 

@@ -147,7 +147,7 @@ It also exposes the Plan Queue tools: `plan_queue_start` (args: `kind` =
 `max_rounds`, `relax_settings`, `keep_on_this_mac` (keep every job on this Mac), `verifier_gates`, `post_merge_gate`, and
 `workers` / `verifiers` provider-and-account choices in preference order, and one
 `step_up` choice a document is handed to once when its worker fails every round — pass
-those only when James asks for specific providers or accounts; optional `window_ends_at`, a local 24-hour `HH:MM` at which Harness ends a `livetests` run on its own (refused for `plans`; the nightly live-check run uses it, and its jobs use test computers only); optional `workspace`, the full path
+those only when James asks for specific providers or accounts; optional `window_ends_at`, a 24-hour `HH:MM` at which Harness ends a `livetests` run on its own, read in the calling scheduled job's time zone (in the app's own zone when the caller is not a scheduled job; refused for `plans`; the nightly live-check run uses it, and its jobs use test computers only); optional `workspace`, the full path
 of a project's top folder to start the run in instead of this session's own folder, accepted only
 for a folder on James's saved Plan Queue folder list or one he linked to a Linear project (when he asks, add one with
 `$AIO_MCP settings set planQueueFolders`, keeping the folders already listed); his saved Plan
