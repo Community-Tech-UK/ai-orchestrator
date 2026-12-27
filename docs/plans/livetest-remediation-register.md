@@ -49,7 +49,7 @@ evidence records.
 
 | ID | Current status |
 | --- | --- |
-| LT-1546 | **FIXED; one live check open.** The loop recipe files were never packaged, so any goal or loop that waits for sign-off ended before its first step in the installed app. Loops in the default review-driven mode never read them and were not affected. [Detail](#lt-1546). |
+| LT-1546 | **FIXED + LIVE VERIFIED.** The loop recipe files were never packaged, so any goal or loop that waits for sign-off ended before its first step in the installed app. Loops in the default review-driven mode never read them and were not affected. [Detail](#lt-1546). |
 
 ### Usage limit on a chat's very first message, 25 December 2026
 
@@ -22390,7 +22390,7 @@ folders and the Linux icon.
 - On the test Mac, an investigation `/goal` in a signed package with a throwaway data folder started, ran one step and paused for
   sign-off.
 
-**Still open:** that goal did not run on the packaged recipes themselves. The test Mac account has its own identical copies of all
-three in `~/.ai-orchestrator/loop-recipes`, which take priority, so the goal would have started there without the fix. Earlier
-sessions left that folder in place deliberately and so did this one. To close: install a build with the fix on a Mac without
-that folder, start a `/goal` that asks a question, and confirm it runs its first step.
+That test Mac run did not prove the packaged recipes: the account there has its own identical copies in
+`~/.ai-orchestrator/loop-recipes`, which take priority. The proof came from James's Mac, which has no such folder. On
+27 December 2026 an investigation `/goal` in the installed app (built 10:51 that day, with the fix) ran its first step in 36
+seconds, answered correctly and paused for sign-off, in the same folder where the goal had ended after 43 ms that morning.
