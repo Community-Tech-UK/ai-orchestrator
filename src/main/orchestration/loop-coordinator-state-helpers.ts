@@ -4,6 +4,7 @@ import { createHash } from 'crypto';
 import { existsSync, readdirSync, type Dirent } from 'fs';
 import { getLogger } from '../logging/logger';
 import { loopActiveElapsedMs } from '../../shared/utils/loop-active-elapsed';
+import { backfillSignOffClock } from './loop-active-clock';
 import type {
   LoopConfig,
   LoopPreflightResult,
@@ -173,7 +174,7 @@ export function clearFreshEyesReuseCache(state: LoopState): boolean {
 /**
  * Crash-restore reconciliation applied to a checkpointed LoopState before it
  * re-enters the active map. Pure state mutation; returns human-readable notes
- * for the caller to log. Three rules:
+ * for the caller to log. Four rules:
  *
  * 1. Ping-pong (bigchange_pingpong_review §4.12): a reviewer instance that was
  *    mid-run at crash is dead. NEVER resume pointing at its instance id — drop
@@ -187,6 +188,8 @@ export function clearFreshEyesReuseCache(state: LoopState): boolean {
  *    loop must re-earn the verdict with a real review. (lastVerifiedWorkHash
  *    deliberately survives restore — it is the staleness ANCHOR the resolver
  *    compares against; clearing it would fail open, not closed.)
+ * 4. A run saved while waiting for a sign-off by a build that kept its clock
+ *    running gets the wait taken back out of its time.
  */
 export function reconcileRestoredLoopState(state: LoopState): string[] {
   const notes: string[] = [];
@@ -198,6 +201,7 @@ export function reconcileRestoredLoopState(state: LoopState): string[] {
     state.pingPong.inFlightReviewerInstanceId = undefined;
     state.pingPong.inFlightRound = undefined;
   }
+  if (backfillSignOffClock(state)) notes.push('stopped the time-limit clock at the start of the sign-off wait');
   if (state.status === 'running') {
     state.status = 'paused';
     state.endReason = state.endReason ?? 'app-restart';

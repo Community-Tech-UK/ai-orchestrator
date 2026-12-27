@@ -10,6 +10,7 @@ import {
   liveActivityStatusLabel,
   loopQuestionKindLabel,
   loopQuestionStatusLabel,
+  loopRunLabel,
   loopStatusLabel,
   statusColor,
 } from './status';
@@ -175,6 +176,11 @@ describe('loop status wording (mirrors desktop loopStatusLabel)', () => {
 
   it('passes an unknown status through unchanged', () => {
     expect(loopStatusLabel('brand-new-state')).toBe('brand-new-state');
+  });
+
+  it('shows what a paused run needs from the user when the computer says so', () => {
+    expect(loopRunLabel({ status: 'paused', statusLabel: 'needs your sign-off' })).toBe('needs your sign-off');
+    expect(loopRunLabel({ status: 'paused' })).toBe('paused');
   });
 });
 

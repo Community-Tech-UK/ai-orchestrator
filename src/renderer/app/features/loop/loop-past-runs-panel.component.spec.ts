@@ -269,6 +269,17 @@ describe('LoopPastRunsPanelComponent stored Close', () => {
 });
 
 
+describe('LoopPastRunsPanelComponent status word', () => {
+  const words = Object.create(LoopPastRunsPanelComponent.prototype) as { statusLabel(run: unknown): string; statusTone(run: unknown): string };
+
+  it('says the person accepted it, and leaves every other ending as it was', () => {
+    const run = { status: 'completed-needs-review' };
+    const accepted = { ...run, endEvidence: { acceptedUnchecked: true } };
+    expect([words.statusLabel(accepted), words.statusTone(accepted)]).toEqual(['Finished: you accepted it', 'ok']);
+    expect([words.statusLabel(run), words.statusTone(run)]).toEqual(['ended, see notes', 'paused']);
+  });
+});
+
 describe('LoopPastRunsPanelComponent held-run wording', () => {
   it.each([
     [{ mergeHold: true, mergeHoldKind: 'verified-no-change' }, 'loop stalled', 'no production changes'],

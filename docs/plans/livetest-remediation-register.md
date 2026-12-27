@@ -45,6 +45,13 @@ evidence records.
 
 ## Remediation Index
 
+### Finished goals and blocked loops, 27 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1548 | **FIXED + LIVE VERIFIED.** A goal that finished and only waited for sign-off looked like a failed one on the loop panel, and the wait used up its time limit. [Detail](#lt-1548). |
+| LT-1549 | **OPEN. Reproduced live on 27 December 2026; not fixed. Priority P2.** A loop that asks for help by writing `BLOCKED.md` never pauses while the computer's tools work: one asked the same question for 44 rounds. [Detail](#lt-1549). |
+
 ### Goals end at once in the installed app, 27 December 2026
 
 | ID | Current status |
@@ -22394,3 +22401,70 @@ That test Mac run did not prove the packaged recipes: the account there has its 
 `~/.ai-orchestrator/loop-recipes`, which take priority. The proof came from James's Mac, which has no such folder. On
 27 December 2026 an investigation `/goal` in the installed app (built 10:51 that day, with the fix) ran its first step in 36
 seconds, answered correctly and paused for sign-off, in the same folder where the goal had ended after 43 ms that morning.
+
+## LT-1548
+
+### LT-1548 — A finished goal looks like a failed one on the loop panel
+
+### Observed behaviour
+
+On 27 December 2026 an investigation `/goal` in the installed app answered correctly in one 36-second round and paused for
+sign-off. The panel showed "Completion cannot be confirmed…" with talk of verify commands, red "Work: blocked" and "review
+blocked", "Audit observe needs review", two sets of Accept, Inspect, Hint and Stop buttons, "1 rounds run", and "total 40m17s",
+nearly all of it waiting. The answer appeared only as a cut-off activity line. After accepting, Work still listed the run under
+"Needs you" as "ended, see notes", and a notification asked for its notes to be checked.
+
+### Root cause
+
+A finished run nothing could check pauses with the same status and outcome as several real problems, and the panel treated them
+all as blocked. `loopPauseForYou` groups them as `sign-off` and nothing separated "only waiting" from "something is wrong". The
+run's clock was never stopped at that pause, so the wait also counted towards the time limit. An accepted run ends as
+`completed-needs-review`, which every list and alert read as "a person must still look".
+
+### Required behaviour and acceptance
+
+- The panel says it finished, shows the answer, and offers Accept as complete, Ask for more work and Stop once each, with nothing
+  red. It says plainly that nothing checked the work automatically.
+- A failed step, a real block, no progress, a failed check, a reviewer with findings or no verdict, unproven plan items and a
+  finish check waiting for a decision keep their warnings. The recorded cause decides, never message text.
+- Harness never completes such a run by itself.
+- Waiting for sign-off uses none of the time limit, and the panel shows the same time. Runs saved by older builds get the wait
+  taken back out when they are restored.
+- An accepted run is not listed or announced as still needing a person, on the computer or the phone.
+
+### Fix and evidence
+
+Fixed on 27 December 2026. `isFinishedAwaitingSignOff` (`loop-pause.ts`) is built on the existing pause rule and decides when the
+panel shows `loop-sign-off-card`. The coordinator stops the clock at the sign-off pause and reports the pause before the
+unconfirmed finish. Accepting records `endEvidence.acceptedUnchecked`, which `isAcceptedUnchecked` (`loop-end-wording.ts`) reads
+for the end card, past runs, Work, the notification, the away recap, the chat summary and the phone.
+
+- 23 of the 28 new tests failed on the old code. The clock test charged 630 seconds for 30 seconds of work.
+- On the test Mac, a copy of the old code showed the reported screen. With the fix, a question `/goal` went straight from running
+  to the finished card, its total stayed at 19 seconds, and it looked the same after a restart. Asking for more work started round
+  2; Accept closed the run, and Work filed it under Done. A loop blocked on a question kept its full warning.
+- Not checked live: the phone app, which needs its own build.
+
+## LT-1549
+
+### LT-1549 — A loop that writes BLOCKED.md is overruled instead of pausing
+
+### Observed behaviour
+
+On 27 December 2026, on the test Mac, an investigation `/goal` was told to write one question for the person in `BLOCKED.md` and
+wait. Harness replied "BLOCKED.md overridden: liveness probe confirmed toolchain responsive" and started another round. It did
+this until the loop was stopped by hand after 44 rounds and about $4.90 of usage. A second goal, blocked on a missing file, was overruled three times
+and then declared itself failed.
+
+### Root cause
+
+`isToolchainClassBlock` (`loop-coordinator-block-utils.ts`) returns true for any block with no evidence, and
+`LoopBlockedFileHandler` always passes an empty evidence list. Every `BLOCKED.md` is therefore treated as "my tools are broken" and
+overruled when the tools answer. The loop-control `block` command is overruled the same way when it carries no evidence; with one
+evidence item it pauses correctly.
+
+### Required behaviour and acceptance
+
+- `BLOCKED.md` that asks a question or names something missing pauses the loop and shows the question.
+- A block that really claims broken tools is still checked and overruled when the tools work.
+- The same block is never overruled round after round.

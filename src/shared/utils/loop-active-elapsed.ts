@@ -5,7 +5,7 @@ interface LoopClockFields {
   globalPauseClock?: { pausedMs: number; pausedAt?: number };
 }
 
-/** Running time without time paused for a Harness restart; the wall-time cap and the progress bar share it. */
+/** Running time without time paused for a Harness restart or spent waiting for a sign-off; the wall-time cap and every screen share it. */
 export function loopActiveElapsedMs(state: LoopClockFields, now = Date.now()): number {
   const end = state.endedAt ?? now;
   const clock = state.globalPauseClock;

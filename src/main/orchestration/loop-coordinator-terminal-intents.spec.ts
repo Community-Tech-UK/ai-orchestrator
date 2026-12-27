@@ -92,7 +92,7 @@ describe('LoopCoordinator terminal intents', () => {
 
       await expect(claimedFailed).resolves.toMatchObject({
         signal: 'declared-complete',
-        failure: expect.stringContaining('no verify command is configured'),
+        failure: expect.stringContaining('Nothing has checked its work automatically, because this run has no check command'),
       });
       await waitForCondition(() => coordinator.getLoop(state!.id)?.status === 'paused');
       expect(coordinator.getLoop(state.id)?.terminalIntentHistory).toEqual([

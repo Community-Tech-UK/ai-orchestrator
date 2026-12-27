@@ -1,7 +1,8 @@
 import type { ChatSystemEventInput } from '../chats/chat-service';
 import type { LoopIteration, LoopState } from '../../shared/types/loop.types';
-import { describeLoopEnd } from '../../shared/loop/loop-end-wording';
+import { describeLoopEnd, isAcceptedUnchecked } from '../../shared/loop/loop-end-wording';
 import { runCostWording } from '../../shared/types/loop-spend.types';
+import { loopActiveElapsedMs } from '../../shared/utils/loop-active-elapsed';
 
 // The chat recap shows the agent's closing message inline. Sized to fit a
 // typical full final response (a few KB) so the common case is shown whole,
@@ -143,6 +144,7 @@ export function buildLoopTerminalChatSummary(state: LoopState): ChatSystemEventI
     mergeHoldKind: typeof state.endEvidence?.['mergeHoldKind'] === 'string'
       ? state.endEvidence['mergeHoldKind'] : undefined,
     branch: state.worktreeLifecycle?.sessionBranch ?? state.config.worktreeBranch,
+    acceptedUnchecked: isAcceptedUnchecked(state),
   });
   const content = [
     end.headline,
@@ -237,7 +239,7 @@ function summaryLines(state: LoopState, last: LoopIteration | undefined): string
     `Reason: ${state.endReason ?? state.status}`,
     `Workspace: ${state.config.workspaceCwd}`,
     `Iterations: ${state.totalIterations}`,
-    `Duration: ${formatDuration((state.endedAt ?? Date.now()) - state.startedAt)}`,
+    `Duration: ${formatDuration(loopActiveElapsedMs(state))}`,
     `${failedAttemptUsageUnavailable ? 'Recorded tokens' : 'Tokens'}: ${state.totalTokens.toLocaleString('en-US')}`,
     `${failedAttemptUsageUnavailable ? 'Recorded cost' : 'Cost'}: ${runCostWording(formatCost(state.totalCostCents), state.totalCostCents, state.spendByPurpose, 'unknown')}`,
   ];

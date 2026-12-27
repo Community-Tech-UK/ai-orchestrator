@@ -2,7 +2,7 @@ import { MobileListFeedbackComponent } from '../../shared/mobile-list-feedback.c
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { loopStatusLabel } from '../../core/status';
+import { loopRunLabel } from '../../core/status';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { LoopStore } from './loop.store';
@@ -26,7 +26,7 @@ import { LoopStore } from './loop.store';
           <li>
             <button type="button" (click)="open(run.id)">
               <strong>{{ loops.title(run) }}</strong>
-              <span>{{ loopStatusLabel(run.status) }} · {{ run.iteration }}@if (run.maxIterations) { of {{ run.maxIterations }} }</span>
+              <span>{{ loopRunLabel(run) }} · {{ run.iteration }}@if (run.maxIterations) { of {{ run.maxIterations }} }</span>
               <span>{{ run.startedAt | date:'short' }}</span>
               @if (run.lastIteration) { <span>{{ run.lastIteration.summary }}</span> }
             </button>
@@ -45,7 +45,7 @@ import { LoopStore } from './loop.store';
 })
 export class LoopsComponent {
   protected readonly loops = inject(LoopStore);
-  protected readonly loopStatusLabel = loopStatusLabel;
+  protected readonly loopRunLabel = loopRunLabel;
   private readonly router = inject(Router);
   protected back(): void { void this.router.navigate(['/projects']); }
   protected open(id: string): void { void this.router.navigate(['/loops', id]); }

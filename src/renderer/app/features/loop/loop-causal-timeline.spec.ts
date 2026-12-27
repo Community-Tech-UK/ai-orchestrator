@@ -257,3 +257,28 @@ describe('announcement', () => {
 it('does not mark verification done on cancellation', () => {
   expect(buildLoopCausalTimeline(state({ status: 'cancelled' })).steps.find(step => step.id === 'verify')?.state).toBe('pending');
 });
+
+describe('finished, waiting for sign-off', () => {
+  const timeline = buildLoopCausalTimeline(state({ status: 'paused', signOff: 'waiting', iteration: 1 }));
+  const step = (id: string) => timeline.steps.find((s) => s.id === id);
+
+  it('shows the work done and the sign-off waiting, with nothing blocked', () => {
+    expect(step('work')?.state).toBe('done');
+    expect(step('decision')).toMatchObject({ label: 'Your sign-off', state: 'waiting' });
+    expect(timeline.blockingStepId).toBeNull();
+    expect(timeline.steps.map((s) => s.id)).toEqual(stepIds);
+  });
+
+  it('says what it waits for and does not suggest Resume', () => {
+    expect(timeline.nextAutomaticAction).toBe('Nothing. It waits until you accept it, ask for more work or stop it.');
+    expect(timeline.announcement).toMatch(/^Finished\./);
+    expect(timeline.recovery.id).toBe('none');
+  });
+
+  it('stays unblocked once accepted, without claiming a check ran', () => {
+    const accepted = buildLoopCausalTimeline(state({ status: 'completed-needs-review', signOff: 'accepted', iteration: 1 }));
+    expect(accepted.steps.filter((s) => s.state === 'blocked')).toEqual([]);
+    expect(accepted.steps.find((s) => s.id === 'decision')?.state).toBe('done');
+    expect(accepted.steps.find((s) => s.id === 'verify')?.state).not.toBe('done');
+  });
+});

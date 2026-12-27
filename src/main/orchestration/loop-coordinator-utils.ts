@@ -110,11 +110,9 @@ export function buildOperatorReviewPauseMessages(args: {
   }
   return {
     failure:
-      'Completion cannot be confirmed: no verify command is configured and fresh-eyes ' +
-      'review is not enabled, so the loop has no independent way to check the work is ' +
-      'actually done. Configure a verify command (your test / lint / build command) or ' +
-      'enable fresh-eyes review before starting a loop that should auto-complete, or ' +
-      'inspect the reported evidence and stop the loop manually.',
+      'The loop says it has finished. Nothing has checked its work automatically, because ' +
+      'this run has no check command and no second model reviewing it. Check the work, ' +
+      'then accept it or ask for more.',
     intervention:
       'Your completion was NOT accepted. This loop has no verify command configured and ' +
       'fresh-eyes review is not enabled, so it cannot independently confirm the work is ' +

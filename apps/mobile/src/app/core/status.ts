@@ -183,6 +183,11 @@ export function loopStatusLabel(status: string): string {
   }
 }
 
+/** A run's status, in the computer's own words when it sent some (what a pause needs, or a run the user accepted). */
+export function loopRunLabel(run: { status: string; statusLabel?: string }): string {
+  return run.statusLabel ?? loopStatusLabel(run.status);
+}
+
 /** Loop question kind → the words the question list shows. */
 export function loopQuestionKindLabel(kind: string): string {
   switch (kind) {

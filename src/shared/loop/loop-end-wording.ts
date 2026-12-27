@@ -3,7 +3,20 @@ import { LOOP_HARNESS_STOP_PREFIX } from '../utils/harness-stop';
 export interface LoopEndDescriptionInput {
   status: string; endReason?: string | null; roundsFinished: number; endedAt: number | null;
   mergeHeld?: boolean; mergeHoldKind?: string; branch?: string;
+  /** A person accepted a run nothing had checked (`endEvidence.acceptedUnchecked`). */
+  acceptedUnchecked?: boolean;
 }
+
+export const ACCEPTED_UNCHECKED_HEADLINE = 'Finished: you accepted it';
+
+/**
+ * An ended run whose unchecked work a person accepted. Its status stays `completed-needs-review`, because nothing
+ * checked it, but the person has already looked, so no screen or alert asks them to again.
+ */
+export function isAcceptedUnchecked(run: { endEvidence?: Record<string, unknown> | null }): boolean {
+  return run.endEvidence?.['acceptedUnchecked'] === true && run.endEvidence['mergeHold'] !== true;
+}
+
 const HEADLINES: Record<string, string> = {
   completed: 'Finished', 'completed-needs-review': 'Ended · see notes', 'attempt-failed': 'Stopped: a step failed',
   cancelled: 'Stopped by you', 'cost-exceeded': 'Stopped at the spending limit', error: 'Stopped by an error',
@@ -26,6 +39,7 @@ export function describeLoopEnd(input: LoopEndDescriptionInput): { headline: str
   }
   // Ended by the error path, but on purpose: Harness stopped a round at its own token limit.
   if (reason.startsWith(LOOP_HARNESS_STOP_PREFIX)) headline = 'Stopped by Harness at the Codex round limit';
+  if (input.acceptedUnchecked) headline = ACCEPTED_UNCHECKED_HEADLINE;
   let sentence = reason;
   if (input.mergeHeld) {
     const held = input.mergeHoldKind === 'stalled' ? 'Nothing was merged because the loop stalled.'
@@ -34,6 +48,7 @@ export function describeLoopEnd(input: LoopEndDescriptionInput): { headline: str
       : 'Nothing was merged because the work is held for review.';
     sentence = `${held} Merge it when you have looked.` + (input.branch ? ` The work is on branch ${input.branch}.` : '');
   }
+  else if (input.acceptedUnchecked) sentence = 'Nothing checked it automatically.';
   else if (/signal=/.test(reason)) sentence = 'The agent said it was done and the checks passed.';
   else if (/cap=/.test(reason)) sentence = /no completion was attempted/.test(reason)
     ? "The agent hadn't said it was done yet." : 'The configured limit was reached before the work finished.';

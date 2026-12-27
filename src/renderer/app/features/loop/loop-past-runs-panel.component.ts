@@ -1,4 +1,4 @@
-import { describeLoopEnd } from '../../../../shared/loop/loop-end-wording';
+import { ACCEPTED_UNCHECKED_HEADLINE, describeLoopEnd, isAcceptedUnchecked } from '../../../../shared/loop/loop-end-wording';
 import { LoopScorecardComponent } from './loop-scorecard.component';
 import {
   ChangeDetectionStrategy,
@@ -116,7 +116,7 @@ export function deriveReattemptSeed(
             @for (run of runs(); track run.id) {
               <div class="pr-row" role="listitem">
                 <div class="pr-row-head">
-                  <span class="pr-status" [attr.data-status]="run.status" [attr.data-tone]="statusTone(run.status)">{{ statusLabel(run.status) }}</span>
+                  <span class="pr-status" [attr.data-status]="run.status" [attr.data-tone]="statusTone(run)">{{ statusLabel(run) }}</span>
                   <span class="pr-time" tabindex="0" [appTooltip]="absoluteTime(run.startedAt)">{{ relTime(run.startedAt) }}</span>
                   <span class="pr-meta">{{ roundsLabel(run.totalIterations) }} · {{ tokens(run.totalTokens) }} · {{ runCost(run.totalCostCents, run.spendByPurpose) }}</span>
                   @if (managedStatus(run); as managed) {
@@ -510,16 +510,16 @@ export class LoopPastRunsPanelComponent implements OnDestroy {
       : /stalled/i.test(reason) ? 'stalled'
         : /final check needs|final audit requires/i.test(reason) ? 'final-audit-blocked' : undefined;
     const wording = describeLoopEnd({ status: run.status, endReason: run.endReason, roundsFinished: run.totalIterations, endedAt: run.endedAt,
-      mergeHeld, mergeHoldKind, branch: run.worktreeLifecycle?.sessionBranch });
+      mergeHeld, mergeHoldKind, branch: run.worktreeLifecycle?.sessionBranch, acceptedUnchecked: isAcceptedUnchecked(run) });
     return `${wording.headline}. ${wording.sentence}`;
   }
 
-  protected statusLabel(status: string): string {
-    return loopStatusLabel(status);
+  protected statusLabel(run: LoopRunSummaryPayload): string {
+    return isAcceptedUnchecked(run) ? ACCEPTED_UNCHECKED_HEADLINE : loopStatusLabel(run.status);
   }
 
-  protected statusTone(status: string): string {
-    return loopStatusTone(status);
+  protected statusTone(run: LoopRunSummaryPayload): string {
+    return loopStatusTone(isAcceptedUnchecked(run) ? 'completed' : run.status);
   }
 
   /** "1 round" / "3 rounds": the loop's iterations in the word the end-of-run wording already uses. */

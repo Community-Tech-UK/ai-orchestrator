@@ -1,17 +1,26 @@
   @if (stopConfirm.pending(); as pendingStop) {
     @if (pendingStop.loopId === controlLoopId()) {
       <div #stopConfirmRow class="loop-stop-confirm" role="group" aria-label="Confirm stopping this loop" tabindex="-1" (keydown.escape)="stopConfirm.dismiss(); $event.stopPropagation()">
-        <span>Stop this loop? The step in progress is cut off.
+        <span>{{ finishedAwaitingSignOff() ? 'Stop this loop without accepting its work?' : 'Stop this loop? The step in progress is cut off.' }}
           @if (pendingStop.isolated) { Changes it already made stay on the loop's own branch, which is kept and not merged. }
           @else { Changes it already made stay in your files. }
         </span>
         @if (stopConfirm.error(); as error) { <span role="alert">{{ error }}</span> }
-        <button type="button" [disabled]="stopConfirm.confirming()" (click)="stopConfirm.dismiss()">Keep running</button>
+        <button type="button" [disabled]="stopConfirm.confirming()" (click)="stopConfirm.dismiss()">{{ finishedAwaitingSignOff() ? 'Go back' : 'Keep running' }}</button>
         <button type="button" class="ls-stop" [disabled]="stopConfirm.confirming()" (click)="stopConfirm.confirm()">Stop loop</button>
       </div>
     }
   }
-  @if (banner(); as b) {
+  @if (finishedAwaitingSignOff()) {
+    <app-loop-sign-off-card
+      [reply]="active()?.lastIteration?.outputFull || active()?.lastIteration?.outputExcerpt || ''"
+      [question]="active()?.config?.goalIntent === 'investigation'"
+      [folder]="active() ? executionPath(active()!.config) : ''"
+      (accept)="onAcceptCompletion()"
+      (moreWork)="onAskForMore()"
+      (stopLoop)="onStop()"
+    />
+  } @else if (banner(); as b) {
     <div
       class="loop-banner"
       [class.warn]="b.kind === 'no-progress' && pauseKind() !== 'awaiting-review' && pauseKind() !== 'step-failed'"
@@ -82,7 +91,7 @@
     >
       <div class="loop-status">
         @if (statusPill(); as pill) {
-          <span class="ls-pill" [attr.data-pill]="pill.kind" [appTooltip]="pill.kind === 'step-failed' ? copy('loop.statusPill.stepFailedPaused') : pill.kind === 'awaiting-review' ? copy('loop.statusPill.signOff') : copy('loop.statusPill')">{{ pill.label }}</span>
+          <span class="ls-pill" [attr.data-pill]="pill.kind" [appTooltip]="pill.kind === 'step-failed' ? copy('loop.statusPill.stepFailedPaused') : finishedAwaitingSignOff() ? copy('loop.statusPill.finished') : pill.kind === 'awaiting-review' ? copy('loop.statusPill.signOff') : copy('loop.statusPill')">{{ pill.label }}</span>
         }
         @if (latestVerdict(); as verdict) {
           <!-- No role and no aria-label ON PURPOSE: this span has visible text, so that text
@@ -95,7 +104,7 @@
           <span class="ls-verdict" tabindex="0" [attr.data-verdict]="verdict.value" [appTooltip]="verdict.title">{{ verdict.label }}</span>
         }
         <span class="ls-text" [appTooltip]="metricStripTooltip()" appTooltipVariant="dense">
-          {{ runningIteration() ? ('round ' + iterationNumber(runningIteration()!.seq) + ' running') : (a.totalIterations + ' rounds run') }}
+          {{ runningIteration() ? ('round ' + iterationNumber(runningIteration()!.seq) + ' running') : (a.totalIterations + (a.totalIterations === 1 ? ' round run' : ' rounds run')) }}
           · {{ iterationCapLabel(a.config.caps.maxIterations) === '∞' ? 'no cap' : 'max ' + iterationCapLabel(a.config.caps.maxIterations) }}
           @if (metricStageOrPhase(); as sop) {
             · {{ sop }}
@@ -109,16 +118,18 @@
         <span class="ls-actions">
           @if (a.status === 'running') {
             <button type="button" (click)="onPause()" [appTooltip]="copy('loop.pause')" aria-label="Pause loop">Pause</button>
-          } @else if (a.status === 'paused' || (a.status === 'provider-limit' && a.endedAt === null)) {
+          } @else if (!finishedAwaitingSignOff() && (a.status === 'paused' || (a.status === 'provider-limit' && a.endedAt === null))) {
             @if (pauseKind() === 'awaiting-review') {
               <button type="button" class="ls-accept" (click)="onAcceptCompletion()" [appTooltip]="copy('loop.acceptCompletion')" aria-label="Accept the work as complete">Accept as complete</button>
             }
             <button type="button" (click)="onResumeAnyway()" [appTooltip]="resumeTooltip()" aria-label="Resume loop">Resume</button>
           }
           <button type="button" (click)="onToggleInspector()" [appTooltip]="copy('loop.inspect')" aria-label="Inspect loop trace">{{ inspectorExpanded() ? 'Hide trace' : 'Inspect' }}</button>
-          <button type="button" (click)="onInjectHint()" [appTooltip]="copy('loop.hint')" aria-label="Inject a hint into the next round">Hint</button>
-          <button type="button" (click)="onQueueFollowUp()" [appTooltip]="copy('loop.followUp')" aria-label="Queue a follow-up before the loop finishes">Follow-up</button>
-          <button type="button" class="ls-stop" (click)="onStop()" [appTooltip]="copy('loop.stop')" aria-label="Stop loop">Stop</button>
+          @if (!finishedAwaitingSignOff()) {
+            <button type="button" (click)="onInjectHint()" [appTooltip]="copy('loop.hint')" aria-label="Inject a hint into the next round">Hint</button>
+            <button type="button" (click)="onQueueFollowUp()" [appTooltip]="copy('loop.followUp')" aria-label="Queue a follow-up before the loop finishes">Follow-up</button>
+            <button type="button" class="ls-stop" (click)="onStop()" [appTooltip]="copy('loop.stop')" aria-label="Stop loop">Stop</button>
+          }
           <app-help-link topic="loop" label="Help: Loop Mode" />
         </span>
       </div>
@@ -413,13 +424,13 @@
     <div class="loop-summary" [attr.data-status]="s.status">
       <div class="lsum-title">
         <span class="lsum-title-text">
-          Loop ended — <span class="lsum-status-pill" tabindex="0" [attr.data-status]="s.status" [appTooltip]="copy(s.status === 'attempt-failed' ? 'loop.statusPill.stepFailed' : s.status === 'completed-needs-review' ? 'loop.statusPill.ended' : 'loop.statusPill')">{{ endWording()?.headline }}</span>
+          Loop ended — <span class="lsum-status-pill" tabindex="0" [attr.data-status]="s.status" [appTooltip]="copy(s.status === 'attempt-failed' ? 'loop.statusPill.stepFailed' : s.status === 'completed-needs-review' && s.endEvidence?.['acceptedUnchecked'] !== true ? 'loop.statusPill.ended' : 'loop.statusPill')">{{ endWording()?.headline }}</span>
           · {{ finishTime(s.endedAt) }}
         </span>
         <button type="button" class="lsum-close" (click)="onDismissSummary()" appTooltip="Hides this summary. The run and its record are kept." aria-label="Dismiss">×</button>
       </div>
       <div class="lsum-line">
-        Rounds finished: {{ s.iterations }} · {{ duration(s.endedAt - s.startedAt) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ tokens(s.tokens) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ runCost(s.costCents, s.spendByPurpose) }}
+        Rounds finished: {{ s.iterations }} · {{ duration(s.activeMs) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ tokens(s.tokens) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ runCost(s.costCents, s.spendByPurpose) }}
       </div>
       @if (s.failedAttemptUsageUnavailable) {
         <div class="lsum-reason">Failed attempt usage is unavailable. Zero recorded usage does not mean no work occurred.</div>
@@ -548,12 +559,10 @@
 
   <app-prompt-modal
     [isOpen]="hintModalOpen()"
-    [heading]="hintMode() === 'follow-up' ? 'Queue a follow-up' : 'Inject a hint'"
-    [message]="hintMode() === 'follow-up'
-      ? 'This runs before the loop finishes: when the loop next tries to complete, it addresses this first, then re-checks. The loop keeps running.'
-      : 'This is added to the next loop iteration as a steering instruction. The loop keeps running.'"
+    [heading]="hintCopy().heading"
+    [message]="hintCopy().message"
     placeholder="e.g. Skip councils that need a login; move on to the next one."
-    [confirmLabel]="hintMode() === 'follow-up' ? 'Queue follow-up' : 'Inject hint'"
+    [confirmLabel]="hintCopy().confirm"
     [multiline]="true"
     (submitted)="onHintSubmitted($event)"
     (cancelled)="onHintCancelled()"

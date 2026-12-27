@@ -63,3 +63,16 @@ it('stages a final-audit merge hold when the incoming terminal is already comple
   expect(state.endEvidence).toMatchObject({ mergeHold: true, mergeHoldKind: 'final-audit-blocked' });
   expect(terminate).toHaveBeenCalledWith('completed-needs-review', expect.any(String));
 });
+
+it('stops the time-limit clock while a finish check waits for a decision', async () => {
+  const state = { id: 'run', status: 'running', startedAt: 1, config: defaultLoopConfig('/repo', 'goal') } as LoopState;
+  const pause = vi.fn(() => { expect(state.globalPauseClock?.pausedAt).toBeDefined(); });
+  const action = await applyReviewDrivenTerminal({ state, iteration: { verifyStatus: 'failed' } as NonNullable<LoopState['lastIteration']>,
+    stageMachine: { readOutstanding: async () => ({ raw: '', needsHuman: false }) } as unknown as LoopStageMachine,
+    terminal: { status: 'needs-sign-off', reason: 'Finish checks need your sign-off.', checks: [] },
+    capWrapUpActive: false, emit: vi.fn(), terminate: vi.fn(), pause, handleAuditBlocked: async () => 'continue',
+    audit: async () => ({ status: 'passed', findings: [], ranAt: Date.now(), changedFiles: [],
+      coverage: { criteriaTotal: 0, criteriaVerified: 0, criteriaUnverified: 0, verifyCommandRan: true, repoComparisonRan: true, cleanlinessScanRan: true } }) });
+  expect(action).toBe('continue');
+  expect(pause).toHaveBeenCalledOnce();
+});

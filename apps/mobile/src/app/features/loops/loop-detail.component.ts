@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { loopQuestionKindLabel, loopQuestionStatusLabel, loopStatusLabel } from '../../core/status';
+import { loopQuestionKindLabel, loopQuestionStatusLabel, loopRunLabel } from '../../core/status';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { LoopStore } from './loop.store';
@@ -87,7 +87,7 @@ export class LoopDetailComponent {
 
   protected runStatusLabel(): string {
     const detail = this.loops.detail();
-    return detail ? loopStatusLabel(detail.run.status) : '';
+    return detail ? loopRunLabel(detail.run) : '';
   }
 
   protected busy(): boolean { return !this.loops.online() || this.loops.pendingId() !== null; }

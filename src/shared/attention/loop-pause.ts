@@ -75,3 +75,43 @@ export function loopPauseForYou(
     default: return reason;
   }
 }
+
+/** The parts of a loop's state that say whether anything but a person's sign-off is left. */
+export interface LoopSignOffState {
+  status: string;
+  manualReviewOnly?: boolean;
+  lastCompletionOutcome?: string;
+  endEvidence?: Record<string, unknown>;
+  completedFileRenameObserved?: boolean;
+  config: { completion: { crossModelReview?: { enabled?: boolean }; requireCompletedFileRename?: boolean } };
+  lastIteration?: { verifyStatus?: string; progressVerdict?: string; endedAt?: number | null };
+  latestFinalAudit?: LoopAuditRecord;
+}
+
+interface LoopAuditRecord {
+  findings: readonly { severity: string; code: string }[];
+  coverage: { verifyCommandRan: boolean };
+}
+
+/** The final audit found nothing wrong: it only records that no check ran, or that the folder has no history to compare. */
+export function isAuditOnlyUnchecked(audit: LoopAuditRecord): boolean {
+  return !audit.coverage.verifyCommandRan && audit.findings.length > 0
+    && audit.findings.every((finding) => finding.severity !== 'blocking' && finding.code === 'repo-state-unavailable');
+}
+
+/**
+ * The run finished its work and only a person's sign-off is left: it has no check to run and no reviewer to ask, so
+ * nothing could confirm it, and nothing recorded says something went wrong. Every other sign-off pause (a reviewer with
+ * no verdict, a failed check, a finish check to decide, an audit fault, no progress) keeps its warning.
+ */
+export function isFinishedAwaitingSignOff(state: LoopSignOffState, signalId: string | null | undefined): boolean {
+  const { completion } = state.config;
+  return loopPauseForYou(state, signalId) === 'sign-off'
+    && !isFinishSignOffPause(state)
+    && state.manualReviewOnly === true
+    && completion.crossModelReview?.enabled !== true
+    && (completion.requireCompletedFileRename !== true || state.completedFileRenameObserved === true)
+    && state.lastIteration?.verifyStatus === 'not-run'
+    && state.lastIteration.progressVerdict !== 'CRITICAL'
+    && (!state.latestFinalAudit || state.latestFinalAudit.findings.length === 0 || isAuditOnlyUnchecked(state.latestFinalAudit));
+}

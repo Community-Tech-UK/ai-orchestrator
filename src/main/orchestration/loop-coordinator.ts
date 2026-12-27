@@ -9,6 +9,8 @@
 
 import { EventEmitter } from 'events';
 import { consumeGlobalPauseInterruption, loopRoundAdmitted, pauseLoopForGlobalPause, syncLoopGlobalPauseClock } from './loop-work-admission';
+import { pauseLoopGlobalClock } from './loop-active-clock';
+import { isFinishedAwaitingSignOff } from '../../shared/attention/loop-pause';
 import { randomUUID } from 'crypto';
 import * as path from 'path';
 import { setTimeout as rawSetTimeout } from 'node:timers';
@@ -1699,13 +1701,11 @@ export class LoopCoordinator extends EventEmitter {
         this.transitionTerminalIntent(state, state.terminalIntentPending, 'accepted', 'operator accepted completion (needs review)');
         state.terminalIntentPending = undefined;
       }
+      const acceptedUnchecked = isFinishedAwaitingSignOff(state, state.pauseSignalId);
+      if (acceptedUnchecked) state.endEvidence = { ...state.endEvidence, acceptedUnchecked };
       state.lastCompletionOutcome = 'accepted';
       const reason = 'operator accepted completion; no verify command — needs review';
-      this.emit('loop:completed-needs-review', {
-        loopRunId: state.id,
-        reason,
-        acceptedByOperator: true,
-      });
+      this.emit('loop:completed-needs-review', { loopRunId: state.id, reason, acceptedByOperator: true });
       this.terminate(state, 'completed-needs-review', reason);
     }
 
@@ -2565,7 +2565,7 @@ export class LoopCoordinator extends EventEmitter {
       // returns the decision, which we map onto the existing coordinator actions.
       let stopWithSignal: CompletionSignalEvidence | null = null;
       let verifyOutputForEmit = '';
-      let pauseBecauseCompletionCannotBeVerified = false;
+      let unconfirmedCompletion: { signal: string; failure: string } | undefined;
       // LF-7: set when the completion-attempt budget is exhausted (verify keeps
       // passing but the rename gate never does). Acted on after the iteration
       // is logged so the terminal iteration still appears in history/log, and
@@ -2757,18 +2757,13 @@ export class LoopCoordinator extends EventEmitter {
             freshEyesErrored,
             verifyStatus: v2.status,
           });
-          this.emit('loop:claimed-done-but-failed', {
-            loopRunId: state.id,
-            signal: candidate.id,
-            failure: pauseMessages.failure,
-          });
           state.pendingInterventions.push(createLoopPendingInput(pauseMessages.intervention));
           this.completionContext.setConvergenceNote(
             state.id,
             resolution.convergenceNote ?? 'completion was unverifiable (no verify command configured)',
           );
           state.endReason = resolution.reason;
-          pauseBecauseCompletionCannotBeVerified = true;
+          unconfirmedCompletion = { signal: candidate.id, failure: pauseMessages.failure };
         } else {
           if (resolution.outcome === 'verify-failed') {
             if (v2.status === 'passed') {
@@ -2996,7 +2991,7 @@ export class LoopCoordinator extends EventEmitter {
 
       const completionWillStopOrPause = Boolean(
         pingPongTerminal || reviewDrivenTerminal || stopWithSignal || completionNeedsReviewReason
-        || pauseBecauseCompletionCannotBeVerified,
+        || unconfirmedCompletion !== undefined,
       );
       // L1: a quiet turn gets ONE nudge into the same session rather than a
       // whole new iteration. See `loop-idle-nudge.ts` for which nudge wins.
@@ -3413,9 +3408,11 @@ export class LoopCoordinator extends EventEmitter {
       const autoUnstickRecovered = evaluation.verdict === 'OK' || iteration.verifyStatus === 'passed';
       let autoUnstuck = autoUnstickRecovered ? runAutoUnstickDecision() : false;
 
-      if (pauseBecauseCompletionCannotBeVerified) {
-        state.status = 'paused';
+      if (unconfirmedCompletion) {
+        state.status = 'paused'; pauseLoopGlobalClock(state); // Waiting for a person is not working time.
         this.emit('loop:state-changed', { loopRunId: state.id, state: this.cloneStateForBroadcast(state) });
+        // After the pause, so a screen never shows it as a rejected completion of a loop that is still running.
+        this.emit('loop:claimed-done-but-failed', { loopRunId: state.id, ...unconfirmedCompletion });
         logger.info('Loop paused — completion requires operator review', { loopRunId: state.id });
         continue;
       }

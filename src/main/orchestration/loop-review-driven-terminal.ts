@@ -6,6 +6,7 @@ import { stageMergeHold } from './loop-merge-hold';
 import { isParkedLoopRuntimeState, isTerminalLoopRuntimeState } from './loop-runtime-status';
 import { applyOutstandingCompletionGate } from './loop-outstanding-completion';
 import { applyReviewDrivenCompletionNotes } from './loop-plan-rename-check';
+import { pauseLoopGlobalClock } from './loop-active-clock';
 
 export async function applyReviewDrivenTerminal(ctx: {
   state: LoopState; iteration: LoopIteration; stageMachine: LoopStageMachine;
@@ -51,6 +52,7 @@ export async function applyReviewDrivenTerminal(ctx: {
   if (terminal.status === 'needs-sign-off') {
     state.lastCompletionOutcome = 'unverifiable';
     state.endEvidence = { ...state.endEvidence, finishChecks: terminal.checks, mergeHold: false };
+    pauseLoopGlobalClock(state); // Waiting for a person is not working time.
     ctx.pause(terminal.reason);
     return 'continue';
   }

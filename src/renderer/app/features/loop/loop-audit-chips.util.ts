@@ -1,4 +1,5 @@
-import type { LoopPreflightResult } from '../../../../shared/types/loop-audit.types';
+import type { LoopFinalAuditResult, LoopPreflightResult } from '../../../../shared/types/loop-audit.types';
+import { isAuditOnlyUnchecked } from '../../../../shared/attention/loop-pause';
 
 export interface LoopAuditChipInput {
   audit?: {
@@ -9,6 +10,8 @@ export interface LoopAuditChipInput {
   latestFinalAudit?: {
     status: string;
     reportPath?: string;
+    findings?: LoopFinalAuditResult['findings'];
+    coverage?: LoopFinalAuditResult['coverage'];
   } | null;
 }
 
@@ -74,6 +77,10 @@ export function buildLoopAuditChips(input: LoopAuditChipInput | null | undefined
   const finalAuditMode = auditConfig?.finalAuditMode ?? 'off';
   const preflightStatus = input.preflight?.status ?? (preflightMode === 'off' ? 'off' : 'pending');
   const finalAuditStatus = input.latestFinalAudit?.status ?? (finalAuditMode === 'off' ? 'skipped' : 'pending');
+  const finalAudit = input.latestFinalAudit;
+  // Nothing is wrong: the audit only records that no check ran.
+  const onlyUnchecked = !!finalAudit?.findings && !!finalAudit.coverage
+    && isAuditOnlyUnchecked({ findings: finalAudit.findings, coverage: finalAudit.coverage });
   const recordMode = preflightMode !== 'block';
   const preflightTimedOut = preflightStatus === 'failed'
     && (input.preflight?.commands?.some((command) => command.failureKind === 'timeout') ?? false);
@@ -92,11 +99,11 @@ export function buildLoopAuditChips(input: LoopAuditChipInput | null | undefined
     preflightState: recordMode && (preflightTimedOut || preflightStatus === 'skipped')
       ? 'skipped'
       : preflightStatus,
-    finalAuditState: finalAuditStatus,
+    finalAuditState: onlyUnchecked ? 'skipped' : finalAuditStatus,
     preflightLabel: baselineLabel ?? preflightChipLabel(preflightStatus, preflightTimedOut, recordMode),
-    finalAuditLabel: finalAuditChipLabel(finalAuditMode, finalAuditStatus),
+    finalAuditLabel: onlyUnchecked ? 'Not checked automatically' : finalAuditChipLabel(finalAuditMode, finalAuditStatus),
     preflightTitle: baselineTitle ?? preflightChipTitle(preflightStatus, preflightTimedOut, recordMode),
-    finalAuditTitle: finalAuditChipTitle(finalAuditStatus),
+    finalAuditTitle: onlyUnchecked ? 'No automatic check ran, so look at the result yourself. Nothing was found wrong.' : finalAuditChipTitle(finalAuditStatus),
     reportFile: input.latestFinalAudit?.reportPath
       ? basename(input.latestFinalAudit.reportPath)
       : null,

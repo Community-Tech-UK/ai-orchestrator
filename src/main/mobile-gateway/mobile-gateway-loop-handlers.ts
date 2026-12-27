@@ -48,6 +48,8 @@ export interface GatewayLoopRunRecord {
   workspaceCwd: string;
   endReason: string | null;
   pausedForInput: boolean;
+  statusLabel?: string;
+  acceptedUnchecked?: boolean;
   lastIteration?: GatewayLoopIterationRecord;
 }
 
@@ -106,6 +108,7 @@ export function projectLoopRun(record: GatewayLoopRunRecord): MobileLoopRunDto {
     workspaceCwd: record.workspaceCwd,
     endReason: record.endReason,
     pausedForInput: record.pausedForInput,
+    ...(record.statusLabel ? { statusLabel: record.statusLabel } : {}),
     ...(record.lastIteration ? { lastIteration: projectLoopIteration(record.lastIteration) } : {}),
   };
 }
@@ -148,7 +151,8 @@ export class MobileGatewayLoopHandlers {
       if (run) this.statusByRun.set(runId, run.status);
       else this.statusByRun.delete(runId);
       this.deps.broadcast({ type: 'loop-state', data: { runId, run } });
-      const kind = run && previous && previous !== run.status ? pushKind(run.status) : null;
+      const kind = run && previous && previous !== run.status
+        ? record?.acceptedUnchecked ? 'completed' : pushKind(run.status) : null;
       if (run && kind) this.deps.sendPush(run, kind);
     });
   }

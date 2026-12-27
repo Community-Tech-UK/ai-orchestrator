@@ -308,6 +308,10 @@ export const TOOLTIP_COPY = {
     label: 'Needs your sign-off',
     meaning: "The loop thinks it's done. Check the work, then Accept or Resume.",
   },
+  'loop.statusPill.finished': {
+    label: 'Needs your sign-off',
+    meaning: 'The work is finished. Accept it, ask for more, or stop.',
+  },
   'loop.statusPill.ended': {
     label: 'Ended, see notes',
     meaning: 'The loop ended. Read its notes: it may have finished, stalled, or stopped for a final check.',

@@ -17,6 +17,7 @@
  * hours; this decides only whether an END is worth reporting at all.
  */
 
+import { isAcceptedUnchecked } from '../../shared/loop/loop-end-wording';
 import type { LoopState } from '../../shared/types/loop.types';
 import { isTerminalLoopRuntimeStatus } from './loop-runtime-status';
 import { getSettingsManager } from '../core/config/settings-manager';
@@ -38,6 +39,8 @@ export interface LoopTerminalNoticeInput {
   goal?: string;
   iterations: number;
   notifyEnabled: boolean;
+  /** The operator has just accepted work nothing had checked. */
+  acceptedUnchecked?: boolean;
 }
 
 /**
@@ -84,6 +87,15 @@ export function loopTerminalNotice(
     };
   }
 
+  if (input.acceptedUnchecked) {
+    return {
+      kind: 'loop-finished',
+      title: 'Loop finished',
+      body: `You accepted ${where} after ${iterationText}. Nothing checked it automatically.`,
+      urgency: 'normal',
+    };
+  }
+
   const reason = input.reason ? clip(input.reason, MAX_REASON_CHARS) : '';
   const headline = input.status === 'attempt-failed'
     ? 'Loop stopped: a step failed'
@@ -126,6 +138,7 @@ export function notifyLoopTerminal(
       goal: state.config?.initialPrompt,
       iterations: state.totalIterations,
       notifyEnabled: getSettingsManager().get('notifyOnLoopTerminal') !== false,
+      acceptedUnchecked: isAcceptedUnchecked(state),
     });
     if (!notice) return;
     getNotificationService().notify({

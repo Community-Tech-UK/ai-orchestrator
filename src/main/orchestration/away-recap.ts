@@ -8,6 +8,7 @@
  */
 
 import type { LoopRunSummary } from '../../shared/types/loop-stream.types';
+import { isAcceptedUnchecked } from '../../shared/loop/loop-end-wording';
 import { summariseAwayCards } from '../../shared/types/away-recap-summary';
 import { isTerminalLoopRuntimeStatus } from './loop-runtime-status';
 
@@ -41,7 +42,7 @@ function clip(text: string, max: number): string {
 }
 
 export function classifyAwayOutcome(run: LoopRunSummary): AwayOutcome {
-  if (run.status === 'completed') return 'finished';
+  if (run.status === 'completed' || isAcceptedUnchecked(run)) return 'finished';
   if (STOPPED_SHORT.has(run.status)) return 'stopped-short';
   // Everything else terminal — error, failed, needs-review, arbitration,
   // reviewer-unreliable — wants a person. `completed-needs-review` is a

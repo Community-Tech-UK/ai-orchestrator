@@ -517,6 +517,7 @@ export interface MobileLoopRunDto {
   workspaceCwd: string;
   endReason: string | null;
   pausedForInput: boolean;
+  statusLabel?: string; // The desktop's words for a pause that needs the user or a run they accepted; else absent.
   lastIteration?: MobileLoopIterationDto;
 }
 

@@ -11,6 +11,7 @@
 
 import type { OperationalDecision } from '@contracts/schemas/workboard';
 import type { LoopRunSummary, LoopStatus } from '../../shared/types/loop.types';
+import { isAcceptedUnchecked } from '../../shared/loop/loop-end-wording';
 import type { LoopTerminalIntent } from '../../shared/types/loop-state.types';
 import type { ProviderLimitEvent } from '../core/system/provider-limit-ledger';
 import type { CompactionRecord } from '../context/compaction-epoch';
@@ -94,7 +95,7 @@ function describeTerminalIntent(intent: LoopTerminalIntent): { title: string; re
 }
 
 /** Plain-language titles for the loop's final "needs you" outcomes. Loops
- *  that finished cleanly (`completed`), were cancelled by the user, are
+ *  that finished cleanly (`completed`), were accepted or cancelled by the user, are
  *  still `running`/`paused`, or ended on `provider-limit` (covered by the
  *  provider-limit source instead) intentionally have no entry here. */
 const LOOP_FINAL_OUTCOME_TITLES: Partial<Record<LoopStatus, string>> = {
@@ -130,7 +131,7 @@ export function buildLoopGateDecisions(
     });
   }
 
-  if (summary) {
+  if (summary && !isAcceptedUnchecked(summary)) {
     const title = LOOP_FINAL_OUTCOME_TITLES[summary.status];
     if (title) {
       decisions.push({

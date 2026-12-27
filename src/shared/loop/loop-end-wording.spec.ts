@@ -47,3 +47,10 @@ it.each([undefined, 'historical-kind', ''])('keeps an unrecorded hold reason fac
   expect(end.sentence).toContain('loop/kept');
   expect(end.sentence).not.toContain('skipped');
 });
+
+it('says a person accepted a run nothing had checked, and still names work that was not merged', () => {
+  const input = { status: 'completed-needs-review', endReason: 'operator accepted completion; no verify command — needs review', acceptedUnchecked: true, roundsFinished: 1, endedAt: 1000 };
+  expect(describeLoopEnd(input)).toEqual({ headline: 'Finished: you accepted it', sentence: 'Nothing checked it automatically.' });
+  expect(describeLoopEnd({ ...input, mergeHeld: true }).sentence).toContain('Nothing was merged');
+  expect(describeLoopEnd({ ...input, acceptedUnchecked: false }).headline).toBe('Ended · see notes');
+});

@@ -3394,5 +3394,23 @@
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-follow-up.component.ts",
     "text": "Follows the set-aside jobs in this project until each has an outcome or needs you.",
     "why": "long"
+  },
+  {
+    "id": "ba29d0e0225bdf1f",
+    "owner": "src/renderer/app/features/loop/loop-sign-off-card.component.ts",
+    "text": "Signs off the work yourself and ends the run as complete.",
+    "why": "long"
+  },
+  {
+    "id": "c32e5fc061e9d50d",
+    "owner": "src/renderer/app/features/loop/loop-sign-off-card.component.ts",
+    "text": "Stops the loop. Asks first.",
+    "why": "consequence"
+  },
+  {
+    "id": "e18389c9b4deff1f",
+    "owner": "src/renderer/app/features/loop/loop-control.component.ts",
+    "text": "The work is finished. Accept it, ask for more, or stop.",
+    "why": "consequence"
   }
 ]

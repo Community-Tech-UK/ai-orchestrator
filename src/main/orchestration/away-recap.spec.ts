@@ -45,6 +45,8 @@ describe('classifyAwayOutcome (N12)', () => {
    */
   it('counts completed-needs-review as needing you', () => {
     expect(classifyAwayOutcome(run({ status: 'completed-needs-review' }))).toBe('needs-you');
+    // Unless the person has already accepted it.
+    expect(classifyAwayOutcome(run({ status: 'completed-needs-review', endEvidence: { acceptedUnchecked: true } }))).toBe('finished');
   });
 });
 

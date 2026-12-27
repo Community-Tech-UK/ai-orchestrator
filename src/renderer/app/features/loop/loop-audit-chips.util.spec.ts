@@ -118,6 +118,27 @@ describe('buildLoopAuditChips', () => {
   });
 });
 
+describe('final audit chip for a run nothing could check', () => {
+  const chip = (findings: { severity: 'review' | 'blocking'; code: 'repo-state-unavailable' | 'ledger-open'; message: string }[], status = 'needs-review') =>
+    buildLoopAuditChips({
+      audit: { preflightMode: 'off', finalAuditMode: 'observe' },
+      latestFinalAudit: {
+        status, findings,
+        coverage: { criteriaTotal: 0, criteriaVerified: 0, criteriaUnverified: 0, verifyCommandRan: false, repoComparisonRan: true, cleanlinessScanRan: true },
+      },
+    });
+  const unchecked = { severity: 'review' as const, code: 'repo-state-unavailable' as const, message: 'Verify command did not run' };
+
+  it('says it was not checked, in a neutral colour', () => {
+    expect(chip([unchecked])).toMatchObject({ finalAuditState: 'skipped', finalAuditLabel: 'Not checked automatically' });
+  });
+
+  it('keeps a real finding red', () => {
+    expect(chip([unchecked, { severity: 'blocking', code: 'ledger-open', message: 'open items' }], 'failed'))
+      .toMatchObject({ finalAuditState: 'failed', finalAuditLabel: 'Audit observe failed' });
+  });
+});
+
 describe('buildHonestyChips', () => {
   it('returns an empty list when neither auto-unstick nor wrap-up is active', () => {
     expect(buildHonestyChips({})).toEqual([]);

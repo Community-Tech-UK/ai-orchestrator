@@ -30,6 +30,17 @@ describe('loopTerminalNotice (N1)', () => {
     expect(notice?.title).toBe('Loop ended: check its notes');
   });
 
+  it('does not ask for a second look at work the operator has just accepted', () => {
+    const notice = loopTerminalNotice({
+      ...base, status: 'completed-needs-review', acceptedUnchecked: true,
+      reason: 'operator accepted completion; no verify command — needs review',
+    });
+    expect(notice).toEqual({
+      kind: 'loop-finished', title: 'Loop finished', urgency: 'normal',
+      body: 'You accepted “Fix the login flow” after 3 iterations. Nothing checked it automatically.',
+    });
+  });
+
   it('announces a failed step as a critical stop', () => {
     expect(loopTerminalNotice({ ...base, status: 'attempt-failed' })).toMatchObject({
       title: 'Loop stopped: a step failed', urgency: 'critical', kind: 'loop-needs-you',

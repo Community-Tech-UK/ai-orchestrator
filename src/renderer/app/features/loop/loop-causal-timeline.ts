@@ -28,6 +28,8 @@ export type LoopTimelineStepState =
   | 'active'
   /** Where it is stuck. */
   | 'blocked'
+  /** Finished work, waiting for the person's sign-off. Nothing is wrong. */
+  | 'waiting'
   /** Not reached yet. */
   | 'pending'
   /** The run ended before any round finished. The first round may have started, so this is neither done nor not reached. */
@@ -67,6 +69,8 @@ export interface LoopTimelineInput {
   pausedForInput?: boolean;
   /** Paused because a step failed (a loop James started; LT-1087), not because the run asked something. */
   stepFailed?: boolean;
+  /** The work is finished and unchecked: a person's sign-off is what is left, or (once ended) was given. */
+  signOff?: 'waiting' | 'accepted';
   iteration?: number;
   maxIterations?: number | null;
   /** Whether this run has a verify command configured at all. */
@@ -167,7 +171,7 @@ function buildSteps(
   });
 
   return [
-    step('work', 'Work', noRoundFinished ? 'unfinished' : terminal ? 'done' : 'active'),
+    step('work', 'Work', noRoundFinished ? 'unfinished' : terminal || input.signOff ? 'done' : 'active'),
     step(
       'verify',
       'Verify',
@@ -178,7 +182,9 @@ function buildSteps(
       'Independent review',
       input.hasIndependentReview === false ? 'skipped' : completed ? 'done' : 'pending',
     ),
-    step('decision', 'Terminal decision', completed ? 'done' : 'pending'),
+    input.signOff
+      ? step('decision', 'Your sign-off', input.signOff === 'waiting' ? 'waiting' : 'done')
+      : step('decision', 'Terminal decision', completed ? 'done' : 'pending'),
   ];
 }
 
@@ -197,7 +203,11 @@ export function buildLoopCausalTimeline(input: LoopTimelineInput): LoopTimeline 
   let nextAutomaticAction = '';
   let recovery: LoopRecoveryAction = NO_RECOVERY;
 
-  if (input.status === 'paused' && input.stepFailed) {
+  if (input.signOff === 'waiting') {
+    nextAutomaticAction = 'Nothing. It waits until you accept it, ask for more work or stop it.';
+  } else if (input.signOff === 'accepted') {
+    nextAutomaticAction = 'Nothing. You accepted it.';
+  } else if (input.status === 'paused' && input.stepFailed) {
     blocking = 'work';
     detail = 'A step stopped without finishing. Nothing was merged.';
     nextAutomaticAction = 'Nothing. It stays paused until you resume or stop it.';
@@ -306,7 +316,7 @@ export function buildLoopCausalTimeline(input: LoopTimelineInput): LoopTimeline 
     // Never the raw status word: the card already shows it in plain words.
     announcement: blocked
       ? `Blocked at ${blocked.label}. ${detail} ${nextAutomaticAction}`.trim()
-      : nextAutomaticAction,
+      : input.signOff === 'waiting' ? `Finished. ${nextAutomaticAction}` : nextAutomaticAction,
     spend,
   };
 }

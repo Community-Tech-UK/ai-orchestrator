@@ -1,7 +1,7 @@
 import { LoopQuestionsChipComponent } from './loop-questions-chip.component';
 import { LoopStopConfirmService } from './loop-stop-confirm.service';
 import { LoopPanelOpenerService } from './loop-panel-opener.service';
-import { describeLoopEnd } from '../../../../shared/loop/loop-end-wording';
+import { describeLoopEnd, isAcceptedUnchecked } from '../../../../shared/loop/loop-end-wording';
 import { loopActiveElapsedMs } from '../../../../shared/utils/loop-active-elapsed';
 import { SlicePipe } from '@angular/common';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
@@ -52,10 +52,11 @@ import {
   summaryHasDistinctIterationPrompt as hasDistinctIterationPrompt,
   summarizeToolDetail,
 } from './loop-formatters.util';
-import { isFinishSignOffPause, loopPauseReason } from '../../../../shared/attention/loop-pause';
+import { isFinishedAwaitingSignOff, isFinishSignOffPause, loopPauseReason } from '../../../../shared/attention/loop-pause';
 import { managedWorktreeStatus } from './managed-worktree-status.util';
 import { LoopInspectorProgressComponent } from './loop-inspector-progress.component';
 import { LoopIssueCardComponent } from './loop-issue-card.component';
+import { LoopSignOffCardComponent } from './loop-sign-off-card.component';
 import { LoopIterationEvidenceComponent } from './loop-iteration-evidence.component';
 import {
   buildLoopIssueView,
@@ -80,6 +81,21 @@ import { SettingsStore } from '../../core/state/settings.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { terminalSummaryRefreshKey } from './loop-terminal-summary-key';
 
+const HINT_COPY = {
+  hint: {
+    heading: 'Inject a hint', confirm: 'Inject hint',
+    message: 'This is added to the next loop iteration as a steering instruction. The loop keeps running.',
+  },
+  'follow-up': {
+    heading: 'Queue a follow-up', confirm: 'Queue follow-up',
+    message: 'This runs before the loop finishes: when the loop next tries to complete, it addresses this first, then re-checks. The loop keeps running.',
+  },
+  'more-work': {
+    heading: 'Ask for more work', confirm: 'Start another round',
+    message: 'The loop starts another round and works on this.',
+  },
+} as const;
+
 /**
  * Shows the Loop Mode HUD for one chat:
  *  - banner       — pause / verify-failed alerts (when applicable)
@@ -98,7 +114,7 @@ import { terminalSummaryRefreshKey } from './loop-terminal-summary-key';
 @Component({
   selector: 'app-loop-control',
   standalone: true,
-  imports: [LoopQuestionsChipComponent, InlineHintComponent, LoopBranchEpisodeCardComponent, LoopFreshEyesFindingsPanelComponent, LoopAdvisorySuggestionsComponent, LoopCausalTimelineComponent, AioTooltipDirective, SlicePipe, LoopInspectorProgressComponent, LoopIssueCardComponent, LoopIterationEvidenceComponent, LoopPastRunsPanelComponent, PromptModalComponent, RlmStorageMaintenanceComponent, VerificationRunHistoryComponent, HelpLinkComponent],
+  imports: [LoopQuestionsChipComponent, InlineHintComponent, LoopBranchEpisodeCardComponent, LoopFreshEyesFindingsPanelComponent, LoopAdvisorySuggestionsComponent, LoopCausalTimelineComponent, AioTooltipDirective, SlicePipe, LoopInspectorProgressComponent, LoopIssueCardComponent, LoopSignOffCardComponent, LoopIterationEvidenceComponent, LoopPastRunsPanelComponent, PromptModalComponent, RlmStorageMaintenanceComponent, VerificationRunHistoryComponent, HelpLinkComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './loop-control.component.html',
   styleUrl: './loop-control.component.scss',
@@ -136,8 +152,9 @@ export class LoopControlComponent implements OnDestroy {
   protected inspectorExpanded = signal(false);
   protected inspectorLoading = signal(false);
   protected hintModalOpen = signal(false);
-  /** Task 18: whether the hint modal is queuing a plain hint or a `follow-up`. */
-  protected hintMode = signal<'hint' | 'follow-up'>('hint');
+  /** What the message modal does: a plain hint, a `follow-up` (Task 18), or more work for a run that has finished. */
+  protected hintMode = signal<keyof typeof HINT_COPY>('hint');
+  protected readonly hintCopy = computed(() => HINT_COPY[this.hintMode()]);
   private copyClearHandle: ReturnType<typeof setTimeout> | null = null;
   private lastSummaryRunId: string | null = null;
   private lastInspectableLoopId: string | null = null;
@@ -166,7 +183,7 @@ export class LoopControlComponent implements OnDestroy {
   /** B5 — preserve the final decision when the active run becomes a summary. */
   causalTimeline = computed(() => {
     const active = this.active();
-    if (active) return loopTimelineForRun(active);
+    if (active) return loopTimelineForRun({ ...active, finishedAwaitingSignOff: this.finishedAwaitingSignOff() });
     const summary = this.summary();
     return summary ? loopTimelineForRun({
       status: summary.status,
@@ -175,6 +192,7 @@ export class LoopControlComponent implements OnDestroy {
       totalCostCents: summary.costCents,
       endReason: summary.reason,
       config: summary.config, lastIteration: summary.lastIteration, spendByPurpose: summary.spendByPurpose,
+      endEvidence: summary.endEvidence,
     }) : null;
   });
 
@@ -200,7 +218,7 @@ export class LoopControlComponent implements OnDestroy {
     return summary ? describeLoopEnd({ status: summary.status, endReason: summary.reason, roundsFinished: summary.iterations, endedAt: summary.endedAt,
       mergeHeld: summary.endEvidence?.['mergeHold'] === true,
       mergeHoldKind: typeof summary.endEvidence?.['mergeHoldKind'] === 'string' ? summary.endEvidence['mergeHoldKind'] : undefined,
-      branch: summary.worktreeLifecycle?.sessionBranch }) : null;
+      branch: summary.worktreeLifecycle?.sessionBranch, acceptedUnchecked: isAcceptedUnchecked(summary) }) : null;
   });
 
   protected finishTime(timestamp: number): string {
@@ -238,6 +256,10 @@ export class LoopControlComponent implements OnDestroy {
     const active = this.active();
     return active ? isFailedStepPause(active) : false;
   });
+  private readonly pauseSignalId = computed(() => {
+    const b = this.banner();
+    return b?.kind === 'no-progress' ? b.signalId : this.durableStepFailed() ? 'STEP_FAILED' : null;
+  });
   /** Always-on status pill (RUNNING / NEEDS REVIEW / PAUSED · NO PROGRESS / …). */
   statusPill = computed(() => {
     const a = this.active();
@@ -250,7 +272,7 @@ export class LoopControlComponent implements OnDestroy {
       lastCompletionOutcome: a.lastCompletionOutcome,
       finishSignOff: isFinishSignOffPause(a),
       bannerKind: b?.kind ?? null,
-      bannerSignalId: b?.kind === 'no-progress' ? b.signalId : this.durableStepFailed() ? 'STEP_FAILED' : null,
+      bannerSignalId: this.pauseSignalId(),
     });
   });
 
@@ -264,7 +286,7 @@ export class LoopControlComponent implements OnDestroy {
       lastCompletionOutcome: a.lastCompletionOutcome,
       finishSignOff: isFinishSignOffPause(a),
       bannerKind: b?.kind ?? null,
-      bannerSignalId: b?.kind === 'no-progress' ? b.signalId : this.durableStepFailed() ? 'STEP_FAILED' : null,
+      bannerSignalId: this.pauseSignalId(),
     });
   });
 
@@ -272,6 +294,12 @@ export class LoopControlComponent implements OnDestroy {
   readonly finishSignOff = computed(() => {
     const a = this.active();
     return !!a && isFinishSignOffPause(a) && this.pauseKind() === 'awaiting-review';
+  });
+
+  /** The work is finished and only the person's sign-off is left: the panel shows the sign-off card, not a warning. */
+  readonly finishedAwaitingSignOff = computed(() => {
+    const a = this.active();
+    return !!a && isFinishedAwaitingSignOff(a, this.pauseSignalId());
   });
 
   /**
@@ -325,7 +353,7 @@ export class LoopControlComponent implements OnDestroy {
   });
 
   /** Show the diagnosis card only when a pause banner is not already covering it. */
-  showIssueCard = computed(() => this.banner() ? null : this.issueView());
+  showIssueCard = computed(() => this.banner() || this.finishedAwaitingSignOff() ? null : this.issueView());
 
   /**
    * Diagnosis for the pause banner. Unlike the card, this leads with the
@@ -369,10 +397,10 @@ export class LoopControlComponent implements OnDestroy {
     });
   });
 
-  /** Show the gate stepper once the loop has attempted completion or is paused. */
+  /** Show the gate stepper once the loop has attempted completion or is paused. A finished run has no gate left to explain. */
   showGate = computed(() => {
     const a = this.active();
-    if (!a) return false;
+    if (!a || this.finishedAwaitingSignOff()) return false;
     return a.status === 'paused' || a.lastCompletionOutcome !== undefined;
   });
 
@@ -742,12 +770,21 @@ export class LoopControlComponent implements OnDestroy {
     this.hintModalOpen.set(true);
   }
 
+  /** A finished run waiting for sign-off: send what is still wanted, then start another round. */
+  onAskForMore(): void {
+    if (!this.controlLoopId()) return;
+    this.hintMode.set('more-work');
+    this.hintModalOpen.set(true);
+  }
+
   async onHintSubmitted(message: string): Promise<void> {
     this.hintModalOpen.set(false);
     const loopId = this.controlLoopId();
     const trimmed = message.trim();
     if (!loopId || !trimmed) return;
-    await this.store.intervene(loopId, trimmed, this.hintMode() === 'follow-up' ? 'follow-up' : undefined, undefined, { typedByPerson: true });
+    const mode = this.hintMode();
+    const sent = await this.store.intervene(loopId, trimmed, mode === 'follow-up' ? 'follow-up' : undefined, undefined, { typedByPerson: true });
+    if (sent && mode === 'more-work') await this.store.resume(loopId);
   }
 
   /** N4 — structured findings for an activity row, or null for every other row. */

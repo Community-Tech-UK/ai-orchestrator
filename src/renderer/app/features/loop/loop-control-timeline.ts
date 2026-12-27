@@ -1,3 +1,4 @@
+import { isAcceptedUnchecked } from '../../../../shared/loop/loop-end-wording';
 import { spendProvenanceOf, type LoopSpendByPurpose } from '../../../../shared/types/loop-spend.types';
 /**
  * B5 — the loop-control panel's bridge to the causal timeline.
@@ -21,6 +22,8 @@ export interface LoopTimelineRun {
   config?: { completion: { verifyCommand?: string; crossModelReview?: { enabled?: boolean } }; caps: { maxIterations?: number | null; maxCostCents?: number | null }; onFailedStep?: 'stop' | 'pause' };
   pausedForInput?: boolean;
   endEvidence?: Record<string, unknown> | null;
+  /** Only the person's sign-off is left (`isFinishedAwaitingSignOff`). */
+  finishedAwaitingSignOff?: boolean;
 }
 
 /** A loop James started, paused because one of its steps failed (it did not ask a question). */
@@ -45,6 +48,7 @@ export function loopTimelineForRun(run: LoopTimelineRun | undefined | null): Loo
       maxIterations: run.config.caps.maxIterations, maxCostCents: run.config.caps.maxCostCents } : {}),
     pausedForInput: run.pausedForInput,
     stepFailed: isFailedStepPause(run),
+    signOff: run.finishedAwaitingSignOff ? 'waiting' : isAcceptedUnchecked(run) ? 'accepted' : undefined,
     verifyStatus: run.lastIteration?.verifyStatus,
   });
 }

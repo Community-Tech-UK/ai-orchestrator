@@ -1,6 +1,8 @@
 import type { LoopIteration, LoopState } from '../../shared/types/loop.types';
 import type { LoopRunSummary } from '../../shared/types/loop-stream.types';
 import type { LoopOutstandingItem } from '../../shared/types/loop-outstanding.types';
+import { LOOP_PAUSE_LABELS, loopPauseForYou } from '../../shared/attention/loop-pause';
+import { ACCEPTED_UNCHECKED_HEADLINE, isAcceptedUnchecked } from '../../shared/loop/loop-end-wording';
 import { getLoopCoordinator } from '../orchestration/loop-coordinator';
 import { resumeLoopRun } from '../orchestration/loop-resume';
 import { getLoopStoreService } from '../orchestration/loop-store-service';
@@ -26,7 +28,12 @@ function iterationRecord(iteration: LoopIteration): GatewayLoopIterationRecord {
   };
 }
 
-function fromState(state: LoopState): GatewayLoopRunRecord {
+/** What the phone shows in place of the bare status, in the desktop's words. */
+const acceptedLabel = (run: { endEvidence?: Record<string, unknown> }): Partial<GatewayLoopRunRecord> =>
+  isAcceptedUnchecked(run) ? { statusLabel: ACCEPTED_UNCHECKED_HEADLINE, acceptedUnchecked: true } : {};
+
+export function fromState(state: LoopState): GatewayLoopRunRecord {
+  const pause = loopPauseForYou(state, state.pauseSignalId);
   return {
     id: state.id,
     chatId: state.chatId,
@@ -41,11 +48,12 @@ function fromState(state: LoopState): GatewayLoopRunRecord {
     workspaceCwd: state.config.workspaceCwd || '',
     endReason: state.endReason ?? null,
     pausedForInput: state.pendingInterventions.length > 0,
+    ...(pause ? { statusLabel: LOOP_PAUSE_LABELS[pause] } : acceptedLabel(state)),
     ...(state.lastIteration ? { lastIteration: iterationRecord(state.lastIteration) } : {}),
   };
 }
 
-function fromSummary(summary: LoopRunSummary, live?: LoopState): GatewayLoopRunRecord {
+export function fromSummary(summary: LoopRunSummary, live?: LoopState): GatewayLoopRunRecord {
   if (live) return fromState(live);
   return {
     id: summary.id,
@@ -61,6 +69,7 @@ function fromSummary(summary: LoopRunSummary, live?: LoopState): GatewayLoopRunR
     workspaceCwd: summary.workspaceCwd,
     endReason: summary.endReason,
     pausedForInput: false,
+    ...acceptedLabel(summary),
   };
 }
 

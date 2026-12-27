@@ -208,6 +208,10 @@ describe('buildLoopGateDecisions — plain-language title mapping', () => {
     expect(decision!.detail).toBe('the exact reason');
   });
 
+  it('lists nothing to look at for a run the person has already accepted', () => {
+    expect(buildLoopGateDecisions([], loopRunSummary({ status: 'completed-needs-review', endEvidence: { acceptedUnchecked: true } }))).toEqual([]);
+  });
+
   it.each([
     ['completed-needs-review', 'Ended, see notes'],
     ['attempt-failed', 'Stopped: a step failed and its changes are unknown or unsafe to replay'],

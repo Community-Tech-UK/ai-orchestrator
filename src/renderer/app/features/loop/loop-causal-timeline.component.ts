@@ -100,6 +100,7 @@ export class LoopCausalTimelineComponent {
       case 'done': return 'done';
       case 'active': return 'in progress';
       case 'blocked': return 'blocked';
+      case 'waiting': return 'waiting for you';
       case 'skipped': return 'not used';
       case 'unfinished': return 'no round finished';
       default: return 'not reached';

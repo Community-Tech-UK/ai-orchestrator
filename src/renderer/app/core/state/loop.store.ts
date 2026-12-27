@@ -24,6 +24,7 @@ import {
   isTerminalLoopStatePayload,
 } from './loop-state-status';
 import { snapshotFinalSummaryContext, snapshotFinalSpend } from './loop-store-summary';
+import { loopActiveElapsedMs } from '../../../../shared/utils/loop-active-elapsed';
 import { typedOrigin } from './instance/instance-messaging-queue-utils';
 import { loopStateToRunSummary, upsertRecentRun } from './loop-store-recent-runs';
 import { followUpDrainedActivity, steeringDowngradedActivity } from './loop-store-task18-activity';
@@ -466,7 +467,7 @@ export class LoopStore {
     message: string,
     kind?: LoopPendingInputKind,
     drainMode?: LoopQueueDrainMode, options: { typedByPerson?: boolean } = {}, // typedByPerson: James's own words only
-  ): Promise<void> {
+  ): Promise<boolean> {
     // Task 18: thread kind + drainMode end-to-end (renderer → ipc → main), so a
     // `follow-up` (optionally `one-at-a-time`) can be enqueued from the renderer.
     const response = await this.ipc.intervene(loopRunId, message, kind, drainMode, typedOrigin(options.typedByPerson));
@@ -477,6 +478,7 @@ export class LoopStore {
         : 'Hint queued for the next loop round';
       this.addControlActivity(loopRunId, 'status', label);
     }
+    return ok;
   }
 
   /** Ping-pong: skip the next reviewer round. */
@@ -641,6 +643,7 @@ export class LoopStore {
           && state.totalTokens === 0,
         startedAt: state.startedAt,
         endedAt: state.endedAt ?? Date.now(),
+        activeMs: loopActiveElapsedMs(state),
         initialPrompt: state.config.initialPrompt,
         iterationPrompt: state.config.iterationPrompt,
         ...snapshotFinalSummaryContext(state),

@@ -2,6 +2,7 @@ import type { LoopRunSummaryPayload } from '@contracts/schemas/loop';
 import { presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
 import { loopStatusLabel } from '../loop/loop-formatters.util';
 import { LOOP_PAUSE_LABELS } from '../../../../shared/attention/loop-pause';
+import { ACCEPTED_UNCHECKED_HEADLINE, isAcceptedUnchecked } from '../../../../shared/loop/loop-end-wording';
 import type { LoopStatus } from '../../../../shared/types/loop.types';
 import type { InstanceStatus } from '../../core/state/instance/instance.types';
 import type { Automation, AutomationRun } from '../../../../shared/types/automation.types';
@@ -283,21 +284,23 @@ function instanceToCandidate(inst: WorkboardInstanceInput): Candidate {
 
 function loopToCandidate(loop: LoopRunSummaryPayload, pauses: WorkboardProjectionInput['pausedForYou']): Candidate {
   const reason = loop.status === 'paused' ? pauses?.get(loop.id) : undefined;
+  // The person already signed it off, so it is done rather than waiting for them.
+  const status = isAcceptedUnchecked(loop) ? 'completed' : loop.status;
   return {
     relation: {
       kind: 'loop-run',
       id: loop.id,
       rawStatus: loop.status,
       phase: loopStatusToPhase(loop.status),
-      lane: reason ? 'needs-you' : loopStatusToLane(loop.status, loop.endedAt),
-      attentionLevel: reason ? 'blocked' : attentionLevelForLoopStatus(loop.status, loop.endedAt),
+      lane: reason ? 'needs-you' : loopStatusToLane(status, loop.endedAt),
+      attentionLevel: reason ? 'blocked' : attentionLevelForLoopStatus(status, loop.endedAt),
       updatedAt: loop.endedAt ?? loop.startedAt,
       // A loop is terminal exactly when it has an end time — this correctly
       // treats a resumable `provider-limit` (endedAt null) as still live and a
       // terminal `provider-limit` (endedAt set) as within the retention window.
       terminal: loop.endedAt !== null,
     },
-    statusLabel: reason ? LOOP_PAUSE_LABELS[reason] : loopStatusLabel(loop.status),
+    statusLabel: reason ? LOOP_PAUSE_LABELS[reason] : isAcceptedUnchecked(loop) ? ACCEPTED_UNCHECKED_HEADLINE : loopStatusLabel(loop.status),
     title: firstLine(loop.initialPrompt) || 'Loop run',
     workingDirectory: loop.workspaceCwd,
     detail: loop.totalIterations > 0 ? `Round ${loop.totalIterations}` : undefined,

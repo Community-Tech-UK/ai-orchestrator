@@ -506,4 +506,10 @@ describe('status presentation', () => {
   it('uses the loop formatter for terminal review states', () => {
     expect(projectWorkboard(input({ loopRuns: [loop({ status: 'completed-needs-review', endedAt: NOW })] }))[0].statusLabel).toBe('ended, see notes');
   });
+  it('files a run the person accepted under Done, unless its merge still waits for them', () => {
+    const ended = (endEvidence: Record<string, unknown>) =>
+      projectWorkboard(input({ loopRuns: [loop({ status: 'completed-needs-review', endedAt: NOW, endEvidence })] }))[0];
+    expect(ended({ acceptedUnchecked: true })).toMatchObject({ lane: 'done', attentionLevel: 'idle', statusLabel: 'Finished: you accepted it' });
+    expect(ended({ acceptedUnchecked: true, mergeHold: true })).toMatchObject({ lane: 'needs-you', statusLabel: 'ended, see notes' });
+  });
 });

@@ -476,7 +476,7 @@ export function buildInspectorProgress(input: {
       label: 'Time',
       valueText: `${humanDuration(input.elapsedMs)} / ${humanDuration(caps.maxWallTimeMs)}`,
       pct: pct(input.elapsedMs, caps.maxWallTimeMs),
-      tooltip: `Running time vs ${humanDuration(caps.maxWallTimeMs)} cap, not counting restart pauses`,
+      tooltip: `Running time vs ${humanDuration(caps.maxWallTimeMs)} cap, not counting restart pauses or waiting for your sign-off`,
     },
     {
       key: 'tokens',

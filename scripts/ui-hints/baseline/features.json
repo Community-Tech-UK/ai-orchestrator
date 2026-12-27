@@ -14,7 +14,7 @@
       "src/renderer/app/features/local-ai-guard/local-ai-effectiveness-panel.component.ts": 1,
       "src/renderer/app/features/logs/logs-page.component.ts": 1,
       "src/renderer/app/features/loop/loop-config-panel.component.ts": 12,
-      "src/renderer/app/features/loop/loop-control.component.ts": 12,
+      "src/renderer/app/features/loop/loop-control.component.ts": 10,
       "src/renderer/app/features/loop/loop-iteration-evidence.component.ts": 1,
       "src/renderer/app/features/loop/rlm-storage-maintenance.component.ts": 1,
       "src/renderer/app/features/plan-queue/components/plan-queue-health.component.ts": 1,

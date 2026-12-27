@@ -86,6 +86,8 @@ export interface LoopFinalSummary {
   failedAttemptUsageUnavailable?: boolean;
   startedAt: number;
   endedAt: number;
+  /** Working time: leaves out restart pauses and waiting for a sign-off. */
+  activeMs: number;
   /** The goal/ask the loop was started with (iteration 0 prompt). Captured
    *  so the user can copy/inspect it after the loop ends without having to
    *  re-open the loop config panel. */
