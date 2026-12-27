@@ -123,6 +123,23 @@ describe('Plan Queue admission wiring', () => {
       expect(starts).toEqual(['patient']);
     });
 
+    it('gives the turn to a repair before a job that has waited longer, and then goes by the wait', async () => {
+      const ordinary = runIn('ordinary', ['check'], 1);
+      const repair = runIn('repair', ['check'], 2);
+      repair.run.config.capabilityRepairId = 'repair-1';
+      const items = [newPlanQueueItem('patient', 'ordinary', ordinary.document, 1, { state: 'awaiting-slot', updatedAt: 100 }),
+        newPlanQueueItem('fresh repair', 'repair', repair.document, 2, { state: 'awaiting-slot', updatedAt: 900 }),
+        newPlanQueueItem('older repair', 'repair', repair.document, 3, { state: 'awaiting-slot', updatedAt: 500 })];
+      const turns = new Set<string>();
+      const { host, starts } = pumpOf([ordinary.run, repair.run], items, turns);
+      for (const id of ['older repair', 'fresh repair', 'patient']) {
+        await pumpPlanQueue(host);
+        expect(starts.at(-1)).toBe(id);
+        items.find(item => item.id === id)!.state = 'landed';
+        turns.clear();
+      }
+    });
+
     it('goes by how long a job has really waited, because routine saves move its last-updated time', async () => {
       const a = runIn('a', ['check'], 1);
       const items = [newPlanQueueItem('bumped', 'a', a.document, 1, { state: 'awaiting-slot', updatedAt: 900 }),
@@ -254,6 +271,17 @@ describe('Plan Queue admission wiring', () => {
       expect(starts).toEqual(['a-2']);
       await pumpPlanQueue(host);
       expect(starts).toEqual(['a-2']);
+    });
+
+    it('gives a free folder to a repair, or to what a repair needs first, before older ordinary work', async () => {
+      const { host, starts, runs } = setUp(2, { ordinary: ['working', 'queued'], repair: ['queued'] });
+      runs[1].config.capabilityRepairId = 'repair-1';
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['repair-0']);
+      const needed = setUp(2, { ordinary: ['working', 'queued'], prerequisite: ['queued'] });
+      needed.runs[1].config.correctsRepairId = 'repair-1';
+      await pumpPlanQueue(needed.host);
+      expect(needed.starts).toEqual(['prerequisite-0']);
     });
 
     it('tells a queued job why it waits, with the folders in use, and the note follows the count', async () => {

@@ -13,7 +13,7 @@ import { workSourceForRun } from './plan-queue-work-sources';
 import { stepHold } from './plan-queue-sections';
 import { hasPendingLandingCleanup } from './plan-queue-item-landing';
 import { releasedTicketPatch } from './plan-queue-ticket-answer';
-import { isHeldForJames, isLandingWait, isTerminalItemState, itemHoldsWorkerSlot, itemHoldsWorktree } from './plan-queue-state';
+import { isHeldForJames, isLandingWait, isTerminalItemState, itemHoldsWorkerSlot, itemHoldsWorktree, repairsFirst } from './plan-queue-state';
 import { queueAdmission } from '../work-admission/queue-admission';
 import { localReviewLimit } from './remote/queue-read-only-placement';
 import { pathCompareKey } from '../util/path-helpers';
@@ -37,7 +37,8 @@ interface QueuePumpHost extends Pick<PlanQueueFlowHost, 'remote' | 'getRun' | 'g
 
 export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
     const { store, loadAverage, flow } = host;
-    const runs = store.listActiveRuns();
+    // Oldest first, after the repairs.
+    const runs = store.listActiveRuns().sort(repairsFirst);
     const initial = new Map(runs.map(run => [run.id, store.listItems(run.id)]));
     const all = [...initial.values()].flat();
     const places = host.remote?.places(all);
@@ -158,7 +159,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       catch (error) { host.logItemError(item, error); }
     };
     const checklists: { item: PlanQueueItem; run: PlanQueueRun }[] = [];
-    // Give repairs first use of the shared worker place, and finishing reviews first use of the review place.
+    // Give connection repairs first use of the shared worker place, and finishing reviews first use of the review place.
     const ordinary: (() => void)[] = [];
     const triage: (() => void)[] = [];
     const stillRunning = (run: PlanQueueRun) => {
@@ -298,7 +299,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           for (const item of awaitingChecks) {
             if (flow.isWaitingForUsage(item.id)) { explain(item, 'trying-later'); continue; }
             if (flow.isClaimed(item.id)) { explain(item, 'checked-together'); continue; }
-            // Checklists are chosen across every run below. Runs are visited oldest first, so a busy old run would otherwise always win.
+            // Checklists are chosen across every run below. Runs are visited in a fixed order, so a busy early run would otherwise always win.
             if (run.config.verifierGates.length) {
               checklists.push({ item, run });
               if (run.kind === 'plans' && item.heldAt != null && item.detail === 'Paused') pausedChecks.set(item.id, item);
@@ -314,9 +315,9 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
         host.finishRun(host.getRun(run.id), 'completed');
       }
     }
-    // The job that has waited longest goes first. Earlier passes of this loop awaited, so judge each as it is now.
+    // Repairs go first, then the job that has waited longest. Earlier passes of this loop awaited, so judge each as it is now.
     const waited = ({ item }: { item: PlanQueueItem }): number => store.waits.waitingSince(item.id) ?? item.updatedAt;
-    for (const { item: listed, run } of checklists.sort((a, b) => waited(a) - waited(b) || a.item.id.localeCompare(b.item.id))) {
+    for (const { item: listed, run } of checklists.sort((a, b) => repairsFirst(a.run, b.run) || waited(a) - waited(b) || a.item.id.localeCompare(b.item.id))) {
       const item = host.getItem(listed.id);
       if (host.isShuttingDown() || item.state !== 'awaiting-slot' || host.getRun(run.id).status !== 'running' || flow.isClaimed(item.id)
         || isHeldForJames(item) || flow.isWaitingForUsage(item.id) || host.isControlling(run.id) || host.triage?.isStopping(run.id)) continue;

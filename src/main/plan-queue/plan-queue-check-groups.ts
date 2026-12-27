@@ -15,6 +15,7 @@ import { syncItemWithBase } from './plan-queue-landing';
 import { workSourceFor } from './plan-queue-work-sources';
 import { changesDocumentsOnly } from './plan-queue-change-scope';
 import { hasCheckout } from './plan-queue-orphan-checkout';
+import { repairsFirst } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
 export interface CheckGroupFlow {
@@ -50,13 +51,18 @@ export class PlanQueueCheckGroups {
     if (this.pending.has(leader.id) || leader.heldAt != null && leader.detail !== 'Paused' || !shareable(leader, run)) return false;
     const candidates = this.host.store.listActiveRuns().filter(other => this.compatible(run, other))
       .flatMap(other => this.host.store.listItems(other.id)).filter(item => item.id !== leader.id && this.eligible(item))
-      .sort((a, b) => Number(a.heldAt != null) - Number(b.heldAt != null) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+      .sort((a, b) => repairsFirst(this.host.getRun(a.runId), this.host.getRun(b.runId))
+        || Number(a.heldAt != null) - Number(b.heldAt != null) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     if (!candidates.length) return false;
+    const leaderNode = this.checkNode(leader);
     const group: Reservation = { id: randomUUID(), members: new Set(), controller: new AbortController() };
     try {
       for (const item of candidates) {
         if (group.members.size >= run.config.checkBatchSize! - 1) break;
-        if (item.heldAt != null && (item.detail !== 'Paused' || !shareable(item, this.host.getRun(item.runId)) || !admission?.resume(item))) continue;
+        // Neither a job with saved checks nor one checked elsewhere may use up a place. `resume` checks the computer for held jobs.
+        if (!shareable(item, this.host.getRun(item.runId))) continue;
+        if (item.heldAt == null && (leaderNode === null || this.checkNode(item) !== leaderNode)) continue;
+        if (item.heldAt != null && (item.detail !== 'Paused' || !admission?.resume(item))) continue;
         if (!group.members.size) this.groups.set(leader.id, group);
         group.members.add(item.id); this.claims.set(item.id, leader.id);
         this.host.save({ ...item, heldAt: null, detail: `Waiting to be checked together with ${workSourceFor(leader.sourceKind).fullName(leader)}` });
@@ -268,12 +274,18 @@ export class PlanQueueCheckGroups {
       && !this.flow.waiting(item.id) && !this.claims.has(item.id) && !this.groups.has(item.id);
   }
 
+  /** The computer assigned to a job's checks: undefined when none is named, null while the job waits for one. */
+  private checkNode(item: PlanQueueItem): string | null | undefined {
+    const placement = this.host.remote?.checkPlacement(item, this.host.getRun(item.runId));
+    if (placement?.kind === 'wait') return null;
+    return placement?.kind === 'there' ? placement.nodeName : undefined;
+  }
+
   private async prepareMember(id: string, run: PlanQueueRun, input: GateInput): Promise<Member | undefined> {
     let item = this.host.getItem(id);
     if (!this.eligibleClaimed(item) || !this.compatible(run, this.host.getRun(item.runId)) || !await hasCheckout(item.worktreePath!)) return;
     // A documents-only job runs no checks of its own; sharing a batch would give it code-check receipts and a full review.
-    const placement = this.host.remote?.checkPlacement(item, this.host.getRun(item.runId));
-    if (placement?.kind === 'wait' || (placement?.kind === 'there' ? placement.nodeName : undefined) !== input.extraEnv?.['AIO_QUEUE_CHECK_NODE']) return;
+    if (this.checkNode(item) !== input.extraEnv?.['AIO_QUEUE_CHECK_NODE']) return;
     if (await changesDocumentsOnly(item, this.host.getRun(item.runId))) return;
     let head = await gitExec(['rev-parse', 'HEAD'], item.worktreePath!);
     if (this.gates.cached({ ...input, cwd: item.worktreePath!, head }) || this.host.history.hasFailedCheckGroup(id, head)) return;

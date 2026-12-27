@@ -183,6 +183,30 @@ describe('combined queue checks', () => {
     expect(execute).not.toHaveBeenCalled(); expect(groups.isClaimed('member')).toBe(false);
   });
 
+  it('takes repairs into a shared check before older ordinary jobs, but only those that need checks on the same computer', () => {
+    store.upsertRun({ ...run(), config: { ...run().config, checkBatchSize: 2 } });
+    store.upsertRun({ ...run(), id: 'repairs', config: { ...run().config, capabilityRepairId: 'repair-1' } });
+    store.upsertItem(newPlanQueueItem('repair', 'repairs', join(root, 'repair_plan.md'), 9, { state: 'awaiting-slot', worktreePath: join(root, 'repair'),
+      branchName: 'queue/repair', checkpointCommit: 'repair-head', createdAt: item('member').createdAt + 1000 }));
+    const { groups } = setup();
+    groups.reserve(item('leader'), run());
+    expect(groups.isClaimed('repair')).toBe(true);
+    expect(groups.isClaimed('member')).toBe(false);
+    groups.release('leader');
+    for (const repairAt of [{ kind: 'here' }, { kind: 'wait', reason: 'Busy' }]) {
+      Object.assign(host, { remote: { checkPlacement: ({ id }: PlanQueueItem) => id === 'repair' ? repairAt : { kind: 'there', nodeName: 'test-mac' } } });
+      groups.reserve(item('leader'), run());
+      expect(groups.isClaimed('repair')).toBe(false);
+      expect(groups.isClaimed('member')).toBe(true);
+      groups.release('leader');
+    }
+    // A repair whose checks are saved waits only for a reviewer, so it must not wait for another job's checks.
+    Object.assign(host, { remote: undefined });
+    groups.reserve(item('leader'), run(), { resume: () => false, verification: { hasSavedChecks: id => id === 'repair', progress: { split: () => false } as never } });
+    expect(groups.isClaimed('repair')).toBe(false);
+    expect(groups.isClaimed('member')).toBe(true);
+  });
+
   it('does not group when the leader opts out or a member already has current receipts', async () => {
     const { groups, runner } = setup();
     store.upsertRun({ ...run(), config: { ...run().config, checkBatchSize: 1 } });

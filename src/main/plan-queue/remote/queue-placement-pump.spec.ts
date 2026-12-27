@@ -409,10 +409,11 @@ describe('a scheduling pass across runs', () => {
     Object.assign(f.host.store, { capabilities: { origins: () => [{ itemId: job.id }] } });
     for (const computer of f.computers) computer.projects = {};
     await pumpPlanQueue(f.host);
-    expect(f.starts).toEqual(['repair-here']);
-    job.state = 'awaiting-slot';
+    // The derived job is in a repair run, so it goes first.
+    expect(f.starts).toEqual(['child-here']);
+    child.job.state = 'awaiting-slot';
     await pumpPlanQueue(f.host);
-    expect(f.starts).toEqual(['repair-here', 'child-here']);
+    expect(f.starts).toEqual(['child-here', 'repair-here']);
     expect(f.deps.checkProject).not.toHaveBeenCalled();
     expect(f.deps.jobs.send).not.toHaveBeenCalled();
   });

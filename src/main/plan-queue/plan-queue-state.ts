@@ -43,6 +43,13 @@ export function personEndedAt(item: Pick<PlanQueueItem, 'state' | 'parkReason' |
   return ended ? lastMove?.at ?? 0 : null;
 }
 
+/** A repair of something other jobs lack, or a run that builds what such a repair needs first. */
+const isRepairRun = ({ config }: Pick<PlanQueueRun, 'config'>): boolean =>
+  config.capabilityRepairId !== undefined || config.correctsRepairId !== undefined;
+/** Sorts repairs first: other jobs wait for them, so they get the next check, worker and folder. */
+export const repairsFirst = (a: Pick<PlanQueueRun, 'config'>, b: Pick<PlanQueueRun, 'config'>): number =>
+  Number(isRepairRun(b)) - Number(isRepairRun(a));
+
 /** A person cancelled the run. Harness's own cancels, such as at a nightly run's end time, decide nothing about its jobs. */
 export const personCancelledRun = (run: Pick<PlanQueueRun, 'status' | 'config'> | null | undefined): boolean =>
   run?.status === 'cancelled' && run.config.cancelledByHarness !== true;
