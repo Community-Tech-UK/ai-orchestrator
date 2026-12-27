@@ -181,13 +181,15 @@ export type LoopRecipeDiagnosticKind =
   | 'user-override'
   | 'malformed-pack'
   | 'missing-stage-file'
+  | 'missing-built-in'
   | 'unknown-recipe-fallback';
 
 /**
  * Fable WS6: a loop-recipe pack collision or fallback, surfaced in the Doctor
  * "Commands & Skills" section. `user-override` is informational (a user pack
- * intentionally shadows a built-in); the rest indicate a broken pack that fell
- * back to a built-in / default.
+ * intentionally shadows a built-in); `missing-built-in` means a pack that ships
+ * with Harness did not load, so runs that need it are refused; the rest name a
+ * broken pack or an unknown name that fell back to the default.
  */
 export interface LoopRecipeDiagnostic {
   recipe: string;

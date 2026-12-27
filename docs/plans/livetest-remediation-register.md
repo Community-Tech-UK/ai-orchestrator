@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### Goals end at once in the installed app, 27 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1546 | **FIXED; one live check open.** The loop recipe files were never packaged, so any goal or loop that waits for sign-off ended before its first step in the installed app. Loops in the default review-driven mode never read them and were not affected. [Detail](#lt-1546). |
+
 ### Disposable worker reads the computer's real sign-in, 23 December 2026
 
 | ID | Current status |
@@ -22264,3 +22270,50 @@ On an isolated worker, the default-account check and a default-account session u
 
 A disposable worker with no sign-in of its own reports the default Claude account as signed out on a computer whose
 real default is signed in, and a normal worker still reports the computer's default.
+
+## LT-1546
+
+### LT-1546 — Goals that wait for sign-off end at once in the installed app
+
+### Observed behaviour
+
+On 27 December 2026 a `/goal` investigation in the installed app ended after 43 ms with no steps, and showed: Loop recipe
+"investigation" not found and the built-in "coding" pack is missing. The same goal works in a development copy.
+
+### Root cause
+
+`loop-recipes.ts` reads `<resources>/loop-recipes` in a packaged app, and `electron-builder.json` never had an entry for that
+folder, from the day it was added (16 July 2026). A missing folder loaded as "no recipes", Doctor had no check for it, and the
+Doctor screen never listed recipe problems at all.
+
+It stayed hidden because only the staged prompt (`completion.mode: 'gated'`) reads recipes. All 31 loops recorded between 16 July
+and 23 September 2026 were `review-driven`, which builds its prompt without them, and the shutdown log shows they ran in the
+installed app. The 27 December goal was the first gated run in the loop history. `/goal` is gated when there is no check command to
+run, which includes every investigation.
+
+The same audit found two more gaps: the bundled worker program shipped without the `hooks` and `rtk` folders it expects beside
+it, so an installed app acting as a worker ran without command shortening, and Linux shipped without its window icon.
+
+### Required behaviour and acceptance
+
+- The package carries all three recipes on every platform, and a test fails if any file main-process code reads from the resources
+  folder is not packaged (`scripts/__tests__/packaged-resources.spec.ts`).
+- Doctor shows an error naming each recipe that did not load, and what to do.
+- A run whose built-in recipe is missing or damaged stops with a plain message. It never follows another recipe instead.
+- A goal in a packaged build gets past the start and runs a step.
+
+### Fix and evidence
+
+Fixed on 27 December 2026. `electron-builder.json` now ships the recipes on every platform, plus the worker's `hooks` and `rtk`
+folders and the Linux icon.
+
+- The packaging spec failed on the old configuration (recipes on all three platforms, Linux icon) and passes on the new one.
+- A signed package built from the main checkout holds all three recipes. The recipe loader from that build, pointed at that
+  package's resources with no user recipes, resolves all three; pointed at the older installed app, it stops with the plain message.
+- On the test Mac, an investigation `/goal` in a signed package with a throwaway data folder started, ran one step and paused for
+  sign-off.
+
+**Still open:** that goal did not run on the packaged recipes themselves. The test Mac account has its own identical copies of all
+three in `~/.ai-orchestrator/loop-recipes`, which take priority, so the goal would have started there without the fix. Earlier
+sessions left that folder in place deliberately and so did this one. To close: install a build with the fix on a Mac without
+that folder, start a `/goal` that asks a question, and confirm it runs its first step.

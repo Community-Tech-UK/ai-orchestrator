@@ -5,10 +5,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { describeLoopEnd } from '../../shared/loop/loop-end-wording';
 import {
+  LOOP_RECIPES_MISSING_MESSAGE,
   _resetLoopRecipeRegistryForTesting,
   _setLoopRecipeUserDirForTesting,
   loadLoopRecipeRegistry,
@@ -139,5 +141,49 @@ describe('registry loading and user overrides', () => {
 
     expect(registry.recipes.get('coding')?.source).toBe('built-in');
     expect(registry.diagnostics).toContainEqual(expect.objectContaining({ kind: 'malformed-pack', recipe: 'coding' }));
+  });
+
+  it('reports every pack Harness ships when the built-in folder is missing (LT-1546)', () => {
+    vi.spyOn(process, 'cwd').mockReturnValue(emptyUserDir);
+
+    const registry = loadLoopRecipeRegistry(true);
+
+    expect(registry.recipes.size).toBe(0);
+    expect(registry.diagnostics.map(({ kind, recipe }) => [kind, recipe])).toEqual([
+      ['missing-built-in', 'coding'], ['missing-built-in', 'investigation'], ['missing-built-in', 'doc-work'],
+    ]);
+  });
+
+  it('still reports a missing built-in when a user pack of the same name stands in for it', () => {
+    writeUserCodingPack();
+    vi.spyOn(process, 'cwd').mockReturnValue(emptyUserDir);
+
+    const registry = loadLoopRecipeRegistry(true);
+
+    expect(registry.recipes.get('coding')?.source).toBe('user');
+    expect(registry.diagnostics).toContainEqual(expect.objectContaining({ kind: 'missing-built-in', recipe: 'coding' }));
+  });
+
+  it('never runs an investigation on the coding recipe because its own pack is damaged', () => {
+    fakeHome = mkdtempSync(join(tmpdir(), 'loop-recipes-app-'));
+    const base = join(fakeHome, 'resources', 'loop-recipes');
+    cpSync(join(process.cwd(), 'resources', 'loop-recipes'), base, { recursive: true });
+    rmSync(join(base, 'investigation', 'stages', 'review.md'));
+    vi.spyOn(process, 'cwd').mockReturnValue(fakeHome);
+
+    expect(resolveLoopRecipe('coding', undefined).recipe.source).toBe('built-in');
+    expect(() => resolveLoopRecipe(undefined, 'investigation')).toThrow(LOOP_RECIPES_MISSING_MESSAGE);
+    expect(loadLoopRecipeRegistry().diagnostics.map(({ kind, recipe }) => [kind, recipe])).toEqual([
+      ['missing-stage-file', 'investigation'], ['missing-built-in', 'investigation'],
+    ]);
+  });
+
+  it('refuses to start without recipes, in plain words that survive the loop summary', () => {
+    vi.spyOn(process, 'cwd').mockReturnValue(emptyUserDir);
+
+    expect(() => resolveLoopRecipe(undefined, 'investigation')).toThrow(LOOP_RECIPES_MISSING_MESSAGE);
+    expect(LOOP_RECIPES_MISSING_MESSAGE).not.toMatch(/recipe|pack|resources|directory/i);
+    expect(describeLoopEnd({ status: 'error', endReason: LOOP_RECIPES_MISSING_MESSAGE, roundsFinished: 0, endedAt: 1 }).sentence)
+      .toBe(LOOP_RECIPES_MISSING_MESSAGE);
   });
 });

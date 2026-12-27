@@ -245,3 +245,42 @@ describe('DoctorSettingsTabComponent startup section', () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith(['/setup']);
   });
 });
+
+describe('DoctorSettingsTabComponent commands and skills section', () => {
+  it('names each loop recipe problem and what to do about it', async () => {
+    const report = signal({
+      sections: [{ id: 'commands-and-skills', label: 'Commands & Skills', severity: 'error', headline: '1 problem' }],
+      commandDiagnostics: { available: true, diagnostics: [], scanDirs: [], generatedAt: 1 },
+      skillDiagnostics: [],
+      loopRecipeDiagnostics: [{ recipe: 'coding', kind: 'missing-built-in', severity: 'error', message: 'Install the latest Harness.' }],
+    });
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [DoctorSettingsTabComponent],
+      providers: [
+        {
+          provide: DoctorStore,
+          useValue: {
+            load: vi.fn(async () => undefined),
+            report: report.asReadonly(),
+            loading: signal(false).asReadonly(),
+            error: signal(null).asReadonly(),
+            activeSection: signal('commands-and-skills').asReadonly(),
+            setActiveSection: vi.fn(),
+          },
+        },
+        { provide: SettingsStore, useValue: { get: () => '', settings: signal({}), error: signal(null).asReadonly(), metadata: [] } },
+        { provide: ElectronIpcService, useValue: { getApi: vi.fn(() => ({})) } },
+        { provide: ActivatedRoute, useValue: { queryParamMap: of({ get: () => null }) } },
+        { provide: Router, useValue: { navigate: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(DoctorSettingsTabComponent);
+    fixture.detectChanges();
+
+    const row = fixture.nativeElement.querySelector('.diagnostic-row') as HTMLElement;
+    expect(row.dataset['status']).toBe('error');
+    expect(row.querySelector('strong')?.textContent).toBe('Loop recipe: coding');
+    expect(row.textContent).toContain('Install the latest Harness.');
+  });
+});

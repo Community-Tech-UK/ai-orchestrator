@@ -15,6 +15,12 @@ When adding a subpath, keep these in sync:
 
 The TypeScript aliases are type-check-only; they do not rewrite emitted JavaScript. Missing the runtime alias can crash the packaged app with `Cannot find module`.
 
+## Files Read From The Resources Folder
+
+Development copies read bundled files from the project, so a file missing from the package only fails once installed. Anything
+main-process code reads from `process.resourcesPath` needs an `extraResources` entry in `electron-builder.json` and a line in
+`scripts/__tests__/packaged-resources.spec.ts`, which fails for an unlisted reader or an unpackaged file.
+
 ## Electron Upgrades
 
 `better-sqlite3` must match Electron's ABI. The postinstall hook covers clean installs, but installing a new Electron version alone does not rerun it.

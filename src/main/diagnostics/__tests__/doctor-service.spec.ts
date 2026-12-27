@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DoctorReport } from '../../../shared/types/diagnostics.types';
 
@@ -297,6 +300,21 @@ describe('DoctorService', () => {
       ],
     }).find((s) => s.id === 'commands-and-skills');
     expect(overrideOnly?.severity).toBe('ok');
+  });
+
+  it('reports an error when the loop recipes that ship with Harness are missing (LT-1546)', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'doctor-no-recipes-'));
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(empty);
+    try {
+      const report = await DoctorService.getInstance().getReport({ force: true });
+
+      expect(report.loopRecipeDiagnostics).toEqual(expect.arrayContaining(['coding', 'investigation', 'doc-work'].map((recipe) =>
+        expect.objectContaining({ recipe, kind: 'missing-built-in', severity: 'error', message: expect.stringContaining('Install the latest Harness') }))));
+      expect(report.sections.find((section) => section.id === 'commands-and-skills')?.severity).toBe('error');
+    } finally {
+      cwd.mockRestore();
+      rmSync(empty, { recursive: true, force: true });
+    }
   });
 
   it('adds bridge-backed plugin providers to the doctor report provider diagnoses', async () => {

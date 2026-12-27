@@ -37,6 +37,12 @@ const logger = getLogger('LoopRecipes');
 export const DEFAULT_LOOP_RECIPE = 'coding';
 /** Recipe implied by `goalIntent: 'investigation'` when none is selected. */
 export const INVESTIGATION_LOOP_RECIPE = 'investigation';
+/** Packs that ship with Harness. One that does not load is an installation fault, never a normal state. */
+const BUILT_IN_LOOP_RECIPES = [DEFAULT_LOOP_RECIPE, INVESTIGATION_LOOP_RECIPE, 'doc-work'];
+
+/** Shown to the user. One sentence, because the loop summary shows only the first (`describeLoopEnd`). */
+export const LOOP_RECIPES_MISSING_MESSAGE =
+  "Harness can't run this goal or loop because some of its own files are missing, so install the latest Harness and start it again.";
 
 export const LoopRecipeManifestSchema = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -69,7 +75,7 @@ export interface LoopRecipe {
 
 export interface LoopRecipeDiagnostic {
   recipe: string;
-  kind: 'user-override' | 'malformed-pack' | 'missing-stage-file' | 'unknown-recipe-fallback';
+  kind: 'user-override' | 'malformed-pack' | 'missing-stage-file' | 'missing-built-in' | 'unknown-recipe-fallback';
   detail: string;
 }
 
@@ -184,6 +190,14 @@ export function loadLoopRecipeRegistry(forceReload = false): LoopRecipeRegistry 
   for (const pack of loadPacksFrom(builtInRecipesDir(), 'built-in', diagnostics)) {
     recipes.set(pack.manifest.name, pack);
   }
+  for (const name of BUILT_IN_LOOP_RECIPES) {
+    if (recipes.has(name)) continue;
+    diagnostics.push({
+      recipe: name,
+      kind: 'missing-built-in',
+      detail: "This loop recipe should come with Harness but is missing or damaged, so goals and loops that need it may not start. Install the latest Harness.",
+    });
+  }
   for (const pack of loadPacksFrom(userRecipesDir(), 'user', diagnostics)) {
     if (recipes.has(pack.manifest.name)) {
       diagnostics.push({
@@ -209,7 +223,9 @@ export function _resetLoopRecipeRegistryForTesting(): void {
 /**
  * Resolve the effective recipe: explicit selection wins; an investigation
  * goal implies the `investigation` recipe; default `coding`. Unknown names
- * fall back to `coding` with a diagnostic — never a silent behavior change.
+ * fall back to `coding` with a diagnostic — never a silent behavior change. A
+ * missing built-in never falls back: the installation is broken, and the run
+ * says so instead of following another recipe's instructions.
  */
 export function resolveLoopRecipe(
   selected: string | undefined,
@@ -220,12 +236,12 @@ export function resolveLoopRecipe(
     || (goalIntent === 'investigation' ? INVESTIGATION_LOOP_RECIPE : DEFAULT_LOOP_RECIPE);
   const found = registry.recipes.get(wanted);
   if (found) return { recipe: found, fallback: null };
-  const fallback = registry.recipes.get(DEFAULT_LOOP_RECIPE);
+  const fallback = BUILT_IN_LOOP_RECIPES.includes(wanted) ? undefined : registry.recipes.get(DEFAULT_LOOP_RECIPE);
   if (!fallback) {
-    throw new Error(
-      `Loop recipe "${wanted}" not found and the built-in "${DEFAULT_LOOP_RECIPE}" pack is missing — `
-      + 'the resources/loop-recipes directory is not installed correctly.',
-    );
+    logger.error('Loop recipe is missing from this installation', undefined, {
+      wanted, builtInDir: builtInRecipesDir(), userDir: userRecipesDir(), diagnostics: registry.diagnostics,
+    });
+    throw new Error(LOOP_RECIPES_MISSING_MESSAGE);
   }
   const diagnostic: LoopRecipeDiagnostic = {
     recipe: wanted,

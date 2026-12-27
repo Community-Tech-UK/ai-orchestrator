@@ -67,7 +67,7 @@
     {
       "from": "dist/worker-agent-sea",
       "to": "worker-agent-cli",
-      "filter": ["worker-agent*", "aio-worker*", "worker-tools/**/*"]
+      "filter": ["worker-agent*", "aio-worker*", "worker-tools/**/*", "hooks/**/*", "rtk/**/*"]
     },
     {
       "from": "resources/browser-extension",
@@ -78,6 +78,11 @@
       "from": "resources/embedding-model",
       "to": "embedding-model",
       "filter": ["**/*", "!**/*.partial"]
+    },
+    {
+      "from": "resources/loop-recipes",
+      "to": "loop-recipes",
+      "filter": ["**/*"]
     },
     {
       "from": "resources/sandbox",
@@ -131,6 +136,10 @@
     "artifactName": "Harness-${version}-linux-${arch}.${ext}",
     "category": "Development",
     "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
       {
         "from": "resources/rtk/linux-${arch}/",
         "to": "rtk/linux-${arch}/",

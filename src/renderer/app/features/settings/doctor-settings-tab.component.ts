@@ -285,6 +285,18 @@ function isDoctorSection(value: string | null): value is DoctorSectionId {
                     }
                   </div>
                 }
+
+                @if (report.loopRecipeDiagnostics.length > 0) {
+                  <div class="list">
+                    @for (diag of report.loopRecipeDiagnostics; track $index) {
+                      <div class="diagnostic-row" [attr.data-status]="diag.severity">
+                        <strong>Loop recipe: {{ diag.recipe }}</strong>
+                        <span>{{ diag.severity }}</span>
+                        <p>{{ diag.message }}</p>
+                      </div>
+                    }
+                  </div>
+                }
               }
 
               @case ('instructions') {
