@@ -19,6 +19,7 @@ import { scriptedCheckerForRun } from './plan-queue-livetest-fixture';
 import { startScriptedChecker } from './plan-queue-livetest-scripted-checker';
 import { isForcedWorkerUnavailableError } from '../instance/lifecycle/forced-worker-unavailable-error';
 import { QueuePlacementWait } from './remote/plan-queue-remote-turns';
+import { localReviewLimit } from './remote/queue-read-only-placement';
 import { runQueueLive } from './remote/queue-live';
 import { runQueueReview } from './remote/queue-review';
 import { randomUUID } from 'node:crypto';
@@ -30,21 +31,23 @@ import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/lin
 export const USAGE_RECHECK_MS = 5 * 60_000;
 export class PlanQueueReviewWait extends Error {}
 
-/** Local reviewers and triage share a place from the first asynchronous start through confirmed termination. */
+/** Count local starts until confirmed termination, including in-flight creates.
+ * A single-place task such as triage stays exclusive even if the next job allows more. */
 export class QueueLocalReviews {
-  private readonly places = new Set<string | symbol>();
+  private readonly places = new Map<string | symbol, number>();
 
   claim(host: Pick<PlanQueueFlowHost, 'remote' | 'checksAdmitted'>, run: PlanQueueRun, batch: PlanQueueItem[]): (id?: string) => void {
     const remote = host.remote;
-    if (remote?.strictPlacement() && (this.places.size || !host.checksAdmitted(run)
+    const limit = batch.length === 1 ? localReviewLimit(batch[0], run) : 1;
+    if (remote?.strictPlacement() && (this.places.size >= Math.min(limit, ...this.places.values()) || !host.checksAdmitted(run)
       || !batch.length || !batch.every(job => remote.mayReview(job, run)))) {
       throw new PlanQueueReviewWait('Waiting for a reviewer. No review round has been used.');
     }
     const pending = Symbol();
-    this.places.add(pending);
+    this.places.set(pending, limit);
     return id => {
       this.places.delete(pending);
-      if (id) this.places.add(id);
+      if (id) this.places.set(id, limit);
     };
   }
 

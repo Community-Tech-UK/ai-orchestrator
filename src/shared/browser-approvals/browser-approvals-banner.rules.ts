@@ -110,6 +110,7 @@ const CREDENTIAL_ACCESS_ERROR_TEXT: Readonly<Record<string, string>> = {
   origin_mismatch: 'The website in the tab, or the website this saved login is already linked to, does not match this request. If the tab is on a normal web page and this keeps happening, deny it.',
   item_outside_agent_folder: 'The saved login is not in the agent vault folder.',
   secret_field_empty: 'The saved login is missing its username or password.',
+  authenticator_code_not_set_up: 'The saved login has no authenticator code set up, so it cannot give a one-time code.',
   custom_field_not_found: 'The vault item has no filled-in field with this name.',
   custom_field_ambiguous: 'More than one field on the vault item has this name, so Harness cannot tell which to use.',
   secret_field_task_only: 'One vault field can only be allowed for this session.',

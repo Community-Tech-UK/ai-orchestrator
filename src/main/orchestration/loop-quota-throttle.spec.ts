@@ -67,6 +67,9 @@ describe('evaluateQuotaThrottle', () => {
     expect(snapshotReportsAccountWindow(snap([fable, fiveHour]))).toBe(false);
     expect(snapshotReportsAccountWindow(snap([fable, weekly]))).toBe(false);
     expect(snapshotReportsAccountWindow(snap([fable, fiveHour, weekly]))).toBe(true);
+    // A plan with no 5-hour limit has only the week.
+    expect(snapshotReportsAccountWindow({ ...snap([fable, weekly]), noFiveHourLimit: true })).toBe(true);
+    expect(snapshotReportsAccountWindow({ ...snap([fable]), noFiveHourLimit: true })).toBe(false);
   });
 
   it('holds a park on the all-models week until a reply shows that week (LT-1361)', () => {

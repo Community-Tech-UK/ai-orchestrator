@@ -136,6 +136,23 @@ describe('ClaudeUsageEndpointProbe', () => {
       expect(claudeUsageAccess(allSpent, 'opus')).toEqual({ ordinaryUsageAllowed: false, creditsAvailable: null });
     });
 
+    it('needs only the week on a plan whose reply says there is no 5-hour limit', async () => {
+      const probeWith = (body: unknown) => new ClaudeUsageEndpointProbe({
+        credentialsReader: reader(VALID_CREDENTIAL), fetchUsage: fetchUsage(200, body),
+      }).probe({ signal: signal() });
+
+      const ultra = await probeWith({ ...USAGE_BODY, five_hour: null });
+      expect(ultra).toMatchObject({ noFiveHourLimit: true, usageAccess: { ordinaryUsageAllowed: true } });
+      expect(ultra!.windows.some((w) => w.id === 'claude.5h')).toBe(false);
+
+      const spentWeek = await probeWith({ ...USAGE_BODY, five_hour: null, seven_day: { utilization: 100, resets_at: null } });
+      expect(spentWeek!.usageAccess).toMatchObject({ ordinaryUsageAllowed: false });
+
+      const leftOut = await probeWith({ ...USAGE_BODY, five_hour: undefined });
+      expect(leftOut!.usageAccess).toBeUndefined();
+      expect(leftOut!.noFiveHourLimit).toBeUndefined();
+    });
+
     it('ignores the extra-usage credits window', () => {
       const creditsSpent = { ...USAGE_BODY, extra_usage: { ...USAGE_BODY.extra_usage, used_credits: 1700 } };
       expect(claudeUsageAccess(parseUsagePayload(creditsSpent))).toEqual({ ordinaryUsageAllowed: true, creditsAvailable: null });

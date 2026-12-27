@@ -132,6 +132,7 @@ export function attachAccountTelemetryBridge(
         ok: true,
         windows: mergeWindows(existing, windows),
         ...(usageAccess ? { usageAccess } : {}),
+        ...(existing?.noFiveHourLimit ? { noFiveHourLimit: existing.noFiveHourLimit } : {}),
         ...(plan ? { plan } : existing?.plan ? { plan: existing.plan } : {}),
       }, 'header', profileId);
     } catch (error) {

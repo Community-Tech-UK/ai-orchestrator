@@ -4,7 +4,7 @@ import { workerRun, type rankedQueueWorker } from './queue-job-worker-choice';
 import { loadavg } from 'node:os';
 import { queueAdmission } from '../../work-admission/queue-admission';
 import { queueActivity, recordQueuePlacement } from './queue-activity';
-import { nodesFor, refusedThere } from './queue-job-sign-ins';
+import { accountsOn, confirmAccount, nodesFor, refusedThere } from './queue-job-sign-ins';
 import { portableLive } from './queue-live';
 import { QueueProjectProbes } from './queue-project-probes';
 import { independentReader, needsLocalPlanReview, readOnlyComputer, type ReadOnlyDestination, type ReadOnlyRole } from './queue-read-only-placement';
@@ -245,7 +245,7 @@ export class PlanQueueRemoteTurns {
       if (remote) throw new Error('The job folder on the other computer is not ready.');
       return undefined;
     }
-    const accounts = this.accounts(current, this.host.getRun(current.runId), paths.jobFolder);
+    const accounts = accountsOn(this.deps.nodes, remote.nodeId, this.accounts(current, this.host.getRun(current.runId), paths.jobFolder));
     const refusal = refusedThere(this.deps.nodes, remote, accounts);
     if (refusal) throw new Error(refusal);
     // A tool with one sign-in has nothing to hold in place, and naming its account would stop the next round from
@@ -262,22 +262,19 @@ export class PlanQueueRemoteTurns {
   /** Last synchronous guard after routing, usage and ticket checks. */
   beforeLaunch(item: PlanQueueItem, route: InstanceCreateConfig): void {
     const prepared = this.paths.get(item.id);
-    if (!this.strictPlacement()) {
+    const target = route.forceNodeId;
+    const strict = this.strictPlacement();
+    if (!strict && (!target || !route.accountProfileId)) {
       if (prepared) prepared.unstarted = null;
       return;
     }
-    const target = route.forceNodeId;
     this.assertDestination(item, target);
     if (!target) return;
     if (!item.remote || item.remote.nodeId !== target || !item.remote.turnId || item.remote.launchPending
       || !route.provider || !isRemoteJobTool(route.provider)) throw new QueuePlacementWait('Waiting for a confirmed worker and folder.');
     const accounts = this.accounts(item, this.host.getRun(item.runId), route.workingDirectory);
-    const allowed = accounts.filter(a => a.provider === route.provider && a.profileId
-      && (!route.accountProfileId || route.accountProfileId === a.profileId)
-      && (!route.allowedAccountProfileIds?.length || route.allowedAccountProfileIds.includes(a.profileId)));
-    if (!allowed.length || refusedThere(this.deps.nodes, item.remote, allowed)) throw new QueuePlacementWait('Waiting for an approved account on the selected computer.');
-    if (allowed[0]?.pooled && allowed[0].profileId) route.accountProfileId = allowed[0].profileId;
-    this.host.save({ ...item, remote: { ...item.remote, launchPending: true } });
+    if (!confirmAccount(this.deps.nodes, target, accounts, route)) throw new QueuePlacementWait('Waiting for an approved account on the selected computer.');
+    if (strict) this.host.save({ ...item, remote: { ...item.remote, launchPending: true } });
     if (prepared) prepared.unstarted = null;
   }
 
@@ -334,11 +331,12 @@ export class PlanQueueRemoteTurns {
       const workerProvider = accounts.length ? tools.find(tool => !isRemoteJobTool(tool)) ?? (tools.length === 1 ? tools[0]! : null) : run.workerProvider;
       const liveComputer = live && this.readOnlyCandidate(item, run, 'live', places, undefined,
         new Set(accounts.flatMap(a => a.provider === 'claude' && a.profileId ? [a.profileId] : [])));
+      const balance = { sample: (node: string) => this.deps.processor?.(node), started: (node: string, at: number) => this.justStarted(item.id, node, at) };
       const placement = placeJob({ run: { ...run, workerProvider }, item, computers, nodes: nodesFor(this.deps.nodes, accounts),
         jobsOn: node => places.jobs(node, item.id), projectKey, useThisMac: pair ? false : this.deps.useThisMac(),
         sessions: node => (this.deps.sessions?.(node) ?? Infinity) + places.pending(node, item.id),
-        load: pair ? {
-          pair, sample: node => this.deps.processor?.(node), started: (node, at) => this.justStarted(item.id, node, at),
+        balance: { ...balance, reserved: this.reserved.get(item.id) },
+        load: pair ? { pair, ...balance,
           localBusy: places.localBusy(item.id), retained: safelyReturned(item) ? undefined : item.remote?.nodeId,
           requiresCoordinator: mayLeave && (!live || liveComputer) ? undefined : 'This live check needs the test controls on this Mac',
         } : undefined });

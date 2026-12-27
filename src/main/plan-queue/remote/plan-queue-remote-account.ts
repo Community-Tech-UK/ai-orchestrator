@@ -22,6 +22,8 @@ export interface QueueJobAccount {
   profileId: string | null;
   /** The tool has several accounts, so the pool could pick another one between this answer and the start. */
   pooled?: true;
+  /** Only fresh sessions with one known route can be pinned to a different approved sign-in. */
+  chooseSignedIn?: (ids: string[]) => string | null;
 }
 
 export interface QueueJobAccountDeps {
@@ -58,10 +60,30 @@ export function queueJobAccounts(item: PlanQueueItem, run: PlanQueueRun, deps: Q
     // One saved without an account ran on the default sign-in, and a resume starts on that, whatever accounts were added since.
     if (reopened) return { provider, profileId: reopened.accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID, ...pooled };
     const preferences = accountPreferencesFor(rules, provider);
-    return { provider, profileId: deps.peekAccount({
-      provider, model: resolveModelCandidate({ provider, configModelOverride: choice.model }).model ?? null, origin: 'automation',
+    const request = {
+      provider, model: resolveModelCandidate({ provider, configModelOverride: choice.model }).model ?? null, origin: 'automation' as const,
       ...(allowed?.length ? { restrictTo: allowed } : {}),
       ...(preferences ? { avoid: preferences.avoid, useLast: preferences.last } : {}),
-    }), ...pooled };
+    };
+    const profileId = deps.peekAccount(request);
+    const account: QueueJobAccount = { provider, profileId, ...pooled };
+    if (!pooled.pooled || !profileId || choices.length !== 1 || item.workerSession || run.kind !== 'plans') return account;
+    // Reuse the queue's pool policy, intersecting the route with this computer's sign-ins.
+    // Never advance a use-last account while the pool still has a preferred account.
+    // This account preview lives for a single synchronous pass. Do not rescan the
+    // pool per waiting item. Reservation and launch both construct fresh previews.
+    const alternatives = new Map<string, string | null>();
+    account.chooseSignedIn = ids => {
+      const restrictTo = ids.filter(id => (!allowed?.length || allowed.includes(id))
+        && !preferences?.avoid.includes(id) && (!preferences?.last.includes(id) || preferences.last.includes(profileId)));
+      if (!restrictTo.length) return null;
+      const key = JSON.stringify(restrictTo);
+      if (!alternatives.has(key)) {
+        const selected = deps.peekAccount({ ...request, restrictTo, requireUsage: true });
+        alternatives.set(key, selected && restrictTo.includes(selected) ? selected : null);
+      }
+      return alternatives.get(key) ?? null;
+    };
+    return account;
   });
 }

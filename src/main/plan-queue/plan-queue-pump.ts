@@ -15,6 +15,7 @@ import { hasPendingLandingCleanup } from './plan-queue-item-landing';
 import { releasedTicketPatch } from './plan-queue-ticket-answer';
 import { isHeldForJames, isLandingWait, isTerminalItemState, itemHoldsWorkerSlot, itemHoldsWorktree } from './plan-queue-state';
 import { queueAdmission } from '../work-admission/queue-admission';
+import { localReviewLimit } from './remote/queue-read-only-placement';
 import { pathCompareKey } from '../util/path-helpers';
 
 interface QueuePumpHost extends Pick<PlanQueueFlowHost, 'remote' | 'getRun' | 'getItem' | 'transition' | 'notifyParent' | 'resolveRunParent'> {
@@ -74,23 +75,50 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       if (!sourceReasons.has(run.id)) sourceReasons.set(run.id, workSourceForRun(run).reasonToHold(run));
       return sourceReasons.get(run.id) != null;
     };
+    /** Why this job's checks could not start even with a folder and a turn free: no computer or reviewer can take them. */
+    const whyNowhereToCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): { why: PlanQueueCheckWait | null; elsewhere: boolean } => {
+      // A saved result may need rerunning once the base, document and tree have been rechecked.
+      // Choose the reviewer for admission, but keep the checklist limit until that check finishes.
+      const review = !checklist || strict && flow.hasSavedChecks?.(item.id);
+      const route = !review ? host.remote?.checkPlacement(item, run, strict ? flow.nextChecks?.(item, run) : undefined) : undefined;
+      const portableReview = strict && review && !host.remote!.mayReview(item, run) && host.remote!.mayStartReview(item, run, places);
+      const elsewhere = route?.kind === 'there' || !!portableReview;
+      const { maxLoadAverage } = queueAdmission(run.config, totalJobs, verifying, elsewhere);
+      if (route?.kind === 'wait' || !elsewhere && (oneMinute > maxLoadAverage || fiveMinute > maxLoadAverage)) return { why: 'computer-busy', elsewhere };
+      return { why: strict && !elsewhere && !host.remote?.mayReview(item, run) ? 'other-checks' : null, elsewhere };
+    };
     const whyNoCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): PlanQueueCheckWait | null => {
       if (sourceHolds(run) || !flow.breaker.canStart(run)) return 'run-on-hold';
       // A held job's kept folder starts counting again when its checks start.
       if (item.heldAt && !folderFree()) return 'no-free-folder';
       const folder = pathCompareKey(run.workspaceCwd);
       if ((folderChecks.get(folder) ?? 0) >= folderCaps.get(folder)!) return 'other-checks';
-      // A saved result may need rerunning once the base, document and tree have been rechecked.
-      // Choose the reviewer for admission, but keep the checklist limit until that check finishes.
-      const review = !checklist || strict && flow.hasSavedChecks?.(item.id);
-      const route = !review ? host.remote?.checkPlacement(item, run, strict ? flow.nextChecks?.(item, run) : undefined) : undefined;
-      const portableReview = strict && review && !host.remote!.mayReview(item, run) && host.remote!.mayStartReview(item, run, places);
-      const elsewhere = route?.kind === 'there' || portableReview;
+      const { why, elsewhere } = whyNowhereToCheck(run, item, checklist);
+      if (why) return why;
+      if (strict && !elsewhere && ((places?.reviews.size ?? 0) >= localReviewLimit(item, run)
+        || runs.some(other => host.triage?.hasActiveWork?.(other.id)))) return 'other-checks';
       const policy = queueAdmission(run.config, totalJobs, verifying, elsewhere);
-      if (route?.kind === 'wait' || !elsewhere && (oneMinute > policy.maxLoadAverage || fiveMinute > policy.maxLoadAverage)) return 'computer-busy';
-      if (strict && !elsewhere && (places?.reviews.size || runs.some(other => host.triage?.hasActiveWork?.(other.id)) || !host.remote?.mayReview(item, run))) return 'other-checks';
       return policy.whyNoCheck(runChecks.get(run.id) ?? 0) ?? (checklist ? policy.whyNoChecklist(flow.checklistTurns.size) : null);
     };
+    // A pause gives up a job's place, and queued jobs would take every one that frees. So the last free place is kept for
+    // a held job that needs only that and its turn. Worked out once a pass: starting its checks fills the last place.
+    let heldJobWaits: boolean | undefined;
+    const needsOnlyFolder = ({ id, runId }: PlanQueueItem): boolean => {
+      const item = host.getItem(id);
+      const run = host.getRun(runId);
+      const items = initial.get(runId)!;
+      if (item.state !== 'awaiting-slot' || item.heldAt == null || isHeldForJames(item) || run.status !== 'running'
+        || host.isControlling(runId) || host.triage?.isStopping(runId) || items.some(hasPendingLandingCleanup)
+        || sourceHolds(run) || !flow.breaker.canStart(run) || flow.isWaitingForUsage(id) || flow.isClaimed(id)
+        || workSourceForRun(run).itemHold(item, items)) return false;
+      const { why, elsewhere } = whyNowhereToCheck(run, item, run.config.verifierGates.length > 0);
+      // A local check waits for triage in every run, and a triage session that could not be stopped waits for a person.
+      if (strict && !elsewhere && runs.some(other => host.triage?.isStopping(other.id))) return false;
+      // Counts of 0 leave out its turn: the workload level's own load limit still applies.
+      return !why && !queueAdmission(run.config, 0, 0, elsewhere).whyNoCheck(0);
+    };
+    const lastPlaceKept = (): boolean => folderLimit > 0 && totalJobs === folderLimit - 1
+      && (heldJobWaits ??= all.some(item => item.state === 'awaiting-slot' && item.heldAt != null && needsOnlyFolder(item)));
     const explainedRuns = new Set<string>();
     const explain = (item: PlanQueueItem, why: PlanQueueCheckWait): void => { if (store.waits.explain(item.id, why)) explainedRuns.add(item.runId); };
     const noCheckYet = (item: PlanQueueItem, why: PlanQueueCheckWait): void => { store.waits.blocked(item.id); explain(item, why); };
@@ -187,9 +215,10 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           // and a folder note left from before the hold started is taken off once a folder is free again.
           const runHeld = sourceHolds(run) || !flow.breaker.canStart(run);
           const ownsFolder = kept.has(item.id);
-          const room = ownsFolder || folderFree();
+          const placeKept = lastPlaceKept();
+          const room = ownsFolder || folderFree() && !placeKept;
           const activeOthers = ownsFolder ? totalJobs - 1 : totalJobs;
-          const folderNote = `Waiting for a free work folder (${totalJobs} in use)`;
+          const folderNote = `Waiting for a free work folder (${placeKept ? folderLimit : totalJobs} in use)`;
           const fresh = host.getItem(item.id);
           if (fresh.state === 'queued') {
             // Starting the worker clears the note (`startItem`).

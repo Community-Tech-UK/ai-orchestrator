@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { buildStructuredReviewPrompt, buildTieredReviewPrompt, EVIDENCE_TAIL_MARKER } from './review-prompts';
+import { buildReviewReaskPrompt, buildStructuredReviewPrompt, buildTieredReviewPrompt, EVIDENCE_TAIL_MARKER } from './review-prompts';
 
 describe('cross-model review prompt contracts', () => {
   it.each([
@@ -75,4 +75,13 @@ describe('cross-model review prompt contracts', () => {
       expect(prompt.split('## Citing evidence for an issue').length - 1).toBe(1);
     },
   );
+});
+
+describe('buildReviewReaskPrompt', () => {
+  it('repeats the whole review prompt, since a reviewer may keep nothing between sends, and ends by ruling out tools', () => {
+    const prompt = buildStructuredReviewPrompt('task', 'output');
+    const reask = buildReviewReaskPrompt(prompt);
+    expect(reask.startsWith(`${prompt}\n\n`)).toBe(true);
+    expect(reask.endsWith('Your previous reply to this request was empty. Reply from the material above without calling tools.')).toBe(true);
+  });
 });

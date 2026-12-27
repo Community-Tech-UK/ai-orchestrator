@@ -28,6 +28,7 @@ export const CREDENTIAL_VAULT_ERROR_CODE_COVERAGE = {
   origin_mismatch: true,
   bw_command_failed: true,
   secret_field_empty: true,
+  authenticator_code_not_set_up: true,
   custom_field_not_found: true,
   custom_field_ambiguous: true,
   vault_organization_not_configured: true,

@@ -128,7 +128,8 @@ export class PlanQueueVerification {
       const fingerprintBefore = document && JSON.stringify(document);
       if (document && !grouped && !await cleanCheckFolder(item.worktreePath!)) {
         this.forgetCheck(item.id);
-        return { kind: 'wait', detail: 'The work folder has unsaved changes. Waiting for a clean copy before checks.' };
+        // Tried again at once, a paused job would take the last free work folder on every pass.
+        return { kind: 'wait', detail: 'The work folder has unsaved changes. Waiting for a clean copy before checks.', retryMs: NOT_RUN_RETRY_MS };
       }
       const previous = this.receipts.get(item.id);
       if (!grouped && document && document.documentSha256 && previous && !previous[0]?.checkGroup

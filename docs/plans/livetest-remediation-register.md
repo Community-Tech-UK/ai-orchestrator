@@ -51,6 +51,24 @@ evidence records.
 | --- | --- |
 | LT-1546 | **FIXED; one live check open.** The loop recipe files were never packaged, so any goal or loop that waits for sign-off ended before its first step in the installed app. Loops in the default review-driven mode never read them and were not affected. [Detail](#lt-1546). |
 
+### Usage limit on a chat's very first message, 25 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1517 | **OPEN. Reproduced live on 25 December 2026 on the test Mac with a real weekly limit; not fixed. Priority P2.** A chat created with its first message attached hit the limit before Claude had saved anything. Harness moved it to a second account and sent only "continue the interrupted task", so the new account never received the request. [Detail](#lt-1517). |
+
+### Work Finding project check, 24 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1512 | **FIXED + LIVE VERIFIED.** A fresh Work Finding install passed all project checks on the test Mac with Desk generating the types before Runner. [Detail](#lt-1512). |
+
+### Plan Queue review on Windows, 24 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1495 | **FIXED + LIVE VERIFIED.** Claude reviewed a fresh Codex change on Windows with the recorded port file visible. One accepted reply, one saved verdict and one landing. [Detail](#lt-1495). |
+
 ### Disposable worker reads the computer's real sign-in, 23 December 2026
 
 | ID | Current status |
@@ -22270,6 +22288,65 @@ On an isolated worker, the default-account check and a default-account session u
 
 A disposable worker with no sign-in of its own reports the default Claude account as signed out on a computer whose
 real default is signed in, and a normal worker still reports the computer's default.
+
+## LT-1495
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1495-archived-detail).
+
+### LT-1495 — A portable review waits before and after assignment to Windows
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1495-archived-detail).
+
+#### Observed behaviour and cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1495-archived-detail).
+
+#### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1495-archived-detail).
+
+## LT-1512
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1512-archived-detail).
+
+### Work Finding fails the queue project check after a clean install
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1512-archived-detail).
+
+#### Observed behaviour and cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1512-archived-detail).
+
+#### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1512-archived-detail).
+
+<a id="lt-1517"></a>
+## LT-1517 — a usage limit on a chat's first turn moves it to another account without the request
+
+**Status: open, reproduced live 25 December 2026** (development copy on the test Mac, two real pooled Claude accounts,
+one Haiku chat). Found while proving the live-test control for real sign-ins (`dev-app.js start --claude-sign-in`).
+
+### Observed behaviour
+
+`electronAPI.createInstance` with an `initialPrompt` routed to the first account, which had used its weekly allowance.
+Claude reported the limit under 2 s after the CLI started (`InterruptRespawn` origin `usage-overage`). Harness posted the limit
+notice, logged `account_failover_performed` to the second account with `continuity: replay`, and sent the
+`provider-limit-resume` continuation. The second account's saved transcript holds that continuation as its only user
+message ("Continue the interrupted task ... The conversation above is the record") and no copy of the request, anywhere.
+The original request was not sent a second time.
+
+### Likely cause (from reading the code, not proven by a test)
+
+A create-time initial prompt goes straight to the adapter, so no `resumePrompt` is recorded for the turn
+(`instance-provider-limit-resume-scheduler.ts`, the note above `buildProviderLimitContinuationPrompt`), and
+`maybeParkOnUsageLimit` falls back to the continuation turn. That assumes the earlier turn is in the transcript; here the
+CLI was stopped before it saved one.
+
+### Required behaviour and acceptance
+
+- When the stopped turn never reached a saved transcript, the account that takes over receives the request, once.
+- When it did, the continuation turn is sent as now and the request is not repeated.
 
 ## LT-1546
 

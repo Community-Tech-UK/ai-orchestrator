@@ -54,7 +54,6 @@ const SQL_LIST = TIMING_REASON_LIST.map(reason => `'${reason}'`).join(', ');
 /** Condition for queries that read state history: a timing row is not a state change. */
 export const notTimingSql = (column = 'reason') => `(${column} IS NULL OR ${column} NOT IN (${SQL_LIST}))`;
 export const NOT_TIMING_SQL = notTimingSql();
-export const IS_TIMING_SQL = `reason IN (${SQL_LIST})`;
 
 interface TimedItem { id: string; runId: string; state: PlanQueueItemState; round: number }
 

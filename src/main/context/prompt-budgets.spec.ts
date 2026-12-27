@@ -15,7 +15,7 @@ import type { PlanQueueItem } from '../plan-queue/plan-queue.types';
 import { LoopStageMachine } from '../orchestration/loop-stage-machine';
 import { defaultLoopConfig } from '../../shared/types/loop.types';
 import {
-  REVIEW_ANGLES, buildReviewFormatRepairPrompt, buildStructuredReviewPrompt, buildTieredReviewPrompt,
+  REVIEW_ANGLES, buildReviewFormatRepairPrompt, buildReviewReaskPrompt, buildStructuredReviewPrompt, buildTieredReviewPrompt,
 } from '../orchestration/review-prompts';
 import { buildFormatRepairPrompt, buildPrompt as buildPingPongReviewPrompt, type PingPongReviewerInput } from '../orchestration/agentic-pingpong-reviewer';
 import { LOCAL_REVIEW_REPAIR_PROMPT, buildLocalReviewPrompt } from '../review/local-reviewer';
@@ -195,6 +195,9 @@ const BUDGET = {
   tieredReview: { chars: 4600, render: () => buildTieredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts']) },
   structuredRepair: { chars: 1300, render: () => buildReviewFormatRepairPrompt('structured', 'Pinned invalid response') },
   tieredRepair: { chars: 1800, render: () => buildReviewFormatRepairPrompt('tiered', 'Pinned invalid response') },
+  // 26 Dec 2026: the review prompt plus one closing line, sent once to a reviewer whose reply was blank. Measured 3,748 and 4,662.
+  structuredReask: { chars: 3800, render: () => buildReviewReaskPrompt(buildStructuredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts'])) },
+  tieredReask: { chars: 4700, render: () => buildReviewReaskPrompt(buildTieredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts'])) },
   // Fresh-eyes ping-pong reviewer (agentic-pingpong-reviewer.ts) and its one format repair. The logged keys `pingPongReview`
   // and `pingPongRepair` carry their largest real case, as `titleRequest` does. A review prompt admits a diff of up to
   // MAX_REVIEW_DIFF_CHARS (60,000) in which every character can be escaped, plus the truncation note naming 40 paths: a diff

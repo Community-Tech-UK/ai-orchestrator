@@ -108,7 +108,7 @@ describe('approved credential access reaches the actual secure fill path', () =>
     expect(h.vault.getSecretForFill).not.toHaveBeenCalled();
     expect(h.vault.enrolExistingCredential).not.toHaveBeenCalled();
     expect((await h.access.approve(pending)).decision).toBe('allowed');
-    expect(h.vault.enrolExistingCredential).toHaveBeenCalledWith({ item: 'item-placeholder', expectedVaultItemRef: 'item-placeholder', origin: 'http://localhost:4567', moveIntoFolder: true });
+    expect(h.vault.enrolExistingCredential).toHaveBeenCalledWith({ item: 'item-placeholder', expectedVaultItemRef: 'item-placeholder', origin: 'http://localhost:4567', moveIntoFolder: true, purposes: ['login'] });
     const result = await h.service.fillCredential(h.fillRequest);
     expect(result, result.reason).toMatchObject({ decision: 'allowed', outcome: 'succeeded', data: { filled: 1 } });
     expect(h.driver.type).toHaveBeenCalledWith('profile-1', 'target-1', '#password', 'TEST_ONLY_PASSWORD_PLACEHOLDER', 'http://localhost:4567', expect.any(Function));

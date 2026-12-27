@@ -78,6 +78,8 @@ export const ProviderQuotaSnapshotEventSchema = z.object({
     creditsAvailable: z.boolean().nullable(),
     observedAt: z.number().int().nonnegative().optional(),
   }).strict().optional(),
+  /** The Claude plan has no 5-hour limit (Ultra). */
+  noFiveHourLimit: z.literal(true).optional(),
   plan: z.string().max(200).optional(),
   /**
    * Set for account-pool profile snapshots (non-legacy Claude/Codex

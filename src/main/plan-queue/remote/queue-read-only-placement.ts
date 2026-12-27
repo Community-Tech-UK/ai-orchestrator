@@ -31,6 +31,12 @@ export function independentReader(route: InstanceCreateConfig): boolean {
   return !!route.provider && route.provider !== 'auto' && canonicalProvider(route.provider) !== REMOTE_READER;
 }
 
+/** Only independent plan reviews use the additional check places at higher workloads.
+ * Triage, live checks and the lighter workload levels still share one place. */
+export function localReviewLimit(item: PlanQueueItem, run: PlanQueueRun): number {
+  return needsLocalPlanReview(item, run) ? getWorkAdmission().getLimits().queueCheckMinimum ?? 1 : 1;
+}
+
 /** No forwarded sign-in. Only the tool and account available on the worker itself can run these tasks. */
 export function readOnlyComputer(deps: PlanQueueRemoteDeps, run: PlanQueueRun, item: PlanQueueItem,
   role: ReadOnlyRole, places: QueueWorkerPlaces, started: (node: string, at: number) => boolean,

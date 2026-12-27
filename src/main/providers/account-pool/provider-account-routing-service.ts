@@ -248,7 +248,7 @@ export class ProviderAccountRoutingService {
    * computer when the session starts, so the answer does not depend on which one. Null when no account can run it.
    */
   peekNewSessionProfileId(
-    request: Pick<AccountRouteRequest, 'provider' | 'model' | 'origin' | 'restrictTo' | 'avoid' | 'useLast'>,
+    request: Pick<AccountRouteRequest, 'provider' | 'model' | 'origin' | 'restrictTo' | 'avoid' | 'useLast'> & { requireUsage?: boolean },
   ): string | null {
     let profiles: ProviderAccountProfile[];
     try {
@@ -266,8 +266,11 @@ export class ProviderAccountRoutingService {
       profiles = profiles.filter((profile) => allowed.has(profile.id));
     }
     if (profiles.length === 0) return null;
-    const { outcome } = this.selectDefault({ ...request, newSession: true }, profiles, REMOTE_PLACEMENT_NODE_ID, new Map());
-    return outcome.ok ? outcome.route.profileId : null;
+    const { outcome, considered } = this.selectDefault({ ...request, newSession: true }, profiles, REMOTE_PLACEMENT_NODE_ID, new Map());
+    if (!outcome.ok) return null;
+    // The pool can name a parked account to wait on. It cannot take an immediate assignment.
+    if (request.requireUsage && considered.some(entry => entry.profileId === outcome.route.profileId)) return null;
+    return outcome.route.profileId;
   }
 
   /** The route a spawn would get, with the selector's reasoning. No side effects beyond binding checks. */

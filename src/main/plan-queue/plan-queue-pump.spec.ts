@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueItemState } from '@contracts/schemas/plan-queue';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { requeueResumed } from './plan-queue-resume-base';
-import { newPlanQueueItem } from './plan-queue-state';
+import { newPlanQueueItem, PLAN_CHANGED_HOLD_PREFIX } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { PlanQueueStore } from './plan-queue-store';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
@@ -14,10 +14,21 @@ import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admissio
 import { PlanQueueSlotWaits } from './plan-queue-timings';
 
 // Work admission reads the real load average on the light levels; keep this Mac's load out of the result.
+const machine = vi.hoisted(() => ({ load: 0 }));
 vi.mock('os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('os')>();
-  return { ...actual, default: { ...actual, loadavg: () => [0, 0, 0] }, loadavg: () => [0, 0, 0] };
+  const loadavg = () => [machine.load, machine.load, machine.load];
+  return { ...actual, default: { ...actual, loadavg }, loadavg };
 });
+// Reasons a work source gives, by run or job id. None unless a test sets one.
+const { sourceReasons, itemHolds } = vi.hoisted(() => ({ sourceReasons: new Map<string, string>(), itemHolds: new Set<string>() }));
+vi.mock('./plan-queue-work-sources', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./plan-queue-work-sources')>();
+  return { ...actual, workSourceForRun: (run: PlanQueueRun) => ({ ...actual.workSourceForRun(run),
+    reasonToHold: () => sourceReasons.get(run.id) ?? null,
+    itemHold: (item: PlanQueueItem) => itemHolds.has(item.id) ? { note: 'Waiting for an answer', setAside: false } : null }) };
+});
+afterEach(() => { machine.load = 0; sourceReasons.clear(); itemHolds.clear(); });
 beforeAll(() => initSqliteWasm());
 afterEach(() => WorkAdmission._resetForTesting());
 describe('Plan Queue admission wiring', () => {
@@ -294,15 +305,105 @@ describe('Plan Queue admission wiring', () => {
     });
 
     it('starts a held job\'s checks only when a folder is free, and counts it from then on', async () => {
-      const { host, starts, items, waits } = setUp(2, { a: ['working', 'held awaiting-slot', 'queued'] });
+      const { host, starts, items, waits } = setUp(2, { a: ['working', 'held awaiting-slot', 'working'] });
       await pumpPlanQueue(host);
-      expect(starts).toEqual(['a-2']);
+      expect(starts).toEqual([]);
       expect(waits.get('a-1')).toBe('no-free-folder');
       items[0].state = 'landed';
       await pumpPlanQueue(host);
-      expect(starts).toEqual(['a-2', 'check a-1']);
+      expect(starts).toEqual(['check a-1']);
       await pumpPlanQueue(host);
-      expect(starts).toEqual(['a-2', 'check a-1']);
+      expect(starts).toEqual(['check a-1']);
+    });
+
+    it('gives the last free folder to a held job\'s checks, not to queued work, in any run', async () => {
+      const { host, starts, items } = setUp(3, { a: ['working', 'queued', 'queued', 'queued'], b: ['held awaiting-slot'] });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-1', 'check b-0']);
+      items[0].state = 'landed';
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-1', 'check b-0', 'a-2']);
+    });
+
+    /** Both test computers set up, with nobody free to review. */
+    const remote = (answers: object) => ({ places: () => ({ local: new Set(), reviews: new Set() }), strictPlacement: () => true, isConnectionRepair: () => false,
+      mayReview: () => false, mayStartReview: () => false, checkPlacement: () => ({ kind: 'there' }), refreshProject: async () => undefined, ...answers });
+
+    it('keeps no folder for checks this Mac is too busy for at a light workload level', async () => {
+      const { host, starts } = setUp(1, { a: ['queued'], b: ['held awaiting-slot'] });
+      getWorkAdmission().setWorkloadLevel(1);
+      machine.load = 29; // under the run's own limit of 30, over what the lightest level allows
+      host.loadAverage = () => [29, 29, 29];
+      host.flow.computerPlacement = () => ({ kind: 'there' }) as never;
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-0']);
+    });
+
+    it('keeps no folder for checks that must run here while triage could not be stopped in another run', async () => {
+      const { host, starts } = setUp(1, { stuck: ['landed'], a: ['queued'], b: ['held awaiting-slot'] });
+      const stuck = (id: string) => id === 'stuck';
+      Object.assign(host, { triage: { isStopping: stuck, hasActiveWork: stuck, maybeStart: () => undefined },
+        remote: remote({ mayReview: () => true, checkPlacement: () => ({ kind: 'here' }) }) });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-0']);
+    });
+
+    it('gives the last folder to queued work while a held job whose checks could not start waits to retry', async () => {
+      const { host, starts, items } = setUp(1, { a: ['queued'], b: ['held awaiting-slot'] });
+      await pumpPlanQueue(host);
+      Object.assign(items[1], { state: 'awaiting-slot' }); // back at once, still held
+      host.flow.isWaitingForUsage = id => id === 'b-0';
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['check b-0', 'a-0']);
+    });
+
+    it('still starts a queued job that has its own folder while the last one is kept', async () => {
+      const { host, starts, items } = setUp(2, { a: ['queued'], b: ['held awaiting-slot'] });
+      items[0].worktreePath = '/work/a';
+      host.flow.checklistTurns.add('another-job');
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['a-0']);
+    });
+
+    it('keeps the last folder at a light workload level while another job\'s checks run', async () => {
+      const { host, starts } = setUp(2, { a: ['verifying', 'queued'], b: ['held awaiting-slot'] });
+      getWorkAdmission().setWorkloadLevel(2);
+      host.flow.computerPlacement = () => ({ kind: 'there' }) as never;
+      await pumpPlanQueue(host);
+      expect(starts).toEqual([]);
+    });
+
+    it('keeps the last folder for a held job that waits only for its turn, and counts it as in use', async () => {
+      const { host, starts, items } = setUp(2, { a: ['working', 'queued'], b: ['held awaiting-slot'] });
+      host.flow.checklistTurns.add('another-job');
+      await pumpPlanQueue(host);
+      expect(starts).toEqual([]);
+      expect(items[1].detail).toBe('Waiting for a free work folder (2 in use)');
+      host.flow.checklistTurns.clear();
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['check b-0']);
+    });
+
+    it.each<[string, (setup: ReturnType<typeof setUp>) => void]>([
+      ['its run is paused', ({ runs }) => { runs[1].status = 'paused'; }],
+      ['its run is on hold', ({ host, runs }) => { host.flow.breaker.canStart = run => run.id !== runs[1].id; }],
+      ['it waits for usage', ({ host, items }) => { host.flow.isWaitingForUsage = id => id === items[3].id; }],
+      ['another job\'s checks cover it', ({ host, items }) => { host.flow.isClaimed = id => id === items[3].id; }],
+      ['its run\'s source holds it', ({ runs }) => { sourceReasons.set(runs[1].id, 'The tracker is signed out.'); }],
+      ['a question holds it', ({ items }) => { itemHolds.add(items[3].id); }],
+      ['James is changing its run', ({ host, runs }) => { host.isControlling = id => id === runs[1].id; }],
+      ['its run still has a clean-up to finish', ({ items, runs }) => {
+        items.push(newPlanQueueItem('b-9', runs[1].id, join(runs[1].workspaceCwd, '9_plan.md'), 9, { state: 'landed', workerInstanceId: 'worker' })); }],
+      ['this Mac is too busy for them', ({ host }) => { host.loadAverage = () => [999, 999, 999]; host.flow.computerPlacement = () => ({ kind: 'there' }) as never; }],
+      ['triage is stopping in its run', ({ host, runs }) => { Object.assign(host, { triage: { isStopping: (id: string) => id === runs[1].id, maybeStart: () => undefined } }); }],
+      ['no computer can take them', ({ host }) => { Object.assign(host, { remote: remote({ mayReview: () => true, checkPlacement: () => ({ kind: 'wait' }) }) }); }],
+      ['no reviewer can take them', ({ host }) => { Object.assign(host, { remote: remote({}) }); host.flow.hasSavedChecks = () => true; }],
+      ['it waits for James', ({ items }) => { items[3].detail = `${PLAN_CHANGED_HOLD_PREFIX}ct-test-mac`; }],
+    ])('keeps no folder for a held job\'s checks while %s', async (_reason, arrange) => {
+      const setup = setUp(2, { a: ['working', 'queued', 'queued'], b: ['held awaiting-slot'] });
+      arrange(setup);
+      await pumpPlanQueue(setup.host);
+      expect(setup.starts).toEqual(['a-1']);
     });
 
     it('counts a held job from the moment its checks start, so a later run in the same pass waits', async () => {

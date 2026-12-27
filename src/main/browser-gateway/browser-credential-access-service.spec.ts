@@ -80,6 +80,20 @@ describe('saved login access workflow', () => {
     expect(JSON.stringify(a)).not.toContain('NON_SECRET_USERNAME_PLACEHOLDER');
   });
 
+  it('checks the login only for what was asked, when asked and when approved', async () => {
+    const h = harness(); const pending = (await h.service.request({ ...h.input, purposes: ['totp'] }, h.context())).data!;
+    expect((await h.service.approve(pending)).decision).toBe('allowed');
+    expect(h.inspect).toHaveBeenCalledTimes(2);
+    for (const [args] of h.inspect.mock.calls as unknown as [unknown][]) expect(args).toMatchObject({ purposes: ['totp'] });
+    expect(h.enrol).toHaveBeenCalledWith(expect.objectContaining({ purposes: ['totp'] }));
+  });
+
+  it('tells the session at once when the login cannot do what it asks, with no card to approve', async () => {
+    const h = harness(); h.inspect.mockRejectedValueOnce(new CredentialVaultError('no code', 'authenticator_code_not_set_up'));
+    expect(await h.service.request({ ...h.input, purposes: ['totp'] }, h.context())).toMatchObject({ decision: 'denied', reason: 'authenticator_code_not_set_up' });
+    expect(h.store.listRequests({ status: 'pending' })).toHaveLength(0);
+  });
+
   it('denies and cancels without enrolment or authorisation', async () => {
     const h = harness(); const p = (await h.service.request(h.input, h.context())).data!;
     expect((await h.service.deny(p)).data?.status).toBe('denied');

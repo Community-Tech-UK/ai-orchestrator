@@ -42,6 +42,26 @@ describe('clearLimitLiftedSinceRecorded', () => {
     expect(recorded.clearActive).toHaveBeenCalledWith({ provider: 'claude', model: 'opus', accountProfileId: 'comtech' });
   });
 
+  // ClaudeComTech, 26 Dec 2026: an Ultra account at 4% of its week kept a two-day-old Opus limit, because the reading
+  // had no 5-hour figure and so gave no verdict.
+  it('clears an Opus limit on a plan with no 5-hour limit, also after a live update and while Fable is spent', () => {
+    vi.useFakeTimers();
+    const service = new ProviderQuotaService();
+    const adapter = new EventEmitter();
+    attachAccountTelemetryBridge(adapter, { provider: 'claude', profileId: 'comtech', source: 'default', executionNodeId: 'local' }, service);
+    vi.setSystemTime(10_000);
+    service.ingestFromAdapter('claude', {
+      provider: 'claude', ok: true, windows: [window('claude.weekly', 4), window('claude.weekly-fable', 100)],
+      noFiveHourLimit: true, usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null },
+    }, 'admin-api', 'comtech');
+    vi.setSystemTime(20_000);
+    adapter.emit('rate-limit-telemetry', { rateLimitType: 'seven_day', utilization: 0.05 });
+
+    expect(clearLimitLiftedSinceRecorded({
+      ledger: ledger(5_000), snapshot: service.getSnapshot('claude', 'comtech'), provider: 'claude', model: 'opus', accountProfileId: 'comtech', allowCredits: false,
+    })).toEqual({ cleared: 1, creditsOnly: false });
+  });
+
   it('keeps a Fable limit, and every limit when no model is named', () => {
     for (const model of ['claude-fable-5-2', null]) {
       const recorded = ledger(1_000);

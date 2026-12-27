@@ -18,7 +18,7 @@ import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { VcsManager } from './vcs-manager';
+import { isGitAvailableAsync, VcsManager } from './vcs-manager';
 
 function run(cwd: string, args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf-8' }).toString();
@@ -37,6 +37,46 @@ async function makeRepo(prefix: string): Promise<string> {
 function porcelain(cwd: string): string {
   return run(cwd, ['status', '--porcelain=v2']);
 }
+
+describe('VcsManager asynchronous panel reads', () => {
+  it('shares an in-flight Git availability check', async () => {
+    const probe = isGitAvailableAsync();
+    expect(isGitAvailableAsync()).toBe(probe);
+    await expect(probe).resolves.toBe(true);
+  });
+
+  it('detects the root from a subdirectory and reads status with two commands', async () => {
+    const repo = await makeRepo('vcs-status-');
+    try {
+      const child = path.join(repo, 'child');
+      await fs.mkdir(child);
+      const commands: string[] = [];
+      const vcs = new VcsManager(child, { onCommand: ev => commands.push(ev.args[0]) });
+      expect(await vcs.findGitRootAsync()).toBe(vcs.findGitRoot());
+      expect(commands).toEqual(['rev-parse']);
+      expect(await new VcsManager(path.join(repo, '.git')).findGitRootAsync()).toBeNull();
+      expect(await vcs.getStatusAsync()).toEqual(vcs.getStatus());
+
+      run(repo, ['commit', '-qm', 'initial', '--allow-empty']);
+      run(repo, ['branch', 'base']);
+      run(repo, ['branch', '--set-upstream-to=base']);
+      run(repo, ['commit', '-qm', 'ahead', '--allow-empty']);
+      await fs.writeFile(path.join(child, 'a.txt'), 'one');
+      run(child, ['add', 'a.txt']);
+      await fs.writeFile(path.join(child, 'a.txt'), 'two');
+      await fs.writeFile(path.join(child, 'new file'), 'new');
+      commands.length = 0;
+      const status = await vcs.getStatusAsync();
+      expect(commands.sort()).toEqual(['ls-files', 'status']);
+      expect(status).toEqual(vcs.getStatus());
+      expect(status).toMatchObject({ branch: 'main', ahead: 1, behind: 0, untracked: ['new file'] });
+      run(repo, ['switch', '--detach', '-q']);
+      expect(await vcs.getStatusAsync()).toEqual(vcs.getStatus());
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('VcsManager stageFiles / unstageFiles', () => {
   const tempPaths: string[] = [];

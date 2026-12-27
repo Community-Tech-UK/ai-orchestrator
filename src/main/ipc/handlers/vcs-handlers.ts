@@ -30,7 +30,7 @@ import {
   VcsUnstageFilesPayloadSchema,
   VcsWatchReposPayloadSchema,
 } from '@contracts/schemas/workspace-tools';
-import { createVcsManager, isGitAvailable, VcsManager } from '../../workspace/git/vcs-manager';
+import { createVcsManager, isGitAvailable, isGitAvailableAsync, VcsManager } from '../../workspace/git/vcs-manager';
 import {
   getGitStatusWatcher,
   type GitStatusChangedEvent,
@@ -90,18 +90,17 @@ export function registerVcsHandlers(deps?: {
     ): Promise<IpcResponse> => {
       try {
         const validated = validateIpcPayload(VcsIsRepoPayloadSchema, payload, 'VCS_IS_REPO');
-        if (!isGitAvailable()) {
+        if (!(await isGitAvailableAsync())) {
           return {
             success: true,
             data: { isRepo: false, gitAvailable: false }
           };
         }
         const vcs = createVcsManager(validated.workingDirectory);
-        const isRepo = vcs.isGitRepository();
-        const gitRoot = isRepo ? vcs.findGitRoot() : null;
+        const gitRoot = await vcs.findGitRootAsync();
         return {
           success: true,
-          data: { isRepo, gitRoot, gitAvailable: true }
+          data: { isRepo: gitRoot !== null, gitRoot, gitAvailable: true }
         };
       } catch (error) {
         return {
@@ -322,7 +321,7 @@ export function registerVcsHandlers(deps?: {
     ): Promise<IpcResponse> => {
       try {
         const validated = validateIpcPayload(VcsWatchReposPayloadSchema, payload, 'VCS_WATCH_REPOS');
-        if (!isGitAvailable()) {
+        if (!(await isGitAvailableAsync())) {
           return { success: true, data: { watchedCount: 0, gitAvailable: false } };
         }
         const watcher = getGitStatusWatcher();
@@ -356,7 +355,7 @@ export function registerVcsHandlers(deps?: {
     ): Promise<IpcResponse> => {
       try {
         const validated = validateIpcPayload(VcsFindReposPayloadSchema, payload, 'VCS_FIND_REPOS');
-        if (!isGitAvailable()) {
+        if (!(await isGitAvailableAsync())) {
           return {
             success: true,
             data: { repositories: [], gitAvailable: false },

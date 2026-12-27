@@ -1,3 +1,4 @@
+import type { CredentialPurpose } from './browser-credential-authorization-store';
 import { CredentialVaultError, type GenericSecretKind } from './browser-credential-vault';
 
 /**
@@ -60,6 +61,33 @@ export function requireNamedField(fields: readonly VaultCustomField[], fieldName
     throw new CredentialVaultError('The vault item has no filled-in field with this name', 'custom_field_not_found');
   }
   return field;
+}
+
+export interface VaultLoginDetails {
+  username?: string | null;
+  password?: string | null;
+  /** The authenticator secret, not a current code. */
+  totp?: string | null;
+}
+
+/**
+ * The saved login holds what these purposes will fill in. A site that signs in
+ * with a code has no password to save, so one is needed only when `login` is
+ * asked for without a code. An emailed code comes from the mailbox, so it needs
+ * nothing here. With no purposes (a person linking a login directly), either a
+ * username and password or an authenticator code will do. No error quotes a value.
+ */
+export function requireSignInDetails(login: VaultLoginDetails | undefined, purposes: readonly CredentialPurpose[] | undefined): void {
+  if (purposes === undefined && login?.totp) return;
+  const wanted = purposes ?? ['login'];
+  if (wanted.includes('totp') && !login?.totp) {
+    throw new CredentialVaultError('The saved login has no authenticator code set up', 'authenticator_code_not_set_up');
+  }
+  if (!wanted.includes('login')) return;
+  const usesCode = wanted.includes('totp') || wanted.includes('email_code');
+  if (!login?.username || (!usesCode && !login.password)) {
+    throw new CredentialVaultError('The saved login has no username or no password', 'secret_field_empty');
+  }
 }
 
 /** Words that mean bank, card, tax, policy or ID details wherever they appear as a whole word. */

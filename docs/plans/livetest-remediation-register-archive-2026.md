@@ -7968,3 +7968,35 @@ directory of the same user at that name, and the runner removed that path on eve
 **Fix and acceptance.** Each isolation proof creates its own folder with `mkdtemp` and records it as `tempDir`; the
 runner removes only that. A runner spec plants a folder at the old name and requires it to survive (it failed before
 the fix).
+
+<a id="lt-1495-archived-detail"></a>
+
+## LT-1495
+
+### LT-1495 — A portable review waits before and after assignment to Windows
+
+Source and acceptance procedure in [the queue placement plan, step 6](2026-12-24-queue-other-computers-first_plan.md) and [trial evidence](2026-12-24-queue-other-computers-first_history.md).
+
+#### Observed behaviour and cause
+
+In a disposable project, Codex returned a README from Windows. The reviewer refused the snapshot before sending it because Git listed the untracked port override Harness had recorded at setup. Excluding that file in the test repository allowed dispatch. The read-only session then failed to start. The PC has a Claude command shim. The reviewer's direct executable lookup failed even for the version check.
+
+#### Required behaviour and acceptance
+
+Accept a stable snapshot containing only recorded untracked setup files. Refuse unrecorded files, tracked edits and a changed snapshot. Resolve the Windows launcher without a shell and keep tools disabled. Repeat the documentation change with the port override visible and verify a single independent verdict and landing. Keep all trials off the installed queue.
+
+<a id="lt-1512-archived-detail"></a>
+
+## LT-1512
+
+### Work Finding fails the queue project check after a clean install
+
+Source is [the queue placement trial, step 4](2026-12-24-queue-other-computers-first_plan.md#step-4-make-both-computers-eligible-for-the-projects-they-can-run).
+
+#### Observed behaviour and cause
+
+On the test Mac, Work Finding at e0b656a5d7fc passed setup and the contracts check. Runner then failed on missing Prisma types imported from Desk. Repeating Runner on the same installation failed again. Desk's own type check runs the generator before compiling. The worker scheduled it after Runner.
+
+#### Required behaviour and acceptance
+
+Run Desk's type check before Runner on a fresh install. Keep every required package check, stop at the first failure, verify the requested revision and clean up the scratch folder. Test the order and repeat the worker check on the same real revision.

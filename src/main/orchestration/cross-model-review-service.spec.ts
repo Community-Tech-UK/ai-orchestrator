@@ -26,6 +26,7 @@ import { InstanceContinuationDispatch } from '../instance/instance-continuation-
 import { InstanceSecondOpinionFollowUp } from '../instance/instance-second-opinion-follow-up';
 import { createSecondOpinionFollowUpExternals } from './second-opinion-follow-up-wiring';
 import { attachReviewStalenessAbort } from './review-staleness-abort';
+import { buildReviewReaskPrompt } from './review-prompts';
 
 /**
  * `CliAdapter` is a large union of concrete adapter classes, and
@@ -1108,6 +1109,34 @@ describe('CrossModelReviewService', () => {
       expect(result).toMatchObject({ reviewerId: 'antigravity', parseSuccess: true });
     });
 
+    it('asks for the review again when the first reply is blank, since a reviewer told to reformat nothing invents a review', async () => {
+      const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
+      const ok = { reasoning: 'ok', score: 4, issues: [] };
+      const sendMessage = vi.fn()
+        .mockResolvedValueOnce({ content: ' \n' })
+        .mockResolvedValueOnce({ content: JSON.stringify({ correctness: ok, completeness: ok, security: ok, consistency: ok,
+          overall_verdict: 'APPROVE', summary: 'approved on the second ask' }) });
+      mockCreateAdapter(() => ({ sendMessage, terminate: vi.fn().mockResolvedValue(undefined) }));
+
+      const result = await service.executeOneReview(makeRequest(), 'antigravity', 30, new AbortController().signal);
+
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(sendMessage.mock.calls[1]?.[0].content).toBe(buildReviewReaskPrompt(sendMessage.mock.calls[0]?.[0].content));
+      expect(sendMessage.mock.calls[1]?.[0].content).not.toContain('reformat');
+      expect(result).toMatchObject({ reviewerId: 'antigravity', summary: 'approved on the second ask' });
+    });
+
+    it('returns null when the reply is blank both times', async () => {
+      const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
+      const sendMessage = vi.fn().mockResolvedValue({ content: '' });
+      mockCreateAdapter(() => ({ sendMessage, terminate: vi.fn().mockResolvedValue(undefined) }));
+
+      const result = await service.executeOneReview(makeRequest(), 'antigravity', 30, new AbortController().signal);
+
+      expect(result).toBeNull();
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+    });
+
     it('returns null when both the initial and the repaired responses fail validation', async () => {
       const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
       const sendMessage = vi.fn().mockResolvedValue({ content: 'still not valid json' });
@@ -1334,13 +1363,15 @@ describe('CrossModelReviewService', () => {
       expect(sendInput.mock.calls[0][3]).toMatchObject({ internalSource: 'second-opinion-follow-up', autoContinuation: true });
 
       // The automatic message is not a person's turn, so the agent's fix gets its own second opinion.
-      note = 'Counter is not reset after a success';
+      // The reviewer cites its evidence in the form the completion gate reads; the agent gets it in words.
+      note = 'Counter is not reset after a success\n#EVIDENCE#\n{"file": "src/a.ts", "lines": [4, 4], "quote": "count += 1"}';
       await agentTurnEnds(['src/a.ts']);
       await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
       expect(started).toHaveBeenCalledTimes(2);
       expect(started.mock.calls[1][0].reviewId).not.toBe(started.mock.calls[0][0].reviewId);
       expect(sent).toHaveBeenLastCalledWith({ instanceId: 'main', reviewId: started.mock.calls[1][0].reviewId });
-      expect(sendInput.mock.calls[1][1]).toContain('- Counter is not reset after a success');
+      expect(sendInput.mock.calls[1][1]).toContain('- Counter is not reset after a success\n  Quoted from src/a.ts, line 4: "count += 1"\n</second_opinion>');
+      expect(sendInput.mock.calls[1][1]).not.toContain('#EVIDENCE#');
 
       // A reply that changes no files gets no second opinion, which is what ends the chain.
       await agentTurnEnds([]);

@@ -101,6 +101,8 @@ describe('renderer event validation', () => {
     expect(
       validateRendererEventPayload(IPC_CHANNELS.QUOTA_UPDATED, { ...base, accountProfileId: 'claudecomtech-7e12' }),
     ).toBe(true);
+    // An Ultra account's reading, which has no 5-hour limit.
+    expect(validateRendererEventPayload(IPC_CHANNELS.QUOTA_UPDATED, { ...base, noFiveHourLimit: true })).toBe(true);
   });
 
   it('validates knowledge, conversation-mining, and wake-context events', () => {

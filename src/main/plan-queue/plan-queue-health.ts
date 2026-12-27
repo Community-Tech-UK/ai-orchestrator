@@ -13,7 +13,7 @@
 import type { SqliteDriver } from '../db/sqlite-driver';
 import type { PlanQueueHealth } from '@contracts/schemas/plan-queue';
 import { CHECK_TIMEOUT_REASON } from './plan-queue-check-timeouts';
-import { IS_TIMING_SQL, NOT_TIMING_SQL, notTimingSql, TIMING_REASONS } from './plan-queue-timings';
+import { NOT_TIMING_SQL, notTimingSql, TIMING_REASONS } from './plan-queue-timings';
 
 export const HEALTH_WINDOW_DAYS = 14;
 const DAY_MS = 24 * 60 * 60_000;
@@ -42,22 +42,28 @@ export interface HealthInput {
   setAsideNow: number;
 }
 
-const WORKED_ITEMS_SQL = `SELECT i.id FROM plan_queue_items i
-  WHERE (SELECT MIN(e.at) FROM plan_queue_item_events e WHERE e.item_id = i.id AND e.to_state = 'preparing' AND ${notTimingSql('e.reason')}) >= ?`;
+const IN_WORKED_ITEMS = 'item_id IN (SELECT value FROM json_each(?))';
 
 /** Read the rows for the window and compute the measures. */
 export function readQueueHealth(db: SqliteDriver, now: number, windowDays = HEALTH_WINDOW_DAYS): PlanQueueHealth {
   const since = now - windowDays * DAY_MS;
-  const items = db.prepare(`SELECT id, document_path AS sourceRef, state FROM plan_queue_items WHERE id IN (${WORKED_ITEMS_SQL})`)
+  // Find each job's first preparation once per refresh. Reuse those IDs for all three
+  // history reads, even when there are more jobs than SQLite allows bound parameters.
+  const items = db.prepare(`SELECT i.id, i.document_path AS sourceRef, i.state FROM plan_queue_items i
+    WHERE (SELECT MIN(e.at) FROM plan_queue_item_events e WHERE e.item_id = i.id AND e.to_state = 'preparing' AND ${notTimingSql('e.reason')}) >= ?`)
     .all<HealthItemRow>(since);
+  const workedIds = JSON.stringify(items.map(item => item.id));
   const verdicts = db.prepare(`SELECT item_id AS itemId, verdict, gates_json AS gates, round, findings_json AS findings FROM plan_queue_verdicts
-    WHERE item_id IN (${WORKED_ITEMS_SQL}) ORDER BY at, rowid`).all<HealthVerdictRow>(since);
+    WHERE ${IN_WORKED_ITEMS} ORDER BY at, rowid`).all<HealthVerdictRow>(workedIds);
   const states = db.prepare(`SELECT item_id AS itemId, at, to_state AS toState FROM plan_queue_item_events
-    WHERE item_id IN (${WORKED_ITEMS_SQL}) AND ${NOT_TIMING_SQL} ORDER BY item_id, at, rowid`).all<HealthStateRow>(since);
+    WHERE ${IN_WORKED_ITEMS} AND ${NOT_TIMING_SQL} ORDER BY item_id, at, rowid`).all<HealthStateRow>(workedIds);
+  // Placement notices and wait markers can outnumber the measurements. Leave
+  // them in the timeline instead of loading their payloads on every refresh.
   const timings = db.prepare(`SELECT item_id AS itemId, at, reason, detail_head AS detail FROM plan_queue_item_events
-    WHERE ${IS_TIMING_SQL} AND at >= ? ORDER BY at, rowid`).all<HealthTimingRow>(since);
-  const timedOutChecks = db.prepare(`SELECT COUNT(*) AS n FROM plan_queue_item_events WHERE reason = ? AND item_id IN (${WORKED_ITEMS_SQL})`)
-    .get<{ n: number }>(CHECK_TIMEOUT_REASON, since)!.n;
+    WHERE at >= ? AND reason IN (?, ?, ?, ?, ?) ORDER BY at, rowid`).all<HealthTimingRow>(since,
+    TIMING_REASONS.sessionStart, TIMING_REASONS.sessionEnd, TIMING_REASONS.slotWait, TIMING_REASONS.usageWait, TIMING_REASONS.landing);
+  const timedOutChecks = db.prepare(`SELECT COUNT(*) AS n FROM plan_queue_item_events WHERE reason = ? AND ${IN_WORKED_ITEMS}`)
+    .get<{ n: number }>(CHECK_TIMEOUT_REASON, workedIds)!.n;
   const setAsideNow = db.prepare(`SELECT COUNT(*) AS n FROM plan_queue_items WHERE state = 'parked' AND discarded_at IS NULL`).get<{ n: number }>()!.n;
   return computeQueueHealth({ now, windowDays, items, verdicts, states, timings, timedOutChecks, setAsideNow });
 }

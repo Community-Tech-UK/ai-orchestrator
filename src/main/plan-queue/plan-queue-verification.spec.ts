@@ -105,6 +105,17 @@ describe('queue verification policy', () => {
     expect(policy.reviewInput('item').receipts.map(r => r.command)).toEqual(commands);
   });
 
+  it('waits before trying again when the work folder has unsaved changes', async () => {
+    Object.assign(host, { remote: { strictPlacement: () => true, checkPlacement: () => ({ kind: 'here' }) } });
+    vi.mocked(gitExec).mockImplementation(async args => args[0] === 'status' ? ' M src/generated.ts' : branch.git(args));
+    try {
+      const execute = vi.fn(async () => ({ exitCode: 0, output: '' }));
+      expect(await createPolicy(createGates(execute)).prepare(host.getItem('item'))).toMatchObject({ kind: 'wait',
+        detail: expect.stringContaining('unsaved changes'), retryMs: NOT_RUN_RETRY_MS });
+      expect(execute).not.toHaveBeenCalled();
+    } finally { vi.mocked(gitExec).mockImplementation(branch.git); }
+  });
+
   it('returns to pump admission when checks are paused or load has changed', async () => {
     host.checksAdmitted = () => false;
     const execute = vi.fn(async () => ({ exitCode: 0, output: '' }));

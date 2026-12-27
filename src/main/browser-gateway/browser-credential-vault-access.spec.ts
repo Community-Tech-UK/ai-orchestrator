@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CredentialVault, type BwRunner, type VaultOriginBinding } from './browser-credential-vault';
 
-function setup(options: { folderExists?: boolean; names?: string[]; locked?: boolean; stale?: boolean; savedElsewhere?: boolean; syncFails?: boolean; uris?: unknown[] } = {}) {
+function setup(options: { folderExists?: boolean; names?: string[]; locked?: boolean; stale?: boolean; savedElsewhere?: boolean; syncFails?: boolean; uris?: unknown[]; login?: Record<string, unknown> } = {}) {
   const commands: string[][] = [];
   // savedElsewhere: the login exists on the server but not yet in the CLI's local copy.
   let localCopyCurrent = !options.savedElsewhere;
@@ -17,7 +17,7 @@ function setup(options: { folderExists?: boolean; names?: string[]; locked?: boo
       if (args[0] !== 'list' && !localCopyCurrent) return { stdout: '', stderr: 'Not found.', code: 1 };
       const items = (options.names ?? ['Saved test login']).map((name, index) => ({
         id: `item-${index}`, name, folderId: 'personal-folder',
-        login: { username: 'TEST_ONLY_USERNAME', password: 'TEST_ONLY_PASSWORD', ...(options.uris ? { uris: options.uris } : {}) },
+        login: { username: 'TEST_ONLY_USERNAME', password: 'TEST_ONLY_PASSWORD', ...(options.uris ? { uris: options.uris } : {}), ...options.login },
       }));
       let body: unknown;
       if (args[0] === 'list' && args[1] === 'folders') {
@@ -139,5 +139,46 @@ describe('saved login consent preview', () => {
     generation += 1;
     finish({ stdout: JSON.stringify({ id: 'item-0', folderId: 'agent-folder', login: { password: 'TEST_ONLY_PASSWORD' } }), stderr: '', code: 0 });
     await expect(pending).rejects.toMatchObject({ code: 'vault_locked' });
+  });
+});
+
+describe('a saved login needs only the details it was asked for', () => {
+  const origin = 'https://test.example';
+  const codeOnly = { password: null, totp: 'TEST_ONLY_TOTP_PLACEHOLDER' };
+
+  it('previews, moves and links a login that has a code but no password', async () => {
+    const { vault, commands, bindings } = setup({ login: codeOnly });
+    await expect(vault.inspectExistingCredential({ item: 'item-0', origin, purposes: ['totp'] }))
+      .resolves.toMatchObject({ requiresMoveIntoFolder: true });
+    const result = await vault.enrolExistingCredential({ item: 'item-0', origin, moveIntoFolder: true, purposes: ['totp'] });
+    expect(result).toEqual({ vaultItemRef: 'item-0', username: 'TEST_ONLY_USERNAME', movedIntoFolder: true });
+    expect(commands.some((args) => args[0] === 'edit')).toBe(true);
+    expect(bindings.get('item-0')?.origin).toBe(origin);
+  });
+
+  it.each([
+    ['a code with no username', { username: null, ...codeOnly }, ['totp']],
+    ['the username and a code', codeOnly, ['login', 'totp']],
+    ['the username and an emailed code', { password: null }, ['email_code', 'login']],
+    ['an emailed code alone', { username: null, password: null }, ['email_code']],
+    ['a direct link of a code-only login', codeOnly, undefined],
+  ] as const)('accepts %s', async (_name, login, purposes) => {
+    const { vault, bindings } = setup({ login });
+    await vault.enrolExistingCredential({ item: 'item-0', origin, moveIntoFolder: true, purposes });
+    expect(bindings.get('item-0')?.origin).toBe(origin);
+  });
+
+  it.each([
+    ['a password sign-in with no password', codeOnly, ['login'], 'secret_field_empty'],
+    ['a sign-in with no username', { username: null, ...codeOnly }, ['login', 'totp'], 'secret_field_empty'],
+    ['a code that was never set up', {}, ['totp'], 'authenticator_code_not_set_up'],
+    ['an empty code', { totp: '' }, ['login', 'totp'], 'authenticator_code_not_set_up'],
+    ['a direct link with neither', { password: null }, undefined, 'secret_field_empty'],
+  ] as const)('refuses %s when asked and when approved, changing nothing', async (_name, login, purposes, code) => {
+    const { vault, commands, bindings } = setup({ login });
+    await expect(vault.inspectExistingCredential({ item: 'item-0', origin, purposes })).rejects.toMatchObject({ code });
+    await expect(vault.enrolExistingCredential({ item: 'item-0', origin, moveIntoFolder: true, purposes })).rejects.toMatchObject({ code });
+    expect(commands.some((args) => args[0] === 'edit')).toBe(false);
+    expect(bindings.size).toBe(0);
   });
 });

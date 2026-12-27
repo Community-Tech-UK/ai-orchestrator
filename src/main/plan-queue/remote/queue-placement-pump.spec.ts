@@ -6,8 +6,13 @@ import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import type { QueueJobComputer } from '../../../shared/types/plan-queue-computers.types';
 import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
 import { getWorkAdmission, WorkAdmission } from '../../work-admission/work-admission';
+import { ProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
+import { ProviderAccountStore } from '../../providers/account-pool/provider-account-store';
 import { newPlanQueueItem } from '../plan-queue-state';
 import { pumpPlanQueue } from '../plan-queue-pump';
+import { QueueLocalReviews, PlanQueueReviewWait } from '../plan-queue-spawn';
+import { queueJobAccounts } from './plan-queue-remote-account';
+import { accountsOn, confirmAccount } from './queue-job-sign-ins';
 import type { PlanQueueRun, PlanQueueItem } from '../plan-queue.types';
 import type { PlanQueueStore } from '../plan-queue-store';
 import { QUEUE_LIVE_DOCUMENT } from './queue-live';
@@ -91,6 +96,75 @@ function fixture() {
 }
 
 describe('a scheduling pass across runs', () => {
+  it('never treats a parked alternative as free capacity or widens an account restriction', () => {
+    const f = fixture();
+    const { job, run } = f.add('limited');
+    const store = new ProviderAccountStore({ read: () => ({
+      pools: {}, profiles: ['mac', 'legacy'].map((id, priority) => ({
+        id, priority, label: id, provider: 'claude', isLegacy: id === 'legacy', enabled: true,
+        expectedIdentity: null, expectedAccountKey: null, planLabel: null, automationPolicy: 'allow-routed', createdAt: 1, updatedAt: 1,
+      })),
+    }) });
+    let parked = ['legacy'];
+    const pool = new ProviderAccountRoutingService({ store, getParkedProfileIds: () => parked, getQuotaEvidence: () => null });
+    const lookup = () => queueJobAccounts(job, run, {
+      accountRules: () => ({ never: [], last: [] }), peekAccount: request => pool.peekNewSessionProfileId(request),
+      isPoolActive: provider => pool.isPoolActive(provider), isProviderExcluded: () => false,
+    });
+    expect(lookup()[0].profileId).toBe('mac');
+    expect(lookup()[0].chooseSignedIn?.(['legacy'])).toBeNull();
+    parked = [];
+    expect(lookup()[0].chooseSignedIn?.(['legacy'])).toBe('legacy');
+    run.config.routing = { workers: [{ provider: 'claude', accountProfileIds: ['mac'] }], verifiers: [] };
+    expect(lookup()[0].chooseSignedIn?.(['legacy'])).toBeNull();
+  });
+
+  it('uses a quieter PC with a different approved sign-in, then rechecks it at launch', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    f.computers.reverse();
+    Object.assign(f.load, { pc: 10, mac: 60 });
+    const { job, run } = f.add('first');
+    const caps = f.deps.nodes.capabilities;
+    f.deps.nodes.capabilities = id => ({ ...caps(id)!, signIns: [
+      { provider: 'claude', profileId: id, state: 'signed-in' },
+      { provider: 'claude', profileId: 'never', state: 'signed-in' },
+      { provider: 'claude', profileId: 'last', state: 'signed-in' },
+    ] });
+    const peek = vi.fn((request: { restrictTo?: readonly string[] }) => request.restrictTo?.[0] ?? 'mac');
+    f.deps.jobAccounts = (item, owner, folder) => queueJobAccounts(item, owner, {
+      accountRules: () => ({ never: [{ provider: 'claude', accountId: 'never' }], last: [{ provider: 'claude', accountId: 'last' }] }),
+      peekAccount: peek, isPoolActive: () => true, isProviderExcluded: () => false,
+    }, folder);
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('pc')).toBe(1);
+    expect(peek).toHaveBeenCalledWith(expect.objectContaining({ restrictTo: ['pc'], requireUsage: true }));
+    const accounts = f.deps.jobAccounts(job, run);
+    expect(accountsOn(f.deps.nodes, 'pc', accounts)[0].profileId).toBe('pc');
+    const route = { workingDirectory: f.root, provider: 'claude' as const, accountProfileId: 'pc' };
+    expect(confirmAccount(f.deps.nodes, 'pc', accounts, route)).toBe(true);
+    expect(confirmAccount(f.deps.nodes, 'pc', accounts, { ...route, allowedAccountProfileIds: ['mac'] })).toBe(false);
+    f.deps.nodes.capabilities = caps;
+    expect(confirmAccount(f.deps.nodes, 'pc', accounts, route)).toBe(false);
+  });
+
+  it('spreads a burst across the eligible computers without turning on local backup', async () => {
+    const f = fixture();
+    f.deps.loadPair = () => null;
+    Object.assign(f.load, { pc: 30, mac: 20 });
+    f.add('first');
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('mac')).toBe(1);
+    f.add('second');
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('pc')).toBe(1);
+    f.add('third');
+    f.computers[0].paused = true;
+    await pumpPlanQueue(f.host);
+    expect(f.remote.jobsOn('mac')).toBe(2);
+    expect(f.remote.jobsOn('pc')).toBe(1);
+  });
+
   it.each([false, true])('skips repeated merge preparation but rechecks a retained copy (load rule %s)', async strict => {
     const f = fixture();
     if (!strict) f.deps.loadPair = () => null;
@@ -193,7 +267,7 @@ describe('a scheduling pass across runs', () => {
     expect(predict(job)).toBe('here');
     eligible = true;
     f.remote.reservePlace(job, run, places);
-    expect(places.jobs('pc')).toBe(1);
+    expect(places.jobs('mac')).toBe(1);
     expect(predict(job)).toBe('there');
   });
 
@@ -357,8 +431,9 @@ describe('a session without coordinator tools', () => {
   const route = { provider: 'claude', workingDirectory: '/job' } as const;
   const codex = { ...route, provider: 'codex' } as const;
 
-  it.each([[40, 60, 'pc'], [95, 65, 'mac']] as const)('keeps work remote at %i/%i but admits one independent review here', async (pc, mac, node) => {
+  it.each([[40, 60, 'pc'], [95, 65, 'mac']] as const)('keeps work remote at %i/%i but admits one independent review here on Balanced', async (pc, mac, node) => {
     const f = restrictedFixture();
+    getWorkAdmission().setWorkloadLevel(3);
     Object.assign(f.load, { pc, mac, local: 0 });
     const { run, job } = f.add('first');
     const second = f.add('second');
@@ -384,6 +459,30 @@ describe('a session without coordinator tools', () => {
     job.state = 'landed';
     await pumpPlanQueue(f.host);
     expect(reviews).toEqual(['first-here', 'second-here']);
+  });
+
+  it.each([[4, 3], [5, 4]] as const)('admits parallel independent reviews within workload %i and reserves before creation', async (level, limit) => {
+    const f = restrictedFixture();
+    getWorkAdmission().setWorkloadLevel(level);
+    f.load.local = 0;
+    const slots = new QueueLocalReviews();
+    const host = { remote: f.remote, checksAdmitted: () => true };
+    const jobs = Array.from({ length: limit + 1 }, (_, i) => f.add(String(i)));
+    for (const { job, run } of jobs) {
+      job.state = 'awaiting-slot';
+      job.workerProvider = 'claude';
+      run.config.verifierGates = [];
+    }
+    const started: string[] = [];
+    f.host.flow.startVerification = async job => {
+      const run = f.host.getRun(job.runId);
+      job.state = 'verifying';
+      slots.claim(host, run, [job]);
+      started.push(job.id);
+    };
+    await pumpPlanQueue(f.host);
+    expect(started).toEqual(jobs.slice(0, limit).map(({ job }) => job.id));
+    expect(() => slots.claim(host, jobs[limit].run, [jobs[limit].job])).toThrow(PlanQueueReviewWait);
   });
 
   it('keeps the local load limit, Hold and Pause for saved independent reviews', async () => {

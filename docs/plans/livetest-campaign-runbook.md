@@ -963,6 +963,9 @@ Each file that ran gets one `nightly-file-result` line in the job's history.
       auto-created "Resume session after … quota reset" the run provoked.
 - [ ] Terminate disposable instances — `terminateInstance` works in the dev app; **the packaged app
       has no agent-reachable delete**, so instances created there must be listed for the user.
+      Run them in a `/tmp/aio-lt-*` folder: an everyday app built with the 22 Dec 2026 change archives the
+      session as it closes, so it drops out of James's session list. In an older build, or in any other
+      folder, it stays listed.
 - [ ] Remove `/tmp/aio-lt-*` workspaces and `_scratch/` fixtures. (Since LT-520 was confirmed live on 2026-08-25, this no longer risks the Chrome native-messaging manifest — dev apps decline to claim it.)
 - [ ] Restore any setting you changed.
 - [ ] Stop the dev app (it holds the `harness-dev` single-instance lock and will block the user).

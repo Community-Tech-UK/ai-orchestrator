@@ -85,6 +85,8 @@ Keep the original check open. Search for an existing repair for the same capabil
 
 An authorised repair uses the normal plan, implementation, focused/full verification and fresh-review lifecycle. Record a real capability probe against the tested build. Passing unit tests or creating an endpoint is not proof the agent can now perform the operation.
 
+A repair that is itself blocked is not a reason to start another repair from inside it: a repair job cannot. Report what it needs. The project's Set aside agent then looks for an existing route or job first, and only when new work is needed starts an ordinary plan run with `corrects_item_id` set to the blocked repair's own job. When that run merges, Harness starts the blocked repair again once, and each original check still runs again for itself. If only a person can supply the missing thing, the agent records it with `plan_queue_set_aside_report` as `needs-james`, with one question and a recommendation.
+
 After a repair passes, check that the remote runtime contains the reviewed change, then rerun the original check. Keep packaged-only, real-account and first-start requirements intact. A repaired capability may unblock several tests, but each still needs qualifying evidence. An exhausted repair stays visible with its last concrete failure; do not repeatedly spend provider turns on unchanged conditions.
 
 ## Cleanup and reporting

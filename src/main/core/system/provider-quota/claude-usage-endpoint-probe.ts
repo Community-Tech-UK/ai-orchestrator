@@ -38,6 +38,7 @@
 
 import {
   CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS,
+  claudeReadingCoversAccount,
   type ProviderQuotaSnapshot,
   type ProviderQuotaWindow,
   type ProviderUsageAccess,
@@ -195,7 +196,8 @@ export class ClaudeUsageEndpointProbe implements ProviderQuotaProbe {
     }
 
     const windows = parseUsagePayload(body as UsagePayload);
-    const usageAccess = claudeUsageAccess(windows);
+    const noFiveHourLimit = (body as UsagePayload).five_hour === null;
+    const usageAccess = claudeUsageAccess(windows, null, noFiveHourLimit);
     return {
       provider: 'claude',
       takenAt,
@@ -204,13 +206,15 @@ export class ClaudeUsageEndpointProbe implements ProviderQuotaProbe {
       plan: credential.subscriptionType?.toLowerCase(),
       windows,
       ...(usageAccess ? { usageAccess } : {}),
+      ...(noFiveHourLimit ? { noFiveHourLimit } : {}),
     };
   }
 }
 
 /**
  * Whether the plan's included usage can run a turn, from one `oauth/usage`
- * reply. Allowed only when the reply covers both account-wide windows and no
+ * reply. Allowed only when the reply covers both account-wide windows (only
+ * the week when `noFiveHourLimit`: the plan has no 5-hour limit) and no
  * plan window that counts is full (without a model, every model's own window
  * counts). Not allowed when an
  * account-wide window is full. A partial reply gives no verdict (null). A
@@ -222,11 +226,15 @@ export class ClaudeUsageEndpointProbe implements ProviderQuotaProbe {
  * Opus session's verdict "allowed". Extra-usage credits are left unknown; the
  * credits window is not a plan window.
  */
-export function claudeUsageAccess(windows: readonly ProviderQuotaWindow[], model?: string | null): ProviderUsageAccess | null {
+export function claudeUsageAccess(
+  windows: readonly ProviderQuotaWindow[],
+  model?: string | null,
+  noFiveHourLimit = false,
+): ProviderUsageAccess | null {
   const planWindows = windows.filter((w) => w.id !== CREDITS_WINDOW_ID);
   const accountWide = planWindows.filter((w) => CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS.has(w.id));
   if (accountWide.some((w) => w.used >= w.limit)) return { ordinaryUsageAllowed: false, creditsAvailable: null };
-  if (accountWide.length < CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS.size) return null;
+  if (!claudeReadingCoversAccount(accountWide, noFiveHourLimit)) return null;
   const counted = model ? planWindows.filter((w) => weeklyWindowAppliesTo(w, model)) : planWindows;
   if (counted.some((w) => w.used >= w.limit)) return { ordinaryUsageAllowed: null, creditsAvailable: null };
   return { ordinaryUsageAllowed: true, creditsAvailable: null };

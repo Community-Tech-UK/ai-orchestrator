@@ -94,7 +94,7 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
 export function usageAccessForModel(snapshot: ProviderQuotaSnapshot, model?: string | null): ProviderUsageAccess | undefined {
   const access = snapshot.usageAccess;
   if (snapshot.provider !== 'claude' || !model || access?.ordinaryUsageAllowed !== null) return access;
-  if (claudeUsageAccess(snapshot.windows, model)?.ordinaryUsageAllowed !== true) return access;
+  if (claudeUsageAccess(snapshot.windows, model, snapshot.noFiveHourLimit)?.ordinaryUsageAllowed !== true) return access;
   return { ...access, ordinaryUsageAllowed: true, observedAt: access.observedAt ?? snapshot.takenAt };
 }
 

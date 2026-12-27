@@ -157,6 +157,25 @@ describe('Queue health', () => {
       expect(store.queueHealth().timedOutChecks).toEqual({ count: 0, of: 0, share: null });
     });
 
+    it('uses the first preparation for all job measures but counts recent waits on older jobs', () => {
+      const { store, run, verdict, timing, move } = fixture();
+      run('old', NOW - 15 * DAY, 'parked');
+      run('old', NOW - DAY, 'landed');
+      verdict('old', 'PASS', NOW - DAY);
+      timeout(store, 'old', NOW - DAY);
+      timing('old', TIMING_REASONS.slotWait, NOW - DAY, { waitedMs: MIN });
+      run('boundary', NOW - 14 * DAY, 'parked');
+      verdict('boundary', 'FAIL', NOW - 14 * DAY + 30 * MIN);
+      timeout(store, 'boundary', NOW - 14 * DAY + 31 * MIN);
+      move('queued', 'queued', NOW);
+
+      const health = store.queueHealth();
+      expect(health.attemptsLanded).toEqual({ count: 0, of: 1, share: 0 });
+      expect(health.firstCheckPassed).toEqual({ count: 0, of: 1, share: 0 });
+      expect(health.timedOutChecks).toEqual({ count: 1, of: 2, share: 0.5 });
+      expect(health.waiting).toMatchObject({ waitingMs: MIN, workingMs: 30 * MIN });
+    });
+
     it('counts jobs parked and not discarded, however long ago they began', () => {
       const { store, move, run } = fixture();
       run('kept', NOW - 40 * DAY, 'parked');

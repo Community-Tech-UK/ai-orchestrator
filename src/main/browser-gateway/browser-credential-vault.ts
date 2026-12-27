@@ -2,7 +2,8 @@ import { generateStrongPassword, hostOf, isFolderSummaryArray, originsMatch, saf
 import { ProviderSecretItems } from './browser-credential-vault-provider-secret';
 import { organizationPlacement, type VaultOrganization } from './browser-credential-vault-organization';
 import { isStaleSessionFailure } from './browser-credential-stale-session';
-import { requireNamedField, findCustomField, type VaultCustomField } from './browser-credential-vault-fields';
+import { requireNamedField, requireSignInDetails, findCustomField, type VaultCustomField, type VaultLoginDetails } from './browser-credential-vault-fields';
+import type { CredentialPurpose } from './browser-credential-authorization-store';
 export { generateStrongPassword, secretVerificationDigest, verifyFilledSecret } from './browser-credential-secret-utils';
 export { isStaleSessionFailure } from './browser-credential-stale-session';
 
@@ -117,6 +118,7 @@ export type CredentialVaultErrorCode =
   | 'origin_mismatch'
   | 'bw_command_failed'
   | 'secret_field_empty'
+  | 'authenticator_code_not_set_up'
   | 'custom_field_not_found'
   | 'custom_field_ambiguous'
   | 'vault_organization_not_configured'
@@ -173,6 +175,8 @@ export interface EnrolExistingCredentialInput {
   expectedVaultItemRef?: string;
   /** Enrol for one named field: that field must be filled in, a username and password need not be. */
   fieldName?: string;
+  /** What the approval is for: the item needs only the details these use. */
+  purposes?: readonly CredentialPurpose[];
 }
 
 export interface ExistingCredentialInspection {
@@ -223,11 +227,7 @@ interface BwItem {
   name?: string;
   folderId: string | null;
   organizationId?: string | null;
-  login?: {
-    username?: string | null;
-    password?: string | null;
-    uris?: { uri?: string | null }[] | null;
-  };
+  login?: VaultLoginDetails & { uris?: { uri?: string | null }[] | null };
   /** Bitwarden custom fields — where generic (non-login) secrets live. */
   fields?: VaultCustomField[];
 }
@@ -351,20 +351,7 @@ export class CredentialVault {
     this.assertExistingBinding(item.id, input.origin);
     const folderId = existingFolderId ?? await this.resolveFolderId();
     const username = typeof item.login?.username === 'string' ? item.login.username : '';
-    if (input.fieldName !== undefined) {
-      requireNamedField(item.fields ?? [], input.fieldName);
-    } else if (username === '') {
-      throw new CredentialVaultError(
-        `Vault item ${item.id} has no username to enrol`,
-        'secret_field_empty',
-      );
-    }
-    if (input.fieldName === undefined && (typeof item.login?.password !== 'string' || item.login.password === '')) {
-      throw new CredentialVaultError(
-        `Vault item ${item.id} has no password to enrol`,
-        'secret_field_empty',
-      );
-    }
+    this.requireDetails(item, input);
 
     let movedIntoFolder = false;
     if (item.folderId !== folderId) {
@@ -390,10 +377,10 @@ export class CredentialVault {
   }
 
   /** Read only the non-secret facts needed by a human approval. No vault mutation. */
-  async inspectExistingCredential(input: { item: string; origin: string; fieldName?: string }): Promise<ExistingCredentialInspection> {
+  async inspectExistingCredential(input: Pick<EnrolExistingCredentialInput, 'item' | 'origin' | 'fieldName' | 'purposes'>): Promise<ExistingCredentialInspection> {
     await this.syncBestEffort();
     const item = await this.resolveExistingItem(input.item);
-    if (input.fieldName !== undefined) requireNamedField(item.fields ?? [], input.fieldName);
+    this.requireDetails(item, input);
     const binding = this.assertExistingBinding(item.id, input.origin);
     const folderId = await this.findFolderId();
     return {
@@ -404,6 +391,12 @@ export class CredentialVault {
       ...(binding ? { existingBinding: { origin: binding.origin, createdAt: binding.createdAt } } : {}),
       savedOrigins: savedLoginOrigins(item.login?.uris),
     };
+  }
+
+  /** The item holds what the approval is for. Checked when asked and again when approved. */
+  private requireDetails(item: BwItem, wanted: Pick<EnrolExistingCredentialInput, 'fieldName' | 'purposes'>): void {
+    if (wanted.fieldName !== undefined) requireNamedField(item.fields ?? [], wanted.fieldName);
+    else requireSignInDetails(item.login, wanted.purposes);
   }
 
   private assertExistingBinding(itemId: string, origin: string): VaultOriginBinding | undefined {

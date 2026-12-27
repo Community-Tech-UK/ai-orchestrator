@@ -30,6 +30,12 @@ export interface PlacementInput {
    * waits for one instead of running here. Absent reads as on, as the file does.
    */
   useThisMac?: boolean;
+  /** Prefer the quieter worker without changing eligibility or local backup rules. */
+  balance?: {
+    sample(nodeId: string): QueueProcessorSample | undefined;
+    started(nodeId: string, at: number): boolean;
+    reserved?: string;
+  };
   load?: {
     pair: readonly [string, string];
     sample(nodeId: string): QueueProcessorSample | undefined;
@@ -123,10 +129,15 @@ export function placeJob(input: PlacementInput): Placement {
     return { kind: 'here', reason: switchedOff ? 'This job runs on this Mac because no other computer is set to take Plan Queue jobs.' : null };
   }
   const refusals: Refusal[] = [];
+  const ready: QueueJobComputer[] = [];
   for (const computer of taking) {
     const refusal = refusalDetail(computer, input);
-    if (!refusal) return { kind: 'there', computer: { nodeId: computer.nodeId, label: computer.label } };
-    refusals.push(refusal);
+    if (refusal) refusals.push(refusal);
+    else ready.push(computer);
+  }
+  if (ready.length) {
+    const { nodeId, label } = quieterWorker(ready, input);
+    return { kind: 'there', computer: { nodeId, label } };
   }
   const reasons = refusals.map(refusal => refusal.text).join(', and ');
   if (switchedOff && refusals.some(refusal => refusal.soon)) {
@@ -135,6 +146,24 @@ export function placeJob(input: PlacementInput): Placement {
   return { kind: 'here', reason: `This job runs on this Mac because ${reasons}.` };
 }
 
+
+/** Keep an eligible reservation during preparation. Between reports spread new
+ * starts by the fraction of places taken. A tie keeps the saved order. */
+function quieterWorker(ready: QueueJobComputer[], input: PlacementInput): QueueJobComputer {
+  const balance = input.balance;
+  if (!balance || ready.length === 1) return ready[0];
+  const reserved = ready.find(c => c.nodeId === balance.reserved);
+  if (reserved) return reserved;
+  const candidates = ready.map(computer => {
+    const id = computer.nodeId;
+    const sample = balance.sample(id);
+    return { computer, percent: sample?.percent, started: !!sample && balance.started(id, sample.at),
+      occupied: input.jobsOn(id) / computer.jobsAtOnce };
+  });
+  const fresh = candidates.filter(c => c.percent !== undefined && !c.started);
+  if (fresh.length) return fresh.reduce((a, b) => b.percent! < a.percent! ? b : a).computer;
+  return candidates.reduce((a, b) => b.occupied < a.occupied ? b : a).computer;
+}
 
 /** A busy job list is never evidence of processor use. Compare each approved machine separately. */
 function placeByLoad(input: PlacementInput, load: NonNullable<PlacementInput['load']>): Placement {

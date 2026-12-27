@@ -87,10 +87,10 @@ export class BrowserCredentialAccessService {
         return this.report(null, context, 'denied', 'secret_field_needs_tab_lock');
       }
       const target = await this.deps.readTarget(input.profileId, input.targetId, context);
+      const purposes: BrowserCredentialAccessMetadata['purposes'] = [...new Set(input.purposes ?? ['login' as const])].sort();
       const subject = input.item === undefined
         ? this.newLoginSubject(input.origin ?? target.origin)
-        : await this.savedLoginSubject(input.item, target.origin, secretField?.name);
-      const purposes: BrowserCredentialAccessMetadata['purposes'] = [...new Set(input.purposes ?? ['login' as const])].sort();
+        : await this.savedLoginSubject(input.item, target.origin, purposes, secretField?.name);
       const senderDomains = requestedSenderDomains(input.senderDomains);
       const metadata: BrowserCredentialAccessMetadata = {
         taskScope: session.taskScope, sessionName: session.sessionName, reason: input.reason,
@@ -164,8 +164,8 @@ export class BrowserCredentialAccessService {
     return senderDomains ? { ...request, credentialAccess: { ...m, senderDomains } } : request;
   }
 
-  private async savedLoginSubject(item: string, origin: string, fieldName?: string): Promise<CredentialSubject> {
-    const inspected = await this.deps.vault.inspectExistingCredential({ item, origin, ...(fieldName !== undefined ? { fieldName } : {}) });
+  private async savedLoginSubject(item: string, origin: string, purposes: BrowserCredentialAccessMetadata['purposes'], fieldName?: string): Promise<CredentialSubject> {
+    const inspected = await this.deps.vault.inspectExistingCredential({ item, origin, purposes, ...(fieldName !== undefined ? { fieldName } : {}) });
     return {
       origin, vaultItemRef: inspected.vaultItemRef, itemTitle: inspected.title,
       vaultFolder: inspected.folderName, moveIntoFolder: inspected.requiresMoveIntoFolder,
@@ -258,10 +258,10 @@ export class BrowserCredentialAccessService {
       const m = request.credentialAccess!;
       // One named field is only ever allowed for the task that asked, never remembered.
       if (m.secretField && choice.permission !== 'task') throw new Error('secret_field_task_only');
-      const field = m.secretField ? { fieldName: m.secretField.name } : {};
+      const wanted = { purposes: m.purposes, ...(m.secretField ? { fieldName: m.secretField.name } : {}) };
       await this.validateTarget(request, m, session);
       if (m.vaultItemRef) {
-        const preview = await this.deps.vault.inspectExistingCredential({ item: m.vaultItemRef, origin: m.origin, ...field });
+        const preview = await this.deps.vault.inspectExistingCredential({ item: m.vaultItemRef, origin: m.origin, ...wanted });
         if (preview.vaultItemRef !== m.vaultItemRef || preview.title !== m.itemTitle || preview.folderName !== m.vaultFolder || (preview.requiresMoveIntoFolder && !m.moveIntoFolder)) throw new Error('saved_login_changed');
       }
       this.requirePending(request);
@@ -275,7 +275,7 @@ export class BrowserCredentialAccessService {
       request = this.deps.store.updateCredentialAccess(requestId, accepted, { instanceId: session.instanceId, profileId: request.profileId, targetId: request.targetId! })!;
       if (!request) throw new Error('request_no_longer_pending');
       // A new login (register) has nothing to enrol yet.
-      if (m.vaultItemRef) await this.deps.vault.enrolExistingCredential({ item: m.vaultItemRef, expectedVaultItemRef: m.vaultItemRef, origin: m.origin, moveIntoFolder: m.moveIntoFolder, ...field });
+      if (m.vaultItemRef) await this.deps.vault.enrolExistingCredential({ item: m.vaultItemRef, expectedVaultItemRef: m.vaultItemRef, origin: m.origin, moveIntoFolder: m.moveIntoFolder, ...wanted });
       this.requirePending(request);
       await this.validateTarget(request, accepted, session);
       this.requirePending(request);

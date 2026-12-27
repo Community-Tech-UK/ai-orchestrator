@@ -31,6 +31,19 @@ describe('replyShowsClearedLimitsLifted (LT-1361)', () => {
     expect(replyShowsClearedLimitsLifted(reply('claude', 'claude.weekly', 'claude.weekly-opus'), ledger, 'claude', scope, ['claude-opus-5-5'], false)).toBe(true);
   });
 
+  // ClaudeComTech, 26 Dec 2026 (Ultra): the reply lists the all-models week and Fable's, no 5-hour limit and no Opus week.
+  it('lets the account\'s windows speak for a model a full reply shows has no week of its own', () => {
+    const ledger = ledgerWith('claude', ['opus']);
+    const lifted = (snapshot: ProviderQuotaSnapshot) =>
+      replyShowsClearedLimitsLifted(snapshot, ledger, 'claude', scope, ['claude-opus-5-5'], false);
+    expect(lifted({ ...reply('claude', 'claude.weekly', 'claude.weekly-fable:spent'), noFiveHourLimit: true })).toBe(true);
+    expect(lifted(reply('claude', 'claude.5h', 'claude.weekly', 'claude.weekly-fable'))).toBe(true);
+    expect(lifted({ ...reply('claude', 'claude.weekly:spent', 'claude.weekly-fable'), noFiveHourLimit: true })).toBe(false);
+    // Not a full reply: the 5-hour figure is missing, or no model's own week is listed.
+    expect(lifted(reply('claude', 'claude.weekly', 'claude.weekly-fable'))).toBe(false);
+    expect(lifted({ ...reply('claude', 'claude.weekly'), noFiveHourLimit: true })).toBe(false);
+  });
+
   it('needs the model\'s own week to have room, not just to be shown', () => {
     const ledger = ledgerWith('claude', ['claude-fable-5-2']);
     expect(replyShowsClearedLimitsLifted(

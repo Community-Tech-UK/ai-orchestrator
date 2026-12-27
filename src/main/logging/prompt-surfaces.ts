@@ -14,7 +14,7 @@ export const PROMPT_SURFACES = [
   'queueFix', 'queueConflict', 'queueGateFailure', 'queueActiveDocuments', 'queueWorkerReminder', 'queueWorkerRetry', 'queueVerifierReminder',
   'queueVerifier', 'queueLivetestVerifier', 'queueTriage',
   'queueTicketWorker', 'queueTicketFix', 'queueTicketResume', 'queueTicketStepUp', 'queueTicketChecker',
-  'structuredReview', 'tieredReview', 'structuredRepair', 'tieredRepair',
+  'structuredReview', 'tieredReview', 'structuredRepair', 'tieredRepair', 'structuredReask', 'tieredReask',
   'pingPongReview', 'pingPongRepair',
   'localStructuredReview', 'localTieredReview', 'localReviewRepair',
   'codexStandingNotes', 'rtk', 'toolLoopStopNote', 'waitingCheckIn', 'secondOpinionFollowUp', 'watcherJudgeSystem', 'summaryHelper', 'subqueryHelper', 'titleSystem', 'titleRequest',

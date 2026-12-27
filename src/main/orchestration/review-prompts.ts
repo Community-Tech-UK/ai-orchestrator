@@ -258,6 +258,15 @@ ${shapeExample}
 Preserve your original conclusions, scores, reasoning, and overall_verdict from the previous response above. Do not add new facts, findings, or change your assessment — only fix the format. Output JSON only.`;
 }
 
+/**
+ * The review prompt again, for a reviewer whose reply was blank. Blank replies have only been seen from a reviewer
+ * that tried to open a file, was refused the tool and ended its turn with nothing (Antigravity, December 2026).
+ * Asked again in the same words it would do the same, and asked to reformat nothing it invents a review.
+ */
+export function buildReviewReaskPrompt(reviewPrompt: string): string {
+  return `${reviewPrompt}\n\nYour previous reply to this request was empty. Reply from the material above without calling tools.`;
+}
+
 /** Maximum characters to send as review payload (~8K tokens) */
 export const MAX_REVIEW_PAYLOAD_CHARS = 32000;
 

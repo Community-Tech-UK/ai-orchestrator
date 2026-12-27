@@ -63,8 +63,7 @@ const fakeManager = {
   checkoutBranch: vi
     .fn()
     .mockResolvedValue({ success: true, result: { stdout: '', stderr: '', durationMs: 10, exitCode: 0, args: ['checkout'], cwd: '/work' } }),
-  isGitRepository: vi.fn().mockReturnValue(true),
-  findGitRoot: vi.fn().mockReturnValue('/work'),
+  findGitRootAsync: vi.fn().mockResolvedValue('/work'),
   getStatus: vi.fn(() => ({
     branch: 'main',
     ahead: 0,
@@ -104,6 +103,7 @@ let gitAvailable = true;
 vi.mock('../../../workspace/git/vcs-manager', () => ({
   createVcsManager: vi.fn(() => fakeManager),
   isGitAvailable: vi.fn(() => gitAvailable),
+  isGitAvailableAsync: vi.fn(async () => gitAvailable),
   VcsManager: {
     findRepositories: vi.fn(() => []),
     findRepositoriesAsync: vi.fn(() => Promise.resolve([])),
@@ -152,6 +152,7 @@ vi.mock('../../../vcs/pr-creation-service', () => ({
 // 4. Import SUT after mocks are in place
 // ============================================================
 
+import { isGitAvailable, VcsManager } from '../../../workspace/git/vcs-manager';
 import { registerVcsHandlers } from '../vcs-handlers';
 import { IPC_CHANNELS } from '../../../../shared/types/ipc.types';
 
@@ -249,6 +250,35 @@ describe('vcs-handlers — stage / unstage (Phase 2d)', () => {
     });
     gitAvailable = true;
     registerVcsHandlers();
+  });
+
+  describe('repository discovery', () => {
+    it('uses asynchronous Git checks for detection, scanning and watching', async () => {
+      const payload = { workingDirectory: '/work/src' };
+      expect((await invoke(IPC_CHANNELS.VCS_IS_REPO, payload)).data)
+        .toEqual({ isRepo: true, gitRoot: '/work', gitAvailable: true });
+      fakeManager.findGitRootAsync.mockResolvedValueOnce(null);
+      expect((await invoke(IPC_CHANNELS.VCS_IS_REPO, payload)).data)
+        .toEqual({ isRepo: false, gitRoot: null, gitAvailable: true });
+      await invoke(IPC_CHANNELS.VCS_FIND_REPOS, { rootPath: '/work' });
+      await invoke(IPC_CHANNELS.VCS_WATCH_REPOS, { repoPaths: ['/work'] });
+      expect(VcsManager.findRepositoriesAsync).toHaveBeenCalledWith('/work', []);
+      expect(fakeWatcher.setRepos).toHaveBeenCalledWith(['/work']);
+      expect(isGitAvailable).not.toHaveBeenCalled();
+    });
+
+    it('keeps the unavailable responses and skips all three operations when Git is missing', async () => {
+      gitAvailable = false;
+      expect((await invoke(IPC_CHANNELS.VCS_IS_REPO, { workingDirectory: '/work' })).data)
+        .toEqual({ isRepo: false, gitAvailable: false });
+      expect((await invoke(IPC_CHANNELS.VCS_FIND_REPOS, { rootPath: '/work' })).data)
+        .toEqual({ repositories: [], gitAvailable: false });
+      expect((await invoke(IPC_CHANNELS.VCS_WATCH_REPOS, { repoPaths: ['/work'] })).data)
+        .toEqual({ watchedCount: 0, gitAvailable: false });
+      expect(fakeManager.findGitRootAsync).not.toHaveBeenCalled();
+      expect(VcsManager.findRepositoriesAsync).not.toHaveBeenCalled();
+      expect(fakeWatcher.setRepos).not.toHaveBeenCalled();
+    });
   });
 
   // -----------------------------------------------------------

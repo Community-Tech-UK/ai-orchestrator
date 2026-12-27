@@ -18,6 +18,7 @@ import { ReviewerPool } from './reviewer-pool';
 import { captureReviewSource, reviewSourceUserMessage, reviewSourceIsCurrent, type ReviewSource } from './review-staleness-abort';
 import {
   buildReviewFormatRepairPrompt,
+  buildReviewReaskPrompt,
   buildStructuredReviewPrompt,
   buildTieredReviewPrompt,
 } from './review-prompts';
@@ -59,6 +60,7 @@ import {
   runReviewExecutionBatch,
 } from './review-execution-batch';
 import { isLikelyReviewRefusal, parseCrossModelReviewResponse } from './review-response-parser';
+import { withReadableEvidence } from './readable-review-evidence';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
 import { resolveAntigravityReviewModelPlan } from './antigravity-review-model-routing';
 import { runHeadlessReviewCommand } from './headless-review-runner';
@@ -394,7 +396,7 @@ export class CrossModelReviewService extends EventEmitter {
       const localReview = batch.localOutcome.status === 'used'
         ? [{ ...batch.localOutcome.review, source: 'local' as const }]
         : [];
-      const successfulResults = [...batch.remoteReviews, ...localReview];
+      const successfulResults = [...batch.remoteReviews, ...localReview].map(withReadableEvidence);
       for (const result of successfulResults) recordReviewLifecycle({ reviewId: request.id, instanceId: request.instanceId,
         verdict: result.overallVerdict, reviewerId: result.reviewerId });
       const aggregated: AggregatedReview = {
@@ -627,24 +629,24 @@ export class CrossModelReviewService extends EventEmitter {
             if (isLikelyReviewRefusal(initialResponse.content)) {
               logger.warn('Reviewer refused the review request', { cliType: reviewerCli, reviewId: request.id, model: reviewerModel });
             } else {
-              logger.info('Reviewer response failed validation — attempting one format-repair retry', {
-                cliType: reviewerCli,
-                reviewId: request.id,
-                model: reviewerModel,
-              });
-              const repairPrompt = buildReviewFormatRepairPrompt(effectiveDepth, initialResponse.content);
-              logPromptInjection(`${effectiveDepth}Repair`, repairPrompt, request.instanceId);
-              const repairResponse = await sendAbortableReviewerMessage(
+              // A blank reply holds nothing to reformat, so the one retry asks for the review again.
+              const blank = !initialResponse.content.trim();
+              logger.info(blank ? 'Reviewer reply was empty — asking for the review once more'
+                : 'Reviewer response failed validation — attempting one format-repair retry',
+              { cliType: reviewerCli, reviewId: request.id, model: reviewerModel });
+              const retryPrompt = blank ? buildReviewReaskPrompt(prompt) : buildReviewFormatRepairPrompt(effectiveDepth, initialResponse.content);
+              logPromptInjection(`${effectiveDepth}${blank ? 'Reask' : 'Repair'}`, retryPrompt, request.instanceId);
+              const retryResponse = await sendAbortableReviewerMessage(
                 adapter,
-                { role: 'user', content: repairPrompt },
+                { role: 'user', content: retryPrompt },
                 operationSignal,
                 () => { cancelled = true; },
                 usageContext,
               );
-              if (repairResponse.metadata?.['budgetExceeded'] === true) throw new Error('Reviewer budget exceeded');
-              const repairedParsed = this.parseReviewResponse(reviewerCli, repairResponse.content, effectiveDepth, Date.now() - startTime);
-              if (repairedParsed) return { result: repairedParsed, repaired: true };
-              logger.warn('Reviewer format-repair response also failed validation', {
+              if (retryResponse.metadata?.['budgetExceeded'] === true) throw new Error('Reviewer budget exceeded');
+              const retryParsed = this.parseReviewResponse(reviewerCli, retryResponse.content, effectiveDepth, Date.now() - startTime);
+              if (retryParsed) return { result: retryParsed, repaired: !blank };
+              logger.warn('Reviewer retry response also failed validation', {
                 cliType: reviewerCli,
                 reviewId: request.id,
                 model: reviewerModel,

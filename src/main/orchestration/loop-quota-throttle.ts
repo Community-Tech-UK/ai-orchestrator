@@ -19,7 +19,7 @@
  */
 
 import {
-  CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS,
+  claudeReadingCoversAccount,
   type ProviderQuotaSnapshot,
   type ProviderQuotaWindow,
 } from '../../shared/types/provider-quota.types';
@@ -112,12 +112,13 @@ function isPlanWindowFor(w: ProviderQuotaWindow, model: QuotaModel): boolean {
  * Whether a snapshot reports the plan allowance every model draws on (not one model's own week), so it can show an
  * account-wide limit lifted. A reply with only a model's own week, or paid credits, says nothing about it. A Claude
  * account has two such windows, five hours and the all-models week, and a saved limit does not say which one set it,
- * so a Claude reply needs both: one without the week says nothing about a spent week (LT-1361).
+ * so a Claude reply needs both: one without the week says nothing about a spent week (LT-1361). A plan with no 5-hour
+ * limit (`noFiveHourLimit`) has only the week.
  */
 export function snapshotReportsAccountWindow(snapshot: ProviderQuotaSnapshot): boolean {
   const accountWindows = snapshot.windows.filter((w) => !isModelScopedQuotaWindow(w.id) && isPlanWindowFor(w, null));
   if (snapshot.provider !== 'claude') return accountWindows.length > 0;
-  return [...CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS].every((id) => accountWindows.some((w) => w.id === id));
+  return claudeReadingCoversAccount(accountWindows, snapshot.noFiveHourLimit);
 }
 
 /** Whether a window limits one model only (a Claude model's own weekly allowance), not every turn on the account. */
@@ -169,7 +170,8 @@ export function snapshotSpeaksForModel(
  * model the next round may use and still reports the window that parked the
  * loop: a reply without it does not show it lifted (LT-1361). A fresh park names
  * the window (`parkWindowId`); a park on a saved limit knows only the model the
- * limit names (`parkModel`), whose own week the reply must then report.
+ * limit names (`parkModel`), whose own week the reply must then report, unless
+ * the reply shows that model has none (`snapshotReportsParkWindow`).
  * A missing or failed snapshot proves nothing and holds the park, the opposite
  * of the throttle's own default for a loop that is already running.
  */
@@ -183,6 +185,10 @@ export function quotaSnapshotEndsPark(
   return !isParkingDecision(evaluateQuotaThrottle(snapshot, { allowOverage: options.allowOverage, model: options.model }));
 }
 
+/**
+ * A full reading that lists another model's own week but none for the parked model shows that model has no week of its
+ * own (Opus, December 2026): the account's windows are its only limits, and a regular session judges it the same way.
+ */
 function snapshotReportsParkWindow(
   snapshot: ProviderQuotaSnapshot,
   park: { parkWindowId?: string; parkModel?: string | null },
@@ -190,7 +196,9 @@ function snapshotReportsParkWindow(
   const { parkWindowId, parkModel } = park;
   if (parkWindowId !== undefined) return snapshot.windows.some((w) => w.id === parkWindowId);
   if (!parkModel) return true;
-  return snapshot.windows.some((w) => isModelScopedQuotaWindow(w.id) && weeklyWindowAppliesTo(w, parkModel));
+  const modelWeeks = snapshot.windows.filter((w) => isModelScopedQuotaWindow(w.id));
+  return modelWeeks.some((w) => weeklyWindowAppliesTo(w, parkModel))
+    || (modelWeeks.length > 0 && snapshotReportsAccountWindow(snapshot));
 }
 
 function pct(w: ProviderQuotaWindow): number {

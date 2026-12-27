@@ -449,6 +449,12 @@ export class VcsManager {
     return result?.trim() || null;
   }
 
+  async findGitRootAsync(): Promise<string | null> {
+    const result = await this.execGitAsyncNullable(['rev-parse', '--is-inside-work-tree', '--show-toplevel']);
+    const [inside, ...root] = result?.split('\n') ?? [];
+    return inside?.trim() === 'true' ? root.join('\n').trim() || null : null;
+  }
+
   // ============================================
   // Status Operations
   // ============================================
@@ -473,24 +479,17 @@ export class VcsManager {
    * large worktree or waits until the command timeout.
    */
   async getStatusAsync(): Promise<GitStatus> {
-    const [
-      branchOutput,
-      trackingOutput,
-      statusOutput,
-      untrackedOutput,
-    ] = await Promise.all([
-      this.execGitAsyncNullable(['rev-parse', '--abbrev-ref', 'HEAD']),
-      this.execGitAsyncNullable(['rev-list', '--left-right', '--count', '@{upstream}...HEAD']),
-      this.execGitAsyncNullable(['status', '--porcelain=v2', '--branch', '-uno']),
+    // Porcelain v2 already contains the branch and tracking counts. Keep
+    // ls-files separate so untracked paths stay relative to the caller.
+    const [status, untracked] = await Promise.all([
+      this.execGitAsyncNullable(['status', '--porcelain=v2', '--branch', '--ahead-behind', '-uno']),
       this.execGitAsyncNullable(['ls-files', '--others', '--exclude-standard']),
     ]);
-
-    return this.parseStatusOutputs(
-      branchOutput?.trim() || 'HEAD',
-      parseTrackingStatusOutput(trackingOutput),
-      statusOutput || '',
-      untrackedOutput || ''
-    );
+    const head = status?.match(/^# branch\.head (.+)$/m)?.[1];
+    const branch = !head || head === '(detached)' || status?.startsWith('# branch.oid (initial)') ? 'HEAD' : head;
+    const counts = status?.match(/^# branch\.ab \+(\d+) -(\d+)$/m);
+    const tracking = { ahead: Number(counts?.[1] ?? 0), behind: Number(counts?.[2] ?? 0) };
+    return this.parseStatusOutputs(branch, tracking, status ?? '', untracked ?? '');
   }
 
   private parseStatusOutputs(
@@ -1322,4 +1321,19 @@ export function isGitAvailable(): boolean {
   } catch {
     return false;
   }
+}
+
+let gitProbe: Promise<boolean> | undefined;
+let gitAvailableUntil = 0;
+
+/** Share the probe across simultaneous panel reads. Retry failures on the next request. */
+export function isGitAvailableAsync(): Promise<boolean> {
+  if (performance.now() < gitAvailableUntil) return Promise.resolve(true);
+  gitProbe ??= execFileAsync('git', ['--version'], { timeout: 5000 })
+    .then(() => {
+      gitAvailableUntil = performance.now() + 30_000;
+      return true;
+    }, () => false)
+    .finally(() => { gitProbe = undefined; });
+  return gitProbe;
 }

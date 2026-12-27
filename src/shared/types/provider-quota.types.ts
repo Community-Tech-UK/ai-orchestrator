@@ -141,6 +141,11 @@ export interface ProviderQuotaSnapshot {
    */
   usageAccess?: ProviderUsageAccess;
   /**
+   * True when a Claude usage reply says no 5-hour limit is in force (`five_hour: null`, as Ultra plans report), so the
+   * all-models week alone decides whether the account can run. Absent when the reply left the 5-hour figure out.
+   */
+  noFiveHourLimit?: true;
+  /**
    * Account-pool profile this snapshot describes. Absent for the legacy
    * profile, whose snapshot is the provider-level one.
    */
@@ -173,6 +178,12 @@ export interface ProviderUsageAccess {
 
 /** Claude quota windows that limit every model on the account; the others are model-scoped. */
 export const CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS: ReadonlySet<string> = new Set(['claude.5h', 'claude.weekly']);
+
+/** Whether a Claude reading covers every account-wide limit its plan has: the week, and the 5 hours unless it has none. */
+export function claudeReadingCoversAccount(windows: readonly Pick<ProviderQuotaWindow, 'id'>[], noFiveHourLimit = false): boolean {
+  return [...CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS].every((id) =>
+    (noFiveHourLimit && id === 'claude.5h') || windows.some((window) => window.id === id));
+}
 
 /** Aggregate state held in the renderer store and main-process service. */
 export interface ProviderQuotaState {
