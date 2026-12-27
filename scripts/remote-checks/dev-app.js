@@ -27,6 +27,7 @@
  *   node .../dev-app.js worker-start ... --claude-stand-in [--stand-in-seconds <n>] < token    # the worker reports Claude signed in (a stand-in)
  *   node .../dev-app.js worker-start ... --remote-checks < token    # test runs from that worker's jobs go to the PC's Linux space
  *   node .../dev-app.js worker-start ... --test-browser < token     # the worker has its own Chrome for Testing and Browser Gateway relay (never the PC's real ones)
+ *   node .../dev-app.js worker-start ... --checkout-program < token # this checkout's worker program, with the PC's own AI tool sign-ins
  *   node .../dev-app.js worker-hold --port <p> | worker-resume --port <p>   # drop and bring back the same worker (same node)
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
@@ -183,7 +184,7 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
   reopen --port <debugging port>
       For a check that quits Harness and opens it again (a Mac copy only): the next time Harness quits, the copy opens
       it again, the same way and with the same data, and waits until it is ready, instead of ending. Once per ask.
-  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--tls] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]] [--remote-checks] [--test-browser]
+  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--tls] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]] [--remote-checks] [--test-browser] [--checkout-program]
       Starts a disposable Windows worker on the PC and joins it to the copy's coordinator on <coordinator port> (not
       4878, the installed Harness's). For a copy on the PC that is by Windows's loopback or, when that cannot reach it, by
       the Linux space's own address. For a copy on the test Mac (which has the AI tools the PC lacks) it is by that Mac's
@@ -215,6 +216,13 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       the manifest files they name, read before and after. worker-stop ends the browser (and every process whose command line names the
       fixture folder), deletes the registry entry and the folder, and says registryGone and installedRelayUnchanged. Needs npm
       access from the PC to fetch the browser. The browser is not signed in to anything.
+      --checkout-program runs the worker program of the checkout you run it from (as start does, so the two match; built
+      here) with the PC user's own AI tool sign-ins, as a plain worker has them, for a check of a change that needs a real
+      signed-in Claude before it is released. It signs nothing in. The receipt gives the program's commit and SHA-256 (checkoutProgram), whether the checkout had
+      uncommitted changes, the claudeLinearRun and claudeReplyOnly flags as the copy sees them, and the state of each
+      Claude sign-in on the worker (claudeSignIns, account ids and states only; null when none had been reported after
+      ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds). Not with --claude-stand-in or --test-browser (those workers run this checkout's program already, with
+      sign-ins of their own) or with --codex-login-identity.
       --claude-stand-in gives the worker a \`claude\` of its own, in a folder it searches before any installed one,
       that answers \`auth status\` as signed in (a placeholder account) and takes --stand-in-seconds (default ${DEFAULT_STAND_IN_SECONDS}) over each turn, then reports
       success and changes nothing. The worker then reports Claude as signed in, which is what the Plan Queue needs
@@ -271,7 +279,7 @@ function parse(argv) {
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
-    claudeStandIn: false, standInSeconds: null, remoteChecks: false, testBrowser: false, tls: false, fakeKeys: [],
+    claudeStandIn: false, standInSeconds: null, remoteChecks: false, testBrowser: false, checkoutProgram: false, tls: false, fakeKeys: [],
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -324,6 +332,8 @@ function parse(argv) {
       options.remoteChecks = true;
     } else if (arg === '--test-browser' && action === 'worker-start') {
       options.testBrowser = true;
+    } else if (arg === '--checkout-program' && action === 'worker-start') {
+      options.checkoutProgram = true;
     } else if (arg === '--tls' && action === 'worker-start') {
       options.tls = true;
     } else if (arg === '--stand-in-seconds' && action === 'worker-start') {
@@ -371,6 +381,9 @@ function parse(argv) {
   if (action === 'shell' && !options.command.join(' ').trim()) throw new UsageError('dev-app shell needs a command');
   if (action === 'worker-start' && !options.coordinatorPort) throw new UsageError('worker-start needs --coordinator-port');
   if (options.standInSeconds !== null && !options.claudeStandIn) throw new UsageError('--stand-in-seconds goes with --claude-stand-in');
+  if (options.checkoutProgram && (options.claudeStandIn || options.testBrowser || options.codexLoginIdentity)) {
+    throw new UsageError('--checkout-program uses the PC\'s own sign-ins, so it does not go with --claude-stand-in, --test-browser or --codex-login-identity');
+  }
   if (options.macOnly && options.pcOnly) throw new UsageError('--mac and --pc cannot be used together');
   if (options.pcOnly && options.mode === 'packaged') throw new UsageError('a signed package needs a Mac, so it cannot use --pc');
   if (options.unlockSigning && options.mode !== 'packaged') throw new UsageError('--signing-password-stdin requires --packaged');
@@ -1398,6 +1411,43 @@ async function standInSignIn(port, nodeId) {
 }
 
 /**
+ * What the copy shows of a worker running this checkout's program on the PC's own sign-ins: connected now, its Linear-run
+ * and reply-only flags (null when it advertises none) and the state of each Claude sign-in, never the account's address.
+ * A worker reports its sign-ins a little after it joins, so this waits for them; `claudeSignIns` is null when none came.
+ * Gives `{ facts }` or `{ error }` saying what the copy showed instead.
+ */
+async function checkoutWorkerFacts(port, nodeId) {
+  const target = await firstPageOf(port);
+  if (!target) return { error: 'the copy does not answer' };
+  if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket to ask the copy with' };
+  const id = JSON.stringify(nodeId);
+  const done = await targetEvaluate(port, target.id, `(async () => {
+    const api = window.electronAPI;
+    if (!api || !api.remoteNodeList) return { error: 'the copy has no remote node controls' };
+    for (let tries = 0; ; tries += 1) {
+      const listed = await api.remoteNodeList();
+      if (!listed || !Array.isArray(listed.data)) return { error: 'the copy did not list its nodes' };
+      const node = listed.data.find(row => row.id === ${id});
+      const connected = Boolean(node) && node.status === 'connected' && Date.now() - (node.lastHeartbeat ?? node.connectedAt ?? 0) < ${LIVE_NODE_HEARD_MS};
+      const capabilities = (node && node.capabilities) || {};
+      const signIns = Array.isArray(capabilities.signIns) ? capabilities.signIns.filter(entry => entry.provider === 'claude') : null;
+      const last = tries >= ${STAND_IN_SIGN_IN_WAIT_SECONDS / 2};
+      if (connected && (signIns || last)) {
+        return { facts: {
+          claudeLinearRun: capabilities.claudeLinearRun ?? null,
+          claudeReplyOnly: capabilities.claudeReplyOnly ?? null,
+          claudeSignIns: signIns && signIns.map(entry => ({ profileId: entry.profileId, state: entry.state })),
+        } };
+      }
+      if (last) return { error: (node ? 'the copy no longer hears from the node (' + node.status + ')' : 'the node is not listed') + ' after ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds' };
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  })()`, (STAND_IN_SIGN_IN_WAIT_SECONDS + 15) * 1000);
+  const facts = done.value?.facts;
+  return facts ? { facts } : { error: done.error ?? done.value?.error ?? 'the copy gave no answer' };
+}
+
+/**
  * Waits until the copy itself lists the worker's node as connected right now: its status is connected and the copy heard
  * from it a moment ago. The worker's own answer cannot say this (a worker that is still running may have lost its link
  * since it registered), and the copy's server takes only encrypted connections, so a live node there is on the verified
@@ -1546,17 +1596,30 @@ async function verifiedLink(copyOn, port, coordinatorPort, address, write) {
   return null;
 }
 
+/** The commit of the checkout at `root` and whether it holds changes beyond it, or null when git could not say (the reason is written). */
+function readCheckoutState(write, root) {
+  const git = (...args) => execFileSync('git', args, {
+    cwd: root, encoding: 'utf8', env: cleanGitEnv(), stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  try {
+    return { commit: git('rev-parse', 'HEAD'), uncommittedChanges: git('status', '--porcelain') !== '' };
+  } catch (err) {
+    write(`dev-app: git could not say which commit this checkout is at, so no worker was started: ${String(err.stderr || err.message).trim().slice(0, 200)}\n`);
+    return null;
+  }
+}
+
 /**
- * The worker program built from this checkout, gzipped, or null when it could not be built (the reason is written).
+ * The worker program built from the checkout at `root` (this script's own unless given), gzipped, or null when it could
+ * not be built (the reason is written).
  * Built the way the worker's own updater builds it (build-worker-agent.ts with AIO_WORKER_BUILD_OUTFILE), into a folder
  * of its own that is removed again, so nothing in the checkout is touched but its ignored dist/worker-tools.
  */
-function buildWorkerBundle(write) {
-  const root = path.resolve(__dirname, '..', '..');
+function buildWorkerBundle(write, root = path.resolve(__dirname, '..', '..')) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-worker-bundle-'));
   const outfile = path.join(folder, 'worker-agent', 'index.js');
   try {
-    write('dev-app: building the worker program from this checkout for the stand-in worker\n');
+    write('dev-app: building the worker program from this checkout for the disposable worker\n');
     execFileSync(process.execPath, [path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'build-worker-agent.ts'], {
       cwd: root, env: { ...process.env, AIO_WORKER_BUILD_OUTFILE: outfile }, stdio: ['ignore', 'ignore', 'pipe'], timeout: WORKER_BUILD_LIMIT_MS,
     });
@@ -1570,15 +1633,22 @@ function buildWorkerBundle(write) {
   }
 }
 
-async function workerStart({ options, env, write, secretInput, buildBundle }) {
+async function workerStart({ options, env, write, secretInput, buildBundle, checkoutState, cwd, commonDir }) {
   const { port, coordinatorPort, codexLoginIdentity } = options;
   const standInSeconds = options.claudeStandIn ? options.standInSeconds ?? DEFAULT_STAND_IN_SECONDS : null;
   // Read before anything is sent, so a checkout with no stand-in fails here, plainly, and not on the PC.
   const standIn = standInSeconds === null ? null : fs.readFileSync(STAND_IN_FILE).toString('base64');
   // A stand-in worker runs this checkout's worker program: the one installed on the PC may predate its isolation from the PC's real sign-ins.
-  // So does a worker with a test browser: only this checkout knows how to give it a host name of its own.
-  const bundle = standInSeconds === null && !options.testBrowser ? null : buildBundle(write);
-  if ((standInSeconds !== null || options.testBrowser) && !bundle) return 1;
+  // So does a worker with a test browser: only this checkout knows how to give it a host name of its own. --checkout-program
+  // asks for the program alone, on the PC's own sign-ins, built from the caller's checkout as `start` sends the copy's, so
+  // the two match even when this script is the main folder's; its receipt names the commit the program came from.
+  const root = options.checkoutProgram ? harnessRoot(cwd, commonDir) : undefined;
+  if (root === null) throw new UsageError('run it from inside a Harness checkout (the main checkout or a queue worktree)');
+  const source = root ? checkoutState(write, root) : null;
+  if (root && !source) return 1;
+  const ownProgram = standInSeconds !== null || options.testBrowser || options.checkoutProgram;
+  const bundle = ownProgram ? buildBundle(write, root) : null;
+  if (ownProgram && !bundle) return 1;
   const found = await windowsMachineFor(env, port, true, write, true);
   if (!found) return 1;
   const { machine, copyOn } = found;
@@ -1616,11 +1686,11 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       fs.mkdirSync(stateDir(env), { recursive: true });
       fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ host: machine.host, copyHost: copyOn.host, port, startedAt: started })}\n`);
     }
-    // The pipe's lines in order: the token, the stand-in Claude (stand-in only), the worker program (stand-in or test browser), the authority's public certificate (--tls only).
+    // The pipe's lines in order: the token, the stand-in Claude (stand-in only), the worker program (stand-in, test browser or --checkout-program), the authority's public certificate (--tls only).
     const input = Buffer.concat([token.subarray(0, end), Buffer.from(`\n${standIn === null ? '' : `${standIn}\n`}${bundle === null ? '' : `${bundle.toString('base64')}\n`}${authority === null ? '' : `${authority}\n`}`)]);
-    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks, verified TLS, test browser; `-` stands for none, and
-    // what none follows is left off.
-    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-', authority ? 'tls' : '-', options.testBrowser ? 'test-browser' : '-'];
+    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks, verified TLS, test browser, checkout program;
+    // `-` stands for none, and what none follows is left off.
+    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-', authority ? 'tls' : '-', options.testBrowser ? 'test-browser' : '-', options.checkoutProgram ? 'checkout-program' : '-'];
     while (positional.length && positional[positional.length - 1] === '-') positional.pop();
     const extra = positional.length ? ` ${positional.join(' ')}` : '';
     const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${extra}`, { input, timeoutMs: options.testBrowser ? WORKER_BROWSER_LIMIT_MS : WORKER_LIMIT_MS });
@@ -1665,6 +1735,12 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
         + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
       return 1;
     }
+    // Unreleased code on the PC's own sign-ins: the Windows side must say it runs that program and left the real workers alone.
+    if (options.checkoutProgram && !(result.checkoutProgram === true && result.installedRelayUnchanged === true)) {
+      write(`dev-app: the Windows worker started but its own answer is not the expected one (checkoutProgram ${JSON.stringify(result.checkoutProgram ?? null)}, `
+        + `installedRelayUnchanged ${JSON.stringify(result.installedRelayUnchanged ?? null)}). The worker is still there; stop it with: node ${__filename} worker-stop --port ${port}\n`);
+      return 1;
+    }
     write(`dev-app: the Windows worker "${result.name}" (node ${result.nodeId}) is connected to the copy on port ${port}${options.tls ? ` over verified TLS at ${linkUrl}` : ''}. Its workspace `
       + `is ${result.workspace}. Stop it with: node ${__filename} worker-stop --port ${port}\n`);
     // The stand-in is only of use once the copy sees its Claude sign-in: the Plan Queue places no job before that.
@@ -1675,6 +1751,17 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       return 1;
     }
     if (claude) write(`dev-app: the copy shows the worker signed in to Claude as ${claude.signIn.identity}, so the Plan Queue can place jobs there.\n`);
+    const checkout = options.checkoutProgram ? await checkoutWorkerFacts(port, result.nodeId) : null;
+    if (checkout?.error) {
+      write(`dev-app: the copy does not show the Windows worker connected: ${checkout.error}. The worker is still there; `
+        + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
+      return 1;
+    }
+    if (checkout) {
+      write(checkout.facts.claudeSignIns
+        ? `dev-app: Claude sign-ins on the worker: ${checkout.facts.claudeSignIns.map(entry => `${entry.profileId} ${entry.state}`).join(', ') || 'none'}.\n`
+        : `dev-app: the worker had not reported its Claude sign-ins after ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds.\n`);
+    }
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({
       computer: computerName(machine), port, startedAt: started, joined: result.joined, nodeId: result.nodeId, name: result.name,
       workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true, remoteChecks: result.remoteChecks === true,
@@ -1682,6 +1769,10 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       ...(copyOn ? { copyComputer: computerName(copyOn), coordinatorAddress: address } : {}),
       ...(options.tls ? { verifiedTls: true, coordinatorUrl: linkUrl, copyShowsNodeConnected: true } : {}),
       ...(options.testBrowser ? { testBrowser: { ...live.node.testBrowser, signedIn: false, hostEntry: result.hostKeys[0], installedRelayUnchanged: true, copyShowsNodeConnected: true } } : {}),
+      ...(checkout ? {
+        checkoutProgram: { ...source, bundleSha256: crypto.createHash('sha256').update(bundle).digest('hex') },
+        ...checkout.facts, installedRelayUnchanged: true, copyShowsNodeConnected: true,
+      } : {}),
     })}\n`);
     return 0;
   } finally {
@@ -1900,13 +1991,13 @@ async function seed({ options, env, write, evaluate }) {
 
 /**
  * Resolves with the exit code. `commonDir` (the Harness repository's git folder), `answers` (whether a debugging port
- * answers), `localLoad` (this Mac's load), `secretInput` (where a pairing token is piped in) and `buildBundle` (builds the
- * worker program a stand-in worker runs) are only ever different in tests.
+ * answers), `localLoad` (this Mac's load), `secretInput` (where a pairing token is piped in), `buildBundle` (builds the
+ * worker program a disposable worker runs) and `checkoutState` (the commit it is built from) are only ever different in tests.
  */
 async function main(argv, {
   cwd = process.cwd(), env = process.env, write = text => process.stdout.write(text),
   commonDir = gitPath(__dirname, '--git-common-dir'), answers = answersOnPort, localLoad = thisMacLoad, evaluate = cdpEvaluate,
-  secretInput = process.stdin, buildBundle = buildWorkerBundle,
+  secretInput = process.stdin, buildBundle = buildWorkerBundle, checkoutState = readCheckoutState,
 } = {}) {
   try {
     const { action, options } = parse(argv);
@@ -1919,7 +2010,7 @@ async function main(argv, {
     if (action === 'extend') return await extend({ options, env, write });
     if (action === 'reopen') return await reopen({ options, env, write });
     if (action === 'shell') return await shell({ options, env, write });
-    if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle });
+    if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle, checkoutState, cwd, commonDir });
     if (action === 'worker-stop') return await workerStop({ options, env, write });
     if (action === 'worker-hold' || action === 'worker-resume') return await workerHoldOrResume(action.slice('worker-'.length), { options, env, write });
     if (action === 'seed') return await seed({ options, env, write, evaluate });

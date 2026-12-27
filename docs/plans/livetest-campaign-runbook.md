@@ -415,6 +415,15 @@ address, and the receipt adds `copyComputer` and `coordinatorAddress`. `worker-s
 and revokes the worker first. If the copy was lost without a stop, the worker ends by itself 4 hours after it started (the next
 copy started on the PC removes it).
 
+A check of a **worker-side change with a real signed-in Claude, before it is released**, adds `--checkout-program` to
+`worker-start`. The worker runs the program built from the checkout the command is run from (build the copy from the same
+one) with the PC user's own AI tool sign-ins, instead of the installed worker's program. It signs nothing in and works
+with `--tls`, but not with `--claude-stand-in`, `--test-browser` or `--codex-login-identity`. Once the node is connected
+and lists its Claude sign-ins, the receipt adds `checkoutProgram` (commit, whether there were uncommitted changes, program
+checksum), `claudeLinearRun`, `claudeReplyOnly` (null means that program does not have it) and `claudeSignIns` (profile id
+and state, never an identity). It lists what that worker can use, not permission to use it: which account a turn may run
+on still follows the account rules.
+
 A check that needs a worker which **reports Claude as signed in but does no real work** (Plan Queue placement, waiting,
 limits: LT-B2a to LT-B2c) adds `--claude-stand-in [--stand-in-seconds <1-3600>]` to `worker-start` (default 120 seconds per
 turn). The worker gets a `claude` of its own in its `home\bin` folder, which that worker (only a worker whose config asks for

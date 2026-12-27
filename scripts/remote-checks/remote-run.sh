@@ -19,7 +19,8 @@
 #   devapp-status                            list the copies here
 #   devapp-worker-start <port> <coordinator> [account|-] [tailnet address|-] [stand-in seconds|-] [linux-space|-]   a disposable Windows worker for the copy on <port>
 #                                            (token on stdin, then, when seconds are given, the stand-in Claude script and the gzipped
-#                                            worker program built from the caller's checkout, each as one base64 line),
+#                                            worker program built from the caller's checkout, each as one base64 line; later
+#                                            arguments [tls|-] [test-browser|-] [checkout-program|-] are described at the function),
 #                                            here or, with an address, on another computer; see below
 #   devapp-worker-hold <port>                end that worker's processes but keep its folder and node, so it can come back as the same computer
 #   devapp-worker-resume <port>              start a held worker again; it reconnects as the same node
@@ -1951,6 +1952,10 @@ $wantStandIn = if ($standIn -ne "") { $standInSeconds } else { "" }
 $browserFlag = "$($env:AIO_WORKER_TEST_BROWSER)"
 if ($browserFlag -ne "" -and $browserFlag -ne "1") { Say ([ordered]@{ status = "failed"; reason = "the test browser option is not in the form expected" }); exit 0 }
 $wantBrowser = $browserFlag -eq "1"
+# The worker program of the checkout on the sign-ins of this computer (dev-app.js worker-start --checkout-program).
+$checkoutFlag = "$($env:AIO_WORKER_CHECKOUT_PROGRAM)"
+if ($checkoutFlag -ne "" -and $checkoutFlag -ne "1") { Say ([ordered]@{ status = "failed"; reason = "the checkout program option is not in the form expected" }); exit 0 }
+$wantCheckout = $checkoutFlag -eq "1"
 # Remote checks (dev-app.js worker-start --remote-checks): a key for this worker alone, the host key of the Linux space, the
 # user to sign in as and the port of sshd. All four come from the Linux side and are checked again here.
 $checksKey = "$($env:AIO_WORKER_CHECKS_KEY)"
@@ -1964,11 +1969,12 @@ if ($wantChecks -and ($checksKey -notmatch "^[A-Za-z0-9+/=]{1,4000}$" -or $check
 }
 # A stand-in worker (and one with a test browser) runs the worker program built from the checkout that asked for it (a gzip file the Linux side put in
 # this temp folder), not the installed one: the installed program may be older than the code that keeps a stand-in worker
-# off the real sign-ins of this computer. Without a stand-in the installed program is copied as it is and no file is sent.
+# off the real sign-ins of this computer. --checkout-program sends it too, for a worker that keeps those sign-ins. Without any
+# of the three the installed program is copied as it is and no file is sent.
 # The hash of the file tells a fixture that is already running whether it holds this same build.
 $bundleHash = ""
-if ($wantStandIn -ne "" -or $wantBrowser) {
-  if (-not $Bundle -or -not (Test-Path -LiteralPath $Bundle)) { Say ([ordered]@{ status = "failed"; reason = "the stand-in worker and the test browser need the worker program built from the checkout, and none reached Windows" }); exit 0 }
+if ($wantStandIn -ne "" -or $wantBrowser -or $wantCheckout) {
+  if (-not $Bundle -or -not (Test-Path -LiteralPath $Bundle)) { Say ([ordered]@{ status = "failed"; reason = "a stand-in worker, a test browser and a checkout program need the worker program built from the checkout, and none reached Windows" }); exit 0 }
   $bundleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Bundle).Hash
 }
 # A copy on another computer is reached at the Tailscale address of that computer, and only there: 100.64.0.0/10, checked again here.
@@ -2021,7 +2027,7 @@ if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
     $joinBaseline = $null
     try { $joinBaseline = (Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop).Trim() } catch { $null = $_ }
     $joinUnchanged = if ($joinBaseline) { (Read-RealRelay) -ceq $joinBaseline } else { $null }
-    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; testBrowser = $wantBrowser; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $existing.coordinatorUrl
+    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; testBrowser = $wantBrowser; checkoutProgram = $wantCheckout; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $existing.coordinatorUrl
       hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = $joinUnchanged })
     exit 0
   }
@@ -2048,7 +2054,7 @@ if (-not $node) { Fail "Node is not installed on Windows" }
 $null = New-Item -ItemType Directory -Force -Path "$root\home", "$root\work", "$root\dist\worker-agent", "$root\node_modules"
 # What the real workers have registered before this fixture touches anything, so the stop (and the ready answer) can say they are unchanged.
 $realRelayBefore = Read-RealRelay
-if ($wantBrowser) { [IO.File]::WriteAllText("$root\real-relay.before", $realRelayBefore, (New-Object Text.UTF8Encoding $false)) }
+if ($wantBrowser -or $wantCheckout) { [IO.File]::WriteAllText("$root\real-relay.before", $realRelayBefore, (New-Object Text.UTF8Encoding $false)) }
 function Copy-Tree($from, $to, $skip) {
   if ($skip.Count -gt 0) { & robocopy.exe $from $to /E /NFL /NDL /NJH /NJS /NP /XD $skip | Out-Null }
   else { & robocopy.exe $from $to /E /NFL /NDL /NJH /NJS /NP | Out-Null }
@@ -2064,6 +2070,8 @@ if ($Bundle -ne "") {
     $program = [IO.File]::Create("$root\dist\worker-agent\index.js")
     try { $unpacker.CopyTo($program) } finally { $program.Close(); $unpacker.Close() }
   } catch { Fail "the worker program built from the checkout could not be unpacked" } finally { $packed.Close() }
+  # The commit stamp copied beside it names the installed program, which this is not.
+  Remove-Item -LiteralPath "$root\dist\worker-agent\.source-commit" -Force -ErrorAction SilentlyContinue
 }
 foreach ($module in $modules.Keys) { Copy-Tree "$installed\node_modules\$module" "$root\node_modules\$module" $modules[$module] }
 if ($wantTls) {
@@ -2192,7 +2200,7 @@ if ($wantTls) {
 }
 $started = Start-Worker 60
 if ($started.ok) {
-  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl
+  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; checkoutProgram = $wantCheckout; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl
     testBrowser = $wantBrowser; hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = ((Read-RealRelay) -ceq $realRelayBefore) })
   exit 0
 }
@@ -2432,7 +2440,7 @@ cmd_devapp_worker_do() {
   printf '%s\n' "$result"
 }
 
-# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-] [test-browser|-], with the pairing token on stdin
+# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-] [test-browser|-] [checkout-program|-], with the pairing token on stdin
 # (one line). Without an address the copy on <port> must be running here and the coordinator is always this computer's own
 # (the installed Harness's port is refused). With one, the copy runs on another computer (a Mac, which has the AI tools the
 # PC lacks) and the worker joins its coordinator at that computer's Tailscale address: nothing about the copy is checked
@@ -2445,6 +2453,9 @@ cmd_devapp_worker_do() {
 # that, because the installed worker program on this computer may predate the code that keeps it off the real sign-ins.
 # A last argument `linux-space` (dev-app.js worker-start --remote-checks) gives that worker its own test-machine config
 # naming this PC's Linux space, and a key only it holds (winworker_checks_prepare), so test runs from its jobs go there.
+# A 9th argument `checkout-program` (dev-app.js worker-start --checkout-program) runs the caller's worker program (that same
+# program line) with this computer's own AI tool sign-ins, as a plain worker has them; it goes with no stand-in, test browser or
+# Codex account.
 # A 7th argument `tls` (dev-app.js worker-start --tls; needs the tailnet address) adds a last stdin line, the public certificate
 # of the copy's own authority: the worker joins at wss://<address>:<coordinator port> and trusts only that, in its own folder.
 # An 8th argument `test-browser` (dev-app.js worker-start --test-browser) gives the worker its own Chrome for Testing and a private
@@ -2452,16 +2463,20 @@ cmd_devapp_worker_do() {
 # it runs the worker program built from the caller's checkout: the gzipped, base64 program is the line after the stand-in's (or the
 # first one after the token when there is no stand-in).
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" tls="${7:-}" browser="${8:-}" token standin bundle ca bundle_file dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" tls="${7:-}" browser="${8:-}" checkout="${9:-}" token standin bundle ca bundle_file dir code
   [ "$identity" != - ] || identity=
   [ "$tailnet" != - ] || tailnet=
   [ "$standin_seconds" != - ] || standin_seconds=
   [ "$checks" != - ] || checks=
   [ "$tls" != - ] || tls=
   [ "$browser" != - ] || browser=
+  [ "$checkout" != - ] || checkout=
   case "$checks" in '' | linux-space) ;; *) echo 'remote-run.sh: the remote checks option is linux-space, or - for none' >&2; exit 4 ;; esac
   case "$tls" in '' | tls) ;; *) echo 'remote-run.sh: the verified link option is tls, or - for none' >&2; exit 4 ;; esac
   case "$browser" in '' | test-browser) ;; *) echo 'remote-run.sh: the test browser option is test-browser, or - for none' >&2; exit 4 ;; esac
+  case "$checkout" in '' | checkout-program) ;; *) echo 'remote-run.sh: the checkout program option is checkout-program, or - for none' >&2; exit 4 ;; esac
+  [ -z "$checkout" ] || [ -z "$standin_seconds$browser$identity" ] \
+    || { echo 'remote-run.sh: a checkout program worker uses this computer'\''s own sign-ins, so it takes no stand-in, test browser or Codex account' >&2; exit 4; }
   [ -z "$tls" ] || [ -n "$tailnet" ] || { echo 'remote-run.sh: a verified link is only for a copy on another computer (give its Tailscale address)' >&2; exit 4; }
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
@@ -2484,7 +2499,7 @@ cmd_devapp_worker_start() {
     case "$standin" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the stand-in Claude must be one line of base64' >&2; exit 4 ;; esac
     [ "${#standin}" -le 200000 ] || { echo 'remote-run.sh: the stand-in Claude is too long' >&2; exit 4; }
   fi
-  if [ -n "$standin_seconds" ] || [ -n "$browser" ]; then
+  if [ -n "$standin_seconds" ] || [ -n "$browser" ] || [ -n "$checkout" ]; then
     IFS= read -r bundle
     case "$bundle" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the worker program must be one line of base64' >&2; exit 4 ;; esac
     [ "${#bundle}" -le 16000000 ] || { echo 'remote-run.sh: the worker program is too long' >&2; exit 4; }
@@ -2545,9 +2560,11 @@ cmd_devapp_worker_start() {
   export AIO_WORKER_TLS_CA="$ca"
   # `1` for a worker with a test browser, emptied otherwise so nothing ambient can give one to a worker that did not ask.
   export AIO_WORKER_TEST_BROWSER="${browser:+1}"
+  # `1` for a worker that runs the caller's program on this computer's own sign-ins, emptied otherwise.
+  export AIO_WORKER_CHECKOUT_PROGRAM="${checkout:+1}"
   # Fetching Chrome for Testing takes longer than the rest of a start put together.
   [ -z "$browser" ] || WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-420}"
-  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER${WSLENV:+:$WSLENV}"
+  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_CHECKOUT_PROGRAM:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER${WSLENV:+:$WSLENV}"
   unset token bundle ca
   winworker_start_guarded "$port" "$coordinator" "$tailnet"
   [ -z "$bundle_file" ] || rm -f -- "$bundle_file"

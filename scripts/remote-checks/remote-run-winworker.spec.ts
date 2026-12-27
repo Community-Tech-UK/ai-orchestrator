@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && 
   printf 'bundle=%s\\n' "$bundle"
   if [ -n "$bundle" ]; then printf 'bundle-text=%s\\n' "$(gzip -dc "$AIO_WINDOWS_MOUNT/c/Temp/\${bundle##*\\\\}" 2>&1 | tr '\\n' ' ')"; fi
   printf 'stand-in=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN"
+  printf 'checkout-program=%s\\n' "$AIO_WORKER_CHECKOUT_PROGRAM"
   printf 'seconds=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN_SECONDS"
   printf 'wslenv=%s\\n' "$WSLENV"
   printf 'tls-ca=%s\\n' "$AIO_WORKER_TLS_CA"
@@ -138,7 +139,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
     expect(calls()).toContain(`bundle-text=${PROGRAM}\n`);
     expect(calls()).not.toContain(BUNDLE_B64);
     expect(readdirSync(join(root, 'mnt', 'c', 'Temp'))).toEqual([]);
-    expect(calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER\n/);
+    expect(calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_CHECKOUT_PROGRAM:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER\n/);
     expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
     expect(ran.stdout + ran.stderr).not.toContain(STAND_IN_B64);
   });
@@ -441,6 +442,58 @@ describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () =
   }, 60_000);
 });
 
+describe('remote-run.sh devapp-worker-start with the checkout\'s program on the PC\'s own sign-ins (checkout-program)', () => {
+  const ARGS = ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', '-', 'checkout-program'];
+  const start = (m: ReturnType<typeof machine>, input: string, args = ARGS, extraEnv: Record<string, string> = {}) =>
+    m.run(['devapp-worker-start', ...args], input, extraEnv);
+
+  it('reads the worker program as the line after the token, and tells the Windows side by environment, never by argument', () => {
+    const m = machine();
+    const ran = start(m, `placeholder-token\n${BUNDLE_B64}\n`);
+    expect(ran.status).toBe(0);
+    expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', nodeId: NODE_ID });
+    expect(m.calls()).toContain('checkout-program=1\n');
+    expect(m.calls()).toContain(`bundle-text=${PROGRAM}\n`);
+    // Nothing that would give the worker sign-ins of its own.
+    expect(m.calls()).toContain('stand-in=\n');
+    expect(m.calls()).toContain('test-browser=\n');
+    expect(m.calls()).toMatch(/wslenv=[A-Z_:]*:AIO_WORKER_CHECKOUT_PROGRAM:[A-Z_:]*\n/);
+    expect(readdirSync(join(m.root, 'mnt', 'c', 'Temp'))).toEqual([]);
+    expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
+  });
+
+  it('runs the installed program without the option, whatever the caller\'s environment holds', () => {
+    const m = machine();
+    expect(start(m, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7'], { AIO_WORKER_CHECKOUT_PROGRAM: '1' }).status).toBe(0);
+    expect(m.calls()).toContain('checkout-program=\n');
+    expect(m.calls()).toContain('bundle=\n');
+  });
+
+  it('refuses another option, a stand-in, a test browser, a Codex account, or a missing or damaged program, before the Windows side is asked', () => {
+    const input = `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`;
+    for (const [args, said] of [
+      [['9500', '49791', '-', '100.64.0.7', '-', '-', '-', '-', 'checkout'], 'checkout program option'],
+      [['9500', '49791', '-', '100.64.0.7', '30', '-', '-', '-', 'checkout-program'], 'sign-ins'],
+      [['9500', '49791', '-', '100.64.0.7', '-', '-', '-', 'test-browser', 'checkout-program'], 'sign-ins'],
+      [['9500', '49791', 'someone@example.org', '100.64.0.7', '-', '-', '-', '-', 'checkout-program'], 'sign-ins'],
+    ] as const) {
+      const m = machine();
+      const ran = start(m, input, [...args]);
+      expect(ran.status, args.join(' ')).toBe(4);
+      expect(ran.stderr).toContain(said);
+      expect(m.calls()).toBe('');
+    }
+    const notGzip = Buffer.from('plain text, not gzip').toString('base64');
+    for (const bad of ['placeholder-token\n', 'placeholder-token\n\n', 'placeholder-token\nnot base64!\n', `placeholder-token\n${notGzip}\n`]) {
+      const m = machine();
+      const ran = start(m, bad);
+      expect(ran.status === 4 || /"status":"failed"/.test(ran.stdout), bad.slice(-20)).toBe(true);
+      expect(ran.stderr + ran.stdout).toMatch(/worker program/);
+      expect(m.calls()).toBe('');
+    }
+  }, 60_000);
+});
+
 describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {
   it('asks the Windows side to hold and to resume, for that port only, and passes its answer on', () => {
     const { run, calls } = machine();
@@ -517,7 +570,7 @@ describe('the Windows worker script text', () => {
     expect(script).toContain('[string]$Bundle = ""');
     expect(script).toContain('$program = [IO.File]::Create("$root\\dist\\worker-agent\\index.js")');
     expect(script).toContain('$haveBundle -ceq $bundleHash');
-    expect(script).toContain('the stand-in worker and the test browser need the worker program built from the checkout');
+    expect(script).toContain('a stand-in worker, a test browser and a checkout program need the worker program built from the checkout');
     // With the stand-in the worker keeps its sign-ins in its own home (never this computer's real Claude or Codex accounts).
     // A test-browser-only worker is isolated too: its start-up capability and sign-in checks must not read the PC's real accounts.
     expect(script).toContain('if ($wantStandIn -ne "" -or $wantBrowser) { $settings["isolatedProviderState"] = $true }');
@@ -668,6 +721,19 @@ describe('the Windows worker script text', () => {
       expect(answer.error).not.toMatch(accepted);
       expect(script).toContain('failed for a reason other than an untrusted certificate, so the certificate check is not proved');
     });
+  });
+
+  it('runs a checkout program only with the program, never joins another, and can say the real workers were left alone', () => {
+    expect(script).toContain('$wantCheckout = $checkoutFlag -eq "1"');
+    // The program must have arrived, and its hash is what stops a start joining a worker that runs something else.
+    expect(script).toContain('if ($wantStandIn -ne "" -or $wantBrowser -or $wantCheckout) {');
+    // It keeps the sign-ins of this computer: only a stand-in or a test browser isolates them.
+    expect(script).toContain('if ($wantStandIn -ne "" -or $wantBrowser) { $settings["isolatedProviderState"] = $true }');
+    expect(script).toContain('if ($wantBrowser -or $wantCheckout) { [IO.File]::WriteAllText("$root\\real-relay.before"');
+    // Both answers, a fresh start and a joined one, say which it is.
+    expect(script.match(/checkoutProgram = \$wantCheckout/g)).toHaveLength(2);
+    // The installed program's commit stamp does not stay beside another program.
+    expect(script.indexOf('Remove-Item -LiteralPath "$root\\dist\\worker-agent\\.source-commit"')).toBeGreaterThan(script.indexOf('[IO.File]::Create("$root\\dist\\worker-agent\\index.js")'));
   });
 
   // Only where there is a real Windows side (the PC's Linux space): a syntax-only parse, which runs nothing.

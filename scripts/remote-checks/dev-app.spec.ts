@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
+import { runInNewContext } from 'node:vm';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, afterEach, describe, expect, it, onTestFailed } from 'vitest';
 import { WebSocketServer } from 'ws';
@@ -21,9 +22,10 @@ const { main, parse, readSecretPipe, validCaCertificate } = require('./dev-app.j
   main(argv: string[], options: {
     cwd?: string; env?: NodeJS.ProcessEnv; write?: (text: string) => void; commonDir?: string;
     answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
-    evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void) => Buffer | null;
+    evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void, root?: string) => Buffer | null;
+    checkoutState?: (write: (text: string) => void, root: string) => { commit: string; uncommittedChanges: boolean } | null;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; tls: boolean; fakeKeys: string[] } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; checkoutProgram: boolean; tls: boolean; fakeKeys: string[] } };
 };
 
 const LIMIT = 60_000;
@@ -81,6 +83,7 @@ afterAll(() => rmSync(LOGINS, { recursive: true, force: true }));
 
 /** What a build of the worker program gives in these tests: the real build is a minute of work and a download. */
 const WORKER_PROGRAM = Buffer.from('#!/usr/bin/env node\n// worker program built from this checkout\n');
+const CHECKOUT = { commit: '0123456789abcdef0123456789abcdef01234567', uncommittedChanges: false };
 const STAY_HERE = 75;
 const QUIET: Load = { load: 1, cores: 10, copies: 0, limit: 3 };
 const LOADED: Load = { load: 40, cores: 10, copies: 0, limit: 3 };
@@ -169,7 +172,17 @@ case "$cmd" in
     lines="$(wc -l < "$FAKE_DIR/worker-token")"
     tlsfields=''
     worker="$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null || echo pass)"
-    case "$cmd" in *' tls')
+    # A checkout program worker is also sent the program as a second line, which is no stand-in.
+    checkoutfields=''
+    case "$cmd" in *checkout-program)
+      lines=$((lines - 1))
+      case "$worker" in
+        checkout-unreported) ;;
+        checkout-relay-changed) checkoutfields=',"checkoutProgram":true,"installedRelayUnchanged":false' ;;
+        *) checkoutfields=',"checkoutProgram":true,"installedRelayUnchanged":true' ;;
+      esac ;;
+    esac
+    case "$cmd" in *' tls' | *' tls - checkout-program')
       lines=$((lines - 1))
       case "$worker" in
         tls-unreported) ;;
@@ -192,7 +205,7 @@ case "$cmd" in
       lost | lost-unclean | lost-busy) exit 255 ;;
       fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       fails-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":false,"folderGone":true}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields$browserfields"'}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields$browserfields$checkoutfields"'}' ;;
     esac
     ;;
   *' devapp-worker-hold '*)
@@ -330,7 +343,8 @@ async function run(setup: Setup, argv: string[], {
   onWrite = (_text: string) => { /* optional scheduler observation */ },
   evaluate = async (_port: number, _expression: string): Promise<unknown> => 'Win32',
   env = {} as NodeJS.ProcessEnv,
-  buildBundle = (_write: (text: string) => void): Buffer | null => gzipSync(WORKER_PROGRAM),
+  buildBundle = (_write: (text: string) => void, _root?: string): Buffer | null => gzipSync(WORKER_PROGRAM),
+  checkoutState = ((_write: (text: string) => void, _root: string) => ({ ...CHECKOUT })) as null | ((write: (text: string) => void, root: string) => typeof CHECKOUT | null),
 } = {}) {
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   writeFileSync(join(setup.fake, 'worker-scenario'), workerScenario);
@@ -346,6 +360,7 @@ async function run(setup: Setup, argv: string[], {
     ...(secretInput ? { secretInput } : {}),
     evaluate,
     buildBundle,
+    ...(checkoutState ? { checkoutState } : {}),
   });
   // Most tests check only the exit code, which alone doesn't say what went wrong.
   onTestFailed(() => console.log(`dev-app ${argv.join(' ')} gave exit code ${code} and said:\n${output}`));
@@ -1693,6 +1708,152 @@ describe('dev-app Windows worker', () => {
     expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org 100\\.101\\.102\\.103$`, 'm'));
   }, LIMIT);
 
+  describe('--checkout-program', () => {
+    const BASE = ['worker-start', '--port', '9444', '--coordinator-port', '49791'];
+    const ADDRESS = 'someone@example.org';
+    /** The node as a copy lists it: connected now, with what the worker reported. */
+    const node = (capabilities: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      ({ id: WORKER_ID, status: 'connected', lastHeartbeat: Date.now() + 600_000, capabilities, ...extra });
+    const REPORTED = {
+      claudeLinearRun: 1, claudeReplyOnly: 1,
+      signIns: [
+        { provider: 'claude', profileId: 'legacy', state: 'signed-out' },
+        { provider: 'claude', profileId: 'work-1234', state: 'signed-in', identity: ADDRESS },
+        { provider: 'codex', profileId: 'legacy', state: 'signed-in' },
+      ],
+    };
+    const start = (setup: Setup, port: number, options: Parameters<typeof run>[2] = {}) =>
+      run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--checkout-program'], {
+        secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]), ...options,
+      });
+    const receiptOf = (output: string) => JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!) as Record<string, unknown>;
+
+    it('is for worker-start alone, and never goes with a sign-in of the worker\'s own or a way to make one', () => {
+      expect(parse(BASE).options.checkoutProgram).toBe(false);
+      expect(parse([...BASE, '--checkout-program']).options.checkoutProgram).toBe(true);
+      expect(parse([...BASE, '--checkout-program', '--tls', '--remote-checks']).options).toMatchObject({ checkoutProgram: true, tls: true, remoteChecks: true });
+      for (const other of [['--claude-stand-in'], ['--test-browser'], ['--codex-login-identity', ADDRESS]]) {
+        expect(() => parse([...BASE, '--checkout-program', ...other]), other[0]).toThrow(/uses the PC's own sign-ins/);
+      }
+      for (const action of ['worker-stop', 'worker-hold', 'worker-resume']) {
+        expect(() => parse([action, '--port', '9444', '--checkout-program'])).toThrow(/doesn't take/);
+      }
+    });
+
+    it('sends this checkout\'s program on stdin and reports the commit, the program, the copy\'s two flags and each Claude sign-in without its account', async () => {
+      const { setup, port } = await copyOnPc();
+      const expressions = await fakeCopy(port, { nodeLists: [[node(REPORTED)]] });
+      const { code, output, sshLog } = await start(setup, port);
+      expect(code).toBe(0);
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - - - - - checkout-program$`, 'm'));
+      const [token, program, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
+      expect(token).toBe(TOKEN);
+      expect(rest).toEqual(['']);
+      expect(gunzipSync(Buffer.from(program!, 'base64')).equals(WORKER_PROGRAM)).toBe(true);
+      expect(sshLog).not.toContain(TOKEN);
+      expect(receiptOf(output)).toMatchObject({
+        nodeId: WORKER_ID, copyShowsNodeConnected: true, installedRelayUnchanged: true,
+        checkoutProgram: { ...CHECKOUT, bundleSha256: createHash('sha256').update(gzipSync(WORKER_PROGRAM)).digest('hex') },
+        claudeLinearRun: 1, claudeReplyOnly: 1,
+      });
+      expect(receiptOf(output)['claudeSignIns']).toEqual([{ profileId: 'legacy', state: 'signed-out' }, { profileId: 'work-1234', state: 'signed-in' }]);
+      expect(receiptOf(output)).not.toHaveProperty('claudeStandIn');
+      expect(output).toContain('Claude sign-ins on the worker: legacy signed-out, work-1234 signed-in.');
+      expect(output).not.toContain(ADDRESS);
+      // The token check with the copy, then the readback.
+      expect(expressions).toHaveLength(2);
+    }, LIMIT);
+
+    it('waits for the sign-ins the worker reports after joining, and says so when none came', async () => {
+      const later = await copyOnPc();
+      await fakeCopy(later.port, { nodeLists: [[], [node({ claudeLinearRun: 1 })], [node(REPORTED)]] });
+      const arrived = await start(later.setup, later.port);
+      expect(arrived.code).toBe(0);
+      expect(receiptOf(arrived.output)).toMatchObject({ claudeReplyOnly: 1, claudeSignIns: [{ profileId: 'legacy', state: 'signed-out' }, { profileId: 'work-1234', state: 'signed-in' }] });
+
+      const never = await copyOnPc();
+      await fakeCopy(never.port, { nodeLists: [[node({})]] });
+      const silent = await start(never.setup, never.port);
+      expect(silent.code).toBe(0);
+      // A program that advertises neither flag is reported as that, not left out.
+      expect(receiptOf(silent.output)).toMatchObject({ claudeLinearRun: null, claudeReplyOnly: null, claudeSignIns: null });
+      expect(silent.output).toContain('had not reported its Claude sign-ins');
+    }, LIMIT);
+
+    it('fails, saying how to stop the worker, when the copy does not list it as connected', async () => {
+      for (const [list, said] of [
+        [[], 'the node is not listed'],
+        [[node(REPORTED, { lastHeartbeat: 0 })], 'no longer hears from the node'],
+        [[node(REPORTED, { status: 'disconnected' })], 'no longer hears from the node (disconnected)'],
+      ] as const) {
+        const { setup, port } = await copyOnPc();
+        await fakeCopy(port, { nodeLists: [[...list]] });
+        const { code, output } = await start(setup, port);
+        expect(code, said).toBe(1);
+        expect(output).toContain(said);
+        expect(output).toContain(`worker-stop --port ${port}`);
+        expect(output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+      }
+    }, LIMIT);
+
+    it('refuses a Windows answer that does not say it runs this program, or that the real workers\' browser registrations changed', async () => {
+      for (const workerScenario of ['checkout-unreported', 'checkout-relay-changed']) {
+        const { setup, port } = await copyOnPc();
+        await fakeCopy(port, { nodeLists: [[node(REPORTED)]] });
+        const { code, output } = await start(setup, port, { workerScenario });
+        expect(code, workerScenario).toBe(1);
+        expect(output).toContain('its own answer is not the expected one');
+        expect(output).toContain(`worker-stop --port ${port}`);
+        expect(output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+      }
+    }, LIMIT);
+
+    it('asks the PC nothing when the commit cannot be read or the program cannot be built', async () => {
+      const { setup, port } = await copyOnPc();
+      const noCommit = await start(setup, port, {
+        checkoutState: (write) => { write('dev-app: git could not say which commit this checkout is at, so no worker was started: boom\n'); return null; },
+        buildBundle: () => { throw new Error('nothing is built without a commit'); },
+      });
+      expect(noCommit.code).toBe(1);
+      expect(noCommit.sshLog).not.toContain('devapp-worker-start');
+      const noProgram = await start(setup, port, { buildBundle: () => null });
+      expect(noProgram.code).toBe(1);
+      expect(noProgram.sshLog).not.toContain('devapp-worker-start');
+    }, LIMIT);
+
+    it('builds from the checkout it is run in, as start does, and reads that checkout\'s commit with git', async () => {
+      const { setup, port } = await copyOnPc();
+      await fakeCopy(port, { nodeLists: [[node(REPORTED)]] });
+      const builtFrom: (string | undefined)[] = [];
+      const { code, output } = await start(setup, port, {
+        checkoutState: null, buildBundle: (_write, root) => { builtFrom.push(root); return gzipSync(WORKER_PROGRAM); },
+      });
+      expect(code).toBe(0);
+      expect(builtFrom).toEqual([setup.root]);
+      const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: setup.root, encoding: 'utf8' }).trim();
+      expect(receiptOf(output)['checkoutProgram']).toMatchObject({ commit: head, uncommittedChanges: expect.any(Boolean) });
+    }, LIMIT);
+
+    it('is refused outside a Harness checkout, before anything is built', async () => {
+      const { setup, port } = await copyOnPc();
+      const { code, output, sshLog } = await start(setup, port, {
+        cwd: setup.base, buildBundle: () => { throw new Error('nothing is built outside a checkout'); },
+      });
+      expect(code).not.toBe(0);
+      expect(output).toContain('from inside a Harness checkout');
+      expect(sshLog).not.toContain('devapp-worker-start');
+    }, LIMIT);
+
+    it('keeps the verified link for a copy on the test Mac', async () => {
+      const { setup, port } = await copyOnMac();
+      await fakeCopy(port, { nodeLists: [[node(REPORTED)]] });
+      const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--checkout-program', '--tls'], { secretInput: tokenPipe() });
+      expect(code).toBe(0);
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103 - - tls - checkout-program$`, 'm'));
+      expect(receiptOf(output)).toMatchObject({ verifiedTls: true, copyComputer: 'far', claudeReplyOnly: 1 });
+    }, LIMIT);
+  });
+
   const tlsStart = (setup: Setup, port: number, workerScenario = 'pass', extra: string[] = []) =>
     run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--tls', ...extra], { workerScenario, secretInput: tokenPipe() });
   const linkFiles = (setup: Setup) => ({ shellLog: () => (existsSync(join(setup.fake, 'shell.log')) ? readFileSync(join(setup.fake, 'shell.log'), 'utf8') : '') });
@@ -1994,6 +2155,7 @@ describe('dev-app Windows worker', () => {
   async function fakeCopy(port: number, {
     listed = false, refuse = false, signIn = STAND_IN_SIGNED_IN as unknown, pairing = { held: true, expiresAt: Date.now() + 3_600_000 } as unknown,
     live = { node: { status: 'connected', platform: 'win32' } } as unknown,
+    nodeLists = null as null | unknown[][],
   } = {}) {
     const expressions: string[] = [];
     const server: Server = createHttpServer((request, response) => {
@@ -2001,11 +2163,20 @@ describe('dev-app Windows worker', () => {
       response.end(request.url === '/json/list' ? JSON.stringify([{ type: 'page', id: 'page-1', url: 'http://127.0.0.1/' }]) : '{}');
     });
     const sockets = new WebSocketServer({ server });
+    /** The real expression the page would run, against `lists`: one per ask, the last one repeated, with no real waiting. */
+    const readInPage = async (expression: string, lists: unknown[][]) => {
+      let asked = 0;
+      return runInNewContext(expression, {
+        window: { electronAPI: { remoteNodeList: async () => ({ success: true, data: lists[Math.min(asked++, lists.length - 1)] }) } },
+        setTimeout: (done: () => void) => done(),
+      }) as Promise<unknown>;
+    };
     sockets.on('connection', (socket) => {
-      socket.on('message', (data) => {
+      socket.on('message', async (data) => {
         const { id, params } = JSON.parse(String(data)) as { id: number; params: { expression: string } };
         expressions.push(params.expression);
-        const value = params.expression.includes('capabilities.signIns') ? signIn
+        const value = nodeLists && params.expression.includes('capabilities.claudeLinearRun') ? await readInPage(params.expression, nodeLists)
+          : params.expression.includes('capabilities.signIns') ? signIn
           : params.expression.includes('remoteNodeListPairings') ? pairing
           : params.expression.includes('node.lastHeartbeat') ? live
           : refuse ? { error: 'the copy refused the revoke' } : { listed };
