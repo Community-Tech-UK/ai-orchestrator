@@ -14,6 +14,15 @@ describe('routing authority', () => {
   });
 });
 
+describe('resume authority', () => {
+  it.each(['resume', 'resume-item'] as const)('requires a real, non-queue caller for %s, even for the named parent', action => {
+    const lookup = { instanceExists: (id: string) => id !== 'missing', isQueueInstance: (id: string) => id === 'parent', setAsideFolder: () => undefined };
+    expect(authorizePlanQueueControl(run, action, 'other', lookup)).toBe('session other');
+    expect(authorizePlanQueueControl({ ...run, parentInstanceId: 'missing' }, action, 'other', lookup)).toBe('session other');
+    for (const caller of ['parent', 'missing', '']) expect(() => authorizePlanQueueControl(run, action, caller, lookup)).toThrow('live Harness session');
+  });
+});
+
 describe('discard authority', () => {
   const lookup = {
     instanceExists: () => true,
@@ -64,7 +73,8 @@ describe('Set aside agent authority', () => {
 
   it('controls a run it owns as its owner, and is still named for its own job actions there', () => {
     const owned = { ...run, parentInstanceId: 'agent' };
-    for (const action of ['set-routing', 'cancel', 'resume'] as const) expect(authorizePlanQueueControl(owned, action, 'agent', lookup)).toBe('James');
+    expect(authorizePlanQueueControl(owned, 'resume', 'agent', lookup)).toBe('session agent');
+    for (const action of ['set-routing', 'cancel'] as const) expect(authorizePlanQueueControl(owned, action, 'agent', lookup)).toBe('James');
     for (const action of ['skip-item', 'discard-item', 'land-anyway'] as const) {
       expect(authorizePlanQueueControl(owned, action, 'agent', lookup)).toBe('the Set aside agent (session agent)');
     }

@@ -22,7 +22,6 @@ export function queueAdmission(config: QueueConfig, totalJobs: number, totalChec
     /** Null when a check may start. */
     whyNoCheck: (runChecks: number): PlanQueueCheckWait | null => runChecks < verificationSlots
       ? checkWait(admission.check('queue-check', { activeCount: totalChecks, otherComputer })) : 'other-checks',
-    whyNoChecklist: (running: number): PlanQueueCheckWait | null => checkWait(admission.check('queue-checklist', { activeCount: running, otherComputer })),
     canStartTriage: (): boolean => admission.check('queue-triage', { otherComputer }).allowed,
   };
 }

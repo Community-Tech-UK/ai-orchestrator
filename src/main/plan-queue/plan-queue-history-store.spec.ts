@@ -237,6 +237,28 @@ describe('queue round history', () => {
   });
 });
 
+describe('a job\'s place in the line for checks', () => {
+  it('goes by when its work was last ready, not by a pause, a restart or a check that could not run', () => {
+    db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
+    const store = new PlanQueueStore(db);
+    store.upsertRun({ id: 'run', parentInstanceId: 'parent', parentHistoryThreadId: null, kind: 'plans', workspaceCwd: '/repo',
+      status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null, workerProvider: null, workerModel: null, startedAt: 1, endedAt: null });
+    store.upsertItem(newPlanQueueItem('job', 'run', '/repo/job_plan.md', 1));
+    const move = (fromState: 'working' | 'fixing' | 'awaiting-slot' | 'verifying', toState: 'awaiting-slot' | 'verifying' | 'fixing', at: number) =>
+      store.history.recordEvent({ itemId: 'job', runId: 'run', fromState, toState, reason: null, detailHead: null, round: 0, tokens: 0, at });
+    expect(store.history.readyForChecksAt('job')).toBeNull();
+    move('working', 'awaiting-slot', 100);
+    move('awaiting-slot', 'awaiting-slot', 200); // paused, then recovered after a restart
+    move('awaiting-slot', 'verifying', 300);
+    move('verifying', 'awaiting-slot', 400); // no computer could take it
+    expect(store.history.readyForChecksAt('job')).toBe(100);
+    move('awaiting-slot', 'verifying', 500);
+    move('verifying', 'fixing', 600);
+    move('fixing', 'awaiting-slot', 700); // new work starts a new wait
+    expect(store.history.readyForChecksAt('job')).toBe(700);
+  });
+});
+
 describe('a stretch of waiting for usage', () => {
   const seed = () => {
     let now = 1_000;

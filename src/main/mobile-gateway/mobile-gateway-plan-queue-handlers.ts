@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import type {
+  MobilePlanQueueControlRequest,
   MobilePlanQueueDirectChangeChoice,
   MobilePlanQueueItemDto,
   MobilePlanQueueRunDto,
@@ -15,7 +16,6 @@ import type { MobileBroadcastEvent } from './mobile-gateway-snapshot';
 
 const ITEM_STATES = new Set<string>(MOBILE_PLAN_QUEUE_ITEM_STATES);
 const RUN_STATUSES = new Set<string>(MOBILE_PLAN_QUEUE_RUN_STATUSES);
-const CONTROLS = new Set(['pause', 'resume', 'cancel']);
 /** The refusal for a question only James may answer. */
 const PAGE_ONLY_ANSWER = 'Answer this one on the Plan Queue page.';
 const DIRECT_CHANGE_CHOICES = new Set<string>(MOBILE_PLAN_QUEUE_DIRECT_CHANGE_CHOICES);
@@ -23,7 +23,7 @@ const DIRECT_CHANGE_CHOICES = new Set<string>(MOBILE_PLAN_QUEUE_DIRECT_CHANGE_CH
 export interface GatewayPlanQueueSource {
   list(): MobilePlanQueueRunDto[];
   answer(itemId: string, optionId: string): Promise<void>;
-  control(runId: string, action: 'pause' | 'resume' | 'cancel'): Promise<void>;
+  control(id: string, action: MobilePlanQueueControlRequest['action']): Promise<void>;
   /** Only for a job set aside because it would undo a direct change; any other job is refused. */
   chooseDirectChange(itemId: string, choice: MobilePlanQueueDirectChangeChoice): Promise<void>;
   diffstat(itemId: string): Promise<string>;
@@ -65,7 +65,7 @@ function waitingFor(item: MobilePlanQueueItemDto): PlanQueueWaitingFor | null {
 }
 
 /**
- * Plan Queue list, answer, run-level pause/resume/cancel, and the direct-change choice. Other landing stays on the desktop.
+ * Plan Queue list, answer, run controls, job resume and the direct-change choice. Other landing stays on the desktop.
  */
 export class MobileGatewayPlanQueueHandlers {
   private unsubscribe: (() => void) | null = null;
@@ -131,9 +131,11 @@ export class MobileGatewayPlanQueueHandlers {
     }
     if (action === 'control') {
       const body = await readJsonBody(req) as { action?: unknown };
-      const control = typeof body.action === 'string' ? body.action : '';
-      if (!CONTROLS.has(control)) throw new MobileRouteError('action must be pause, resume, or cancel');
-      await source.control(id, control as 'pause' | 'resume' | 'cancel');
+      const control = body.action;
+      if (control !== 'pause' && control !== 'resume' && control !== 'cancel' && control !== 'resume-item') {
+        throw new MobileRouteError('Choose pause, resume, or cancel for a run, or resume a job.');
+      }
+      await source.control(id, control);
       sendJsonResponse(res, 200, { ok: true });
       return true;
     }

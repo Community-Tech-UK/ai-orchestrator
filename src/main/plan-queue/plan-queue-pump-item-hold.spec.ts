@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { PlanQueueRunBreaker } from './plan-queue-run-breaker';
 import { newPlanQueueItem } from './plan-queue-state';
@@ -48,11 +49,11 @@ describe('a work source that holds one job', () => {
     const host = {
       store: { upsertItem: (item: { id: string; question?: unknown }) => { saves.push({ id: item.id, question: item.question }); Object.assign(items.find((candidate) => candidate.id === item.id)!, item); }, listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: () => items,
         listItemsWithKeptFolders: () => [], listFoldersWithDiscardedItems: () => [], listDocumentFolders: () => [],
-        waits: { blocked: () => undefined, explain: () => true, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } },
+        waits: { blocked: () => undefined, explain: () => true, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } },
       flow: { startItem: async (item: { id: string }) => { starts.push(item.id); }, startVerification: async (item: { id: string }) => { starts.push(item.id); },
         isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined },
         breaker, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined },
-        checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+        checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
       triage: { isStopping: () => false, maybeStart: () => undefined },
       getRun: () => runs[0], getItem: (id: string) => items.find((item) => item.id === id)!,
       transition: (item: { id: string }, state: string, patch: object) => { transitions.push({ id: item.id, state, patch }); return Object.assign(item, patch, { state }); },

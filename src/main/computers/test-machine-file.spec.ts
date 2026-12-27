@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { harnessLiveTestDataPath } from '../app/live-test-context';
-import { changeTestMachine, findTestMachineSshTarget, readRunLog, readTestMachines, readUseThisMac, remoteChecksDir, setUseThisMac, summariseWorkToday } from './test-machine-file';
+import { changeTestMachine, findTestMachineSshTarget, readQueueChecksElsewhere, readRunLog, readTestMachines, readUseThisMac, remoteChecksDir, setUseThisMac, summariseWorkToday } from './test-machine-file';
 
 vi.mock('../app/live-test-context', () => ({ harnessLiveTestDataPath: vi.fn(() => null) }));
 
@@ -104,6 +104,19 @@ describe('the test machine file', () => {
     expect(readdirSync(dir)).toEqual(['config.json']);
     expect(readUseThisMac(folder(null))).toBe(true);
     expect(() => setUseThisMac(false, folder(null))).toThrow(/No test machine/);
+  });
+
+  it('sends the queue\'s own checks to the test machines when told to, or when this Mac is switched off, as the scripts do', () => {
+    const { queueCheckRoute } = require('../../../scripts/remote-checks/route.js') as {
+      queueCheckRoute: (config: unknown, env: NodeJS.ProcessEnv, work: 'testRuns') => { kind: string } };
+    const answers = ([[true, true], [false, true], [false, false], [true, false]] as const).map(([queueChecks, useThisMac]) => {
+      const dir = folder({ ...LISTED, nodeName: 'pc', queueChecks, useThisMac });
+      const app = readQueueChecksElsewhere(dir);
+      expect(queueCheckRoute(readConfig({ AIO_REMOTE_CHECKS_DIR: dir }), { AIO_QUEUE_CHECK_NODE: 'pc' }, 'testRuns').kind).toBe(app ? 'remote' : 'not-run');
+      return app;
+    });
+    expect(answers).toEqual([true, false, true, true]);
+    expect(readQueueChecksElsewhere(folder(null))).toBe(false);
   });
 
   it('does not infer permission from an unreadable file or a malformed backup switch', () => {

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -30,9 +31,9 @@ function setup(load: number, remoteIds: string[], waiting: Record<string, string
   const starts: string[] = [];
   const host = {
     store: { listActiveRuns: () => [run], listAutomaticLandingsInEndedRuns: () => [], listItems: () => items, upsertItem: (item: PlanQueueItem) => { items[items.findIndex(other => other.id === item.id)] = item; }, listItemsWithKeptFolders: () => [],
-      listFoldersWithDiscardedItems: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } },
+      listFoldersWithDiscardedItems: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } },
     flow: { startItem: async (item: PlanQueueItem) => { starts.push(item.id); }, isWaitingForUsage: () => false, isClaimed: () => false, keptFolders: { retryDue: () => undefined },
-      breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(),
+      breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(),
       startVerification: async () => undefined, computerPlacement: (item: PlanQueueItem) => waiting[item.id] ? { kind: 'wait', reason: waiting[item.id]! } : { kind: remoteIds.includes(item.id) ? 'there' : 'here' } },
     triage: null, getRun: () => run, getItem: (id: string) => items.find(item => item.id === id)!,
     transition: (item: object, state: string, patch: object) => Object.assign(item, patch, { state }),

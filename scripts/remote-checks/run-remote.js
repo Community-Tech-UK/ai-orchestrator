@@ -351,7 +351,9 @@ async function runOnMachines(machines, options) {
   if (options.singleAttempt) {
     const [machine] = machines;
     if (!machine || machines.length !== 1) return { ok: false, reason: 'the queue needs one test machine' };
-    const result = await runOnRemote({ ...options, config: machine, waitForSlot: false, acceptEmpty: true });
+    // A checklist with a finished part on this machine waits a little for a place, as the rest must run there too.
+    const waitForSlot = process.env.AIO_QUEUE_CHECK_WAIT === '1';
+    const result = await runOnRemote({ ...options, config: machine, waitForSlot, acceptEmpty: true });
     return result.ok ? { ...result, machine } : result;
   }
   if (options.patient) return runPatiently(machines, options);

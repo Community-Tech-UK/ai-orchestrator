@@ -3,6 +3,7 @@ import { NO_CHANGE_LANDED } from './plan-queue-history-store';
 import { gitExec } from '../workspace/git/git-exec';
 import { branchHoldsNoChange } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
+import { sinceWorkerRan } from './plan-queue-check-timeouts';
 import { hasCheckout } from './plan-queue-orphan-checkout';
 import { workSourceFor } from './plan-queue-work-sources';
 import { buildConflictPrompt } from './plan-queue-prompts';
@@ -22,7 +23,7 @@ interface StartVerificationContext {
   spawn(item: PlanQueueItem, baseBranch: string): Promise<void>;
   /** Queue the landing of a job already moved to `landing`. */
   land(itemId: string): void;
-  /** The commands are done, so the checker's review doesn't hold the computer's one checklist turn. `ran` is false for a wait. */
+  /** The commands are done, so the checker's review doesn't hold a computer's checklist turn. `ran` is false for a wait. */
   checksFinished(ran: boolean): void;
   /** Checks could not start. The breaker decides whether this is one job's trouble or everyone's. */
   checksFailed(message: string): void;
@@ -43,10 +44,7 @@ async function checksCouldNotStart(ctx: StartVerificationContext, stale: PlanQue
   ctx.checksFailed(message(error));
   host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state, reason: CHECK_START_FAILED,
     detailHead: message(error).slice(0, 500), round: item.round, tokens: 0 });
-  const newestFirst = host.history.listEvents(item.id);
-  const workerRan = newestFirst.findIndex(event => event.fromState !== event.toState && (event.toState === 'working' || event.toState === 'fixing'));
-  const tries = (workerRan < 0 ? newestFirst : newestFirst.slice(0, workerRan)).filter(event => event.reason === CHECK_START_FAILED).length;
-  if (tries >= CHECK_START_TRIES) { await ctx.park(item, 'worktree-error', `Could not run Harness checks: ${message(error)}`); return; }
+  if (sinceWorkerRan(host, item, CHECK_START_FAILED) >= CHECK_START_TRIES) { await ctx.park(item, 'worktree-error', `Could not run Harness checks: ${message(error)}`); return; }
   host.transition(item, 'awaiting-slot', { detail: `Harness could not start its checks and will try again: ${message(error).slice(0, 300)}` });
 }
 

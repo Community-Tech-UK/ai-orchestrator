@@ -19,6 +19,7 @@ import {
   waitForRun,
   never,
   setQuestionsToParent,
+  restart,
 } from './plan-queue-coordinator.test-helpers';
 
 // The stand-ins every coordinator spec installs, and the shared fixture: see the two modules imported below.
@@ -259,8 +260,8 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
 
   it.each([
     ['the Resume button on the page', 'Resumed by you.', undefined],
-    ['the session that started the run', 'Resumed by you.', 'parent'],
-    ['the Set aside agent', 'Resumed by the Set aside agent.', 'agent'],
+    ['the session that started the run', 'Resumed by session {parent}.', 'parent'],
+    ['the Set aside agent', 'Resumed by the Set aside agent (session {agent}).', 'agent'],
   ] as const)('records who resumed a job in its history: %s', async (_name, line, caller) => {
     const { runId, itemId, parentId } = await parkedAtRoundLimit();
     const agent = fake.addParent();
@@ -268,8 +269,86 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     fake.scripts.verifier = pass;
     expect(resumedLine(itemId)).toBeUndefined();
     await coordinator.control({ action: 'resume-item', itemId }, caller === 'parent' ? parentId : caller === 'agent' ? agent.id : undefined);
-    expect(resumedLine(itemId)).toBe(line);
+    expect(resumedLine(itemId)).toBe(line.replace('{parent}', parentId).replace('{agent}', agent.id));
     await waitForRun(runId);
+  });
+
+  it.each(['active', 'gone', 'restart'] as const)('resumes an existing job across providers and projects with its owner %s', async owner => {
+    const { runId, itemId, parentId } = await parkedAtRoundLimit();
+    if (owner === 'gone') fake.live.delete(parentId);
+    if (owner === 'restart') await restart(null, { parentRestoredLater: true });
+    const other = fake.addParent();
+    other.provider = 'codex';
+    other.workingDirectory = join(repo, 'elsewhere');
+    const original = coordinator.getRun(runId);
+    fake.scripts.verifier = pass;
+    await expect(coordinator.authorizeCapabilityRepairs(other.id, runId, repo)).rejects.toThrow('Only the session');
+    await coordinator.control({ action: 'resume-item', itemId }, other.id);
+    expect(resumedLine(itemId)).toBe(`Resumed by session ${other.id}.`);
+    await waitForRun(runId);
+    expect(coordinator.getItem(itemId).state).toBe('landed');
+    expect(coordinator.getRun(runId)).toMatchObject({ parentInstanceId: parentId, parentHistoryThreadId: original.parentHistoryThreadId,
+      workerProvider: original.workerProvider, config: original.config });
+    expect(fake.inputs.some(input => input.instanceId === other.id)).toBe(false);
+  });
+
+  it.each(['resume-item', 'keep-change'] as const)('does not let a phone resume undo a concurrent discard (%s)', async action => {
+    const { createLivePlanQueueSource } = await import('../mobile-gateway/mobile-gateway-plan-queue-source');
+    const { itemId } = await parkedAtRoundLimit();
+    if (action === 'keep-change') store.upsertItem({ ...coordinator.getItem(itemId), parkReason: 'undoes-direct-change' });
+    const phone = createLivePlanQueueSource();
+    const discarding = coordinator.control({ action: 'discard-item', itemId });
+    const resuming = action === 'keep-change' ? phone.chooseDirectChange(itemId, action) : phone.control(itemId, action);
+    await Promise.all([discarding, expect(resuming).rejects.toThrow('discarded')]);
+    expect(coordinator.getItem(itemId).discardedAt).toBeTruthy();
+    expect(resumedLine(itemId)).toBeUndefined();
+  });
+
+  it('admits one of two simultaneous job resumes and does not interrupt the new worker', async () => {
+    const { itemId, runId } = await parkedAtRoundLimit();
+    const callers = [fake.addParent(), fake.addParent()];
+    fake.scripts.verifier = pass;
+    const results = await Promise.allSettled(callers.map(caller => coordinator.control({ action: 'resume-item', itemId }, caller.id)));
+    const winner = results.findIndex(result => result.status === 'fulfilled');
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(resumedLine(itemId)).toBe(`Resumed by session ${callers[winner].id}.`);
+    await waitForRun(runId);
+    expect(fake.created.filter(session => session.role === 'worker')).toHaveLength(2);
+    expect(coordinator.getItem(itemId).state).toBe('landed');
+    expect(store.history.listEvents(itemId).filter(event => event.fromState === 'parked' && event.toState === 'queued')).toHaveLength(1);
+  });
+
+  it('serializes run resumes after a restart and keeps the old notification destination', async () => {
+    planDoc('2026-01-01-alpha');
+    const parent = fake.addParent();
+    fake.scripts.worker = never;
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans' });
+    await vi.waitFor(() => expect(coordinator.getItem(run.items[0].id).state).toBe('working'), { timeout: 15_000 });
+    await coordinator.control({ action: 'pause', runId: run.id }, parent.id);
+    const next = await restart(null, { parentRestoredLater: true, parentArchived: false });
+    const first = next.addParent(), second = next.addParent();
+    first.provider = 'copilot';
+    const control = { action: 'resume' as const, runId: run.id };
+    await Promise.all([coordinator.control(control, first.id), coordinator.control(control, second.id)]);
+    await waitForRun(run.id);
+    expect(coordinator.getRun(run.id).parentInstanceId).toBe(parent.id);
+    expect(coordinator.getItem(run.items[0].id).state).toBe('landed');
+    expect(next.created.filter(session => session.role === 'worker')).toHaveLength(1);
+    expect(coordinator.listRunEvents(run.id, 100).filter(event => event.reason === 'run-resumed'))
+      .toEqual([expect.objectContaining({ detailHead: `Run resumed by session ${first.id}.` })]);
+  });
+
+  it('refuses workers, checkers, triage and live-test children even after the owner disappears', async () => {
+    const { itemId, runId, parentId } = await parkedAtRoundLimit();
+    fake.live.delete(parentId);
+    for (const metadata of [{ planQueueRole: 'worker' }, { planQueueRole: 'verifier' }, { planQueueRole: 'triage' }, { livetestChildOwnerId: 'worker' }]) {
+      const caller = fake.addParent();
+      caller.metadata = metadata;
+      await expect(coordinator.control({ action: 'resume', runId }, caller.id)).rejects.toThrow('cannot resume');
+      await expect(coordinator.control({ action: 'resume-item', itemId }, caller.id)).rejects.toThrow('cannot resume');
+    }
+    expect(resumedLine(itemId)).toBeUndefined();
+    expect(coordinator.getItem(itemId).state).toBe('parked');
   });
 
   it('a Resume whose write fails leaves the job set aside, with no history line, and works when pressed again', async () => {
@@ -299,7 +378,7 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     const item = coordinator.getRunDto(runId)!.items[0];
     expect(item).toMatchObject({ state: 'landed', parkReason: null });
     const resumedWorker = fake.created.filter((i) => i.role === 'worker').at(-1)!;
-    expect(resumedWorker.config.initialPrompt).toContain('James resumed this parked item');
+    expect(resumedWorker.config.initialPrompt).toContain('this parked item was resumed');
     expect(resumedWorker.config.initialPrompt).toContain(branch);
     expect(git(['show', 'main:2026-01-01-alpha_plan.feature.txt'])).toBe('built 2026-01-01-alpha_plan');
   });
@@ -336,7 +415,7 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     await waitForRun(run.id);
 
     const resumedWorker = fake.created.filter((i) => i.role === 'worker').at(-1)!;
-    expect(resumedWorker.config.initialPrompt).toContain('James resumed this parked item');
+    expect(resumedWorker.config.initialPrompt).toContain('this parked item was resumed');
     expect(resumedWorker.config.initialPrompt).toContain('The retry path never resets the attempt counter.');
   });
 
@@ -719,12 +798,11 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     expect(next.run.items).toHaveLength(1);
   });
 
-  it('lets another session discard a stranded run\'s parked item, and nothing else', async () => {
+  it('lets another session discard a stranded run\'s parked item but never merge it without checks', async () => {
     const { runId, itemId, branch, parentId } = await parkedAtRoundLimit();
     const rescuer = fake.addParent();
     fake.live.delete(parentId);
 
-    await expect(coordinator.control({ action: 'resume-item', itemId }, rescuer.id)).rejects.toThrow(/Use action "adopt" to take over/);
     await expect(coordinator.control({ action: 'land-anyway', itemId }, rescuer.id)).rejects.toThrow(/Use action "adopt" to take over/);
     expect(git(['branch', '--list', branch])).not.toBe('');
 

@@ -24,7 +24,7 @@ const CHOICE_LABELS: Record<MobilePlanQueueDirectChangeChoice, readonly [string,
           <app-mobile-icon name="chevron-left" />
         </button>
       </app-mobile-header>
-      @if (!queue.online()) { <p role="status">Reconnect to answer or choose a change.</p> }
+      @if (!queue.online()) { <p role="status">Reconnect to answer, resume a job or choose a change.</p> }
       @if (queue.item(id()); as item) {
         <p>{{ itemLabel(item.state) }} · round {{ item.round }}</p>
         @if (item.detail) { <p>{{ item.detail }}</p> }
@@ -46,6 +46,10 @@ const CHOICE_LABELS: Record<MobilePlanQueueDirectChangeChoice, readonly [string,
           <button type="button" [disabled]="queue.controlsDisabled()" aria-describedby="take-job-effect"
             (click)="chooseDirectChange('take-job-version')">{{ choiceLabel('take-job-version') }}</button>
           <p id="take-job-effect" class="effect">The job is merged as it is, which undoes that change.</p>
+        } @else if (item.canResume) {
+          <button type="button" [disabled]="queue.controlsDisabled()" (click)="queue.control(item.id, 'resume-item')">
+            {{ queue.pending() ? 'Resuming job…' : 'Resume job' }}
+          </button>
         }
         @if (queue.diffstat()) { <pre>{{ queue.diffstat() }}</pre> }
       } @else if (queue.status() === 'loading') {

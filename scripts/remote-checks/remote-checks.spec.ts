@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 interface MacTurn { release(): void; note: string | null }
 const require = createRequire(import.meta.url);
-const { MAC_ONLY_SPECS, mergeMacOnlyReport } = require('./mac-only.js') as {
+const { MAC_ONLY_SPECS, macOnlySpecsIn, mergeMacOnlyReport } = require('./mac-only.js') as {
   MAC_ONLY_SPECS: string[];
+  macOnlySpecsIn(root: string): string[];
   mergeMacOnlyReport(options: { mainPath: string; macPath: string; root: string; macExitCode: number }): void;
 };
 const { takeMacTurn } = require('./mac-turn.js') as {
@@ -404,6 +405,19 @@ describe('MAC_ONLY_SPECS', () => {
     const needed = specs.filter(file => gated.test(readFileSync(join(repoRoot, file), 'utf8')));
     expect(needed.length).toBeGreaterThan(0);
     expect(needed.filter(file => !MAC_ONLY_SPECS.includes(file))).toEqual([]);
+    expect(macOnlySpecsIn(repoRoot)).toEqual(MAC_ONLY_SPECS); // the list is still readable as text
+  });
+
+  it('adds what the checked project lists itself, without running it, and leaves out files it does not have', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mac-only-'));
+    try {
+      mkdirSync(join(root, 'scripts/remote-checks'), { recursive: true });
+      mkdirSync(join(root, 'src'));
+      writeFileSync(join(root, 'scripts/remote-checks/mac-only.js'), "throw new Error('never run');\nconst MAC_ONLY_SPECS = [\n  'src/new.spec.ts',\n  'src/gone.spec.ts',\n];\n");
+      expect(macOnlySpecsIn(root)).toEqual([]);
+      writeFileSync(join(root, 'src/new.spec.ts'), '');
+      expect(macOnlySpecsIn(root)).toEqual(['src/new.spec.ts']);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
 

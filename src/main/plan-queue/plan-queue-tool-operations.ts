@@ -187,7 +187,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
             ? 'Documents that need James will arrive as a message with questions to ask him'
             : 'Documents that need James wait on the Plan Queue page for him to answer; plan_queue_status lists them')
             + '; a summary arrives when the run ends. Use plan_queue_status to check progress.')
-          + (excluded.length ? ' Some documents belong to another active run. If its session no longer exists, adopt that run instead of starting again.' : '')
+          + (excluded.length ? ' Some documents belong to another active run. Use resume for a paused run or resume-item for a parked job. You only need to adopt a stranded run to take ownership.' : '')
           + (routingSetAside.length ? ` James's saved Plan Queue choice for ${setAsideRoles(routingSetAside)} was used instead of the one you passed.` : '')
           + (checklistSetAside ? ' James\'s saved checklist for this folder was used instead of the verifier_gates and post_merge_gate you passed.' : '')
           + accountNotes.map((note) => ` ${note}`).join('')

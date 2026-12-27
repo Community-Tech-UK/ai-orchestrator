@@ -111,7 +111,7 @@ function formatHelp(): string {
     '  browser-credentials Request approval to use a saved login; manage fill grants',
     '  copilot-account     Inspect Copilot profiles and workspace routing',
     '  loop                List parked loops, resume one or close one',
-    '  plan-queue          See who owns each Plan Queue run, move one, list or discard set-aside jobs, read Queue health',
+    '  plan-queue          List, resume or move runs, resume or discard set-aside jobs, read Queue health',
     '  pause               Check, hold or release new work; outside a session, pause, restart or resume Harness',
     '  about               Print the running build and database migration levels (Settings > Health > About)',
     '  cost-history        Check, run or undo the Claude cost history restoration (the Costs page card)',

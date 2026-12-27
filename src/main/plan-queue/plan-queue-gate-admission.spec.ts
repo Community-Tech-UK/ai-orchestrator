@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { limitsFor } from '../work-admission/workload-policy';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { newPlanQueueItem } from './plan-queue-state';
@@ -30,22 +31,22 @@ function fixture(groups: { folder: string; slots: number; jobs: number }[]) {
   const started: string[] = [];
   const finished: string[] = [];
   const pending: Promise<void>[] = [];
-  const checklistTurns = new Set<string>();
+  const checklistTurns = new ChecklistTurns();
   const runner = new PlanQueueGateRunner(async (_command, cwd) => {
     started.push(cwd);
     await held;
     return { exitCode: 0, output: '' };
   }, () => 'admission-test-tree');
   const host: Parameters<typeof pumpPlanQueue>[0] = {
-    store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: (id: string) => items.filter(item => item.runId === id), listItemsWithKeptFolders: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } } as unknown as PlanQueueStore,
+    store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: (id: string) => items.filter(item => item.runId === id), listItemsWithKeptFolders: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } } as unknown as PlanQueueStore,
     flow: {
       startItem: async () => { throw new Error('Only checks are expected'); },
       startVerification: (item: PlanQueueItem) => {
         // Match the flow: the slot is reserved synchronously and held through the checker, the turn only while commands run.
         item.state = 'verifying';
-        checklistTurns.add(item.id);
+        checklistTurns.take(item.id, { kind: 'default' });
         const result = runner.run({ cwd: item.worktreePath!, head: item.id, commands: ['check'] }).then(() => {
-          checklistTurns.delete(item.id);
+          checklistTurns.end(item.id, checklistTurns.start(item.id));
           item.verifierInstanceId = `checker-${item.id}`;
           finished.push(item.id);
         });

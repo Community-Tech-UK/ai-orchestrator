@@ -26,7 +26,7 @@ export interface CapabilityHooks {
   controlRun(runId: string, action: 'pause' | 'resume' | 'cancel'): Promise<void>;
   retryOrigin(itemId: string): Promise<boolean>;
 }
-const REPAIR_SET_ASIDE = 'The repair is set aside. Its owner may resume the existing job; another job is not created.';
+const REPAIR_SET_ASIDE = 'The repair is set aside. Any ordinary session may resume the existing job once its prerequisites are in place.';
 const RELEASE = 'Resume the original job to recheck it.';
 const technical = (gap: PlanQueueCapabilityGap): boolean => gap.classification === 'capability' || gap.classification === 'setup';
 const activeOrigin = (origin: CapabilityOrigin): boolean => origin.state !== 'withdrawn' && origin.state !== 'passed';
@@ -367,7 +367,7 @@ export class PlanQueueCapabilityService {
     const current = store.get(repair.id)!;
     if (current.state === 'cancelled' || current.state === 'resolved') return;
     if (item.state === 'parked') {
-      // What the job itself reported it still needs stays until its owner resumes or discards it.
+      // What the job itself reported it still needs stays until the job is resumed or discarded.
       if (current.state === 'waiting' && current.furtherPrerequisite) return;
       if (current.state !== 'waiting' || current.detail !== REPAIR_SET_ASIDE) store.save({ ...current, state: 'waiting', detail: REPAIR_SET_ASIDE });
       return;

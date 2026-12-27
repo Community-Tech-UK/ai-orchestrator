@@ -14,7 +14,8 @@ const FAKE_VITEST = String.raw`
 import { appendFileSync, writeFileSync } from 'node:fs';
 const output = process.argv.find(arg => arg.startsWith('--outputFile.json=')).split('=')[1];
 const macOnly = process.argv.some(arg => arg.includes('signal-fence'));
-appendFileSync(process.env.FAKE_DIR + '/local-runs', JSON.stringify({ macOnly, forks: process.env.AIO_TEST_MAX_FORKS }) + '\n');
+const queue = Object.keys(process.env).filter(key => key.startsWith('AIO_QUEUE_CHECK_'));
+appendFileSync(process.env.FAKE_DIR + '/local-runs', JSON.stringify({ macOnly, forks: process.env.AIO_TEST_MAX_FORKS, ...(queue.length && { queue }) }) + '\n');
 console.log('mac vitest ran');
 const failed = macOnly && process.env.FAKE_MAC_ONLY_FAILS === '1';
 const crashed = macOnly && process.env.FAKE_MAC_ONLY_CRASHES === '1';
@@ -93,15 +94,16 @@ function setUp(projectFolder = 'project', withConfig = true): Setup {
   return { base, fake, project, dir };
 }
 
-async function runQuiet(setup: Setup, { scenario = 'pass', args = [], env = {} }: {
-  scenario?: string; args?: string[]; env?: NodeJS.ProcessEnv;
+async function runQuiet(setup: Setup, { scenario = 'pass', args = [], env = {}, runner = 'scripts/run-tests-quiet.js' }: {
+  scenario?: string; args?: string[]; env?: NodeJS.ProcessEnv; runner?: string;
 } = {}) {
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   const clean: NodeJS.ProcessEnv = { ...process.env };
   for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_TEST_MAX_FORKS', 'AIO_TEST_NO_CACHE', 'AIO_QUEUE_SESSION',
-    'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS', 'AIO_QUEUE_CHECK_NODE']) delete clean[key];
+    'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS', 'AIO_QUEUE_CHECK_NODE',
+    'AIO_QUEUE_CHECK_TREE', 'AIO_QUEUE_CHECK_WAIT']) delete clean[key];
   // Started without blocking, so other tests' runs go on meanwhile.
-  const child = spawn(process.execPath, ['scripts/run-tests-quiet.js', ...args], {
+  const child = spawn(process.execPath, [runner, ...args], {
     cwd: setup.project,
     env: { ...clean, AIO_TEST_SUMMARY: '0', AIO_TEST_OUT_SUFFIX: 't', AIO_REMOTE_CHECKS_DIR: setup.dir, FAKE_DIR: setup.fake, ...env },
   });
@@ -144,8 +146,40 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       expect(run.localRuns).toEqual([]);
     }, LIMIT);
 
-    it('does not start local tests for missing settings, disabled tests, or a full suite requiring a Mac', async () => {
-      for (const setup of [setUp('project', false), assigned({ platform: 'darwin', testRuns: false }), assigned()]) {
+    it('waits for a place there only when the queue asks, because an earlier part ran there', async () => {
+      const run = await runQuiet(assigned(), { env: { ...env, AIO_QUEUE_CHECK_WAIT: '1' }, args: ['src/a.spec.ts'] });
+      expect(run.code).toBe(0);
+      expect(run.runArgs).not.toContain('AIO_SLOT_WAIT=0');
+    }, LIMIT);
+
+    it.runIf(process.platform === 'darwin')('runs the full suite on a PC, then the Mac-only tests on a test Mac, or here when there is none', async () => {
+      const alone = await runQuiet(assigned(), { env });
+      expect(alone.code).toBe(0);
+      expect(alone.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="pc"');
+      expect(alone.localRuns).toEqual([{ macOnly: true }]);
+      const failing = await runQuiet(assigned(), { env: { ...env, FAKE_MAC_ONLY_FAILS: '1' } });
+      expect(failing.code).toBe(1);
+      expect(failing.stdout).toContain('mac test');
+    }, LIMIT);
+
+    it.runIf(process.platform === 'darwin')('runs the Mac-only tests here from the installed app, which has no Vitest, and tells them nothing about the queue', async () => {
+      const setup = assigned();
+      const app = join(setup.base, 'app/scripts');
+      cpSync(join(setup.project, 'scripts'), app, { recursive: true });
+      const run = await runQuiet(setup, { env: { ...env, AIO_QUEUE_CHECK_WAIT: '1' }, runner: join(app, 'run-tests-quiet.js') });
+      expect(run.code).toBe(0);
+      expect(run.localRuns).toEqual([{ macOnly: true }]);
+    }, LIMIT);
+
+    it('starts no Mac-only tests anywhere when the PC had no free place', async () => {
+      const run = await runQuiet(assigned(), { env, scenario: 'no-slot' });
+      expect(run.code).toBe(69);
+      expect(run.stdout).toContain('had no free slot');
+      expect(run.localRuns).toEqual([]);
+    }, LIMIT);
+
+    it('does not start local tests for missing settings or disabled tests', async () => {
+      for (const setup of [setUp('project', false), assigned({ platform: 'darwin', testRuns: false })]) {
         const run = await runQuiet(setup, { env });
         expect(run.code).toBe(69);
         expect(run.localRuns).toEqual([]);
@@ -385,6 +419,18 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       const run = await runQuiet(setup);
       expect(run.code).toBe(0);
       expect(run.stdout).toMatch(/Ran on the PC in \d+s\./);
+      expect(JSON.parse(mac.related())).toEqual(expect.arrayContaining(['src/main/sandbox/signal-fence.spec.ts']));
+      expect(run.localRuns).toEqual([]);
+    }, LIMIT);
+
+    it.runIf(process.platform === 'darwin')('sends an assigned run\'s Mac-only specs to the test Mac once the PC has finished', async () => {
+      const setup = setUp();
+      const file = join(setup.dir, 'config.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), nodeName: 'pc', queueChecks: true }));
+      const mac = addMachine(setup, { host: 'test-mac', label: 'the test Mac', platform: 'darwin' }, 'mac-only-ran');
+      const run = await runQuiet(setup, { env: { AIO_QUEUE_CHECK_NODE: 'pc' } });
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="pc"');
       expect(JSON.parse(mac.related())).toEqual(expect.arrayContaining(['src/main/sandbox/signal-fence.spec.ts']));
       expect(run.localRuns).toEqual([]);
     }, LIMIT);

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { gitExec } from '../workspace/git/git-exec';
 import { buildCliEnv } from '../cli/cli-environment';
@@ -42,6 +43,8 @@ export interface GateInput {
   baseSha?: string;
   withBaseline?: <T>(action: (cwd: string) => Promise<T>) => Promise<T>;
   extraEnv?: Record<string, string>;
+  /** Results already wait on the assigned computer, so this has to run there too: wait for a place rather than give up. */
+  belongsThere?: boolean;
 }
 
 /** As `scripts/run-tests-quiet.js` prints it: `Ran on the Mac in ...`. */
@@ -55,6 +58,15 @@ const STAY_ON_THE_MAC = { AIO_REMOTE_CHECKS: 'off' };
 export const NOT_RUN_EXIT_CODE = 69;
 /** How long a job waits for a test machine before its checks are tried again. */
 export const NOT_RUN_RETRY_MS = 5 * 60_000;
+/** How long the rest of a checklist waits for a place on the computer that ran the first part. */
+const PLACE_WAIT_MS = 30 * 60_000;
+const PLACE_RETRY_MS = 20_000;
+/** As `scripts/remote-checks/run-remote.js` words them. */
+const NO_PLACE = /had no free slot|could not be reached/;
+const COMPUTER_FAULT = /was lost during the run|could not set up|could not store the snapshot|sent back no usable report|did not match the code sent/;
+const WORK_FAULT = /the project changed before it could be checked|the snapshot (?:was refused|failed|could not be packed)|the run could not be sent|does not know one of these checks|did not confirm the check/;
+/** As `scripts/run-tests-quiet.js` words it, before it chooses a computer: the project's own set-up check failed. */
+const PREFLIGHT_FAILED = /^✗ Preflight failed: /m;
 const NOT_RUN_FALLBACK_REASON = 'no test machine could take it';
 /**
  * Checks `scripts/remote-checks/checks.js` runs as one batch, on the test machine when it can: one snapshot
@@ -68,6 +80,14 @@ const CHECKS_SCRIPT = 'scripts/remote-checks/checks.js';
 const TEST_SCRIPT = 'scripts/run-tests-quiet.js';
 const FULL_TESTS = 'npm run test:quiet';
 const UNCONFIRMED = 'The chosen computer did not confirm the check.';
+
+/**
+ * What a check that did not run says: `no-place` when the computer was full or away, `fault` when it broke off, which
+ * the job itself may have caused, and `work` when this job could not be sent anywhere. Null for a setting, which waits.
+ */
+export function notRunCause(notRun: string): 'no-place' | 'fault' | 'work' | null {
+  return NO_PLACE.test(notRun) ? 'no-place' : COMPUTER_FAULT.test(notRun) ? 'fault' : WORK_FAULT.test(notRun) ? 'work' : null;
+}
 
 export function canRouteQueueChecks(commands: readonly string[]): boolean {
   return commands.length > 0 && commands.every(command => BATCHED_CHECKS.has(command) || command === FULL_TESTS);
@@ -83,7 +103,7 @@ function runnerPath(script: string): string {
   return bundled && existsSync(bundled) ? bundled : join(__dirname, '../../..', script);
 }
 
-function usesHarnessTests(cwd: string): boolean {
+export function usesHarnessTests(cwd: string): boolean {
   try {
     const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
     return manifest?.scripts?.['test:quiet'] === `node ${TEST_SCRIPT}`
@@ -93,6 +113,7 @@ function usesHarnessTests(cwd: string): boolean {
   }
 }
 const MACHINE_MISMATCH_NOTE = '\nThe comparison with main ran on a different machine, so this check did not finish.';
+const BASE_TIMED_OUT_NOTE = '\nThe comparison with main ran out of time, so this check did not finish.';
 
 /** `scripts/run-tests-quiet.js` prints this line for every run it routes. */
 function ranOn(output: string): string | undefined {
@@ -146,6 +167,8 @@ export class PlanQueueGateRunner {
     private readonly execute: ExecuteGate = executeGate,
     private readonly readTree: (cwd: string) => string | Promise<string> = cwd => gitExec(['rev-parse', 'HEAD^{tree}'], cwd),
     private readonly useThisMac: () => boolean = readUseThisMac,
+    private readonly pause: (signal?: AbortSignal) => Promise<unknown> = signal => delay(PLACE_RETRY_MS, undefined, { signal }),
+    private readonly now: () => number = Date.now,
   ) {}
 
   cached(input: GateInput): PlanQueueGateReceipt[] | undefined {
@@ -173,9 +196,10 @@ export class PlanQueueGateRunner {
     this.cache.set(this.key(input), structuredClone(receipts).map(receipt => ({ ...receipt, failureKeyCounts: {} })));
   }
 
+  /** Only the 80% option, which sets `documentKey`, wants a result from the computer it chose. Otherwise a pass counts wherever it ran. */
   private key(input: GateInput): string {
-    return JSON.stringify([input.cwd, input.head, input.baseSha, input.commands,
-      input.extraEnv?.['AIO_QUEUE_CHECK_NODE'], input.extraEnv?.['AIO_REMOTE_CHECKS'], input.documentKey]);
+    const computer = input.documentKey === undefined ? [] : [input.extraEnv?.['AIO_QUEUE_CHECK_NODE'], input.extraEnv?.['AIO_REMOTE_CHECKS']];
+    return JSON.stringify([input.cwd, input.head, input.baseSha, input.commands, input.documentKey, ...computer]);
   }
 
   async run(input: GateInput): Promise<PlanQueueGateReceipt[]> {
@@ -216,7 +240,10 @@ export class PlanQueueGateRunner {
       const started = Date.now();
       let result: GateExecution;
       if (assigned !== undefined) {
-        if (!pending.length) pending.push(...await this.executeAssigned(input, index, assigned, testedTree));
+        if (!pending.length) {
+          pending.push(...await (index || input.belongsThere ? this.executeInPlace(input, index, assigned, testedTree)
+            : this.executeAssigned(input, index, assigned, testedTree)));
+        }
         result = pending.shift()!;
       } else {
         result = batched?.get(command) ?? await this.execute(command, input.cwd, input.signal, input.extraEnv);
@@ -238,20 +265,35 @@ export class PlanQueueGateRunner {
         failureKeyCounts: Object.fromEntries(extractVerifyFailureKeys(output, {
           truncated: result.output.length >= 256_000, failureKind: 'command',
         }).keys), ...(tests.length ? { failingTests: tests } : {}), ...(notRun ? { notRun } : {}) });
-      // The rest would wait behind the same computer, holding the one checklist turn for nothing.
+      // The rest would wait behind the same computer, holding the checklist turn for nothing.
       if (timedOut || notRun) break;
     }
     return receipts;
   }
 
+  /**
+   * The rest of a checklist that has results on this computer. Giving up would lose them, and its turn keeps no other
+   * checklist waiting while the computer is full. Each try has its own time limit. The script waits up to three minutes
+   * for a place inside it, so the check itself keeps at least 42 of its 45.
+   */
+  private async executeInPlace(input: GateInput, index: number, node: string, tree: string): Promise<GateExecution[]> {
+    const giveUpAt = this.now() + PLACE_WAIT_MS;
+    for (;;) {
+      const results = await this.executeAssigned(input, index, node, tree, { AIO_QUEUE_CHECK_WAIT: '1' });
+      const notRun = results[0]?.notRun;
+      if (!notRun || notRunCause(notRun) !== 'no-place' || this.now() >= giveUpAt) return results;
+      await this.pause(input.signal);
+    }
+  }
+
   /** Batch only consecutive checks, so a test between two builds stays between them. */
-  private async executeAssigned(input: GateInput, index: number, node: string, tree: string): Promise<GateExecution[]> {
+  private async executeAssigned(input: GateInput, index: number, node: string, tree: string, wait: Record<string, string> = {}): Promise<GateExecution[]> {
     if (!node.trim() || !canRouteQueueChecks(input.commands)) return [unavailable('This checklist needs a different computer.')];
-    const env = { AIO_REMOTE_CHECKS_DIR: remoteChecksDir(), ...input.extraEnv, AIO_QUEUE_CHECK_TREE: tree };
+    const env = { AIO_REMOTE_CHECKS_DIR: remoteChecksDir(), ...input.extraEnv, ...wait, AIO_QUEUE_CHECK_TREE: tree };
     if (input.commands[index] === FULL_TESTS) {
       if (!usesHarnessTests(input.cwd)) return [unavailable('This project uses a different test runner.')];
       const result = await this.execute('node', input.cwd, input.signal, env, [runnerPath(TEST_SCRIPT)]);
-      if (result.timedOut) return [result];
+      if (result.timedOut || result.exitCode !== 0 && PREFLIGHT_FAILED.test(result.output)) return [result];
       const expected = `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(node)}`;
       const markers = result.output.split(/\r?\n/).map(line => line.trimStart()).filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='));
       if (markers.length !== 1 || markers[0] !== expected || !ranOn(result.output)) {
@@ -318,7 +360,9 @@ export class PlanQueueGateRunner {
       const missing = assigned && base.find(entry => entry.notRun || entry.timedOut);
       for (const [index, receipt] of receipts.entries()) {
         if (missing && receipt.classification === 'failed') {
-          receipt.notRun = missing.notRun ?? 'The comparison with main did not finish.';
+          // A time-out is counted, so a job whose comparison never finishes is set aside in the end.
+          if (missing.notRun) receipt.notRun = missing.notRun;
+          else { receipt.timedOut = true; receipt.tail = `${receipt.tail}${BASE_TIMED_OUT_NOTE}`.slice(-MAX_TAIL_CHARS); }
           continue;
         }
         const original = base[index];
@@ -357,7 +401,7 @@ export class PlanQueueGateRunner {
       }
     }
     const result = input.withBaseline!(cwd => this.executeCommands({
-      cwd, head: input.baseSha!, commands: input.commands, signal: input.signal, extraEnv: input.extraEnv,
+      cwd, head: input.baseSha!, commands: input.commands, signal: input.signal, extraEnv: input.extraEnv, belongsThere: true,
     }));
     this.pendingBases.set(key, { result, signal: input.signal });
     try {

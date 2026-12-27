@@ -189,6 +189,16 @@ export class PlanQueueHistoryStore {
     return new Map(rows.map(row => [row.id, { enteredAt: row.entered_at, checksAt: row.checks_at, landingAt: row.landing_at }]));
   }
 
+  /**
+   * When this job last became ready for checks. A check that was paused, cut off by a restart or could not run puts the
+   * job back to waiting without a new turn of work, so it doesn't count as becoming ready again.
+   */
+  readyForChecksAt(itemId: string): number | null {
+    return this.db.prepare(`SELECT at FROM plan_queue_item_events
+      WHERE item_id = ? AND to_state = 'awaiting-slot' AND COALESCE(from_state, '') NOT IN ('awaiting-slot', 'verifying')
+      ORDER BY at DESC, rowid DESC LIMIT 1`).get<{ at: number }>(itemId)?.at ?? null;
+  }
+
   hasFailedCheckGroup(itemId: string, head: string): boolean {
     return this.db.prepare(`SELECT 1 FROM plan_queue_item_events
       WHERE item_id = ? AND reason = 'check-group-failed' AND detail_head = ? LIMIT 1`)

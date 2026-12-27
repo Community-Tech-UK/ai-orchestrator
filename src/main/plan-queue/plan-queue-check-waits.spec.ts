@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { PlanQueueItemFlow } from './plan-queue-item-flow';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { pumpPlanQueue } from './plan-queue-pump';
@@ -20,7 +21,9 @@ function fixture(overrides: { load?: number; usage?: boolean; claimed?: boolean;
     relaxation: null, workerProvider: null, workerModel: null, startedAt: 1, endedAt: null };
   const waiting = newPlanQueueItem('waiting', 'run', '/repo/waiting_plan.md', 1, { state: 'awaiting-slot', branchName: 'queue/waiting', worktreePath: '/repo/.worktrees/waiting' });
   const items: PlanQueueItem[] = [waiting];
-  const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn() } as never);
+  const checklistTurns = new ChecklistTurns();
+  for (const id of overrides.turns ?? []) checklistTurns.take(id, { kind: 'default' });
+  const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn(), readyForChecksAt: () => null } as never);
   const started: string[] = [];
   const finishLandingCleanup = vi.fn(async () => undefined);
   const announceRun = vi.fn();
@@ -29,7 +32,7 @@ function fixture(overrides: { load?: number; usage?: boolean; claimed?: boolean;
     flow: {
       startItem: async () => undefined, startVerification: async (item: PlanQueueItem) => { started.push(item.id); },
       isWaitingForUsage: () => overrides.usage ?? false, isClaimed: () => overrides.claimed ?? false,
-      checklistTurns: new Set(overrides.turns ?? []), finishLandingCleanup,
+      checklistTurns, finishLandingCleanup,
       breaker: { canStart: () => overrides.breaker ?? true, started: () => undefined },
       keptFolders: { retryDue: () => undefined }, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined },
     } as never,

@@ -51,15 +51,15 @@ export function isHoldNote(detail: string | null | undefined): boolean {
   return detail === LEGACY_WORKTREE_WAIT_NOTE || detail === 'Paused' || detail === NEVER_USE_HOLD_REASON || !!detail?.startsWith(USAGE_WAIT_PREFIX) || !!detail?.startsWith(ACCOUNT_WAIT_PREFIX) || !!detail?.startsWith(USAGE_MOVE_PREFIX) || isTicketHoldNote(detail);
 }
 
-/** Why a held or parked item is resumed: James's action, the queue moving it off a never-use account, or usage or an account coming back. */
+/** Why a held or parked item is resumed: a resume request, the queue moving it off a never-use account, or usage or an account coming back. */
 export function resumeReason(item: PlanQueueItem): string {
-  if (!item.heldAt) return 'James resumed this parked item';
+  if (!item.heldAt) return 'this parked item was resumed';
   if (item.detail === NEVER_USE_HOLD_REASON) return 'the queue moved this item off an account on your never-use list';
   if (item.detail?.startsWith(ACCOUNT_WAIT_PREFIX)) return 'it waited for an account that could start it';
   if (item.detail?.startsWith(USAGE_MOVE_PREFIX)) return 'it waited two hours for usage, so it moved to another provider';
   return item.detail?.startsWith(USAGE_WAIT_PREFIX)
     ? 'it waited for usage to come back on its provider'
-    : 'James resumed this paused item';
+    : 'this paused item was resumed';
 }
 
 export class PlanQueueSpawnRunPaused extends Error {

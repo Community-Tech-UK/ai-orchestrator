@@ -595,3 +595,30 @@ Applied retirement batches are listed below.
 |---|---|---|
 | docs/plans/capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_completed.md | 2026-11-24 | Capability repair 9a4de061-39a1-49f9-a276-9f60c33e10d6 |
 | docs/plans/capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_history_8f4e4fd926fd87823142b515eb9fcd4ce4152b98b51faa758b999522b7ee9ecd_completed.md | 2026-11-24 | Snapshot of capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_history.md |
+
+## Batch 2026-12-27
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-11-oct-followups_plan_history_490910e8150cef4b43b0004872e12068703c757552e1c21659b2be5d6fcfdfdc_completed.md | 2026-11-26 | Snapshot of 2026-10-11-oct-followups_history.md |
+| docs/plans/2026-10-20-oct2-phaseB-land-built-work_plan_history_ae12f841fd1b2baddff976ffcac35a3b48c2fd2f64f7bacdbac9aebe03fbed04_completed.md | 2026-11-26 | Snapshot of 2026-10-20-oct2-phaseB-land-built-work_history.md |
+| docs/plans/2026-10-27-campaign-defects-runtime-followup_plan_completed.md | 2026-11-26 | Campaign defects runtime follow-up |
+| docs/plans/2026-10-27-campaign-defects-runtime-followup_plan_history_ad188bc9751519a82e34dae015fdba941876534c56073921348d506036af6553_completed.md | 2026-11-26 | Snapshot of 2026-10-27-campaign-defects-runtime-followup_history.md |
+| docs/plans/2026-10-27-haiku-sonnet-coder-trial_plan_history_2961cd67d660e784b74aa6f5aeef7399d07fbe74cec81826d8acf054e6baf058_completed.md | 2026-11-26 | Snapshot of 2026-10-27-haiku-sonnet-coder-trial_history.md |
+| docs/plans/2026-10-27-host-process-discovery-remediation_plan_completed.md | 2026-11-26 | Host process discovery follow-up |
+| docs/plans/2026-10-27-host-process-discovery-remediation_plan_history_4ddfc8f0df6b395c7d803cae56c373798b1cbcc2bb14c07b60d92c362885b7f6_completed.md | 2026-11-26 | Snapshot of 2026-10-27-host-process-discovery-remediation_history.md |
+| docs/plans/2026-11-12-mac-still-pinned-part-b_plan_history_82446009129cec775be4bc1f7e63346bb59bf6817d245d5ee041869665c30335_completed.md | 2026-11-26 | Snapshot of 2026-11-12-mac-still-pinned-part-b_history.md |
+| docs/plans/2026-11-14-expanded-livetest-blockers_plan_completed.md | 2026-11-26 | Expanded set-aside jobs: capability repair follow-up |
+| docs/plans/2026-11-14-expanded-livetest-blockers_plan_history_96fd16ff7261f35d112ba7fe8b04cda5cd910de81210ef7075aac5de55003084_completed.md | 2026-11-26 | Snapshot of 2026-11-14-expanded-livetest-blockers_history.md |
+| docs/plans/2026-11-14-livetest-capability-repair_plan_completed.md | 2026-11-26 | Live-test capability repair implementation plan |
+| docs/plans/2026-11-14-livetest-capability-repair_plan_history_636904a90e68e85090176544d2baa7c713cfc39515e9e825d7e7faa290567b89_completed.md | 2026-11-26 | Snapshot of 2026-11-14-livetest-capability-repair_history.md |
+| docs/plans/2026-11-15-livetest-remote-only-launch_plan_completed.md | 2026-11-26 | Remote-only live-test launches |
+| docs/plans/2026-11-15-livetest-remote-only-launch_plan_history_3bfdd32f2a1af4ec1462b8b6fb3fb4e7d3783e70ac50e0735d4fa407f5b35091_completed.md | 2026-11-26 | Snapshot of 2026-11-15-livetest-remote-only-launch_history.md |
+| docs/plans/2026-11-16-worker-encrypted-connection_plan_completed.md | 2026-11-26 | Worker encrypted-connection setup |
+| docs/plans/2026-11-16-worker-encrypted-connection_plan_history_9b214297c53b131dd49eacea565da7510b6557384b18c7ca1aa1e39c77389cd3_completed.md | 2026-11-26 | Snapshot of 2026-11-16-worker-encrypted-connection_history.md |
+| docs/plans/capability-1a453891-861a-4fac-9fe8-c9cbb8cfe14e_plan_completed.md | 2026-11-27 | Capability repair 1a453891-861a-4fac-9fe8-c9cbb8cfe14e |
+| docs/plans/capability-1a453891-861a-4fac-9fe8-c9cbb8cfe14e_plan_history_3a0d6f331ee149998096ab4e54b8e99078284ca29369d5d8e4d2231104177957_completed.md | 2026-11-27 | Snapshot of capability-1a453891-861a-4fac-9fe8-c9cbb8cfe14e_history.md |
+| docs/plans/capability-7eb07634-ef65-414b-9ad6-fe6a8e38a831_plan_completed.md | 2026-11-26 | Capability repair 7eb07634-ef65-414b-9ad6-fe6a8e38a831 |
+| docs/plans/capability-7eb07634-ef65-414b-9ad6-fe6a8e38a831_plan_history_27949c84fa3729cd5b5ddabea8b0b50a41576fb395ffe72a14d6c1bc2ab3352c_completed.md | 2026-11-26 | Snapshot of capability-7eb07634-ef65-414b-9ad6-fe6a8e38a831_history.md |
+| docs/plans/capability-cd33bb0f-a777-4078-9e83-728e0fd3ee60_plan_completed.md | 2026-11-27 | Capability repair cd33bb0f-a777-4078-9e83-728e0fd3ee60 |
+| docs/plans/capability-cd33bb0f-a777-4078-9e83-728e0fd3ee60_plan_history_99da9d1fb3cd3d57e4a9c21c9238f3fbca54e8af5624e8fd9f03a95d02e9c4e0_completed.md | 2026-11-27 | Snapshot of capability-cd33bb0f-a777-4078-9e83-728e0fd3ee60_history.md |

@@ -175,7 +175,8 @@ describe('plan queue MCP tools', () => {
   it('advertises and accepts authenticated adoption of a stranded run', async () => {
     const ops = fakeOps();
     const tool = createPlanQueueToolDefinitions({ instanceId: PARENT, planQueueTools: ops }).find((tool) => tool.name === 'plan_queue_control')!;
-    expect(tool.description).toContain('Adopt when the work should continue; cancel only when James asked.');
+    expect(tool.description).toContain('No adoption or handover needed');
+    expect(tool.description).toContain('adopt to receive questions and summaries, or cancel only when James asked');
     expect(JSON.stringify(tool.inputSchema)).toContain('adopt');
     await call(server(ops), PARENT, 'plan_queue_control', { action: 'adopt', run_id: 'run-1' });
     expect(ops.calls).toEqual([['control', PARENT, { action: 'adopt', run_id: 'run-1' }]]);

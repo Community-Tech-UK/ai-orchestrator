@@ -1,6 +1,7 @@
 /** Queue dispatch remains separate from run control and persistence. */
 import type { PlanQueueLandingRetries } from './plan-queue-landing-retries';
 import type { PlanQueueFlowHost } from './plan-queue-host';
+import type { CheckPlacement } from './plan-queue-checklist-turns';
 import type { CheckWait } from './plan-queue-timings';
 import type { PlanQueueDiscardedRefs } from './plan-queue-discard';
 import type { PlanQueueItemFlow } from './plan-queue-item-flow';
@@ -47,12 +48,14 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
     // Runs in one project folder share its largest effective check cap; each
     // run also keeps its own cap, so a smaller run is not starved by its peers.
     // Other folders have their own cap; Lightest/Light still use the machine count.
+    // A checklist on another computer is counted against that computer's own limit instead, until its review starts here.
+    const checkingHere = (item: PlanQueueItem): boolean => item.state === 'verifying' && !flow.checklistTurns.isElsewhere(item.id);
     const folderCaps = new Map<string, number>();
     const folderChecks = new Map<string, number>();
     for (const run of runs) {
       const folder = pathCompareKey(run.workspaceCwd);
       folderCaps.set(folder, Math.max(folderCaps.get(folder) ?? 0, queueAdmission(run.config, 0, 0).verificationSlots));
-      folderChecks.set(folder, (folderChecks.get(folder) ?? 0) + initial.get(run.id)!.filter(item => item.state === 'verifying').length);
+      folderChecks.set(folder, (folderChecks.get(folder) ?? 0) + initial.get(run.id)!.filter(checkingHere).length);
     }
     let verifying = all.filter((item) => item.state === 'verifying').length;
     // A fix waiting for a new computer keeps its active checkout. Resuming it consumes no second place.
@@ -100,7 +103,15 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       if (strict && !elsewhere && ((places?.reviews.size ?? 0) >= localReviewLimit(item, run)
         || runs.some(other => host.triage?.hasActiveWork?.(other.id)))) return 'other-checks';
       const policy = queueAdmission(run.config, totalJobs, verifying, elsewhere);
-      return policy.whyNoCheck(runChecks.get(run.id) ?? 0) ?? (checklist ? policy.whyNoChecklist(flow.checklistTurns.size) : null);
+      return policy.whyNoCheck(runChecks.get(run.id) ?? 0);
+    };
+    /** The computer this checklist would run on now, or why none can take it yet. */
+    const freeComputer = (run: PlanQueueRun, item: PlanQueueItem): CheckPlacement => {
+      // Saved checks are only looked at again, which happens here.
+      const route = strict && flow.hasSavedChecks?.(item.id) ? undefined
+        : host.remote?.checkPlacement(item, run, strict ? flow.nextChecks?.(item, run) : undefined, flow.checklistTurns);
+      if (route?.kind === 'wait' || route?.kind === 'there') return route;
+      return flow.checklistTurns.hasRoom(item.id) ? route ?? { kind: 'default' } : { kind: 'wait', reason: 'Waiting for other checks to finish.', full: true };
     };
     // A pause gives up a job's place, and queued jobs would take every one that frees. So the last free place is kept for
     // a held job that needs only that and its turn. Worked out once a pass: starting its checks fills the last place.
@@ -131,15 +142,17 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       explain(item, why);
     };
     const pausedChecks = new Map<string, PlanQueueItem>();
-    const startCheck = (item: PlanQueueItem, run: PlanQueueRun): void => {
+    const startCheck = (item: PlanQueueItem, run: PlanQueueRun, turn?: CheckPlacement): void => {
       flow.breaker.started(run, item.id);
       store.waits.started(item, 'check');
       verifying += 1;
       places?.reviews.add(item.id);
       if (item.heldAt) totalJobs += 1;
-      runChecks.set(run.id, (runChecks.get(run.id) ?? 0) + 1);
-      const folder = pathCompareKey(run.workspaceCwd);
-      folderChecks.set(folder, (folderChecks.get(folder) ?? 0) + 1);
+      if (turn?.kind !== 'there') {
+        runChecks.set(run.id, (runChecks.get(run.id) ?? 0) + 1);
+        const folder = pathCompareKey(run.workspaceCwd);
+        folderChecks.set(folder, (folderChecks.get(folder) ?? 0) + 1);
+      }
       // A shared checklist takes one turn. Each resumed member still takes a folder, synchronously with its claim.
       const resume = (member: PlanQueueItem): boolean => {
         const listed = pausedChecks.get(member.id);
@@ -147,15 +160,12 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           || run.holdReason || host.isShuttingDown() || !folderFree()) return false;
         const owner = host.getRun(member.runId);
         if (owner.holdReason || !needsOnlyFolder(member)) return false;
-        const route = host.remote?.checkPlacement(member, owner);
-        const leader = host.remote?.checkPlacement(item, run);
-        if (route?.kind === 'wait' || route?.kind !== leader?.kind
-          || route?.kind === 'there' && leader?.kind === 'there' && route.nodeName !== leader.nodeName
-          || !queueAdmission(owner.config, totalJobs, verifying, route?.kind === 'there').canStartWorker(0)) return false;
+        // The group has already found that the member may run on the leader's computer.
+        if (!queueAdmission(owner.config, totalJobs, verifying, strict && turn?.kind === 'there').canStartWorker(0)) return false;
         totalJobs += 1;
         return true;
       };
-      try { void flow.startVerification(item, resume).catch((error: unknown) => host.logItemError(item, error)); }
+      try { void flow.startVerification(item, resume, turn).catch((error: unknown) => host.logItemError(item, error)); }
       catch (error) { host.logItemError(item, error); }
     };
     const checklists: { item: PlanQueueItem; run: PlanQueueRun }[] = [];
@@ -169,6 +179,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
     };
     for (const snapshot of runs) {
       await workSourceForRun(snapshot).reconcileWaiting(host, snapshot);
+      await host.remote?.learnProject(snapshot);
       if (host.isShuttingDown()) return;
       if (host.isControlling(snapshot.id) || host.triage?.isStopping(snapshot.id)) continue;
       const run = host.followParent(host.getRun(snapshot.id));
@@ -295,7 +306,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           });
         }
         if (!overloaded || strict) {
-          runChecks.set(run.id, items.filter((item) => item.state === 'verifying').length);
+          runChecks.set(run.id, items.filter(checkingHere).length);
           for (const item of awaitingChecks) {
             if (flow.isWaitingForUsage(item.id)) { explain(item, 'trying-later'); continue; }
             if (flow.isClaimed(item.id)) { explain(item, 'checked-together'); continue; }
@@ -316,13 +327,16 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       }
     }
     // Repairs go first, then the job that has waited longest. Earlier passes of this loop awaited, so judge each as it is now.
-    const waited = ({ item }: { item: PlanQueueItem }): number => store.waits.waitingSince(item.id) ?? item.updatedAt;
+    const waited = ({ item }: { item: PlanQueueItem }): number => store.waits.inLineSince(item);
     for (const { item: listed, run } of checklists.sort((a, b) => repairsFirst(a.run, b.run) || waited(a) - waited(b) || a.item.id.localeCompare(b.item.id))) {
       const item = host.getItem(listed.id);
       if (host.isShuttingDown() || item.state !== 'awaiting-slot' || host.getRun(run.id).status !== 'running' || flow.isClaimed(item.id)
         || isHeldForJames(item) || flow.isWaitingForUsage(item.id) || host.isControlling(run.id) || host.triage?.isStopping(run.id)) continue;
       const why = whyNoCheck(host.getRun(run.id), item, true);
-      if (why) noCheckYet(item, why); else startCheck(item, host.getRun(run.id));
+      if (why) { noCheckYet(item, why); continue; }
+      const turn = freeComputer(host.getRun(run.id), item);
+      if (turn.kind === 'wait') noCheckYet(item, turn.full ? 'other-checks' : { routeWait: turn.reason });
+      else startCheck(item, host.getRun(run.id), turn);
     }
     // Only the 80% option defers ordinary workers. All checklists have now had a chance to start.
     for (const start of ordinary) start();

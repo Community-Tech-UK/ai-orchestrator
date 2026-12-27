@@ -49,6 +49,11 @@ export function noteCapabilityControl(host: PlanQueueFlowHost, runId: string, ac
   // Sending a set-aside repair to merge makes it active again, so a clash its worker fixes is not re-parked as waiting.
   // A cancelled or finished repair stays as it is.
   if ((action === 'retry-landing' || action === 'land-anyway') && repair.state !== 'waiting') return;
+  // Resuming the run releases its pause, not a parked job's outstanding prerequisite.
+  if (action === 'resume') {
+    host.store.capabilities.save({ ...repair, autoPaused: false, operatorPaused: false });
+    return;
+  }
   const resumed = action !== 'pause' && action !== 'cancel';
   host.store.capabilities.save({ ...repair, autoPaused: false, operatorPaused: action === 'pause',
     state: action === 'cancel' ? 'cancelled' : resumed ? 'running' : repair.state, heldForOwner: resumed ? false : repair.heldForOwner,
@@ -61,15 +66,15 @@ export function releaseHeldRepair(host: PlanQueueFlowHost, repair: CapabilityRep
   host.store.capabilities.save({ ...repair, ...prerequisiteSpent(host, repair), heldForOwner: false, state: 'verifying-origin', detail });
 }
 
-/** Resuming an original job is its owner's release for every held repair it waits on. */
+/** Resuming an original job releases the held repairs it waits on. */
 export function releaseHeldCapabilityRepairs(host: PlanQueueFlowHost, itemId: string): void {
   for (const repair of host.store.capabilities.forOrigin(itemId)) {
-    releaseHeldRepair(host, repair, 'Its owner resumed the original job. Rechecking the original acceptance criteria.');
+    releaseHeldRepair(host, repair, 'The original job was resumed. Rechecking the original acceptance criteria.');
   }
 }
 
 /**
- * A resumed job: an active repair again if it is one, and the owner's release for any held repair it waits on. The Sort
+ * A resumed job: an active repair again if it is one, and the release for any held repair it waits on. The Sort
  * out agent's resume also lets a repair it waited on that was cancelled before `reopenCancelledBefore` be built again,
  * as at the press: a repair can be cancelled while the agent works, such as when it discards the repair's own job. One
  * James cancelled after his press stays cancelled until he presses again.
@@ -210,7 +215,7 @@ export function withdrawSetAsideRepairAuthority(host: PlanQueueFlowHost, itemIds
 /**
  * A job parked on a missing setup is not sent back to a checkout with no application in it: it would find the same
  * gap and report it again. Only a `setup` gap is judged (a missing control does not depend on this checkout), and the
- * owner's own resume of the job is never blocked. The reason names where the application lives when the report did.
+ * manual resume of the job is never blocked. The reason names where the application lives when the report did.
  */
 async function missingSourceProblem(host: PlanQueueFlowHost, itemId: string): Promise<string | null> {
   const waiting = host.store.capabilities.forOrigin(itemId).filter(repair => repair.gap.classification === 'setup'

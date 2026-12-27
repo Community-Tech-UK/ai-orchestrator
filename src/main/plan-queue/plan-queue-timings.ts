@@ -11,6 +11,7 @@ import { getLogger } from '../logging/logger';
 import type { PlanQueueCheckWait, PlanQueueItemState } from '@contracts/schemas/plan-queue';
 import type { PlanQueueHistoryStore } from './plan-queue-history-store';
 import type { PlanQueueFlowHost } from './plan-queue-host';
+import type { PlanQueueItem } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueTimings');
 
@@ -160,15 +161,26 @@ export type CheckWait = PlanQueueCheckWait | { routeWait: string };
 export class PlanQueueSlotWaits {
   private readonly blockedSince = new Map<string, number>();
   private readonly checkWaits = new Map<string, CheckWait>();
+  private readonly lineTimes = new Map<string, number>();
   private readonly freedAt: Record<'worker' | 'check', number> = { worker: 0, check: 0 };
 
-  constructor(private readonly history: Pick<PlanQueueHistoryStore, 'recordEvent'>, private readonly now: () => number = Date.now) {}
+  constructor(private readonly history: Pick<PlanQueueHistoryStore, 'recordEvent' | 'readyForChecksAt'>, private readonly now: () => number = Date.now) {}
 
   /** The scheduler had this item ready and no slot free. Only the first call starts the clock. */
   blocked(itemId: string): void { if (!this.blockedSince.has(itemId)) this.blockedSince.set(itemId, this.now()); }
 
   /** When the scheduler first found this item ready with no slot free, if it has. Saves to the item don't move it. */
   waitingSince(itemId: string): number | undefined { return this.blockedSince.get(itemId); }
+
+  /**
+   * This job's place in the line for checks: the longest wait goes first. It comes from the saved history, so a restart
+   * or a pause doesn't move the job back. `updatedAt` would: recovery rewrites it for every held job.
+   */
+  inLineSince(item: Pick<PlanQueueItem, 'id' | 'updatedAt'>): number {
+    const at = this.lineTimes.get(item.id) ?? this.history.readyForChecksAt(item.id) ?? item.updatedAt;
+    this.lineTimes.set(item.id, at);
+    return at;
+  }
 
   /** Why the scheduler's latest pass left this item's checks unstarted. True when that changed, so the screen can be told. */
   explain(itemId: string, why: CheckWait): boolean {
@@ -188,6 +200,7 @@ export class PlanQueueSlotWaits {
     const since = this.blockedSince.get(item.id);
     this.blockedSince.delete(item.id);
     this.checkWaits.delete(item.id);
+    this.lineTimes.delete(item.id);
     if (since === undefined) return;
     const at = this.now();
     const freed = this.freedAt[kind];
@@ -195,12 +208,13 @@ export class PlanQueueSlotWaits {
       freeToStartMs: freed >= since ? Math.max(0, at - freed) : null });
   }
 
-  /** An item in a paused run is not waiting: after the pause its wait is timed from then, not from before it. */
+  /** An item in a paused run is not waiting: after the pause its wait is timed from then. Its place in the line stays. */
   paused(itemId: string): void { this.blockedSince.delete(itemId); }
 
   /** Forget items that are no longer waiting for a start (parked, skipped, run ended). */
   prune(stillWaiting: ReadonlySet<string>): void {
     for (const id of this.blockedSince.keys()) if (!stillWaiting.has(id)) this.blockedSince.delete(id);
     for (const id of this.checkWaits.keys()) if (!stillWaiting.has(id)) this.checkWaits.delete(id);
+    for (const id of this.lineTimes.keys()) if (!stillWaiting.has(id)) this.lineTimes.delete(id);
   }
 }

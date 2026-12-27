@@ -6,6 +6,7 @@ import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { WorkAdmission } from '../work-admission/work-admission';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { workSourceFor } from './plan-queue-work-sources';
 import { roundsKey, stepLabelFor, stepPlanProblem } from './plan-queue-sections';
 import { runToDto } from './plan-queue-messages';
@@ -235,10 +236,10 @@ describe('running the steps in order', () => {
     const starts: string[] = [];
     const host: Parameters<typeof pumpPlanQueue>[0] = {
       store: { listActiveRuns: () => [run], listAutomaticLandingsInEndedRuns: () => [], listItems: () => items, listItemsWithKeptFolders: () => [], listFoldersWithDiscardedItems: () => [],
-        waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } } as unknown as PlanQueueStore,
+        waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } } as unknown as PlanQueueStore,
       flow: { startItem: async item => { starts.push(item.id); }, startVerification: async () => undefined, isWaitingForUsage: () => false, isClaimed: () => false,
         recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never,
-        discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+        discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
       triage: null, getRun: () => run, getItem: id => items.find(item => item.id === id)!,
       transition: (item, state, patch) => Object.assign(item, patch, { state }),
       notifyParent: () => undefined, resolveRunParent: () => 'chat', loadAverage: () => [0, 0, 0], queueFolderLimit: () => 0, followParent: value => value,

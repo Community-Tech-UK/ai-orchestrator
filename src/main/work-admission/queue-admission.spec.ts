@@ -8,8 +8,6 @@ describe('queue admission', () => {
     const policy = queueAdmission({ workerSlots: 1, verificationSlots: 2, maxLoadAverage: 30 }, 0, 0);
     expect(policy.whyNoCheck(0)).toBeNull();
     expect(policy.whyNoCheck(2)).toBe('other-checks');
-    expect(policy.whyNoChecklist(0)).toBeNull();
-    expect(policy.whyNoChecklist(1)).toBe('other-checks');
   });
 
   it('starts neither workers, verifiers nor triage during Hold', () => {

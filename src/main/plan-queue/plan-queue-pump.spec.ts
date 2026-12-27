@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueItemDtoSchema, type PlanQueueItemState } from '@contracts/schemas/plan-queue';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { requeueResumed } from './plan-queue-resume-base';
 import { newPlanQueueItem, PLAN_CHANGED_HOLD_PREFIX } from './plan-queue-state';
@@ -33,6 +34,7 @@ vi.mock('./plan-queue-work-sources', async (importOriginal) => {
 afterEach(() => { machine.load = 0; sourceReasons.clear(); itemHolds.clear(); });
 beforeAll(() => initSqliteWasm());
 afterEach(() => WorkAdmission._resetForTesting());
+function busyHere(id: string): ChecklistTurns { const turns = new ChecklistTurns(); turns.take(id, { kind: 'default' }); return turns; }
 describe('Plan Queue admission wiring', () => {
   it('keeps workers, checks and triage waiting during Hold and starts them on Release', async () => {
     const root = mkdtempSync(join(tmpdir(), 'queue-admission-'));
@@ -46,8 +48,8 @@ describe('Plan Queue admission wiring', () => {
       const items = [worker, check];
       const starts: string[] = [];
       const host: Parameters<typeof pumpPlanQueue>[0] = {
-        store: { listActiveRuns: () => [run], listAutomaticLandingsInEndedRuns: () => [], listItems: () => items, listItemsWithKeptFolders: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } } as unknown as PlanQueueStore,
-        flow: { startItem: async item => { starts.push(item.id); }, startVerification: async item => { starts.push(item.id); }, isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+        store: { listActiveRuns: () => [run], listAutomaticLandingsInEndedRuns: () => [], listItems: () => items, listItemsWithKeptFolders: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } } as unknown as PlanQueueStore,
+        flow: { startItem: async item => { starts.push(item.id); }, startVerification: async item => { starts.push(item.id); }, isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
         triage: { isStopping: () => false, maybeStart: () => { starts.push('triage'); } },
         getRun: () => run, getItem: id => items.find(item => item.id === id)!,
         transition: (item, state, patch) => Object.assign(item, patch, { state }),
@@ -67,19 +69,19 @@ describe('Plan Queue admission wiring', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  describe('one checklist at a time', () => {
+  describe('one checklist at a time on this Mac', () => {
     const roots: string[] = [];
     afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-    function pumpOf(runs: PlanQueueRun[], items: ReturnType<typeof newPlanQueueItem>[], turns: Set<string>) {
+    function pumpOf(runs: PlanQueueRun[], items: ReturnType<typeof newPlanQueueItem>[], turns = new ChecklistTurns()) {
       const starts: string[] = [];
       const host = {
         store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: (id: string) => items.filter(item => item.runId === id), listItemsWithKeptFolders: () => [],
-          listFoldersWithDiscardedItems: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } },
+          listFoldersWithDiscardedItems: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } },
         flow: { startItem: async () => undefined, isWaitingForUsage: () => false, isClaimed: () => false, keptFolders: { retryDue: () => undefined },
           breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: turns,
           startVerification: async (item: { id: string; runId: string }) => {
             starts.push(item.id);
-            if (runs.find(run => run.id === item.runId)!.config.verifierGates.length) turns.add(item.id);
+            if (runs.find(run => run.id === item.runId)!.config.verifierGates.length) turns.take(item.id, { kind: 'default' });
           } },
         triage: null, getRun: (id: string) => runs.find(run => run.id === id)!, getItem: (id: string) => items.find(item => item.id === id)!,
         transition: (item: object, state: string, patch: object) => Object.assign(item, patch, { state }),
@@ -101,14 +103,14 @@ describe('Plan Queue admission wiring', () => {
       const a = runIn('a', ['check'], 1);
       const b = runIn('b', ['check'], 2);
       const items = [newPlanQueueItem('first', 'a', a.document, 1, { state: 'awaiting-slot' }), newPlanQueueItem('second', 'b', b.document, 2, { state: 'awaiting-slot' })];
-      const turns = new Set<string>();
+      const turns = new ChecklistTurns();
       const { host, starts } = pumpOf([a.run, b.run], items, turns);
       await pumpPlanQueue(host);
       expect(starts).toEqual(['first']);
       items[0].state = 'verifying';
       await pumpPlanQueue(host);
       expect(starts).toEqual(['first']);
-      turns.clear();
+      turns.end('first', turns.start('first'));
       await pumpPlanQueue(host);
       expect(starts).toEqual(['first', 'second']);
     });
@@ -118,7 +120,7 @@ describe('Plan Queue admission wiring', () => {
       const newer = runIn('newer', ['check'], 2);
       const items = [newPlanQueueItem('fresh', 'older', older.document, 1, { state: 'awaiting-slot', updatedAt: 900 }),
         newPlanQueueItem('patient', 'newer', newer.document, 2, { state: 'awaiting-slot', updatedAt: 100 })];
-      const { host, starts } = pumpOf([older.run, newer.run], items, new Set());
+      const { host, starts } = pumpOf([older.run, newer.run], items);
       await pumpPlanQueue(host);
       expect(starts).toEqual(['patient']);
     });
@@ -130,13 +132,13 @@ describe('Plan Queue admission wiring', () => {
       const items = [newPlanQueueItem('patient', 'ordinary', ordinary.document, 1, { state: 'awaiting-slot', updatedAt: 100 }),
         newPlanQueueItem('fresh repair', 'repair', repair.document, 2, { state: 'awaiting-slot', updatedAt: 900 }),
         newPlanQueueItem('older repair', 'repair', repair.document, 3, { state: 'awaiting-slot', updatedAt: 500 })];
-      const turns = new Set<string>();
+      const turns = new ChecklistTurns();
       const { host, starts } = pumpOf([ordinary.run, repair.run], items, turns);
       for (const id of ['older repair', 'fresh repair', 'patient']) {
         await pumpPlanQueue(host);
         expect(starts.at(-1)).toBe(id);
         items.find(item => item.id === id)!.state = 'landed';
-        turns.clear();
+        turns.end(id, turns.start(id));
       }
     });
 
@@ -144,8 +146,8 @@ describe('Plan Queue admission wiring', () => {
       const a = runIn('a', ['check'], 1);
       const items = [newPlanQueueItem('bumped', 'a', a.document, 1, { state: 'awaiting-slot', updatedAt: 900 }),
         newPlanQueueItem('later', 'a', a.document, 2, { state: 'awaiting-slot', updatedAt: 500 })];
-      const { host, starts } = pumpOf([a.run], items, new Set());
-      (host.store.waits as unknown as { waitingSince: (id: string) => number | undefined }).waitingSince = id => id === 'bumped' ? 100 : undefined;
+      const { host, starts } = pumpOf([a.run], items);
+      Object.assign(host.store.waits, { inLineSince: (item: { id: string; updatedAt: number }) => item.id === 'bumped' ? 100 : item.updatedAt });
       await pumpPlanQueue(host);
       expect(starts).toEqual(['bumped']);
     });
@@ -153,7 +155,7 @@ describe('Plan Queue admission wiring', () => {
     it('leaves a run alone when a Pause or Cancel began while the pass was running', async () => {
       const a = runIn('a', ['check'], 1);
       const items = [newPlanQueueItem('one', 'a', a.document, 1, { state: 'awaiting-slot' })];
-      const { host, starts } = pumpOf([a.run], items, new Set());
+      const { host, starts } = pumpOf([a.run], items);
       let asked = 0;
       host.isControlling = () => { asked += 1; return asked > 1; };
       await pumpPlanQueue(host);
@@ -164,7 +166,7 @@ describe('Plan Queue admission wiring', () => {
       const gated = runIn('gated', ['check'], 1);
       const plain = runIn('plain', [], 2);
       const items = [newPlanQueueItem('waits', 'gated', gated.document, 1, { state: 'awaiting-slot' }), newPlanQueueItem('free', 'plain', plain.document, 2, { state: 'awaiting-slot' })];
-      const { host, starts } = pumpOf([gated.run, plain.run], items, new Set(['someone-else']));
+      const { host, starts } = pumpOf([gated.run, plain.run], items, busyHere('someone-else'));
       await pumpPlanQueue(host);
       expect(starts).toEqual(['free']);
     });
@@ -174,7 +176,7 @@ describe('Plan Queue admission wiring', () => {
       a.run.holdReason = 'No new work is starting';
       const items = [newPlanQueueItem('queued-1', 'a', a.document, 1, { state: 'queued' }), newPlanQueueItem('queued-2', 'a', a.document, 2, { state: 'queued' }),
         newPlanQueueItem('check-1', 'a', a.document, 3, { state: 'awaiting-slot' })];
-      const { host, starts } = pumpOf([a.run], items, new Set());
+      const { host, starts } = pumpOf([a.run], items);
       let trials = 0;
       const started = vi.fn();
       Object.assign(host.flow, { startItem: async (item: { id: string }) => { starts.push(item.id); },
@@ -191,7 +193,7 @@ describe('Plan Queue admission wiring', () => {
       const a = runIn('a', [], 1);
       a.run.holdReason = 'No new work is starting';
       const items = [newPlanQueueItem('undecided', 'a', a.document, 1, { state: 'discovered' })];
-      const { host } = pumpOf([a.run], items, new Set());
+      const { host } = pumpOf([a.run], items);
       const maybeStart = vi.fn();
       let due = false;
       Object.assign(host, { triage: { isStopping: () => false, maybeStart } });
@@ -207,7 +209,7 @@ describe('Plan Queue admission wiring', () => {
       getWorkAdmission().setWorkloadLevel(5);
       const a = runIn('a', ['check'], 1);
       const items = [newPlanQueueItem('one', 'a', a.document, 1, { state: 'awaiting-slot' }), newPlanQueueItem('two', 'a', a.document, 2, { state: 'awaiting-slot' })];
-      const { host, starts } = pumpOf([a.run], items, new Set());
+      const { host, starts } = pumpOf([a.run], items);
       await pumpPlanQueue(host);
       expect(starts).toEqual(['one']);
     });
@@ -237,13 +239,13 @@ describe('Plan Queue admission wiring', () => {
         store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => Array.from({ length: options.endedLandings ?? 0 }), listItems: (id: string) => items.filter(item => item.runId === id),
           listItemsWithKeptFolders: () => [], listFoldersWithDiscardedItems: () => [],
           upsertItem: (saved: PlanQueueItem) => { Object.assign(items.find(row => row.id === saved.id)!, saved); },
-          waits: options.waits ?? { blocked: () => undefined, explain: (id: string, why: string) => { waits.set(id, why); return false; }, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } },
+          waits: options.waits ?? { blocked: () => undefined, explain: (id: string, why: string) => { waits.set(id, why); return false; }, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } },
         // As in the real flow, a held job keeps `heldAt` until its session spawns, minutes after it starts.
         flow: { startItem: async (item: { id: string }) => { starts.push(item.id); Object.assign(items.find(row => row.id === item.id)!, { state: 'preparing' }); },
           startVerification: async (item: { id: string }) => { starts.push(`check ${item.id}`); Object.assign(items.find(row => row.id === item.id)!, { state: 'verifying' }); },
           isWaitingForUsage: () => false, isClaimed: () => false,
           recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined },
-          discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+          discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
         triage: null, getRun: (id: string) => runs.find(run => run.id === id)!, getItem: (id: string) => items.find(item => item.id === id)!,
         transition: (item: object, state: string, patch: object) => Object.assign(item, patch, { state }),
         notifyParent: () => undefined, resolveRunParent: () => 'chat', loadAverage: () => [0, 0, 0], queueFolderLimit: () => limit,
@@ -357,7 +359,7 @@ describe('Plan Queue admission wiring', () => {
 
     /** Both test computers set up, with nobody free to review. */
     const remote = (answers: object) => ({ places: () => ({ local: new Set(), reviews: new Set() }), strictPlacement: () => true, isConnectionRepair: () => false,
-      mayReview: () => false, mayStartReview: () => false, checkPlacement: () => ({ kind: 'there' }), refreshProject: async () => undefined, ...answers });
+      mayReview: () => false, mayStartReview: () => false, checkPlacement: () => ({ kind: 'there' }), refreshProject: async () => undefined, learnProject: async () => undefined, ...answers });
 
     it('stops adding ordinary folders across runs until a checklist can start, even with no folder cap', async () => {
       const { host, starts, items } = setUp(0, { a: ['queued', 'queued', 'queued'], b: ['awaiting-slot'] });
@@ -374,7 +376,7 @@ describe('Plan Queue admission wiring', () => {
     });
 
     it('shows a changed check destination problem once and leaves the saved note alone', async () => {
-      const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn() } as never);
+      const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn(), readyForChecksAt: () => null } as never);
       const { host, items } = setUp(4, { a: ['awaiting-slot'] }, { waits });
       const announce = vi.fn();
       let reason = 'Waiting for the computer settings to be readable.';
@@ -437,7 +439,7 @@ describe('Plan Queue admission wiring', () => {
     it('still starts a queued job that has its own folder while the last one is kept', async () => {
       const { host, starts, items } = setUp(2, { a: ['queued'], b: ['held awaiting-slot'] });
       items[0].worktreePath = '/work/a';
-      host.flow.checklistTurns.add('another-job');
+      host.flow.checklistTurns.take('another-job', { kind: 'default' });
       await pumpPlanQueue(host);
       expect(starts).toEqual(['a-0']);
     });
@@ -452,11 +454,11 @@ describe('Plan Queue admission wiring', () => {
 
     it('keeps the last folder for a held job that waits only for its turn, and counts it as in use', async () => {
       const { host, starts, items } = setUp(2, { a: ['working', 'queued'], b: ['held awaiting-slot'] });
-      host.flow.checklistTurns.add('another-job');
+      host.flow.checklistTurns.take('another-job', { kind: 'default' });
       await pumpPlanQueue(host);
       expect(starts).toEqual([]);
       expect(items[1].detail).toBe('Waiting for a free work folder (2 in use)');
-      host.flow.checklistTurns.clear();
+      host.flow.checklistTurns.end('another-job', host.flow.checklistTurns.start('another-job'));
       await pumpPlanQueue(host);
       expect(starts).toEqual(['check b-0']);
     });
@@ -562,8 +564,8 @@ describe('Plan Queue admission wiring', () => {
       }));
       const checks: string[] = [];
       const host: Parameters<typeof pumpPlanQueue>[0] = {
-        store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: (runId: string) => items.filter(item => item.runId === runId), listItemsWithKeptFolders: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } } as unknown as PlanQueueStore,
-        flow: { startItem: async () => undefined, startVerification: async item => { checks.push(item.id); }, isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+        store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: (runId: string) => items.filter(item => item.runId === runId), listItemsWithKeptFolders: () => [], waits: { blocked: () => undefined, explain: () => false, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } } as unknown as PlanQueueStore,
+        flow: { startItem: async () => undefined, startVerification: async item => { checks.push(item.id); }, isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
         triage: null,
         getRun: id => runs.find(run => run.id === id)!, getItem: id => items.find(item => item.id === id)!,
         transition: (item, state, patch) => Object.assign(item, patch, { state }),
@@ -601,7 +603,7 @@ describe('Plan Queue admission wiring', () => {
       const host: Parameters<typeof pumpPlanQueue>[0] = {
         store,
         flow: { startItem: async item => { starts.push(item.id); store.upsertItem({ ...item, state: 'preparing' }); }, startVerification: async () => undefined,
-          isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+          isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined }, breaker: { canStart: () => true, started: () => undefined } as never, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
         triage: null, getRun: () => run, getItem: id => store.getItem(id)!,
         transition: (item, state, patch) => store.getItem(item.id) ?? Object.assign(item, patch, { state }),
         notifyParent: () => undefined, resolveRunParent: () => 'chat',

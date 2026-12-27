@@ -597,6 +597,8 @@ export interface MobilePlanQueueItemDto {
   question: MobilePlanQueueQuestionDto | null;
   answer: string | null;
   parkReason: string | null;
+  /** Only hosts supporting resume-item set this, for jobs eligible for a plain resume. */
+  canResume?: boolean;
   detail: string | null;
   verdict: 'PASS' | 'FAIL' | null;
   workerInstanceId: string | null;
@@ -615,13 +617,11 @@ export interface MobilePlanQueueRunDto {
   items: MobilePlanQueueItemDto[];
 }
 
-export interface MobilePlanQueueAnswerRequest {
-  optionId: string;
-}
+export interface MobilePlanQueueAnswerRequest { optionId: string }
 
-/** Run-level controls only; item-level landing stays on the desktop, apart from the direct-change choice below. */
+/** The URL names a job for resume-item and a run for all other controls. */
 export interface MobilePlanQueueControlRequest {
-  action: 'pause' | 'resume' | 'cancel';
+  action: 'pause' | 'resume' | 'cancel' | 'resume-item';
 }
 
 /** The park reason of a job that would undo a change made directly on the base branch. */

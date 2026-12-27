@@ -29,6 +29,7 @@ import type {
   MobilePairingInvitationAcceptResponse,
   MobilePairingInvitationDto,
   MobilePauseDto,
+  MobilePlanQueueControlRequest,
   MobilePlanQueueDiffstatDto,
   MobilePlanQueueDirectChangeChoice,
   MobilePlanQueueRunDto,
@@ -520,8 +521,8 @@ export class GatewayClient {
     return this.request('POST', `/api/plan-queue/${encodeURIComponent(itemId)}/answer`, { optionId });
   }
 
-  async controlPlanQueue(runId: string, action: 'pause' | 'resume' | 'cancel'): Promise<{ ok: true }> {
-    return this.request('POST', `/api/plan-queue/${encodeURIComponent(runId)}/control`, { action });
+  async controlPlanQueue(id: string, action: MobilePlanQueueControlRequest['action']): Promise<{ ok: true }> {
+    return this.request('POST', `/api/plan-queue/${encodeURIComponent(id)}/control`, { action });
   }
 
   async choosePlanQueueDirectChange(itemId: string, choice: MobilePlanQueueDirectChangeChoice): Promise<{ ok: true }> {

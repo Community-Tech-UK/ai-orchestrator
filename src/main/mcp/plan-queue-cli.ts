@@ -1,6 +1,6 @@
 /**
  * `aio-mcp plan-queue` — see who owns each Plan Queue run, move one to another session,
- * list or discard set-aside jobs, and read Queue health.
+ * resume a run or job, list or discard set-aside jobs, and read Queue health.
  *
  * `move` acts with James's authority, like Move on the Plan Queue page, so a session can take
  * over a run whose owner is asleep or will not answer a handover request. The MCP
@@ -107,6 +107,15 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
     ].join(''));
     return;
   }
+  if (command === 'resume' || command === 'resume-item') {
+    const run = command === 'resume';
+    if (args.length !== 1 || args[0].startsWith('-')) throw new Error(`plan-queue ${command} requires one ${run ? '<run-id>' : '<item-id>'}.`);
+    const id = z.string().trim().min(1).max(200).parse(args[0]);
+    const payload = run ? { action: command, run_id: id } : { action: command, item_id: id };
+    const result = z.object({ done: z.literal(true) }).parse(await client().call('orchestrator_tools.plan_queue_control', payload));
+    stdout(json ? `${JSON.stringify(result)}\n` : `Resume accepted for ${run ? 'run' : 'job'} ${id}.\n`);
+    return;
+  }
   if (command === 'recheck-readiness') {
     if (args.length !== 1 || args[0].startsWith('-')) throw new Error('plan-queue recheck-readiness requires one <item-id>.');
     const itemId = z.string().trim().min(1).max(200).parse(args[0]);
@@ -161,7 +170,7 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
     if (failed.length > 0) throw new Error(`${failed.length} of ${itemIds.length} job(s) failed or timed out. It is safe to run the same command again.`);
     return;
   }
-  throw new Error(`Unknown plan-queue command: ${command}. Use list, move, jobs, discard, health, recheck-readiness or start-tickets.`);
+  throw new Error(`Unknown plan-queue command: ${command}. Use list, resume, resume-item, move, jobs, discard, health, recheck-readiness or start-tickets.`);
 }
 
 function parseDiscardArgs(args: readonly string[]): string[] {
@@ -213,6 +222,8 @@ function formatList(runs: readonly { runId: string; kind: string; status: string
 const HELP = [
   'Usage:',
   '  aio-mcp plan-queue list [--all] [--json]',
+  '  aio-mcp plan-queue resume <run-id> [--json]',
+  '  aio-mcp plan-queue resume-item <item-id> [--json]',
   '  aio-mcp plan-queue move <run-id> [--to <session-id>] [--json]',
   '  aio-mcp plan-queue jobs [--all] [--json]',
   '  aio-mcp plan-queue discard <item-id> [<item-id>...] [--json]',
@@ -223,6 +234,11 @@ const HELP = [
   'list  Plan Queue runs that can be moved, and the session that owns each: every',
   '      running and paused run, and finished runs in this folder that still hold',
   '      set-aside jobs. --all adds finished runs in other folders.',
+  'resume  Continue a paused run. resume-item puts a set-aside job back in the queue.',
+  '      A paused run stays paused when you resume a job. Find ids with list or jobs --all.',
+  '      Any ordinary session can resume work across folders and providers, even after',
+  '      a restart. The owner and notifications stay the same. Queue sessions and',
+  '      runs reserved for Harness are excluded.',
   'move  Make another session the owner of a run: this session, or --to <session-id>.',
   '      It acts for James, like Move on the Plan Queue page, so the current owner does',
   '      not have to agree. Use it only for work James has asked you to do, and say',

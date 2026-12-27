@@ -1,4 +1,4 @@
-/** Checks that ran out of time. A timeout judges no code, so it uses no round and goes to no worker. */
+/** Checks that ran out of time or broke off. Neither judges the code, so it uses no round and goes to no worker. */
 import type { PlanQueueGateReceipt } from './plan-queue-gate-receipts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueItem } from './plan-queue.types';
@@ -33,7 +33,22 @@ export function recordCheckTimeout(host: Pick<PlanQueueFlowHost, 'history'>, ite
   host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state, reason: CHECK_TIMEOUT_REASON,
     detailHead: JSON.stringify({ command: timedOut?.command, durationMs: timedOut?.durationMs, progress: lastProgress(timedOut?.tail ?? '') }),
     round: item.round, tokens: 0 });
+  return sinceWorkerRan(host, item, CHECK_TIMEOUT_REASON);
+}
+
+/** How many events with this reason the job has had since a worker last changed it. */
+export function sinceWorkerRan(host: Pick<PlanQueueFlowHost, 'history'>, item: PlanQueueItem, reason: string): number {
   const newestFirst = host.history.listEvents(item.id);
   const workerRan = newestFirst.findIndex(event => event.fromState !== event.toState && (event.toState === 'working' || event.toState === 'fixing'));
-  return (workerRan < 0 ? newestFirst : newestFirst.slice(0, workerRan)).filter(event => event.reason === CHECK_TIMEOUT_REASON).length;
+  return (workerRan < 0 ? newestFirst : newestFirst.slice(0, workerRan)).filter(event => event.reason === reason).length;
+}
+
+/** Computers that broke off one job's checks before the job itself is suspected, as one whose packages can't be installed is. */
+const MAX_COMPUTER_FAULTS = 5;
+
+/** Records a computer breaking off the job's checks. True once it has happened so often that the job may be the cause. */
+export function recordComputerFault(host: Pick<PlanQueueFlowHost, 'history'>, item: PlanQueueItem, notRun: string): boolean {
+  host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
+    reason: 'check-computer-fault', detailHead: notRun, round: item.round, tokens: 0 });
+  return sinceWorkerRan(host, item, 'check-computer-fault') >= MAX_COMPUTER_FAULTS;
 }

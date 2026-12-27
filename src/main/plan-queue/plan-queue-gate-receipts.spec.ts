@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { PlanQueueGateRunSchema } from '@contracts/schemas/plan-queue';
-import { blockingGateReceipts, canRouteQueueChecks, classifyGateEvidence, GATE_TIMEOUT_MS, notRunReasonOf, onlyTimedOut, PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { blockingGateReceipts, canRouteQueueChecks, classifyGateEvidence, GATE_TIMEOUT_MS, notRunCause, notRunReasonOf, onlyTimedOut, PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { runInProcessGroup } from './plan-queue-process';
 import { gitExec } from '../workspace/git/git-exec';
 
@@ -595,7 +595,7 @@ describe('Harness queue checks sent as one batch', () => {
       expect(canRouteQueueChecks(['npm run lint && npm test'])).toBe(false);
     });
 
-    it('runs consecutive checks in order through the app and keeps cache entries separate for each computer', async () => {
+    it('runs consecutive checks in order through the app, and keeps results separate for each computer only with the 80% option', async () => {
       const calls: string[][] = [];
       const runner = fakeRunner(async (command, _cwd, _signal, env, args) => {
         expect(command).toBe('node');
@@ -611,13 +611,17 @@ describe('Harness queue checks sent as one batch', () => {
           checks: commands.map(check => ({ command: check, durationMs: 1, exitCode: 0, output: 'ok' })) }));
         return { exitCode: 0, output: '' };
       });
-      const request = { ...input, commands: [lint, lint, tests, lint] };
+      const request = { ...input, commands: [lint, lint, tests, lint], documentKey: 'document' };
       expect((await runner.run(request)).map(entry => entry.classification)).toEqual(Array(4).fill('passed'));
       expect(calls).toEqual([[lint, lint], [tests], [lint]]);
       expect(runner.cached(request)).toBeDefined();
       expect(runner.cached({ ...request, documentKey: 'changed' })).toBeUndefined();
       expect(runner.cached({ ...request, extraEnv: { AIO_QUEUE_CHECK_NODE: 'replacement' } })).toBeUndefined();
       expect(runner.cached({ ...request, extraEnv: undefined })).toBeUndefined();
+      const plain = { ...request, documentKey: undefined };
+      const receipts = await runner.run(plain);
+      expect(runner.cached({ ...plain, extraEnv: { AIO_QUEUE_CHECK_NODE: 'replacement' } })).toMatchObject(receipts.map(({ command }) => ({ command })));
+      expect(runner.cached({ ...plain, extraEnv: { AIO_REMOTE_CHECKS: 'off' } })).toBeDefined();
     });
 
     it.each(['missing', 'wrong computer', 'partial', 'null'])('never runs a command directly for a %s batch result', async problem => {
@@ -646,6 +650,30 @@ describe('Harness queue checks sent as one batch', () => {
       expect(execute).not.toHaveBeenCalled();
     });
 
+    it('counts a comparison with main that ran out of time as a time-out, so the job cannot repeat its checks for ever', async () => {
+      let onMain = false;
+      const runner = fakeRunner(async () => onMain ? { exitCode: 1, timedOut: true, output: '' }
+        : { exitCode: 1, output: `${testReport('chosen')}\nFAIL src/a.spec.ts > test` });
+      const request = { ...input, commands: [tests], baseSha: 'base',
+        withBaseline: <T>(action: (cwd: string) => Promise<T>) => { onMain = true; return action(process.cwd()); } };
+      const receipts = await runner.run(request);
+      expect(onlyTimedOut(receipts)).toBe(true);
+      expect(notRunReasonOf(receipts)).toBeUndefined();
+      expect(receipts[0]!.tail).toContain('The comparison with main ran out of time');
+      expect(runner.cached(request)).toBeUndefined();
+    });
+
+    it('sends back a project whose own set-up check failed, which happens before the runner chooses a computer', async () => {
+      const preflight = await fakeRunner(async () => ({ exitCode: 1, output: '✗ Preflight failed: verify-package-exports.js\nsrc/a.ts imports a barrel' }))
+        .run({ ...input, commands: [tests] });
+      expect(preflight).toMatchObject([{ classification: 'failed', baseline: 'new', tail: expect.stringContaining('imports a barrel') }]);
+      expect(notRunReasonOf(preflight)).toBeUndefined();
+      // Any other end without the computer's name proves nothing about the code, but must not repeat for ever either.
+      const crashed = notRunReasonOf(await fakeRunner(async () => ({ exitCode: 1, output: '✗ run-tests-quiet crashed: x' })).run({ ...input, commands: [tests] }));
+      expect(notRunCause(crashed!)).toBe('work');
+      expect(readFileSync('scripts/run-tests-quiet.js', 'utf8')).toContain('✗ Preflight failed: ${name}');
+    });
+
     it('does not accept a successful full run from a different computer or compare a failure with it', async () => {
       const runner = fakeRunner(async (_command, _cwd, _signal, env) => {
         expect(env?.['AIO_QUEUE_CHECK_NODE']).toBe('chosen');
@@ -658,6 +686,63 @@ describe('Harness queue checks sent as one batch', () => {
       const compared = await runner.compareWithBase(request, failed);
       expect(notRunReasonOf(compared)).toBeTruthy();
       expect(compared[0].baseline).toBe('new');
+    });
+
+    /** Lint always runs. The full suite gives these answers in turn, then passes. */
+    function secondPart(answers: string[], pause = vi.fn(async () => undefined), now?: () => number) {
+      const waits: (string | undefined)[] = [];
+      const runner = new PlanQueueGateRunner(async (_command, _cwd, _signal, env, args) => {
+        if (args![0]!.endsWith('run-tests-quiet.js')) {
+          waits.push(env?.['AIO_QUEUE_CHECK_WAIT']);
+          const reason = answers.shift();
+          return reason ? { exitCode: 69, output: `Not run: ${reason}` } : { exitCode: 0, output: testReport('chosen') };
+        }
+        writeFileSync(args![2]!, JSON.stringify({ ranOn: 'the PC', ranOnNode: 'chosen', checks: [{ command: lint, durationMs: 1, exitCode: 0, output: 'ok' }] }));
+        return { exitCode: 0, output: '' };
+      }, fakeTree, () => true, pause, now);
+      return { runner, waits, pause };
+    }
+
+    it('waits for a place on the same computer when part of the checklist has already run there', async () => {
+      const { runner, waits, pause } = secondPart(['the PC had no free slot', 'the PC could not be reached']);
+      const receipts = await runner.run({ ...input, commands: [lint, tests] });
+      expect(receipts.map(receipt => receipt.classification)).toEqual(['passed', 'passed']);
+      expect(waits).toEqual(['1', '1', '1']);
+      expect(pause).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives up that wait in the end, and at once for anything but a missing place', async () => {
+      let now = 0;
+      const full = secondPart(Array(20).fill('the PC had no free slot'), vi.fn(async () => { now += 10 * 60_000; return undefined; }), () => now);
+      expect(notRunReasonOf(await full.runner.run({ ...input, commands: [lint, tests] }))).toContain('no free slot');
+      expect(full.waits).toHaveLength(4);
+      const broken = secondPart(['the PC could not set up: npm ci failed']);
+      expect(notRunReasonOf(await broken.runner.run({ ...input, commands: [lint, tests] }))).toContain('could not set up');
+      expect(broken.pause).not.toHaveBeenCalled();
+    });
+
+    it('does not wait before anything has run, so the job can go to another computer', async () => {
+      const { runner, waits, pause } = secondPart(['the PC had no free slot']);
+      expect(notRunReasonOf(await runner.run({ ...input, commands: [tests] }))).toContain('no free slot');
+      expect(waits).toEqual([undefined]);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it('reads trouble with a computer from the words the script really uses', () => {
+      const script = readFileSync('scripts/remote-checks/run-remote.js', 'utf8');
+      const reasons = [...script.matchAll(/(?:reason:|return) `([^`]*\$\{config\.label\}[^`]*)`/g)].map(match => match[1]!.replace('${config.label}', 'the PC'));
+      const kinds = Object.fromEntries(reasons.map(reason => [reason, notRunCause(reason)]));
+      // Every one of them: a message nobody recognises rests no computer, so each job would go to a broken one again.
+      expect(kinds).toEqual({ 'the PC had no free slot': 'no-place', 'the PC could not be reached': 'no-place',
+        'the connection to the PC was lost during the run': 'fault', 'the PC could not store the snapshot': 'fault',
+        "the PC could not set up: ${result.reason || 'unknown fault'}": 'fault', 'the PC sent back no usable report': 'fault',
+        'the result from the PC did not match the code sent': 'fault', 'the PC does not know one of these checks': 'work' });
+      for (const words of ['the project changed before it could be checked', 'the snapshot was refused: ', 'the snapshot failed: ',
+        'the snapshot could not be packed', 'the run could not be sent: ']) {
+        expect(script).toContain(words);
+        expect(notRunCause(words)).toBe('work');
+      }
+      expect(notRunCause('This project uses a different test runner.')).toBeNull();
     });
 
     it('ships both trusted runners and their dependencies as resources', () => {

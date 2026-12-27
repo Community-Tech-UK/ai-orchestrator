@@ -7,7 +7,7 @@ interface MovableRun {
 
 /**
  * A run still has work for an owner: it is running or paused, or it has finished but holds
- * set-aside jobs that only its owner may resume, merge or discard. Only such a run can be moved.
+ * set-aside jobs. Resuming them does not require a move. Only such a run can be moved.
  */
 export function planQueueRunCanMove(run: MovableRun): boolean {
   return run.status === 'running' || run.status === 'paused'

@@ -96,6 +96,12 @@ describe('mobile away-from-desk handlers', () => {
       req, response().res, ['api', 'plan-queue', 'run-1', 'control'], 'POST',
     ))).rejects.toThrow(/pause, resume, or cancel/);
     expect(source.control).not.toHaveBeenCalled();
+    for (const [id, action] of [['item-1', 'resume-item'], ['run-1', 'resume']]) {
+      const sent = response();
+      await withJson({ action }, req => handlers.handle(req, sent.res, ['api', 'plan-queue', id, 'control'], 'POST'));
+      expect(sent.body).toEqual({ ok: true });
+      expect(source.control).toHaveBeenLastCalledWith(id, action);
+    }
   });
 
   it('sends the direct-change choice and refuses any other choice', async () => {

@@ -22,7 +22,7 @@ import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { integrationOwnershipRef, promoteIntegrationBranch } from '../workspace/git/worktree-integration';
 import { CONFLICT_CODES } from './plan-queue-git';
 import { isTestCommand, NOT_RUN_EXIT_CODE, PlanQueueGateRunner } from './plan-queue-gate-receipts';
-import type { CheckPlacement } from './remote/queue-check-placement';
+import type { CheckPlacement } from './plan-queue-checklist-turns';
 import { assertQueueCheckout } from './plan-queue-orphan-checkout';
 import { QUEUE_TEST_ENV, runInProcessGroup } from './plan-queue-process';
 import { buildLandingCommit, type LandingDocument } from './plan-queue-squash';

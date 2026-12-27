@@ -3,6 +3,9 @@ import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
 import { changeRunRouting, type PlanQueueRunRoutingChangeHost } from './plan-queue-run-routing-change';
 import type { PlanQueueRoutingDeps } from './plan-queue-routing';
+import { noteCapabilityControl } from './plan-queue-capability-control';
+import { HARNESS_ACTOR } from './plan-queue-state';
+import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueRunControl');
@@ -10,6 +13,7 @@ type RunPayload = Extract<PlanQueueControlPayload, { runId: string }>;
 export interface PlanQueueRunControlHost extends PlanQueueRunRoutingChangeHost {
   /** Routing, the folder's branch and the start checks, before a paused run carries on. */
   preflightResume(run: PlanQueueRun): Promise<void>;
+  resumeRun(run: PlanQueueRun, actor: string): void;
   getRun(id: string): PlanQueueRun;
   authorize(run: PlanQueueRun, action: RunPayload['action'], caller?: string): string;
   cancel(run: PlanQueueRun, actor: string): Promise<void>;
@@ -17,6 +21,20 @@ export interface PlanQueueRunControlHost extends PlanQueueRunRoutingChangeHost {
   requestHandover(run: PlanQueueRun, caller?: string): Promise<void>;
   handover(run: PlanQueueRun, targetInstanceId: string, caller?: string): void;
   routing?: PlanQueueRoutingDeps;
+}
+
+/** Record one run event on its first job. A same-state event does not count as a job restarting. */
+export function saveResumedRun(host: PlanQueueFlowHost & { announceRun(id: string): void }, run: PlanQueueRun, actor: string): void {
+  host.store.inTransaction(() => {
+    const item = host.store.listItems(run.id)[0];
+    if (item) host.history.recordEvent({
+      runId: run.id, itemId: item.id, fromState: item.state, toState: item.state,
+      reason: 'run-resumed', detailHead: `Run resumed by ${actor}.`, round: item.round, tokens: 0,
+    });
+    host.store.upsertRun({ ...run, status: 'running', holdReason: null });
+    if (actor !== HARNESS_ACTOR) noteCapabilityControl(host, run.id, 'resume', null);
+  });
+  host.announceRun(run.id);
 }
 
 export class PlanQueueRunControl {
@@ -43,12 +61,12 @@ export class PlanQueueRunControl {
           logger.info('Plan queue run paused', { runId: run.id, actor });
           break;
         case 'resume':
-          if (run.status === 'running' && run.holdReason) { host.upsertRun({ ...run, holdReason: null }); break; }
+          if (run.status === 'running' && run.holdReason) { host.resumeRun(run, actor); break; }
           if (run.status !== 'paused') break;
           await host.preflightResume(run);
           // Retry an interrupted checkpoint/revert before allowing the scheduler to run.
           await host.holdRun(run);
-          host.upsertRun({ ...host.getRun(run.id), status: 'running', holdReason: null });
+          host.resumeRun(host.getRun(run.id), actor);
           logger.info('Plan queue run resumed', { runId: run.id, actor });
           break;
         case 'set-routing':

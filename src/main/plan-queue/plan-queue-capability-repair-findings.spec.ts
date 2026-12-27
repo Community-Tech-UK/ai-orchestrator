@@ -79,6 +79,29 @@ describe('a repair job whose checker reports a further prerequisite and then FAI
     expect(summary).toContain(FURTHER_ACTION);
   });
 
+  it('lets a different session resume the same repair after setup, keeping the original checks open', async () => {
+    const { run, repair, itemId } = await runRepairJobThatNeedsMore();
+    const other = fake.addParent();
+    other.provider = 'codex';
+    // A run pause and a job waiting on setup are independent.
+    store.upsertRun({ ...coordinator.getRun(run.id), status: 'paused', endedAt: null });
+    await coordinator.control({ action: 'resume', runId: run.id }, other.id);
+    expect(store.capabilities.get(repair.id)?.furtherPrerequisite).toBe(FURTHER_ACTION);
+    await coordinator._whenSettledForTesting();
+    const before = store.capabilities.get(repair.id)!;
+    store.capabilities.save({ ...before, prerequisite: { ...before.prerequisite!, gap: { ...before.prerequisite!.gap, classification: 'human-authority' } } });
+    await expect(coordinator.control({ action: 'resume-item', itemId }, other.id)).rejects.toThrow('from James');
+    expect(coordinator.getItem(itemId).state).toBe('parked');
+    store.capabilities.save(before);
+    fake.scripts.worker = () => new Promise<void>(() => undefined);
+    await coordinator.control({ action: 'resume-item', itemId }, other.id);
+    expect(store.capabilities.get(repair.id)).toMatchObject({ state: 'running', repairRunId: run.id, repairItemId: itemId });
+    expect(store.capabilities.origins(repair.id)[0].state).toBe('waiting');
+    expect(coordinator.getRun(run.id).parentInstanceId).toBe(run.parentInstanceId);
+    expect(store.history.listEvents(itemId).find(event => event.toState === 'queued' && event.fromState === 'parked')?.detailHead)
+      .toBe(`Resumed by session ${other.id}.`);
+  });
+
   it('clears the prerequisite when its owner resumes the repair job, so the next pass reads the job again', async () => {
     const { run, repair, itemId } = await runRepairJobThatNeedsMore();
     noteResumedCapabilityItem(coordinator, run.id, itemId, null);

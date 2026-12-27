@@ -10,8 +10,8 @@ import { QueueProjectProbes } from './queue-project-probes';
 import { QueueCopyRecovery } from './queue-copy-recovery';
 import { independentReader, needsLocalPlanReview, readOnlyComputer, type ReadOnlyDestination, type ReadOnlyRole } from './queue-read-only-placement';
 import { getWorkAdmission } from '../../work-admission/work-admission';
-import { bothBusy, chooseChecks, type pairedTestMachines, type CheckPlacement } from './queue-check-placement';
-import { findThisRepository } from '../plan-queue-default-gates';
+import { bothBusy, QueueCheckPlacement, type pairedTestMachines } from './queue-check-placement';
+import type { CheckPlacement, CheckRoom } from '../plan-queue-checklist-turns';
 import { QueueWorkScope } from './queue-work-scope';
 import { copyAfterWait, MERGE_COPY_WAIT, QueuePlacementPreview, QueueWorkerPlaces, safelyReturned, waitingForMergeCopy } from './queue-worker-places';
 import type { QueueProcessorSample } from '../../remote-node/queue-processor-samples';
@@ -49,6 +49,8 @@ export interface PlanQueueRemoteDeps {
   processor?: (id: string) => QueueProcessorSample | undefined;
   sessions?: (id: string) => number;
   testMachines?: typeof pairedTestMachines;
+  /** Whether the test machines may take the queue's own checks (`readQueueChecksElsewhere`). */
+  queueChecksElsewhere?: () => boolean;
   revision?: (repoRoot: string, branch: string) => Promise<string | null>;
   rankedWorker?: (run: PlanQueueRun) => ReturnType<typeof rankedQueueWorker>;
   wake?: () => void;
@@ -88,9 +90,9 @@ export class PlanQueueRemoteTurns {
   private readonly reserved = new Map<string, string>();
   private readonly ranked = new Map<string, PlanQueueRouteChoice>();
   private readonly revisions = new Map<string, string | null>();
-  private readonly harness = new Map<string, boolean>();
   private readonly lastStart = new Map<string, { id: string; at: number }>();
   private readonly scope: QueueWorkScope;
+  private readonly checks: QueueCheckPlacement;
   private readonly removals: PendingRemovals;
   /** Placement decisions go one at a time, so two jobs started together cannot both take a computer's last place. */
   private placing: Promise<unknown> = Promise.resolve();
@@ -103,6 +105,7 @@ export class PlanQueueRemoteTurns {
     this.probes = new QueueProjectProbes(deps);
     this.recovery = new QueueCopyRecovery(host, deps);
     this.scope = new QueueWorkScope(host.history, host.store, deps.protectedOwner);
+    this.checks = new QueueCheckPlacement(deps, this.scope);
     this.removals = new PendingRemovals(deps.removalsFile);
     this.watch = new AwayWatch(deps.awayCheckMs ?? AWAY_CHECK_MS);
   }
@@ -134,17 +137,17 @@ export class PlanQueueRemoteTurns {
       }
       const revision = await this.deps.revision(root, run.config.baseBranch);
       this.revisions.set(run.id, revision);
-      if (!this.harness.has(root)) this.harness.set(root, !!await findThisRepository([root]));
     } catch {
       this.ranked.delete(run.id);
       this.revisions.delete(run.id);
     }
   }
 
-  checkPlacement(item: PlanQueueItem, run: PlanQueueRun, commands = run.config.verifierGates): CheckPlacement {
-    if (!this.strictPlacement()) return { kind: 'default' };
-    try { return chooseChecks(this.deps, this.scope.forJob(item, run), this.harness.get(run.workspaceCwd) ? commands : []); }
-    catch { return { kind: 'wait', reason: 'Waiting for the original job and its computer restrictions.' }; }
+  learnProject(run: PlanQueueRun): Promise<void> { return this.checks.learnProject(run); }
+
+  /** `turns` is given when the checklist is about to start, so a computer with no room for it is passed over. */
+  checkPlacement(item: PlanQueueItem, run: PlanQueueRun, commands = run.config.verifierGates, turns?: CheckRoom): CheckPlacement {
+    return this.checks.choose(item, run, commands, this.strictPlacement(), turns);
   }
 
   mayReview(item: PlanQueueItem, run: PlanQueueRun): boolean {
@@ -318,7 +321,7 @@ export class PlanQueueRemoteTurns {
       }
       const all = (preview.computers ??= this.deps.computers().list());
       const projectKey = this.deps.jobs.projectKey(run.workspaceCwd);
-      const live = pair && run.kind === 'livetests' && this.harness.get(run.workspaceCwd) && portableLive(item);
+      const live = pair && run.kind === 'livetests' && this.checks.isHarness(run.workspaceCwd) && portableLive(item);
       const mayLeave = run.kind === 'plans' || live;
       const revision = this.revisions.get(run.id);
       if (pair && mayLeave && this.deps.revision && !revision) return { kind: 'wait', reason: 'Waiting for the current project revision.' };

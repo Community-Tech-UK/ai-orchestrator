@@ -2,6 +2,7 @@ import { gitExec } from '../../workspace/git/git-exec';
 import { readProvisionedPaths } from '../plan-queue-worktree';
 import { workSourceFor } from '../plan-queue-work-sources';
 import { canRouteQueueChecks, type GateInput, type PlanQueueGateReceipt, type PlanQueueGateRunner } from '../plan-queue-gate-receipts';
+import type { ChecklistTurns } from '../plan-queue-checklist-turns';
 import type { PlanQueueFlowHost } from '../plan-queue-host';
 import type { PlanQueueItem, PlanQueueRun } from '../plan-queue.types';
 
@@ -43,7 +44,7 @@ export class QueueCheckProgress {
       || whole.kind === 'there' && start.kind === 'there' && whole.nodeName !== start.nodeName;
   }
 
-  async run(host: PlanQueueFlowHost, gates: PlanQueueGateRunner, item: PlanQueueItem, run: PlanQueueRun, input: GateInput) {
+  async run(host: PlanQueueFlowHost, gates: PlanQueueGateRunner, item: PlanQueueItem, run: PlanQueueRun, input: GateInput, turns: ChecklistTurns) {
     const key = JSON.stringify([input.cwd, input.head, input.baseSha, input.commands, input.documentKey, item.round]);
     const old = this.waiting.get(item.id);
     const progress: Progress = old?.key === key ? old : { key, receipts: [] };
@@ -65,11 +66,12 @@ export class QueueCheckProgress {
       }
       const offset = progress.receipts.length;
       const commands = firstBatch(input.commands.slice(offset));
-      const route = host.remote!.checkPlacement(host.getItem(item.id), current, commands);
+      const route = host.remote!.checkPlacement(host.getItem(item.id), current, commands, turns);
       if (route.kind === 'wait') return { kind: 'wait' as const, detail: route.reason };
       if (route.kind === 'default' || !host.checksAdmitted(current, route.kind === 'there')) {
         return { kind: 'wait' as const, detail: 'Checks are paused or the computer is busy.' };
       }
+      turns.take(item.id, route);
       const node = route.kind === 'there' ? route.nodeName : '';
       host.remote!.checking.set(item.id, node);
       host.save({ ...host.getItem(item.id), detail: 'Checks assigned to ' + (node || 'this Mac') + '.' });

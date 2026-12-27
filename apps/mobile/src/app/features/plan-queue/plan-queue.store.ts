@@ -2,7 +2,7 @@ import { Injectable, computed, linkedSignal, effect, inject, signal, untracked }
 import { GatewayClient } from '../../core/gateway-client.service';
 import { isOwnerPhone } from '../../core/owner';
 import { HostStore } from '../../core/host-store';
-import type { MobilePlanQueueDirectChangeChoice, MobilePlanQueueItemDto, MobilePlanQueueRunDto } from '../../core/models';
+import type { MobilePlanQueueControlRequest, MobilePlanQueueDirectChangeChoice, MobilePlanQueueItemDto, MobilePlanQueueRunDto } from '../../core/models';
 
 @Injectable({ providedIn: 'root' })
 export class PlanQueueStore {
@@ -66,8 +66,8 @@ export class PlanQueueStore {
     return this.act(async () => { await this.gateway.choosePlanQueueDirectChange(itemId, choice); });
   }
 
-  async control(runId: string, action: 'pause' | 'resume' | 'cancel'): Promise<boolean> {
-    return this.act(async () => { await this.gateway.controlPlanQueue(runId, action); });
+  async control(id: string, action: MobilePlanQueueControlRequest['action']): Promise<boolean> {
+    return this.act(async () => { await this.gateway.controlPlanQueue(id, action); });
   }
 
   private diffGeneration = 0;

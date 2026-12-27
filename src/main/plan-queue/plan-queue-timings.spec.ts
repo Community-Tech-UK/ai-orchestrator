@@ -48,6 +48,20 @@ describe('why a check waits', () => {
     waits.started({ id: 'a', runId: 'run', state: 'awaiting-slot', round: 0 }, 'check');
     expect(recordEvent.mock.calls[0][0].detailHead).toContain('"waitedMs":0');
   });
+
+  it('keeps a job\'s place in the line through saves and pauses, and reads it again after its checks have started', () => {
+    let readyAt: number | null = 100;
+    const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn(), readyForChecksAt: () => readyAt });
+    expect(waits.inLineSince({ id: 'a', updatedAt: 900 })).toBe(100);
+    waits.paused('a');
+    readyAt = 500;
+    expect(waits.inLineSince({ id: 'a', updatedAt: 950 })).toBe(100);
+    waits.started({ id: 'a', runId: 'run', state: 'awaiting-slot', round: 0 }, 'check');
+    expect(waits.inLineSince({ id: 'a', updatedAt: 950 })).toBe(500);
+    waits.prune(new Set());
+    readyAt = null; // no history: the last save is the best there is
+    expect(waits.inLineSince({ id: 'a', updatedAt: 950 })).toBe(950);
+  });
 });
 
 describe('landing timer', () => {

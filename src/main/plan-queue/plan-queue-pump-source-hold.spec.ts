@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { runToDto } from './plan-queue-messages';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { PlanQueueRunBreaker } from './plan-queue-run-breaker';
@@ -75,11 +76,11 @@ describe('a work source that holds its run', () => {
     const host = {
       store: { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], listItems: (id: string) => items.filter((item) => item.runId === id),
         listItemsWithKeptFolders: () => [], listFoldersWithDiscardedItems: () => [], listDocumentFolders: () => [],
-        waits: { blocked: () => undefined, explain: (id: string, why: string) => { explained.push({ id, why }); return true; }, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined } },
+        waits: { blocked: () => undefined, explain: (id: string, why: string) => { explained.push({ id, why }); return true; }, started: () => undefined, prune: () => undefined, paused: () => undefined, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } },
       flow: { startItem: async (item: { id: string }) => { starts.push(item.id); }, startVerification: async (item: { id: string }) => { starts.push(item.id); },
         isWaitingForUsage: () => false, isClaimed: () => false, recheckLandingWait: async () => undefined, keptFolders: { retryDue: () => undefined },
         breaker, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined },
-        checklistTurns: new Set<string>(), finishLandingCleanup: async () => undefined },
+        checklistTurns: new ChecklistTurns(), finishLandingCleanup: async () => undefined },
       triage: { isStopping: () => false, maybeStart: (run: PlanQueueRun) => { starts.push(`triage:${run.id}`); } },
       getRun: (id: string) => runs.find((run) => run.id === id)!, getItem: (id: string) => items.find((item) => item.id === id)!,
       transition: (item: object, state: string, patch: object) => Object.assign(item, patch, { state }),

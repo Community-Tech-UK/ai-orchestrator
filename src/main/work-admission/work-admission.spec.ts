@@ -11,7 +11,7 @@ describe('work admission', () => {
     expect(lease).not.toBeNull();
     expect(admission.tryAcquireMaintenance()).toBeNull();
     admission.setGlobalPhase('holding');
-    for (const kind of ['queue-job', 'queue-check', 'queue-checklist', 'queue-triage', 'loop-round', 'campaign-node', 'automation-run', 'repo-job', 'helper-agent', 'consult', 'background-index', 'timed-wakeup'] as const) {
+    for (const kind of ['queue-job', 'queue-check', 'queue-triage', 'loop-round', 'campaign-node', 'automation-run', 'repo-job', 'helper-agent', 'consult', 'background-index', 'timed-wakeup'] as const) {
       expect(admission.check(kind, { remote: true })).toMatchObject({ allowed: false, reason: 'maintenance' });
     }
     expect(() => admission.assertNotInMaintenance()).toThrow('updating');
@@ -85,15 +85,6 @@ describe('work admission', () => {
     await Promise.resolve();
     admission.notifyChanged();
     expect(deliveries).toBe(1);
-  });
-
-  it('runs one full checklist at a time at every workload', () => {
-    const admission = new WorkAdmission({ cpuCount: () => 18, loadAverage: () => [0, 0, 0] });
-    for (const level of [1, 2, 3, 4, 5] as const) {
-      admission.setWorkloadLevel(level);
-      expect(admission.check('queue-checklist', { activeCount: 0 })).toEqual({ allowed: true });
-      expect(admission.check('queue-checklist', { activeCount: 1 })).toMatchObject({ allowed: false, reason: 'over-limit' });
-    }
   });
 
   it('checks both load averages only on the light levels', () => {

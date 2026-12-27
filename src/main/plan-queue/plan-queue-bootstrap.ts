@@ -35,7 +35,7 @@ import { getProviderAccountRoutingService } from '../providers/account-pool/prov
 import { queueJobAccounts } from './remote/plan-queue-remote-account';
 import { remoteProjectChecker } from '../computers/queue-job-projects';
 import { currentBranch } from './plan-queue-git';
-import { readUseThisMac } from '../computers/test-machine-file';
+import { readQueueChecksElsewhere, readUseThisMac } from '../computers/test-machine-file';
 import { getWorkerNodeConnectionServer } from '../remote-node/worker-node-connection';
 import { getWorkerNodeRegistry, resolveWorkerNodeTarget } from '../remote-node/worker-node-registry';
 import { REMOTE_LINEAR_RUN_PROTOCOL } from '../cli/adapters/remote-linear-run';
@@ -107,6 +107,7 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
       },
       useThisMac: () => readUseThisMac(),
       testMachines: pairedTestMachines,
+      queueChecksElsewhere: () => readQueueChecksElsewhere(),
       revision: queueProjectRevision,
       rankedWorker: run => rankedQueueWorker(run, settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES),
       protectedOwner: run => {

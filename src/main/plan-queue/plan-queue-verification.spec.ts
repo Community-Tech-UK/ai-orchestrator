@@ -9,6 +9,7 @@ import { runLoopMigrations } from '../orchestration/loop-schema';
 import { gitExec } from '../workspace/git/git-exec';
 import { branchHoldsNoChange } from './plan-queue-git';
 import { NOT_RUN_RETRY_MS, PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { newPlanQueueItem } from './plan-queue-state';
 import { documentContentSha256, recordRepeatedFindingObservation } from './plan-queue-progress';
@@ -103,6 +104,80 @@ describe('queue verification policy', () => {
     expect((await prepare()).kind).toBe('ready');
     expect(routes).toEqual(['pc', 'pc', 'mac', 'local']);
     expect(policy.reviewInput('item').receipts.map(r => r.command)).toEqual(commands);
+  });
+
+  it.each([
+    ['the PC had no free slot', false, undefined],
+    ['the connection to the PC was lost during the run', false, undefined],
+    ['this work has no snapshot', true, NOT_RUN_RETRY_MS],
+  ])('runs on the computer the scheduler chose and, when that says "%s", leaves the right one of the two waiting', async (reason, pcStillFree, retryMs) => {
+    const run = host.getRun('run');
+    store.upsertRun({ ...run, config: { ...run.config, verifierGates: ['npm run test:quiet'] } });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
+    Object.assign(host, { remote: { strictPlacement: () => false, checking: new Map<string, string>() } });
+    const turns = new ChecklistTurns();
+    turns.take('item', { kind: 'there', nodeName: 'pc' });
+    const nodes: (string | undefined)[] = [];
+    const gates = createGates(async (_program, _dir, _signal, env) => { nodes.push(env?.['AIO_QUEUE_CHECK_NODE']); return { exitCode: 69, output: `Not run: ${reason}` }; });
+    const policy = new PlanQueueVerification(host, gates, { lock: async (_id, action) => action(), waiting: () => false }, turns);
+    const outcome = await policy.prepare(host.getItem('item'));
+    expect(nodes).toEqual(['pc']);
+    expect(outcome).toMatchObject({ kind: 'wait', detail: expect.stringContaining(reason) });
+    expect((outcome as { retryMs?: number }).retryMs).toBe(retryMs);
+    expect(turns.hasRoom('another', { nodeName: 'pc', platform: 'linux', slots: 3 })).toBe(pcStillFree);
+  });
+
+  describe('a job sent to another computer, which checks the saved commit only', () => {
+    function sent(output: string, exitCode = 69) {
+      const run = host.getRun('run');
+      store.upsertRun({ ...run, config: { ...run.config, verifierGates: ['npm run test:quiet'] } });
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
+      Object.assign(host, { remote: { strictPlacement: () => false, checking: new Map<string, string>() } });
+      const turns = new ChecklistTurns();
+      turns.start('item', { kind: 'there', nodeName: 'pc' });
+      const execute = vi.fn(async () => ({ exitCode, output }));
+      return { execute, turns, policy: new PlanQueueVerification(host, createGates(execute), { lock: async (_id, action) => action(), waiting: () => false }, turns) };
+    }
+    /** A folder with a file left in it, which a save takes in or leaves. */
+    function leftover(saves: boolean) {
+      let saved = false;
+      vi.mocked(gitExec).mockImplementation(async args => args[0] === 'status' ? saved && saves ? '' : '?? docs/plans/late_plan.md'
+        : saved && saves && args[1] === 'HEAD' ? 'saved-head' : branch.git(args));
+      const checkpoint = vi.fn(async (item: PlanQueueItem) => { saved = true; return host.save({ ...item, planningNote: 'late_plan.md could not be moved.' }); });
+      Object.assign(host.worktrees, { checkpoint });
+      return checkpoint;
+    }
+    afterEach(() => { vi.mocked(gitExec).mockImplementation(branch.git); });
+
+    it('saves a file left behind first, and checks the commit that has it', async () => {
+      const checkpoint = leftover(true);
+      const { policy } = sent('1 test passed\nAIO_QUEUE_RAN_ON_NODE="pc"\nRan on the PC in 1s.', 0);
+      expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+      expect(checkpoint).toHaveBeenCalledOnce();
+      expect(policy.reviewInput('item').receipts).toMatchObject([{ head: 'saved-head' }]);
+    });
+
+    it('suspects the job once computers have broken off its checks five times, however often it waits', async () => {
+      const { policy } = sent('Not run: the PC could not set up: npm ci failed');
+      for (let fault = 1; fault < 5; fault += 1) expect(await policy.prepare(host.getItem('item'))).toMatchObject({ kind: 'wait' });
+      await expect(policy.prepare(host.getItem('item'))).rejects.toThrow('npm ci failed');
+      host.history.recordEvent({ itemId: 'item', runId: 'run', fromState: 'verifying', toState: 'fixing', reason: null, detailHead: null, round: 1, tokens: 0 });
+      expect(await policy.prepare(host.getItem('item'))).toMatchObject({ kind: 'wait' });
+    });
+
+    it('says what could not be saved rather than waiting for ever', async () => {
+      leftover(false);
+      const { policy, execute } = sent('');
+      await expect(policy.prepare(host.getItem('item'))).rejects.toThrow('files that could not be saved. late_plan.md could not be moved.');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it.each(['the project changed before it could be checked', 'the snapshot was refused: vendor/lib is a separate git repository'])(
+      'counts "%s" as checks that could not start, and does not blame the computer', async reason => {
+        const { policy, turns } = sent(`Not run: ${reason}`);
+        await expect(policy.prepare(host.getItem('item'))).rejects.toThrow(reason);
+        expect(turns.hasRoom('another', { nodeName: 'pc', platform: 'linux', slots: 3 })).toBe(true);
+      });
   });
 
   it('waits before trying again when the work folder has unsaved changes', async () => {

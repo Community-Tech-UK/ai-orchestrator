@@ -4,7 +4,8 @@ import { gitExec } from '../workspace/git/git-exec';
 import { WorktreeCapacityError } from '../workspace/git/worktree-manager';
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { pathCompareKey } from '../util/path-helpers';
-import { blockingGateReceipts, notRunReasonOf, onlyTimedOut, type GateInput, type PlanQueueGateReceipt, type PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { ChecklistTurns, type CheckPlacement } from './plan-queue-checklist-turns';
+import { blockingGateReceipts, notRunCause, notRunReasonOf, onlyTimedOut, usesHarnessTests, type GateInput, type PlanQueueGateReceipt, type PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { recordCheckTimeout } from './plan-queue-check-timeouts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueVerification } from './plan-queue-verification';
@@ -41,10 +42,11 @@ export class PlanQueueCheckGroups {
   private readonly pending = new Map<string, PendingMember>();
   private readonly claims = new Map<string, string>();
   constructor(private readonly host: PlanQueueFlowHost, private readonly gates: PlanQueueGateRunner,
-    private readonly flow: CheckGroupFlow) {}
+    private readonly flow: CheckGroupFlow, private readonly turns = new ChecklistTurns()) {}
 
   /** Reserve synchronously. When a group forms the leader too must be active before the shared results can be reused. */
   reserve(leader: PlanQueueItem, run: PlanQueueRun, admission?: GroupAdmission): boolean {
+    this.release(leader.id); // left by an earlier start of this job that is still ending
     if ((run.config.checkBatchSize ?? 1) <= 1 || !run.config.verifierGates.length || run.status !== 'running') return false;
     const shareable = (item: PlanQueueItem, owner: PlanQueueRun) => !admission || !admission.verification.hasSavedChecks(item.id)
       && !admission.verification.progress.split(this.host, item, owner);
@@ -54,14 +56,13 @@ export class PlanQueueCheckGroups {
       .sort((a, b) => repairsFirst(this.host.getRun(a.runId), this.host.getRun(b.runId))
         || Number(a.heldAt != null) - Number(b.heldAt != null) || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     if (!candidates.length) return false;
-    const leaderNode = this.checkNode(leader);
+    const turn = this.turns.placement(leader.id);
     const group: Reservation = { id: randomUUID(), members: new Set(), controller: new AbortController() };
     try {
       for (const item of candidates) {
         if (group.members.size >= run.config.checkBatchSize! - 1) break;
-        // Neither a job with saved checks nor one checked elsewhere may use up a place. `resume` checks the computer for held jobs.
-        if (!shareable(item, this.host.getRun(item.runId))) continue;
-        if (item.heldAt == null && (leaderNode === null || this.checkNode(item) !== leaderNode)) continue;
+        // Neither a job with saved checks nor one that may not run on the leader's computer may use up a place.
+        if (!shareable(item, this.host.getRun(item.runId)) || !this.mayRunBeside(item, turn)) continue;
         if (item.heldAt != null && (item.detail !== 'Paused' || !admission?.resume(item))) continue;
         if (!group.members.size) this.groups.set(leader.id, group);
         group.members.add(item.id); this.claims.set(item.id, leader.id);
@@ -210,9 +211,22 @@ export class PlanQueueCheckGroups {
         throw error;
       });
       group.controller.signal.throwIfAborted();
+      const splitUp = () => {
+        detail = FALLBACK;
+        for (const member of covered) {
+          const item = this.host.getItem(member.itemId);
+          this.host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
+            reason: 'check-group-failed', detailHead: JSON.stringify({ head: member.head }), round: item.round, tokens: 0 });
+        }
+      };
       const notRun = notRunReasonOf(receipts);
       if (notRun) {
-        // The leader holds when these receipts reach it; the others try alone and hold the same way.
+        // The others are free once this returns, so a full or broken computer rests first, or the next pass would send
+        // them straight back to it.
+        const cause = notRunCause(notRun);
+        if (cause === 'no-place' || cause === 'fault') this.turns.restComputerOf(leader.id, cause);
+        // Any one of them may have caused it, and only the leader would be blamed.
+        if (cause === 'fault' || cause === 'work') { splitUp(); return; }
         detail = `Waiting for a test machine: ${notRun}`;
         return receipts.map(receipt => ({ ...receipt, head: input.head }));
       }
@@ -223,15 +237,7 @@ export class PlanQueueCheckGroups {
         for (const member of covered) if (member.itemId !== leader.id) recordCheckTimeout(this.host, this.host.getItem(member.itemId), receipts);
         return receipts.map(receipt => ({ ...receipt, head: input.head }));
       }
-      if (blockingGateReceipts(receipts).length) {
-        detail = FALLBACK;
-        for (const member of covered) {
-          const item = this.host.getItem(member.itemId);
-          this.host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
-            reason: 'check-group-failed', detailHead: JSON.stringify({ head: member.head }), round: item.round, tokens: 0 });
-        }
-        return;
-      }
+      if (blockingGateReceipts(receipts).length) { splitUp(); return; }
       const checkGroup = { id: group.id, baseTip: input.baseSha!, memberItemIds: covered.map(member => member.itemId) };
       let result: PlanQueueGateReceipt[] | undefined;
       for (const member of covered) {
@@ -274,18 +280,25 @@ export class PlanQueueCheckGroups {
       && !this.flow.waiting(item.id) && !this.claims.has(item.id) && !this.groups.has(item.id);
   }
 
-  /** The computer assigned to a job's checks: undefined when none is named, null while the job waits for one. */
-  private checkNode(item: PlanQueueItem): string | null | undefined {
-    const placement = this.host.remote?.checkPlacement(item, this.host.getRun(item.runId));
-    if (placement?.kind === 'wait') return null;
-    return placement?.kind === 'there' ? placement.nodeName : undefined;
+  /**
+   * With the 80% option, whether this job's checks may run on the leader's computer, however full that is: the group takes
+   * the leader's one place. Without it a job names no computer, and the whole group runs where the scheduler sent the leader.
+   */
+  private mayRunBeside(item: PlanQueueItem, leader: CheckPlacement | undefined): boolean {
+    if (!this.host.remote?.strictPlacement()) return true;
+    const node = leader?.kind === 'there' ? leader.nodeName : null;
+    const own = this.host.remote.checkPlacement(item, this.host.getRun(item.runId), undefined,
+      { hasRoom: (_id, computer) => (computer?.nodeName ?? null) === node });
+    return node === null ? own.kind === 'here' : own.kind === 'there' && own.nodeName === node;
   }
 
   private async prepareMember(id: string, run: PlanQueueRun, input: GateInput): Promise<Member | undefined> {
     let item = this.host.getItem(id);
     if (!this.eligibleClaimed(item) || !this.compatible(run, this.host.getRun(item.runId)) || !await hasCheckout(item.worktreePath!)) return;
     // A documents-only job runs no checks of its own; sharing a batch would give it code-check receipts and a full review.
-    if (this.checkNode(item) !== input.extraEnv?.['AIO_QUEUE_CHECK_NODE']) return;
+    const node = input.extraEnv?.['AIO_QUEUE_CHECK_NODE'];
+    if (!this.mayRunBeside(item, node === undefined ? undefined : { kind: 'there', nodeName: node })) return;
+    if (node !== undefined && !usesHarnessTests(item.worktreePath!)) return;
     if (await changesDocumentsOnly(item, this.host.getRun(item.runId))) return;
     let head = await gitExec(['rev-parse', 'HEAD'], item.worktreePath!);
     if (this.gates.cached({ ...input, cwd: item.worktreePath!, head }) || this.host.history.hasFailedCheckGroup(id, head)) return;

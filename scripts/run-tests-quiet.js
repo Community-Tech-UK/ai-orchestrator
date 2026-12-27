@@ -61,7 +61,7 @@ const { stripVTControlCharacters } = require('util');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { MAC_ONLY_SPECS, mergeMacOnlyReport } = require('./remote-checks/mac-only');
+const { macOnlySpecsIn, mergeMacOnlyReport } = require('./remote-checks/mac-only');
 const { takeMacTurn } = require('./remote-checks/mac-turn');
 const {
   NOT_RUN, appendRunLog, countSpecFiles, decideRoute, isLoopRun, machinesFor, readConfig, remoteChecksDir, startClock,
@@ -88,6 +88,8 @@ const MAC_ONLY_JSON_PATH = path.join(SCRATCH_DIR, suffixed('test-results-mac-onl
 // How much detail to surface without re-flooding context.
 const MAX_FAILURES_SHOWN = 20;
 const MAX_MSG_CHARS = 1200;
+/** The Mac-only tests of a queue run take a few minutes, and this wait comes out of the check's own time limit. */
+const MAC_ONLY_WAIT_LIMIT_MS = 5 * 60_000;
 
 const passthroughArgs = process.argv.slice(2);
 // A "targeted" run names specific files/paths; skip the slower full-gate preflight.
@@ -195,14 +197,15 @@ function runVitest({ testArgs = passthroughArgs, jsonPath = JSON_PATH } = {}) {
     // that but re-parse args and mangle test paths containing spaces. Resolving
     // the `vitest.mjs` bin and running it under process.execPath sidesteps all
     // of it and is fully cross-platform (macOS/Linux behaviour is unchanged).
-    const vitestBin = path.resolve(
-      path.dirname(require.resolve('vitest/package.json')),
-      require('vitest/package.json').bin.vitest,
-    );
+    // It is the project's own Vitest: the installed queue runner has none beside it.
+    const vitestPackage = require.resolve('vitest/package.json', { paths: [ROOT] });
+    const vitestBin = path.resolve(path.dirname(vitestPackage), require(vitestPackage).bin.vitest);
+    // Where the queue sent this run is not for the tests, some of which start this script themselves.
+    const { AIO_QUEUE_CHECK_NODE: _node, AIO_QUEUE_CHECK_TREE: _tree, AIO_QUEUE_CHECK_WAIT: _wait, ...env } = process.env;
     const child = spawn(process.execPath, [vitestBin, ...args], {
       cwd: ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: process.env,
+      env,
     });
 
     const logStream = fs.createWriteStream(LOG_PATH, { flags: 'a' });
@@ -253,10 +256,11 @@ function startMacOnlyElsewhere(machines, specs) {
 
 /**
  * After a run elsewhere: the Mac-only specs, merged into its report. Nothing to merge if the main run was on a Mac,
- * which ran them already. Otherwise the result from a Mac in the list, or this Mac when that didn't work. A run started
- * beside the main one is always waited for, since this script ends with process.exit, which would cut it off.
+ * which ran them already. Otherwise the result from a Mac in the list, or this Mac when that didn't work. The Plan Queue
+ * runs several suites elsewhere at once, so its Mac-only specs take turns here (`takesTurn`). A run started beside the
+ * main one is always waited for, since this script ends with process.exit, which would cut it off.
  */
-async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, elsewhere) {
+async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, elsewhere, takesTurn) {
   const there = elsewhere ? await elsewhere : null;
   if (ranOnMac || !specs.length) return remoteExitCode;
   let macExitCode;
@@ -264,7 +268,13 @@ async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, elsewhere) {
     macExitCode = there.exitCode;
   } else {
     if (process.platform !== 'darwin') return remoteExitCode;
+    if (there) log(`Running the Mac-only tests on this Mac because ${there.reason}.`);
+    const turn = takesTurn
+      ? await takeMacTurn({ dir: remoteChecksDir(), isLoop: false, waitLimitMs: MAC_ONLY_WAIT_LIMIT_MS, log: line => process.stderr.write(`${line}\n`) })
+      : null;
+    if (turn?.note) log(`Note: ${turn.note}.`);
     macExitCode = await runVitest({ testArgs: specs, jsonPath: MAC_ONLY_JSON_PATH });
+    turn?.release();
   }
   mergeMacOnlyReport({ mainPath: JSON_PATH, macPath: MAC_ONLY_JSON_PATH, root: ROOT, macExitCode });
   return remoteExitCode !== 0 ? remoteExitCode : macExitCode;
@@ -340,15 +350,16 @@ async function runSuite() {
   let reason = route.reason;
   /** A Mac-only run started beside a main run that then stayed here: waited for once this Mac's run is done. */
   let unmerged = null;
-  if (route.queueMachine && route.queueMachine.platform !== 'darwin' && macOnlySpecsFor(route).length) {
-    outcome = notRunOutcome('these tests need a Mac and cannot run on the chosen computer');
-  } else if (route.kind === 'not-run') {
+  if (route.kind === 'not-run') {
     outcome = notRunOutcome(route.reason);
   } else if (route.kind === 'remote') {
     const stopProgress = watchProgress();
-    const machines = route.queueMachine ? [route.queueMachine] : machinesFor(config, 'testRuns');
+    const available = machinesFor(config, 'testRuns');
+    const machines = route.queueMachine ? [route.queueMachine] : available;
     const macOnly = macOnlySpecsFor(route);
-    const macOnlyElsewhere = startMacOnlyElsewhere(machines, macOnly);
+    const startMacOnly = () => startMacOnlyElsewhere([...new Set([...machines, ...available])], macOnly);
+    // A queue run tries one machine once, and that may have no free place, so its Mac-only specs start afterwards.
+    const macOnlyElsewhere = route.queueMachine ? null : startMacOnly();
     const remote = await runOnMachines(machines, {
       root: ROOT,
       logPath: LOG_PATH,
@@ -364,7 +375,8 @@ async function runSuite() {
     stopProgress();
     if (remote.ok) {
       outcome = {
-        exitCode: route.queueMachine ? remote.exitCode : await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin', macOnlyElsewhere),
+        exitCode: await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin',
+          route.queueMachine ? startMacOnly() : macOnlyElsewhere, Boolean(route.queueMachine)),
         where: (route.queueMachine ? `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(remote.machine.nodeName)}\n` : '')
           + `Ran on ${remote.machine.label} in ${formatDuration(started.tookMs())}.`,
         ranOn: remote.machine.host,
@@ -429,8 +441,9 @@ function cannotUseOutcome(reason) {
  */
 function macOnlySpecsFor(route) {
   const named = (route.specs ?? route.argv)?.filter(arg => !arg.startsWith('-')).map(arg => arg.replace(/\/+$/, '').toLowerCase());
-  if (!named) return MAC_ONLY_SPECS;
-  return MAC_ONLY_SPECS.filter(spec => named.some(arg => arg && spec.toLowerCase().includes(arg)));
+  const specs = macOnlySpecsIn(ROOT);
+  if (!named) return specs;
+  return specs.filter(spec => named.some(arg => arg && spec.toLowerCase().includes(arg)));
 }
 
 /** Parse vitest's jest-compatible JSON report into a tidy failure list + totals. */

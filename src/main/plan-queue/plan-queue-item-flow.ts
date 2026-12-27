@@ -61,6 +61,7 @@ import { discardParkedItem, PlanQueueDiscardedRefs, restoreBeforeResume, restore
 import { PlanQueueLandingRetries } from './plan-queue-landing-retries';
 import { PlanQueueKeptFolders } from './plan-queue-kept-folders';
 import { PlanQueueRecoveryCopies } from './plan-queue-recovery-copies';
+import { ChecklistTurns, type CheckPlacement } from './plan-queue-checklist-turns';
 import { PlanQueueRunBreaker } from './plan-queue-run-breaker';
 import { describePlanningMoves } from './plan-queue-planning-files';
 import { buildContinuePrompt } from './plan-queue-prompts';
@@ -120,15 +121,14 @@ export class PlanQueueItemFlow {
   readonly discardedRefs: PlanQueueDiscardedRefs;
   readonly recoveryCopies = new PlanQueueRecoveryCopies();
   readonly landingRetries: PlanQueueLandingRetries;
-  /** Jobs running a Harness checklist now. Held in memory, so a restart starts with none. */
-  readonly checklistTurns = new Set<string>();
+  readonly checklistTurns = new ChecklistTurns();
   readonly breaker: PlanQueueRunBreaker;
 
   constructor(private readonly host: PlanQueueFlowHost) {
     this.usageWaits = new PlanQueueUsageWaits((id, kind, waitedMs) => recordItemTiming(host, id, TIMING_REASONS.usageWait, { kind, waitedMs }), host);
     this.verification = new PlanQueueVerification(host, new PlanQueueGateRunner(), {
       lock: (id, action) => this.withItemLock(id, action), waiting: id => this.isWaitingForUsage(id),
-    });
+    }, this.checklistTurns);
     this.breaker = new PlanQueueRunBreaker(host);
     this.preparationErrors = new PlanQueuePreparationErrors(host, this.breaker);
     this.retries = new PlanQueueTurnRetries(host);
@@ -551,25 +551,25 @@ export class PlanQueueItemFlow {
   }
 
   isClaimed(itemId: string): boolean { return this.verification.groups.isClaimed(itemId); }
-  private releaseChecklistTurn(itemId: string): void { if (this.checklistTurns.delete(itemId)) this.host.requestPump(); }
 
   /** awaiting-slot → verifying. The slot and turn are taken synchronously, because the pump starts several checks in one pass. */
-  startVerification(waiting: PlanQueueItem, resume?: (member: PlanQueueItem) => boolean): Promise<void> {
+  startVerification(waiting: PlanQueueItem, resume?: (member: PlanQueueItem) => boolean, turn: CheckPlacement = { kind: 'default' }): Promise<void> {
     const run = this.host.getRun(waiting.runId);
-    if (run.config.verifierGates.length) this.checklistTurns.add(waiting.id);
-    const finished = (): void => { this.releaseChecklistTurn(waiting.id); this.verification.groups.release(waiting.id); };
+    const start = this.checklistTurns.start(waiting.id, run.config.verifierGates.length ? turn : undefined);
+    const releaseTurn = (): void => { if (this.checklistTurns.release(waiting.id, start)) this.host.requestPump(); };
+    const finished = (): void => { releaseTurn(); if (this.checklistTurns.end(waiting.id, start)) this.verification.groups.release(waiting.id); };
     try {
       const grouped = this.verification.groups.reserve(waiting, run, { verification: this.verification,
         resume: member => !!resume && !this.locks.has(member.id) && resume(member) });
       this.host.transition(waiting, 'verifying', { verdict: null, landedCommit: null, ...(grouped && { heldAt: null }) });
-    } catch (error) { this.checklistTurns.delete(waiting.id); this.verification.groups.release(waiting.id); throw error; }
+    } catch (error) { this.checklistTurns.end(waiting.id, start); this.verification.groups.release(waiting.id); throw error; }
     return this.withItemLock(waiting.id, () => startQueueVerification({
       host: this.host, verification: this.verification, hold: item => this.holdUnlocked(item),
       park: (item, reason, detail) => this.parkUnlocked(item, reason, detail),
       fix: (item, prompt, detail) => this.toFixing(item, prompt, detail),
       stepUp: (item, round, verdict) => this.stepUp(item, round, verdict), land: id => { void this.enqueueLanding(id); },
       spawn: (item, base) => this.selectAndSpawnVerifier(item, base),
-      checksFinished: ran => { this.releaseChecklistTurn(waiting.id); if (ran) this.breaker.succeeded(waiting.runId, waiting.id); },
+      checksFinished: ran => { releaseTurn(); if (ran) this.breaker.succeeded(waiting.runId, waiting.id); },
       checksFailed: message => { this.breaker.note(waiting.runId, waiting.id, message); this.preparationErrors.holdOff(waiting.id, CHECK_RETRY_MS); },
       holdOff: (itemId, ms) => this.preparationErrors.holdOff(itemId, ms),
     }, waiting.id)).finally(finished);

@@ -265,13 +265,13 @@ describe('Plan Queue tool operation adoption routing', () => {
     await expect(ops.control('authenticated-session', { action: 'adopt', item_id: 'item' })).rejects.toThrow('adopt needs run_id');
     expect(control).toHaveBeenCalledTimes(1);
   });
-  it('tells a new caller to adopt rather than start over when documents are already owned', async () => {
+  it('explains how to resume without adopting when documents are already owned', async () => {
     const coordinator = new PlanQueueCoordinator();
     vi.spyOn(coordinator, 'startRun').mockResolvedValue({ run: { id: 'new-run', parentInstanceId: 'caller', kind: 'plans',
       workspaceCwd: '/repo', status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans,
       workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] }, excluded: ['/repo/owned_plan.md'], routingSetAside: [], accountNotes: [], checklistSetAside: false });
     const result = await createPlanQueueToolOperations(() => coordinator).start('caller', { kind: 'plans' }) as { message: string };
-    expect(result).toMatchObject({ excluded: ['/repo/owned_plan.md'], message: expect.stringContaining('adopt that run instead of starting again') });
+    expect(result).toMatchObject({ excluded: ['/repo/owned_plan.md'], message: expect.stringContaining('Use resume for a paused run or resume-item for a parked job') });
     expect(result.message).not.toContain('saved Plan Queue choice');
   });
   it('says when James\'s saved checklist for the folder was used instead of the gates the caller passed', async () => {

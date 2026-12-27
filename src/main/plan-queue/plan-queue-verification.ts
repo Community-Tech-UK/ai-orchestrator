@@ -6,8 +6,9 @@ import type { PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 import { gitExec } from '../workspace/git/git-exec';
 import { branchHoldsNoChange } from './plan-queue-git';
 import { changesDocumentsOnly, describeChangeScope } from './plan-queue-change-scope';
-import { blockingGateReceipts, NOT_RUN_RETRY_MS, notRunReasonOf, onlyTimedOut, type PlanQueueGateRunner, type PlanQueueGateReceipt } from './plan-queue-gate-receipts';
-import { CHECK_HUNG_DETAIL, recordCheckTimeout } from './plan-queue-check-timeouts';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
+import { blockingGateReceipts, NOT_RUN_RETRY_MS, notRunCause, notRunReasonOf, onlyTimedOut, type PlanQueueGateRunner, type PlanQueueGateReceipt } from './plan-queue-gate-receipts';
+import { CHECK_HUNG_DETAIL, recordCheckTimeout, recordComputerFault } from './plan-queue-check-timeouts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { buildGateFailurePrompt } from './plan-queue-prompts';
 import { decideNoProgress, progressFingerprint, recordRepeatedFindingObservation, repeatedFindingIds } from './plan-queue-progress';
@@ -44,8 +45,9 @@ export class PlanQueueVerification {
   private readonly thoroughReviews = new Set<string>();
   readonly progress = new QueueCheckProgress();
   readonly groups: PlanQueueCheckGroups;
-  constructor(private readonly host: PlanQueueFlowHost, private readonly gates: PlanQueueGateRunner, flow: CheckGroupFlow) {
-    this.groups = new PlanQueueCheckGroups(host, gates, flow);
+  constructor(private readonly host: PlanQueueFlowHost, private readonly gates: PlanQueueGateRunner, flow: CheckGroupFlow,
+    private readonly turns = new ChecklistTurns()) {
+    this.groups = new PlanQueueCheckGroups(host, gates, flow, turns);
   }
 
   cancel(itemId: string): void { this.groups.cancel(itemId); this.controllers.get(itemId)?.abort(); }
@@ -98,6 +100,14 @@ export class PlanQueueVerification {
     return branchHoldsNoChange(item.worktreePath, run.config.baseBranch);
   }
 
+  /** Another computer checks the saved commit only, so a file left since then is saved first. The rest is named: it can't be sent. */
+  private async saveLeftovers(item: PlanQueueItem): Promise<PlanQueueItem> {
+    if (await cleanCheckFolder(item.worktreePath!)) return item;
+    const saved = await this.host.worktrees.checkpoint(item, 'files left before the checks');
+    if (await cleanCheckFolder(item.worktreePath!)) return saved;
+    throw new Error(`The work folder has files that could not be saved. ${saved.planningNote ?? ''}`.trim());
+  }
+
   private async prepareChecks(item: PlanQueueItem, grouped: PlanQueueGateReceipt[] | undefined): Promise<Preparation> {
     const previousDocument = this.checkedDocuments.get(item.id);
     this.checkedDocuments.delete(item.id);
@@ -124,12 +134,14 @@ export class PlanQueueVerification {
     const controller = this.groups.controllerFor(item.id) ?? new AbortController();
     this.controllers.set(item.id, controller);
     try {
+      const strict = this.host.remote?.strictPlacement() === true;
+      if (!grouped && !strict && this.turns.isElsewhere(item.id)) item = await this.saveLeftovers(item);
       const head = await gitExec(['rev-parse', 'HEAD'], item.worktreePath!);
       if (grouped && (grouped.some((receipt, index) => receipt.head !== head || receipt.command !== run.config.verifierGates[index])
         || !this.groups.pendingStillIntact(item.id))) return { kind: 'wait', detail: 'The work changed while checks ran; waiting to check it again.' };
       const baseSha = grouped?.[0]?.checkGroup?.baseTip ?? await gitExec(['rev-parse', `refs/heads/${run.config.baseBranch}`], run.workspaceCwd);
       const source = workSourceFor(item.sourceKind);
-      const document = this.host.remote?.strictPlacement() ? await source.reviewFingerprint(item) : undefined;
+      const document = strict ? await source.reviewFingerprint(item) : undefined;
       const fingerprintBefore = document && JSON.stringify(document);
       if (document && !grouped && !await cleanCheckFolder(item.worktreePath!)) {
         this.forgetCheck(item.id);
@@ -147,9 +159,12 @@ export class PlanQueueVerification {
       }
       this.receipts.delete(item.id);
       const split = !grouped && this.progress.split(this.host, item, run);
-      const placement = this.host.remote?.checkPlacement(item, run, split ? this.progress.next(item, run) : undefined);
+      // The scheduler chose the computer. With the 80% option, processor use may have changed that since.
+      const placement = strict ? this.host.remote!.checkPlacement(item, run, split ? this.progress.next(item, run) : undefined, this.turns)
+        : this.turns.placement(item.id);
       if (!grouped && placement?.kind === 'wait') return { kind: 'wait', detail: placement.reason };
-      if (!this.host.checksAdmitted(run, placement?.kind === 'there')) return { kind: 'wait', detail: 'Checks are paused or the computer is busy.' };
+      if (strict && !grouped) this.turns.take(item.id, placement!);
+      if (!this.host.checksAdmitted(run, strict && placement?.kind === 'there')) return { kind: 'wait', detail: 'Checks are paused or the computer is busy.' };
       const destination = placement?.kind === 'there' ? placement.nodeName : placement?.kind === 'here' ? 'this Mac' : undefined;
       if (destination && !grouped) this.host.remote?.checking?.set(item.id, placement?.kind === 'there' ? placement.nodeName : '');
       this.host.save({ ...this.host.getItem(item.id), detail: destination && !grouped ? `Checks assigned to ${destination}.` : 'Running checks' });
@@ -163,7 +178,7 @@ export class PlanQueueVerification {
           note: `${node || 'This Mac'} returned a check result.`,
         }),
         withBaseline: <T>(action: (cwd: string) => Promise<T>) => this.host.worktrees.withBaseline(run.workspaceCwd, baseSha, action) };
-      const receipts = split ? await this.progress.run(this.host, this.gates, item, run, input)
+      const receipts = split ? await this.progress.run(this.host, this.gates, item, run, input, this.turns)
         : grouped ?? this.gates.cached(input) ?? await this.groups.run(item, run, input) ?? await this.gates.run(input);
       if (!Array.isArray(receipts)) return receipts;
       controller.signal.throwIfAborted();
@@ -185,7 +200,14 @@ export class PlanQueueVerification {
       }
       const notRun = notRunReasonOf(receipts);
       // Nothing ran, so nothing is known about the work: hold the job, never send it back to fix anything.
-      if (notRun) return { kind: 'wait', detail: `Waiting for a test machine: ${notRun}`, retryMs: NOT_RUN_RETRY_MS };
+      if (notRun) {
+        const cause = this.turns.isElsewhere(item.id) ? notRunCause(notRun) : null;
+        if (cause === 'no-place' || cause === 'fault') this.turns.restComputerOf(item.id, cause);
+        // Waiting changes nothing here, so it counts as checks that could not start, which sets the job aside if it repeats.
+        if (cause === 'work' || cause === 'fault' && recordComputerFault(this.host, item, notRun)) throw new Error(notRun);
+        // A full or absent computer rests instead of the job, which can go to another at once.
+        return { kind: 'wait', detail: `Waiting for a test machine: ${notRun}`, ...(cause ? {} : { retryMs: NOT_RUN_RETRY_MS }) };
+      }
       if (onlyTimedOut(receipts)) {
         if (recordCheckTimeout(this.host, item, receipts) >= 2) return { kind: 'park', reason: 'check-hung', detail: CHECK_HUNG_DETAIL };
         return { kind: 'wait', detail: 'The checks did not finish in time, which says nothing about the work. They will run again.' };

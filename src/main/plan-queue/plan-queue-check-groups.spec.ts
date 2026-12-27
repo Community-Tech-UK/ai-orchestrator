@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ import { PlanQueueItemFlow } from './plan-queue-item-flow';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { limitsFor } from '../work-admission/workload-policy';
+import { ChecklistTurns, type CheckRoom } from './plan-queue-checklist-turns';
 import { WorktreeCapacityError } from '../workspace/git/worktree-manager';
 
 vi.mock('./plan-queue-spawn-guard', () => ({ requireOwnWorkFolder: async (item: { worktreePath: string | null }) => item.worktreePath ?? '/unused' })); // folder proof has its own spec
@@ -193,18 +194,71 @@ describe('combined queue checks', () => {
     expect(groups.isClaimed('repair')).toBe(true);
     expect(groups.isClaimed('member')).toBe(false);
     groups.release('leader');
+    // With the 80% option. The other job would go to the PC first, but it may share the test Mac, which the leader has filled.
+    const mac = { nodeName: 'test-mac', platform: 'darwin' as const, slots: 1 }, pc = { nodeName: 'pc', platform: 'linux' as const, slots: 3 };
+    const turns = new ChecklistTurns();
+    turns.start('leader', { kind: 'there', nodeName: 'test-mac' });
+    const strict = new PlanQueueCheckGroups(host, new PlanQueueGateRunner(), { lock: async (_id, action) => action(), waiting: () => false }, turns);
     for (const repairAt of [{ kind: 'here' }, { kind: 'wait', reason: 'Busy' }]) {
-      Object.assign(host, { remote: { checkPlacement: ({ id }: PlanQueueItem) => id === 'repair' ? repairAt : { kind: 'there', nodeName: 'test-mac' } } });
-      groups.reserve(item('leader'), run());
-      expect(groups.isClaimed('repair')).toBe(false);
-      expect(groups.isClaimed('member')).toBe(true);
-      groups.release('leader');
+      Object.assign(host, { remote: { strictPlacement: () => true, checkPlacement: ({ id }: PlanQueueItem, _run: unknown, _commands: unknown, room: CheckRoom) =>
+        id === 'repair' ? repairAt : { kind: 'there', nodeName: [pc, mac].find(computer => room.hasRoom(id, computer))?.nodeName } } });
+      strict.reserve(item('leader'), run());
+      expect(strict.isClaimed('repair')).toBe(false);
+      expect(strict.isClaimed('member')).toBe(true);
+      strict.release('leader');
     }
     // A repair whose checks are saved waits only for a reviewer, so it must not wait for another job's checks.
     Object.assign(host, { remote: undefined });
     groups.reserve(item('leader'), run(), { resume: () => false, verification: { hasSavedChecks: id => id === 'repair', progress: { split: () => false } as never } });
     expect(groups.isClaimed('repair')).toBe(false);
     expect(groups.isClaimed('member')).toBe(true);
+  });
+
+  it('rests a full computer before the other jobs are free, so the next pass does not send them there', async () => {
+    const turns = new ChecklistTurns();
+    turns.start('leader', { kind: 'there', nodeName: 'pc' });
+    const runner = new PlanQueueGateRunner(async () => ({ exitCode: 0, output: '' }), () => 'tree');
+    vi.spyOn(runner, 'executeCommands').mockImplementation(async request => [{ command: 'check', head: request.head, testedTree: 'tree', exitCode: 69,
+      timedOut: false, durationMs: 1, tail: '', classification: 'failed', baseline: 'new', failureKeyCounts: {}, notRun: 'the PC had no free slot' }]);
+    const groups = new PlanQueueCheckGroups(host, runner, { lock: async (_id, action) => action(), waiting: () => false }, turns);
+    groups.reserve(item('leader'), run());
+    const roomWhenFreed: boolean[] = [];
+    vi.mocked(host.requestPump).mockImplementation(() => {
+      roomWhenFreed.push(groups.isClaimed('member'), turns.hasRoom('member', { nodeName: 'pc', platform: 'linux', slots: 3 }));
+    });
+    const { input } = setup();
+    expect(await groups.run(item('leader'), run(), input())).toMatchObject([{ notRun: 'the PC had no free slot', head: 'leader-head' }]);
+    expect(roomWhenFreed).toEqual([false, false]);
+  });
+
+  it.each(['the PC could not set up: npm ci failed', 'the snapshot was refused: too large'])('checks each job alone after "%s", since any of them may have caused it', async notRun => {
+    const { runner, groups, input } = setup();
+    vi.spyOn(runner, 'executeCommands').mockImplementation(async request => [{ command: 'check', head: request.head, testedTree: 'tree', exitCode: 69,
+      timedOut: false, durationMs: 1, tail: '', classification: 'failed', baseline: 'new', failureKeyCounts: {}, notRun }]);
+    groups.reserve(item('leader'), run());
+    expect(await groups.run(item('leader'), run(), input())).toBeUndefined();
+    for (const id of ['leader', 'member']) expect(host.history.hasFailedCheckGroup(id, `${id}-head`)).toBe(true);
+    expect(item('member').detail).toContain('checking each job on its own');
+  });
+
+  it('takes the whole group to the computer chosen for the leader, leaving out a job that changed the test command', async () => {
+    Object.assign(host, { remote: { strictPlacement: () => false, checkPlacement: () => ({ kind: 'default' }) } });
+    const nodes: (string | undefined)[] = [];
+    const elsewhere = async () => {
+      const { groups, runner, input } = setup();
+      vi.spyOn(runner, 'executeCommands').mockImplementation(async request => { nodes.push(request.extraEnv?.['AIO_QUEUE_CHECK_NODE']); return []; });
+      groups.reserve(item('leader'), run());
+      expect(groups.isClaimed('member')).toBe(true);
+      await groups.run(item('leader'), run(), { ...input(), extraEnv: { AIO_QUEUE_CHECK_NODE: 'pc' } }).catch(() => undefined);
+      groups.release('leader');
+    };
+    mkdirSync(item('member').worktreePath!);
+    writeFileSync(join(item('member').worktreePath!, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'something else' } }));
+    await elsewhere();
+    expect(nodes).toEqual([]);
+    writeFileSync(join(item('member').worktreePath!, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
+    await elsewhere();
+    expect(nodes).toEqual(['pc']);
   });
 
   it('does not group when the leader opts out or a member already has current receipts', async () => {
@@ -300,6 +354,28 @@ describe('combined queue checks', () => {
       finish();
       await started;
       expect(flow.checklistTurns.size).toBe(0);
+    });
+
+    it('is not given back by an earlier start that is still ending when the job starts again', async () => {
+      const { flow } = realFlow();
+      store.upsertRun({ ...run(), config: { ...run().config, checkBatchSize: 2 } });
+      vi.spyOn(PlanQueueGateRunner.prototype, 'executeCommands').mockRejectedValue(new Error('npm: command not found'));
+      let restarted: Promise<void> | undefined;
+      const during: unknown[] = [];
+      const save = host.save.bind(host);
+      // The pump can run as soon as the job waits again, which is before its first start has ended.
+      Object.assign(host, { save: (value: PlanQueueItem) => {
+        const saved = save(value);
+        if (!restarted && value.id === 'leader' && value.state === 'awaiting-slot') {
+          restarted = flow.startVerification(saved, undefined, { kind: 'there', nodeName: 'pc' });
+        }
+        return saved;
+      } });
+      await flow.startVerification(item('leader')).then(() => during.push(flow.checklistTurns.placement('leader'), flow.isClaimed('member')));
+      expect(during).toEqual([{ kind: 'there', nodeName: 'pc' }, true]);
+      await restarted;
+      expect(flow.checklistTurns.size).toBe(0);
+      expect(flow.isClaimed('member')).toBe(false);
     });
 
     it('is given back when the check stops early', async () => {

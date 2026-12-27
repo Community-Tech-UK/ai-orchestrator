@@ -31,7 +31,7 @@ export async function reattachOnCurrentBase(
 
 /**
  * Who a Resume is credited to in the job's history line. The actor is the string the control check returns
- * (`authorizePlanQueueControl`): "James" for the page and for the session that started the run, "the Set aside agent
+ * (`authorizePlanQueueControl`): "James" for the page, "the Set aside agent
  * (session ...)" for the agent, "session ..." for any other session, and "Harness" for Harness's own retries.
  */
 export type PlanQueueResumedBy = 'Harness' | 'the Set aside agent' | 'you' | 'another session';
@@ -55,5 +55,6 @@ export function requeueResumed(
   by: string,
   patch: Partial<PlanQueueItem>,
 ): PlanQueueItem {
-  return host.transition(item, 'queued', { ...patch, detail: null }, `Resumed by ${resumedByLabel(by)}.`);
+  const actor = by.startsWith('session ') || by.startsWith('the Set aside agent (session ') ? by : resumedByLabel(by);
+  return host.transition(item, 'queued', { ...patch, detail: null }, `Resumed by ${actor}.`);
 }

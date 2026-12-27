@@ -14,6 +14,7 @@ import { runLoopMigrations } from '../orchestration/loop-schema';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { GitWriteQueue } from '../workspace/git/git-write-queue';
 import { useGitRepoTemplate } from '../workspace/git/git-repo-template.test-helpers';
+import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { landItemBranch } from './plan-queue-landing';
 import { landingBlockers, LANDING_WAIT_LIMIT_MS, MAX_LANDING_WAITERS } from './plan-queue-landing-wait';
 import type { PlanQueueFlowHost } from './plan-queue-host';
@@ -523,7 +524,7 @@ describe('4.2: a blocked landing waits instead of parking', () => {
       const pump = (starts: string[]) => pumpPlanQueue({
         store,
         flow: { startItem: async (queued: PlanQueueItem) => { starts.push(queued.id); }, startVerification: async () => undefined,
-          isWaitingForUsage: () => false, isClaimed: () => false, breaker: { canStart: () => true, started: () => undefined } as never, finishLandingCleanup: async () => undefined, keptFolders: { retryDue: () => undefined }, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new Set<string>(),
+          isWaitingForUsage: () => false, isClaimed: () => false, breaker: { canStart: () => true, started: () => undefined } as never, finishLandingCleanup: async () => undefined, keptFolders: { retryDue: () => undefined }, discardedRefs: { sweepDue: () => undefined }, recoveryCopies: { sweepDue: () => undefined }, landingRetries: { retryDue: async () => undefined }, checklistTurns: new ChecklistTurns(),
           recheckLandingWait: (id: string) => flow.recheckLandingWait(id) },
         triage: null, getRun: () => run, getItem: item, transition: (next, state, patch) => host.transition(next, state, patch),
         notifyParent: () => undefined, resolveRunParent: () => 'chat', loadAverage: () => [0, 0, 0], queueFolderLimit: () => 0, followParent: (value) => value,

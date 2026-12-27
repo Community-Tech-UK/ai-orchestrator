@@ -6,6 +6,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 
 const MAC_ONLY_SPECS = [
   'src/main/sandbox/signal-fence.spec.ts',
@@ -28,6 +29,21 @@ const MAC_ONLY_SPECS = [
   // The live-test Ollama stand-in's check for another program on every address (read with lsof) is macOS only.
   'scripts/remote-checks/fake-ollama.spec.ts',
 ];
+
+/**
+ * The Mac-only specs `root` has. The installed queue runner checks projects newer or older than itself, so the project's
+ * own list counts too. It is read as text and never run: the runner must not run the scripts of the work it checks.
+ */
+function macOnlySpecsIn(root) {
+  let own = '';
+  try {
+    own = fs.readFileSync(path.join(root, 'scripts/remote-checks/mac-only.js'), 'utf8');
+  } catch {
+    /* no list of its own */
+  }
+  const named = [...own.matchAll(/^ {2}'([\w./-]+\.spec\.ts)',$/gm)].map(match => match[1]);
+  return [...new Set([...MAC_ONLY_SPECS, ...named])].filter(spec => fs.existsSync(path.join(root, spec)));
+}
 
 function readJson(file) {
   try {
@@ -82,4 +98,4 @@ function mergeMacOnlyReport({ mainPath, macPath, root, macExitCode }) {
   }));
 }
 
-module.exports = { MAC_ONLY_SPECS, mergeMacOnlyReport };
+module.exports = { MAC_ONLY_SPECS, macOnlySpecsIn, mergeMacOnlyReport };

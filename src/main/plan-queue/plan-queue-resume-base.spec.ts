@@ -111,7 +111,7 @@ describe('requeueResumed', () => {
         WHEN OLD.state = 'queued' BEGIN SELECT RAISE(ABORT, 'second write'); END`);
       requeueResumed(host, store.getItem('item-1')!, 'the Set aside agent (session agent-1)', { parkReason: null });
       const event = store.history.listEvents('item-1').find(entry => entry.fromState === 'parked' && entry.toState === 'queued');
-      expect(event?.detailHead).toBe('Resumed by the Set aside agent.');
+      expect(event?.detailHead).toBe('Resumed by the Set aside agent (session agent-1).');
       expect(store.getItem('item-1')).toMatchObject({ state: 'queued', parkReason: null, detail: `${receipt}\n` });
     } finally { db.close(); }
   });

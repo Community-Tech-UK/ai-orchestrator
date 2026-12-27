@@ -29,6 +29,21 @@ describe('aio-mcp plan-queue', () => {
     expect(output.join('')).toContain('acts for James');
   });
 
+  it.each([
+    ['resume', 'run_id'],
+    ['resume-item', 'item_id'],
+  ])('sends %s through the authenticated queue tool without moving the run', async (action, key) => {
+    const { client, output, done } = run([action, 'other-project', '--json'], { done: true });
+    await done;
+    expect(client.call).toHaveBeenCalledExactlyOnceWith('orchestrator_tools.plan_queue_control', { action, [key]: 'other-project' });
+    expect(JSON.parse(output.join(''))).toEqual({ done: true });
+    for (const args of [[], ['--all'], ['job', 'extra']]) {
+      const invalid = run([action, ...args]);
+      await expect(invalid.done).rejects.toThrow('requires one');
+      expect(invalid.client.call).not.toHaveBeenCalled();
+    }
+  });
+
   it('lists running and paused runs with their owners, never printing this session\'s own id', async () => {
     const { client, output, done } = run(['list'], STATUS);
     await done;

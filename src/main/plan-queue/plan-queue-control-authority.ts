@@ -4,6 +4,9 @@
  * The panel (no caller) and the session that started the run (the parent) act
  * as James. Every other MCP caller is refused, with these exceptions.
  *
+ * Resume: a live session the queue did not spawn may resume a paused run
+ * or parked job without changing its owner. Authorising new repairs is separate.
+ *
  * Discard: any session the queue did not spawn may discard a parked item or undo
  * a discard, whoever owns the run. Discard keeps the work (plan-queue-discard.ts).
  *
@@ -42,7 +45,7 @@ const NOT_PARENT = 'Only the session that started this Plan Queue run may do tha
 export const SPARE_TIME_NO_SESSION_CONTROL = 'A spare-time run belongs to Harness and has no session that owns it. Only the Plan Queue page can control it.';
 export const SPARE_TIME_NO_REROUTE = 'A spare-time run stays on the one account it was started on, so its routing cannot be changed.';
 
-type PlanQueueControlAction = PlanQueueControlPayload['action'];
+export type PlanQueueControlAction = PlanQueueControlPayload['action'] | 'authorize-repairs';
 
 /** Control actions that would start a job's work again or merge it. */
 const RESTART_OR_LAND_ACTIONS: ReadonlySet<PlanQueueControlAction> = new Set<PlanQueueControlAction>([
@@ -88,7 +91,7 @@ export function assertPlanQueueParent(run: PlanQueueRun, callerInstanceId: strin
 
 /**
  * Authorise a control action and return the actor named in the items' audit
- * detail ("James" for the panel and the parent session).
+ * detail. Session resumes always name the caller, including the owner.
  */
 export function authorizePlanQueueControl(
   run: PlanQueueRun,
@@ -114,9 +117,19 @@ export function authorizePlanQueueControl(
     }
   }
   if (callerInstanceId === undefined) return 'James';
+  const resume = action === 'resume' || action === 'resume-item';
+  if (resume && (!callerInstanceId || !lookup.instanceExists(callerInstanceId) || lookup.isQueueInstance(callerInstanceId))) {
+    throw new Error('Resume requires a live Harness session. Plan Queue workers, checkers and triage sessions cannot resume work.');
+  }
   // Checked before ownership so the audit trail names the agent, not James, on runs it started or adopted too.
   if (SET_ASIDE_AGENT_ACTIONS.has(action) && lookup.setAsideFolder(callerInstanceId) !== undefined) {
     return `${SET_ASIDE_AGENT_ACTOR} (session ${callerInstanceId})`;
+  }
+  if (resume) {
+    if (action === 'resume' && run.status === 'running' && run.holdReason && callerInstanceId !== run.parentInstanceId) {
+      throw new Error('Only the owner or the Plan Queue page can clear a hold on a running queue.');
+    }
+    return `session ${callerInstanceId}`;
   }
   if (callerInstanceId === run.parentInstanceId) return 'James';
   if (DISCARD_ACTIONS.has(action) && !lookup.isQueueInstance(callerInstanceId)) {
@@ -134,7 +147,7 @@ export function authorizePlanQueueControl(
     return `session ${callerInstanceId}, because the session that started the run (${run.parentInstanceId}) no longer exists`;
   }
   throw new Error(strandedRescuer
-    ? `${NOT_PARENT}. That session no longer exists. Use action "adopt" to take over the run so its items keep going; cancel only if James asked you to stop it.`
+    ? `${NOT_PARENT}. That session no longer exists. Use action "adopt" to take over owner duties. Resume needs no takeover. Cancel only if James asked you to stop it.`
     : NOT_PARENT);
 }
 

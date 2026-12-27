@@ -8,6 +8,7 @@ import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.t
 import { getWorkAdmission, WorkAdmission } from '../../work-admission/work-admission';
 import { ProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import { ProviderAccountStore } from '../../providers/account-pool/provider-account-store';
+import { ChecklistTurns } from '../plan-queue-checklist-turns';
 import { newPlanQueueItem } from '../plan-queue-state';
 import { pumpPlanQueue } from '../plan-queue-pump';
 import { QueueLocalReviews, PlanQueueReviewWait } from '../plan-queue-spawn';
@@ -32,6 +33,7 @@ function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'queue-processor-')));
   roots.push(root);
   const document = join(root, 'ordinary_plan.md');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
   writeFileSync(document, '# Ordinary job\nUpdate the wording of the help page.');
   const runs: PlanQueueRun[] = [];
   const items: PlanQueueItem[] = [];
@@ -64,10 +66,10 @@ function fixture() {
   const save = (item: PlanQueueItem) => Object.assign(getItem(item.id), item);
   const store = { listActiveRuns: () => runs, listAutomaticLandingsInEndedRuns: () => [], getItem, getRun, upsertItem: save,
     listItems: (id: string) => items.filter(item => item.runId === id), listItemsWithKeptFolders: () => [],
-    waits: { prune: vi.fn(), started: vi.fn(), blocked: vi.fn(), explain: () => false, waitingSince: () => undefined } } as unknown as PlanQueueStore;
+    waits: { prune: vi.fn(), started: vi.fn(), blocked: vi.fn(), explain: () => false, waitingSince: () => undefined, inLineSince: (item: { updatedAt: number }) => item.updatedAt } } as unknown as PlanQueueStore;
   const remote = new PlanQueueRemoteTurns({ getItem, getRun, save, store, transition: (item, state, patch) => save({ ...item, ...patch, state }),
     history: { recordEvent: vi.fn() } as never }, deps, async () => undefined);
-  const checklistTurns = new Set<string>();
+  const checklistTurns = new ChecklistTurns();
   const host: Parameters<typeof pumpPlanQueue>[0] = {
     getRun, getItem, store, remote, loadAverage: () => [load.local, load.local], queueFolderLimit: () => 20, triage: null,
     transition: vi.fn(), followParent: run => run, isShuttingDown: () => false, isControlling: () => false,
@@ -79,10 +81,10 @@ function fixture() {
         item.state = 'preparing';
         remote.reservePlace(item, run, places);
       },
-      startVerification: async item => {
+      startVerification: async (item, _resume, turn = { kind: 'default' }) => {
         const route = remote.checkPlacement(item, getRun(item.runId));
         starts.push('check-' + (route.kind === 'there' ? route.nodeName : route.kind));
-        checklistTurns.add(item.id);
+        checklistTurns.take(item.id, turn);
       },
       computerPlacement: (item, run, places) => remote.computerPlacement(item, run, places),
       checklistTurns, breaker: { canStart: () => true, started: vi.fn() } as never,
@@ -563,17 +565,108 @@ describe('a session without coordinator tools', () => {
     expect(f.deps.jobs.queueReadOnly).toHaveBeenCalledTimes(1);
   });
 
+  describe('one limit for each computer, without the 80% option', () => {
+    /** Jobs in one project whose work became ready in the order given. Their checks start as the real flow starts them. */
+    function waitingJobs(names: string[], change: Partial<PlanQueueRemoteDeps> = {}) {
+      const f = fixture();
+      Object.assign(f.deps, { loadPair: () => null, useThisMac: () => true, queueChecksElsewhere: () => true,
+        testMachines: () => new Map((['pc', 'mac'] as const).map(nodeName => [nodeName, { nodeName, label: nodeName, host: nodeName,
+          platform: nodeName === 'pc' ? 'linux' : 'darwin', testRuns: true, checks: true, paused: false, slots: 3 }])), ...change });
+      const jobs = names.map((name, index) => {
+        const { run, job } = f.add(name);
+        run.config.verificationSlots = 1;
+        return Object.assign(job, { state: 'awaiting-slot', updatedAt: index + 1 });
+      });
+      f.load.local = 0; // the fixture's figure is over the limit on a computer with few processors
+      const startVerification = f.host.flow.startVerification;
+      f.host.flow.startVerification = (item, resume, turn) => {
+        const started = startVerification(item, resume, turn);
+        f.items.find(other => other.id === item.id)!.state = 'verifying';
+        return started;
+      };
+      const on = () => Object.fromEntries(jobs.map(({ id }) => {
+        const turn = f.host.flow.checklistTurns.placement(id);
+        return [id, turn?.kind === 'there' ? turn.nodeName : turn?.kind ?? null];
+      }));
+      return { ...f, jobs, on, pass: () => pumpPlanQueue(f.host) };
+    }
+
+    it('runs three on the PC, one on the test Mac and one here at once, longest wait first, then fills a place as it frees', async () => {
+      const f = waitingJobs(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+      f.jobs.reverse().forEach((job, index) => { job.updatedAt = 10 - index; }); // still a, b, c... however they are listed
+      await f.pass();
+      expect(f.on()).toEqual({ a: 'pc', b: 'pc', c: 'pc', d: 'mac', e: 'here', f: null, g: null });
+      await f.pass();
+      expect(f.host.flow.checklistTurns.size).toBe(5);
+      f.host.flow.checklistTurns.end('b', f.host.flow.checklistTurns.start('b')); // its commands are done and its review has begun here
+      f.items.find(item => item.id === 'b')!.state = 'landed';
+      await f.pass();
+      expect(f.on()).toMatchObject({ b: null, f: 'pc', g: null });
+    });
+
+    it('never uses this Mac when it is switched off, and tries the next computer after one said it was full', async () => {
+      const f = waitingJobs(['a', 'b', 'c'], { useThisMac: () => false });
+      const { checklistTurns } = f.host.flow;
+      const earlier = checklistTurns.start('earlier', { kind: 'there', nodeName: 'pc' });
+      checklistTurns.restComputerOf('earlier', 'no-place');
+      checklistTurns.end('earlier', earlier);
+      await f.pass();
+      expect(f.on()).toEqual({ a: 'mac', b: null, c: null });
+    });
+
+    it('says a test computer was not working, not that another job has its place, while all of them rest', async () => {
+      const f = waitingJobs(['a'], { useThisMac: () => false });
+      const explain = vi.spyOn(f.host.store.waits, 'explain');
+      const { checklistTurns } = f.host.flow;
+      for (const nodeName of ['pc', 'mac']) {
+        const earlier = checklistTurns.start(nodeName, { kind: 'there', nodeName });
+        checklistTurns.restComputerOf(nodeName, 'fault');
+        checklistTurns.end(nodeName, earlier);
+      }
+      await f.pass();
+      expect(f.on()).toEqual({ a: null });
+      expect(explain).toHaveBeenLastCalledWith('a', { routeWait: expect.stringContaining('just full or not working') });
+    });
+
+    it.each([
+      ['the test machines may not take the queue\'s checks', { queueChecksElsewhere: () => false }],
+      ['no test machine is linked', { testMachines: () => new Map() }],
+    ])('runs one at a time, wherever the scripts choose, when %s', async (_why, change) => {
+      const f = waitingJobs(['a', 'b'], change);
+      await f.pass();
+      expect(f.on()).toEqual({ a: 'default', b: null });
+    });
+
+    it('sends only Harness\'s own checklist elsewhere', async () => {
+      const f = waitingJobs(['a', 'b']);
+      for (const run of [f.host.getRun('a'), f.host.getRun('b')]) run.config.verifierGates = ['npm run check'];
+      await f.pass();
+      expect(f.on()).toEqual({ a: 'default', b: null });
+    });
+
+    it('starts nothing anywhere while this Mac is over its load limit or Harness is held', async () => {
+      const f = waitingJobs(['a']);
+      f.load.local = 1_000;
+      await f.pass();
+      f.load.local = 1;
+      getWorkAdmission().setGlobalPhase('holding');
+      await f.pass();
+      expect(f.on()).toEqual({ a: null });
+    });
+  });
+
   it('keeps the checklist limit while saved checks await validation against a moved base', async () => {
     const f = restrictedFixture();
     const { job } = f.add('stale');
     job.state = 'awaiting-slot';
     job.verifiedMainCommit = 'old';
     f.host.flow.hasSavedChecks = () => true;
-    const active = new Set(['other']);
+    const active = new ChecklistTurns();
+    const other = active.start('other', { kind: 'default' });
     Object.assign(f.host.flow, { checklistTurns: active });
     await pumpPlanQueue(f.host);
     expect(f.starts).toEqual([]);
-    active.clear();
+    active.release('other', other);
     await pumpPlanQueue(f.host);
     expect(f.starts).toEqual(['check-mac']);
   });

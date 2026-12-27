@@ -31,6 +31,7 @@ function gateway(items: MobilePlanQueueItemDto[]) {
     planQueueEvent: signal(0),
     planQueue: vi.fn().mockResolvedValue({ runs: [runWith(items)] }),
     planQueueDiffstat: vi.fn().mockResolvedValue({ diffstat: '' }),
+    controlPlanQueue: vi.fn().mockResolvedValue({ ok: true }),
     choosePlanQueueDirectChange: vi.fn().mockResolvedValue({ ok: true }),
   };
 }
@@ -121,6 +122,36 @@ describe('plan queue job that would undo a direct change, on the phone', () => {
 });
 
 describe('queue controls', () => {
+  it('resumes only the selected job and refreshes its state, with no repeat tap while waiting', async () => {
+    const job = item({ parkReason: 'round-limit', canResume: true, detail: 'Ran out of rounds.' });
+    const client = gateway([job]);
+    const element = await mount(PlanQueueDetailComponent, client, fixture => fixture.componentRef.setInput('id', job.id));
+    const [resume] = buttonsOf(element);
+    expect(resume.textContent?.trim()).toBe('Resume job');
+    client.planQueue.mockResolvedValue({ runs: [runWith([{ ...job, state: 'queued', canResume: false }])] });
+    resume.click();
+    mounted!.detectChanges();
+    expect(resume.disabled).toBe(true);
+    expect(resume.textContent).toContain('Resuming job');
+    resume.click();
+    expect(client.controlPlanQueue).toHaveBeenCalledExactlyOnceWith(job.id, 'resume-item');
+    await vi.waitFor(() => expect(TestBed.inject(PlanQueueStore).pending()).toBe(false));
+    mounted!.detectChanges();
+    expect(buttonsOf(element)).toEqual([]);
+    expect(element.textContent).toContain('queued');
+  });
+
+  it('disables job resume offline', async () => {
+    const client = gateway([item({ parkReason: 'round-limit', canResume: true })]);
+    const element = await mount(PlanQueueDetailComponent, client, fixture => fixture.componentRef.setInput('id', 'item-1'));
+    client.online.set(false);
+    mounted!.detectChanges();
+    const [resume] = buttonsOf(element);
+    expect(resume.disabled).toBe(true);
+    resume.click();
+    expect(client.controlPlanQueue).not.toHaveBeenCalled();
+  });
+
   it('does not accept a cached cancel while disconnected, and re-enables controls after refresh', async () => {
     const client = gateway([]);
     const element = await mount(PlanQueueComponent, client);

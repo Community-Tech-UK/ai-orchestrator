@@ -118,6 +118,12 @@ export function readUseThisMac(dir = remoteChecksDir()): boolean {
   return value;
 }
 
+/** Whether the test machines take the Plan Queue's own checks, as `queueCheckRoute` in `route.js` decides it. */
+export function readQueueChecksElsewhere(dir = remoteChecksDir()): boolean {
+  const raw = readRaw(dir);
+  return raw !== null && (raw['queueChecks'] === true || !readUseThisMac(dir));
+}
+
 /** Turns this Mac's backup role on or off, keeping everything else in the file. Throws when no test machine is set up. */
 export function setUseThisMac(useThisMac: boolean, dir = remoteChecksDir()): boolean {
   const raw = readRaw(dir);
