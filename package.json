@@ -72,6 +72,7 @@
     "audit:context-ceiling": "node scripts/context-ceiling-replay.mjs",
     "audit:rtk-trial": "node scripts/rtk-trial-report.mjs",
     "audit:repo-map": "node scripts/repo-map-trial-report.mjs",
+    "audit:turn-totals": "node scripts/turn-total-audit.mjs",
     "audit:token-leaks": "node scripts/token-leak-count.mjs",
     "audit:plan-reads": "node scripts/plan-read-count.mjs",
     "register:archive": "tsx scripts/archive-register.ts",

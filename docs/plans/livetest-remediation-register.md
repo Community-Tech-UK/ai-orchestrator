@@ -1255,6 +1255,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1362 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 14 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** In Settings, Archive, a right click on the dimmed area beside the open archive panel moved focus to the Settings page, so one Escape closed Settings as well as the panel. See [LT-1362](#lt-1362). |
 | LT-1363 | P3 | **SEEN 13 December 2026 in two early attempts on the Windows copy; NOT REPRODUCED 14 December 2026 in 28 attempts on the current code and on the confirm box's older code.** The "Open a login Chrome" confirm box (check 7, B1-04) once stayed without focus 1.5 s after the click, and once closed on Escape leaving focus on the page. See [LT-1363](#lt-1363). |
 | LT-1388 | P2 | **REPRODUCED 2026-12-17, NOT FIXED.** The nightly live-check run takes a file again every night when all its tick boxes are ticked but the checker still says a check needs James, so a worker and a checker are spent each night and one more `Needs you` line is added. See [LT-1388](#lt-1388). |
+| LT-1433 | P3 | **FIXED 2026-12-26; independent verification pending.** LC2 of the leaner-sessions live checks now compares saved turns with the CLI's counter (`npm run audit:turn-totals`), checks every turn it cannot compare, and passes. See [LT-1433](#lt-1433). |
+| LT-1434 | P2 | **OPEN; REPRODUCED 2026-12-21 from stored data; cause not established.** In some Claude chats the saved usage falls short of the CLI's own count, so cost figures read low. See [LT-1434](#lt-1434). |
+| LT-1438 | P3 | **FIXED 2026-12-21; independent verification pending.** LC6 of the leaner-sessions live checks counted from midnight, so two briefs the old build wrote failed it. See [LT-1438](#lt-1438). |
 
 ## LT-1288
 
@@ -21651,6 +21654,121 @@ separate. Other ACP providers that reach `handleInstanceAdapterError` this way (
 ### Fix
 
 Not started.
+
+<a id="lt-1433"></a>
+
+## LT-1433
+
+### LT-1433 — The "no running totals" check fails on real long turns
+
+**Status: reproduced 21 December 2026, fixed 22 December 2026, corrected 24, 25 and 26 December 2026 after review;
+independent verification pending. Priority P3.** Originating check:
+[leaner sessions LC2](2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_livetest.md).
+
+### Observed behaviour
+
+LC2 passes only when no saved Claude turn since 10 December holds more than 300 million tokens. Two do (398,374,190 on
+15 December, 332,803,126 on 19 December). Both rows stay in the files the check reads, so it cannot pass as written.
+
+### Root cause
+
+The line was a size guess. A turn with many helper agents can pass it. The CLI's own counter (the `cost-state` records
+in its transcripts) shows neither row is a running total; figures are under LC2.
+
+### Required behaviour and acceptance
+
+The check tells a running total from a long turn. Acceptance: LC2's text is replaced by a comparison that catches a
+running total, not by a higher line, and it passes.
+
+### Fix
+
+`scripts/turn-total-audit.mjs` (`npm run audit:turn-totals`), spec `scripts/__tests__/turn-total-audit.spec.ts`. Each
+saved turn is placed at the counter record that first holds it, and the turns between two records are compared with how
+far the counter grew: more is a finding; less (usage never saved, LT-1434) leaves them not compared, since an over-count
+could hide in the gap; the same, to the token, and they are compared. Whatever they add up to, each turn after a chat's
+first is also held against what the counter stood at when it was saved. In tokens that is its last record plus the
+requests since then in the transcripts, helpers' included: a turn that saved no less is a finding, unless usage missing
+from the transcripts may explain it, which leaves it not compared. In dollars, a turn that saved no less than the last
+record, and more than its own tokens can have cost, is a finding. For the span sums the audited turns are placed on their
+own, so an excess saved outside the days audited is not blamed on them.
+A turn not compared must have saved less than the counter stood at by that measure; or be smaller, in dollars and in
+tokens, than what its chat's cleared turns saved before it and the counter held; or, in a chat with no record yet, be the
+first turn of a chat shown to start at 0 or smaller than the cleared turn just before it.
+Under 1 in 100 may be left over, none over 300 million tokens and none waiting for a record. Reviews on made-up data
+found faults in the versions of 21, 22, 24 and 25 December; each is fixed and in the spec. The last: correct turns were
+reported when two counter records of a chat were under a second apart, because a turn went to the first record it was
+within a second of. It now goes to the last one before it was saved, or moves to the next when the first is then over.
+Verification on 26 December found two more, both fixed: a correct turn saved just after one record was still reported
+when its own record came over a second later or was not written yet; and a fast reply counted as an ordinary one when
+its last transcript line did not say it was fast. The second verification that day found two more, both fixed: a running
+total saved late was compared when a later turn that was never saved had spent the same, and is now left unchecked; and two
+correct turns were left unchecked when the first was saved within a second of two records.
+`--to` leaves out the day of the run, when the chat running the audit has turns that cannot have a record yet. `--also`
+reads transcripts copied from the other computers that ran some of the chats. On 26 December 19:29 UTC, from 10 December
+to before 24 December, it read no running totals (6,282 of 6,713 Claude turns compared, 16 unchecked); run from 1
+November it finds 7 chats, all before the build day. Its limits are in its opening comment.
+
+<a id="lt-1434"></a>
+
+## LT-1434
+
+### LT-1434 — Saved Claude usage falls short of the CLI's own count in some chats
+
+**Status: reproduced 21 December 2026 from data the running app had saved; not fixed. Priority P2.** Found while
+investigating [leaner sessions LC2](2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_livetest.md).
+
+### Observed behaviour
+
+Comparing each chat's saved `instance-turn` rows with its transcript's `cost-state` records (method under LT-1433), over
+chats whose counter started on or after 10 December and which had saved nothing for a day: 70 end short of the counter, by
+1,019.7 million tokens in all, against 22,579.6 million counted across the idle chats compared. In the chat with the
+15 December long turn the shortfall at 16 December was 90,955,828 tokens and $57.21 of $1,494.36. It grew in steps (the
+largest 53 million, between 06:26 and 09:28 UTC on 14 December) and was never made up by later rows. No other kind of cost
+row carries a chat's session.
+
+### Root cause
+
+Not established. One path that would do this: every spawn re-seeds the turn ledger from the transcript's last `cost-state`
+(`claude-cli-adapter.ts`, end of `buildArgs`), so anything the CLI counted after the last booked result would never be
+booked. It was not shown to be what happened: the chat changed instance six times, and several steps, the largest
+included, have no instance change beside them.
+
+### Required behaviour and acceptance
+
+What the CLI counts for a chat is booked to it once. Acceptance: a spec that reproduces the established cause, and the
+comparison above showing no new shortfall in chats started after the fix.
+
+### Fix
+
+Not started.
+
+<a id="lt-1438"></a>
+
+## LT-1438
+
+### LT-1438 — The startup brief check counts the old build's own briefs
+
+**Status: reproduced 21 December 2026, fixed 22 December 2026 (revised the same day after review); independent
+verification pending. Priority P3.** Originating check:
+[leaner sessions LC6](2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_livetest.md).
+
+### Observed behaviour
+
+LC6 counted failed-index briefs from 00:00 UTC on the build day and required 0. It read 2, written at 00:57:58 and
+01:05:56 UTC, before the old app exited at 01:10:07.
+
+### Root cause
+
+The rebuilt app started part way through the day, and the check's cutoff was the day's start.
+
+### Required behaviour and acceptance
+
+The check counts from a cutoff it derives from stored data, and passes by the written commands.
+
+### Fix
+
+LC6 now takes the cutoff from the old app's `process-exit` entry in `shutdown.ndjson`. Run as written on 22 December
+02:17 UTC: 0 failed-index briefs among 1,061, 0 stale hints.
 
 ## LT-1431
 

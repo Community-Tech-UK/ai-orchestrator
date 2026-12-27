@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_livetest.md",
+      "sha256": "1722e0e608ce14884bcdb6150b94610c65cae2884f4c714163fc2c30d92ab9ee",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_livetest_completed.md",
+      "sha256": "1722e0e608ce14884bcdb6150b94610c65cae2884f4c714163fc2c30d92ab9ee"
+    }
+  ],
+  "closedOn": "27 December 2026"
+}
