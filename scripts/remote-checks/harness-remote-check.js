@@ -147,10 +147,7 @@ async function main() {
   const macOnly = !project.macOnly ? null
     : !args.length ? project.macOnly
       : reached.length ? [project.macOnly[0], ...args.filter(arg => !namesFiles(arg)), ...reached] : null;
-  // Not after a failure: a checklist stops at its first one, and the queue reads the last command's output as what failed.
-  const macCommand = !args.length && !remote.exitCode && project.macCommand;
-  const macExit = (macOnly ? spawnSync(process.execPath, macOnly, { stdio: 'inherit' }).status ?? 1 : 0)
-    || (macCommand ? spawnSync(macCommand[0], macCommand.slice(1), { stdio: 'inherit' }).status ?? 1 : 0);
+  const macExit = macOnly ? spawnSync(process.execPath, macOnly, { stdio: 'inherit' }).status ?? 1 : 0;
   const failed = remote.exitCode || macExit;
   const exitCode = !failed ? 0 : (remote.exitCode !== STAY_HERE && remote.exitCode !== NOT_RUN && remote.exitCode) || 1;
   appendRunLog({
@@ -161,7 +158,7 @@ async function main() {
   if (queueMachine) process.stdout.write(`\nAIO_QUEUE_RAN_ON_NODE=${JSON.stringify(remote.machine.nodeName)}\n${took}.\n`);
   if (exitCode === 0) {
     fs.rmSync(logPath, { force: true });
-    say(`passed: ${remote.tests} tests. ${took}${macOnly || macCommand ? ', and the Mac-only tests here' : ''}.`);
+    say(`passed: ${remote.tests} tests. ${took}${macOnly ? ', and the Mac-only tests here' : ''}.`);
   } else {
     // Last, because the Mac-only run's own summary above can read as a pass.
     say(`FAILED: ${remote.exitCode ? `tests failed on ${remote.machine.label}` : 'the Mac-only tests failed'}. ${took}. Its full log: ${logPath}`);

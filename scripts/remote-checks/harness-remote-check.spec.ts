@@ -503,8 +503,6 @@ describe('remote-run.sh and unlisted repositories', () => {
 
 // The far side is the real remote-run.sh, which knows Lantern HQ only on a Mac.
 describe.runIf(process.platform === 'darwin')('a whole checklist the Plan Queue sent to one computer', () => {
-  const PHP_CALL = '--prefix website run test:php';
-
   /** Lantern HQ beside the usual set-up, on a machine linked to a paired computer, with this Mac switched off as it is in use. */
   function setUpLantern(change: Record<string, unknown> = {}) {
     const setup = setUp();
@@ -517,7 +515,7 @@ describe.runIf(process.platform === 'darwin')('a whole checklist the Plan Queue 
     git(root, 'commit', '-qm', 'base');
     const bin = join(setup.base, 'bin');
     mkdirSync(bin);
-    writeFileSync(join(bin, 'npm'), '#!/bin/bash\necho "$*" >> "$FAKE_DIR/npm.log"\nexit "${FAKE_PHP_EXIT:-0}"\n');
+    writeFileSync(join(bin, 'npm'), '#!/bin/bash\necho "$*" >> "$FAKE_DIR/npm.log"\n');
     chmodSync(join(bin, 'npm'), 0o755);
     const configFile = join(setup.dir, 'config.json');
     writeFileSync(configFile, JSON.stringify({ ...JSON.parse(readFileSync(configFile, 'utf8')), label: 'the test Mac', nodeName: 'ct-test-mac', platform: 'darwin', useThisMac: false, ...change }));
@@ -530,23 +528,17 @@ describe.runIf(process.platform === 'darwin')('a whole checklist the Plan Queue 
     return { setup, root, assigned };
   }
 
-  it('says which computer ran it, and runs the PHP test here, which the test Mac cannot', () => {
+  it('says which computer ran it, and runs nothing here', () => {
     const { assigned } = setUpLantern();
     const result = assigned();
     expect(result.code).toBe(0);
     expect(result.stdout.split('\n').filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='))).toEqual(['AIO_QUEUE_RAN_ON_NODE="ct-test-mac"']);
     expect(result.stdout).toMatch(/^Ran on the test Mac in \d+s\.$/m);
-    expect(result.npm).toEqual([PHP_CALL]);
+    expect(result.npm).toEqual([]);
     expect(result.runLog[0]).toMatchObject({ project: 'lantern-hq', ranOn: 'far', exitCode: 0 });
   }, LIMIT);
 
-  it('fails, still naming the computer, when only the PHP test fails', () => {
-    const result = setUpLantern().assigned('pass', { FAKE_PHP_EXIT: '3' });
-    expect(result.code).toBe(1);
-    expect(result.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="ct-test-mac"');
-  }, LIMIT);
-
-  it('stops at a failure there, so what the queue reads last is what failed', () => {
+  it('fails, still naming the computer, when a test fails there', () => {
     const result = setUpLantern().assigned('tests-fail');
     expect(result.code).toBe(1);
     expect(result.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="ct-test-mac"');

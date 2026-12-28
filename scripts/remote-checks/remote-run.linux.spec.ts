@@ -413,7 +413,7 @@ describe.runIf(process.platform === 'darwin').concurrent('remote-run.sh running 
   }, LIMIT);
 });
 
-/** Lantern HQ's own scripts, as far as the recipe can tell: what each prints, and the one use of PHP. */
+/** Lantern HQ's own scripts, as far as the recipe can tell, and what each prints. */
 const FAKE_LANTERN_NPM = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
@@ -426,7 +426,6 @@ case "$*" in
     echo ' Test Files  3 passed (3)'
     echo '      Tests  1 failed | 4 passed (5)'
     php hosting/tests/demo-request.test.php || exit
-    [ "$(cat "$FAKE_BEHAVIOUR")" = other-php ] && { php hosting/index.php || exit; }
     echo '  24 passed (1.2m)'
     ;;
 esac
@@ -438,7 +437,8 @@ describe.runIf(process.platform === 'darwin').concurrent('remote-run.sh running 
     const machine = setUp();
     const bin = join(machine.base, 'fake-bin');
     mkdirSync(bin);
-    for (const [name, text] of [['npm', FAKE_LANTERN_NPM], ['npx', '#!/usr/bin/env bash\necho "npx $* in ${PWD##*/}" >> "$FAKE_LOG"\n']]) {
+    for (const [name, text] of [['npm', FAKE_LANTERN_NPM], ['npx', '#!/usr/bin/env bash\necho "npx $* in ${PWD##*/}" >> "$FAKE_LOG"\n'],
+      ['php', '#!/usr/bin/env bash\necho "php $*" >> "$FAKE_LOG"\n[ "$(cat "$FAKE_BEHAVIOUR")" != php-fails ] || { echo "FAIL: a PHP check"; exit 1; }\n']]) {
       writeFileSync(join(bin, name!), text!);
       chmodSync(join(bin, name!), 0o755);
     }
@@ -479,14 +479,14 @@ describe.runIf(process.platform === 'darwin').concurrent('remote-run.sh running 
     // 120 on the server, 30 and 4 in the unit tests, 24 in the browser. "3 passed" counts files, not tests.
     expect(run.result).toMatchObject({ status: 'ok', exit: 0, tests: 178 });
     expect(machine.calls()).toEqual(['run install:all', 'npx playwright install chromium chromium-headless-shell in web',
-      'npx playwright install chromium chromium-headless-shell in website', 'run check', 'off=off']);
+      'npx playwright install chromium chromium-headless-shell in website', 'run check', 'off=off', 'php hosting/tests/demo-request.test.php']);
     expect(run.output).toContain('178 tests passed');
   }, LIMIT);
 
-  it('fails for any other use of PHP, rather than letting it pass unrun', async () => {
-    const run = await setUpLantern('other-php').runOnce();
-    expect(run.result).toMatchObject({ status: 'ok', exit: 127 });
-    expect(run.output).toContain('PHP is not on this test machine: php hosting/index.php');
+  it('fails when the PHP test fails, as it runs there with the rest', async () => {
+    const run = await setUpLantern('php-fails').runOnce();
+    expect(run.result).toMatchObject({ status: 'ok', exit: 1 });
+    expect(run.output).toContain('FAIL: a PHP check');
   }, LIMIT);
 
   it('passes on a failure that came before any tests, showing all of it', async () => {

@@ -723,19 +723,11 @@ load_recipe() {
         npm run install:all && (cd web && npx playwright install chromium chromium-headless-shell) \
           && (cd website && npx playwright install chromium chromium-headless-shell)
       }
-      # One of its tests needs PHP, which the test Mac lacks, so projects.js has it run on the Mac that asked. The stand-in
-      # takes that one file and nothing else, so any other use of PHP fails here instead of passing unseen.
       recipe_test() {
-        local tools code
+        local code
         mkdir -p _scratch
-        tools="$(mktemp -d)" || return 1
-        printf '%s\n' '#!/bin/sh' \
-          '[ "$*" = hosting/tests/demo-request.test.php ] || { echo "PHP is not on this test machine: php $*" >&2; exit 127; }' \
-          'echo "[remote checks] $* runs on the Mac that asked"' > "$tools/php"
-        chmod +x "$tools/php"
-        (umask 022 && AIO_REMOTE_CHECKS=off PATH="$tools:$PATH" npm run check) > "$RECIPE_LOG" 2>&1
+        (umask 022 && AIO_REMOTE_CHECKS=off npm run check) > "$RECIPE_LOG" 2>&1
         code=$?
-        rm -rf "$tools"
         # All of a failure: the queue compares it with main's, and part of one could pass a new failure off as an old one.
         if [ "$code" -eq 0 ]; then echo "$(recipe_test_count) tests passed"; else cat "$RECIPE_LOG"; fi
         return "$code"
