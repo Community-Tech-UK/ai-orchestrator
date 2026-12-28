@@ -13,6 +13,11 @@ describe('loop end wording', () => {
     expect(describeLoopEnd({ status: 'completed-needs-review', mergeHeld: true, branch: 'loop/task', roundsFinished: 3, endedAt: 1000 }).sentence).toContain('Nothing was merged');
     expect(describeLoopEnd({ status: 'completed-needs-review', mergeHeld: true, branch: 'loop/task', roundsFinished: 3, endedAt: 1000 }).sentence).toContain('loop/task');
   });
+  it("keeps Claude's internal code for a cut-off reply out of the sentence", () => {
+    const endReason = '[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null';
+    expect(describeLoopEnd({ status: 'error', endReason, roundsFinished: 0, endedAt: 1000 }).sentence)
+      .toBe("Claude's reply was cut off before the step finished.");
+  });
   it('says Harness stopped the loop at the Codex round limit, not that an error stopped it', () => {
     const endReason = harnessStopLoopEndReason({ reason: 'turn-token-ceiling', tokens: 300_000_123, thresholdTokens: 300_000_000 });
     const end = describeLoopEnd({ status: 'error', endReason, roundsFinished: 4, endedAt: 1000 });

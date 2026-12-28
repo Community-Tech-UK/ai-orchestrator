@@ -104,6 +104,18 @@ describe('createLoopStopGuard with a stop signal', () => {
     expect(laterStop).not.toHaveBeenCalled();
   });
 
+  it('does not hold a borrowed turn cut off by cancelling its loop against the provider', () => {
+    let ended = false;
+    const guard = createLoopStopGuard({ loopEnded: () => ended });
+    const borrowed = guard.watch(new EventEmitter(), false, vi.fn(async () => undefined));
+    const error = new Error('real failure');
+    expect(borrowed.translate(error)).toBe(error);
+    expect(guard.signal.aborted).toBe(false);
+    ended = true;
+    expect((borrowed.translate(new Error('cut off')) as Error).message).toBe('instance-interrupted');
+    expect(guard.signal.aborted).toBe(true);
+  });
+
   it('stops at once when the signal had already aborted, and never stops a borrowed adapter', () => {
     const caller = new AbortController();
     caller.abort();

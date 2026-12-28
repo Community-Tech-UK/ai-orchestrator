@@ -36,7 +36,7 @@ describe('secret recovery wiring', () => {
       onSessionInterrupted: (listener) => { interrupted = listener; },
     }, expire);
     removed('closed-session');
-    for (const origin of ['renderer-ipc', 'mobile-gateway', 'channel-command', 'thin-client', 'pause']) {
+    for (const origin of ['renderer-ipc', 'mobile-gateway', 'channel-command', 'thin-client', 'loop-stop', 'pause']) {
       interrupted({ instanceId: `stopped-${origin}`, origin });
     }
     for (const origin of ['steer', 'tool-loop-auto', 'usage-overage', 'unknown', undefined]) {
@@ -44,7 +44,7 @@ describe('secret recovery wiring', () => {
     }
     expect(expire.mock.calls.map(([id]) => id)).toEqual([
       'closed-session', 'stopped-renderer-ipc', 'stopped-mobile-gateway', 'stopped-channel-command',
-      'stopped-thin-client', 'stopped-pause',
+      'stopped-thin-client', 'stopped-loop-stop', 'stopped-pause',
     ]);
   });
 });

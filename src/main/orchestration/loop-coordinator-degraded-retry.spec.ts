@@ -95,6 +95,27 @@ describe('LoopCoordinator degraded iteration retry', () => {
     }
   });
 
+  it('waits paused, without retrying, when the person stopped the step and it ended as an error (LT-1552)', async () => {
+    const seqs: number[] = [];
+    coordinator.on('loop:invoke-iteration', (payload: unknown) => {
+      const p = payload as { loopRunId: string; seq: number; callback: (result: unknown) => void };
+      seqs.push(p.seq);
+      if (seqs.length > 1) { p.callback(iterationResult('carried on')); return; }
+      coordinator.pauseLoop(p.loopRunId);
+      p.callback({ error: '[ede_diagnostic] stop_reason=tool_use', attemptEvidence: noneObservedEvidence });
+    });
+    const state = await coordinator.startLoop('chat-person-stop', { initialPrompt: 'keep going', workspaceCwd: workspace });
+
+    await waitForCondition(() => seqs.length === 1 && !coordinator.getLoop(state.id)?.inFlightIteration, 5000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(coordinator.getLoop(state.id)?.status).toBe('paused');
+    expect(seqs).toEqual([0]);
+
+    expect(coordinator.resumeLoop(state.id)).toBe(true);
+    await waitForCondition(() => seqs.length >= 2, 5000);
+    expect(seqs.slice(0, 2)).toEqual([0, 0]);
+  });
+
   it('retries a void iteration before seq advances', async () => {
     let invokeCount = 0;
     const seqs: number[] = [];

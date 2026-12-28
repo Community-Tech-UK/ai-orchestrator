@@ -814,6 +814,7 @@ import { maybeExternalizeLoopOutput } from './loop-output-externalize';
 import { buildBranchCandidatePrompt } from './loop-branch-task-prompt';
 import { getWorktreeManager } from '../workspace/git/worktree-manager';
 import { loopExecutionCwd } from './loop-cwd';
+import { watchBorrowedTurn } from './loop-borrowed-turn';
 import {
   classifyIterationErrors,
   createPersistentLoopAdapter,
@@ -1358,6 +1359,7 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
     });
     const { borrowedFromInstance, adapterLoan, liveInstance } = borrow;
     if (borrowedFromInstance) loopBorrowedChat.add(p.loopRunId);
+    const borrowedTurn = borrowedFromInstance ? watchBorrowedTurn(instanceManager, coordinator, p) : null;
     // Reassigned below by the persistent-adapter and context-reset paths.
     let reusedAdapter = borrow.reusedAdapter;
     // Everything from here to the invocation's `finally` is covered by the loan.
@@ -1683,7 +1685,7 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
         const chatStatus = chatInstance?.status;
         const wasInterrupted = chatStatus === 'idle' && chatInstance?.lastTurnOutcome === 'interrupted';
         const isInterrupting = chatStatus === 'interrupting' || chatStatus === 'interrupt-escalating';
-        if (wasInterrupted || isInterrupting) {
+        if (borrowedTurn?.stoppedByPerson() || wasInterrupted || isInterrupting) {
           logger.info('Loop iteration completed via user interrupt on parent instance — pausing loop', {
             loopRunId: p.loopRunId,
             chatId: p.chatId,
@@ -1717,6 +1719,8 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
         providerThreadReusable: Boolean(sameSession && reusedAdapter),
         reason: attemptObserver.failureNote(),
       });
+      // D6 for a stopped turn that ended as an error: pause first, so the coordinator does not retry the step.
+      if (borrowedTurn?.stoppedByPerson()) coordinator.pauseLoop(p.loopRunId);
       p.callback(failure);
     }
     } finally {
@@ -1725,6 +1729,7 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
       // covers adapter recycling/creation above, which can throw or return
       // early — a leaked loan would wedge the user's queued change forever.
       endAdapterLoan(adapterLoan);
+      borrowedTurn?.end();
     }
   });
 }

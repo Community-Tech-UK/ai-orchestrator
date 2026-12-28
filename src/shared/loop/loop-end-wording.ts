@@ -53,6 +53,8 @@ export function describeLoopEnd(input: LoopEndDescriptionInput): { headline: str
   else if (/cap=/.test(reason)) sentence = /no completion was attempted/.test(reason)
     ? "The agent hadn't said it was done yet." : 'The configured limit was reached before the work finished.';
   else if (reason === 'user cancelled') sentence = 'You stopped it.';
+  // Claude's own code for a reply that stopped part-way; it stays under Details.
+  else if (reason.startsWith('[ede_diagnostic]')) sentence = "Claude's reply was cut off before the step finished.";
   else if (reason === 'app-restart') sentence = 'It paused when Harness restarted.';
   else if (reason) sentence = reason.split(/(?<=[.!?])\s+/)[0];
   else sentence = input.status === 'completed' ? 'The work finished and the checks passed.' : 'Open Details to review the result.';

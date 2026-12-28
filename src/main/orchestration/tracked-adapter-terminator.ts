@@ -104,7 +104,8 @@ export function createLoopStopGuard(loop: {
           stopSignal?.removeEventListener('abort', onStop);
         },
         translate: (error) => {
-          if (!mustStop()) return error;
+          // Cancelling a loop also cuts off the chat turn it borrowed (loop-borrowed-turn.ts).
+          if (!mustStop() && loop.loopEnded?.() !== true) return error;
           controller.abort();
           return new Error('instance-interrupted');
         },

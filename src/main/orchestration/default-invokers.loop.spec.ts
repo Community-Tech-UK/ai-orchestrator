@@ -1647,6 +1647,81 @@ describe('Loop Mode invoker plumbing', () => {
       expect(pauseLoop).toHaveBeenCalledWith('loop-int');
     });
 
+    describe('LT-1552: the chat turn a loop step borrows', () => {
+      function startStep() {
+        const pauseLoop = vi.fn(() => true);
+        Object.assign(hoisted.loopCoordinatorRef.current, { pauseLoop });
+        const chat = { id: 'chat-live', provider: 'claude', workingDirectory: '/tmp/ws', status: 'busy' };
+        const instances = Object.assign(new EventEmitter(), {
+          getInstance: vi.fn(() => chat),
+          getAdapter: vi.fn(() => hoisted.adapterRef.current),
+          interruptInstance: vi.fn(() => true),
+          queueInstanceUpdate: vi.fn(),
+        });
+        registerDefaultLoopInvoker(instances as never);
+        let failTurn!: (error: Error) => void;
+        const turnStarted = new Promise<void>((started) => {
+          hoisted.sendMessage.mockImplementation(() => new Promise((_, reject) => { failTurn = reject; started(); }));
+        });
+        const result = emitIteration({ chatId: 'chat-live', workspaceCwd: '/tmp/ws', config: { contextStrategy: 'same-session' } });
+        const cancelLoop = (loopRunId: string) => hoisted.loopCoordinatorRef.current.emit('loop:state-changed', {
+          loopRunId, state: { status: 'cancelled', chatId: 'chat-live' },
+        });
+        return { pauseLoop, chat, instances, result, turnStarted, cancelLoop, failTurn: (message: string) => failTurn(new Error(message)) };
+      }
+
+      it.each(['renderer-ipc', 'mobile-gateway', 'channel-command', 'thin-client'])(
+        'pauses the loop when a person stops the turn (%s) and Claude reports it as an error', async (origin) => {
+          const step = startStep();
+          await step.turnStarted;
+          step.instances.emit('instance:interrupt-requested', { instanceId: 'chat-live', origin });
+          step.failTurn('[ede_diagnostic] stop_reason=tool_use');
+
+          expect(await step.result).toMatchObject({ error: expect.stringContaining('ede_diagnostic') });
+          expect(step.pauseLoop).toHaveBeenCalledExactlyOnceWith('loop-1');
+        });
+
+      it.each([
+        ['another chat was stopped', { instanceId: 'other', origin: 'renderer-ipc' }],
+        ['Harness itself interrupted the turn', { instanceId: 'chat-live', origin: 'pause' }],
+      ])('leaves a failed step to the retry rules when %s', async (_name, request) => {
+        const step = startStep();
+        await step.turnStarted;
+        step.instances.emit('instance:interrupt-requested', request);
+        step.failTurn('boom');
+
+        await step.result;
+        expect(step.pauseLoop).not.toHaveBeenCalled();
+      });
+
+      it('stops the turn when its loop is cancelled, and only then', async () => {
+        const step = startStep();
+        await step.turnStarted;
+        step.cancelLoop('another-loop');
+        expect(step.instances.interruptInstance).not.toHaveBeenCalled();
+        step.cancelLoop('loop-1');
+        expect(step.instances.interruptInstance).toHaveBeenCalledExactlyOnceWith('chat-live', 'loop-stop');
+        step.failTurn('cut off');
+        await step.result;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+        step.cancelLoop('loop-1');
+        expect(step.instances.interruptInstance).toHaveBeenCalledOnce();
+        expect(step.instances.listenerCount('instance:interrupt-requested')).toBe(0);
+        expect(hoisted.terminate).not.toHaveBeenCalled();
+      });
+
+      it('does not interrupt a turn that is already stopping, which would end the session', async () => {
+        const step = startStep();
+        await step.turnStarted;
+        step.chat.status = 'interrupting';
+        step.cancelLoop('loop-1');
+        expect(step.instances.interruptInstance).not.toHaveBeenCalled();
+        step.failTurn('cut off');
+        await step.result;
+      });
+    });
+
     it('D6: does NOT pause when the borrowed parent finished normally', async () => {
       const pauseLoop = vi.fn(() => true);
       (hoisted.loopCoordinatorRef.current as unknown as { pauseLoop: typeof pauseLoop }).pauseLoop = pauseLoop;
