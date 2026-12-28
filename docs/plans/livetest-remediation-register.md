@@ -50,7 +50,8 @@ evidence records.
 | ID | Current status |
 | --- | --- |
 | LT-1548 | **FIXED + LIVE VERIFIED.** A goal that finished and only waited for sign-off looked like a failed one on the loop panel, and the wait used up its time limit. [Detail](#lt-1548). |
-| LT-1549 | **OPEN. Reproduced live on 27 December 2026; not fixed. Priority P2.** A loop that asks for help by writing `BLOCKED.md` never pauses while the computer's tools work: one asked the same question for 44 rounds. [Detail](#lt-1549). |
+| LT-1549 | **FIXED + LIVE VERIFIED.** A loop that asked for help by writing `BLOCKED.md` never paused while the computer's tools worked: one asked the same question for 44 rounds. [Detail](#lt-1549). |
+| LT-1553 | **OPEN. Seen live on 28 December 2026; not fixed. Priority P3.** On a loop waiting for an answer, "Answer and resume" resumes at once without taking the answer. [Detail](#lt-1553). |
 
 ### Goals end at once in the installed app, 27 December 2026
 
@@ -22468,3 +22469,37 @@ evidence item it pauses correctly.
 - `BLOCKED.md` that asks a question or names something missing pauses the loop and shows the question.
 - A block that really claims broken tools is still checked and overruled when the tools work.
 - The same block is never overruled round after round.
+
+### Fix
+
+- A block counts as "my tools are broken" only when it says so about the agent's own tools. A question, a missing thing or a named
+  product's tools goes to the person.
+- Such a claim is overruled once. A block in the next round pauses, by file or by command (`blockOverruledAtIteration`).
+- `BLOCKED.md` is filed in the loop's control folder when the loop pauses, so resuming starts the next round instead of pausing on
+  the same file. A file that cannot be moved pauses the loop instead of being overruled again.
+
+### Evidence, 28 December 2026
+
+Test copy on the test Mac, real Claude. The 44-round goal paused after round 1 showing its question; resumed without an answer it
+asked again and paused; given "No, delete it." it did so and finished in round 3. The missing-file goal paused after round 1. A
+false "All my tools return empty output" was overruled in round 1 and paused in round 2.
+
+## LT-1553
+
+### LT-1553 — "Answer and resume" resumes without the answer
+
+### Observed behaviour
+
+On 28 December 2026, on a loop paused on a question, "Answer and resume" (described as "Send your answer; the run continues from
+where it paused") started the next round at once. The agent found no answer and asked again, so the click cost a round. "Inject
+hint" followed by "Resume" delivers the answer.
+
+### Root cause
+
+`loop-causal-timeline.ts` gives this button the plain `resume` action, and `onTimelineRecovery` in `loop-control.component.ts`
+sends that to `onResumeAnyway()`.
+
+### Required behaviour and acceptance
+
+- "Answer and resume" opens a place to type, and the loop resumes only when the answer is sent.
+- The next round starts with that answer.

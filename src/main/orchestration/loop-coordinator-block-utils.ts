@@ -5,7 +5,7 @@ import {
   coercePendingInput,
   createLoopPendingInput,
   type LoopPendingInput,
-  type LoopTerminalIntentEvidence,
+  type LoopState,
 } from '../../shared/types/loop.types';
 import type { DegradedReason } from '../cli/adapters/degraded-output-classifier';
 import { evaluatePostCompactionCanary } from './loop-context-survival';
@@ -99,26 +99,47 @@ export function getBlockOverrideInterventionText(): string {
     'empty output" reading was almost certainly delayed/batched tool output or a stale/synthetic ' +
     'read — NOT a real outage. Re-establish ground truth with SINGLE, exit-0 commands (no chained ' +
     'commands, no parallel batches — one failed command can cancel a whole batch). Do not trust any ' +
-    'earlier file read; re-read fresh before concluding anything is missing or broken. Then continue the task.'
+    'earlier file read; re-read fresh before concluding anything is missing or broken. Then continue the task. ' +
+    'If you need something from a person (a decision, a file, access), block again and name it; the loop will pause.'
   );
 }
 
-export function isToolchainClassBlock(summary: string, evidence: LoopTerminalIntentEvidence[]): boolean {
-  if (evidence.length === 0) return true;
+const NEEDS_A_PERSON =
+  /\?(?=[\s"'’”*_)`]|$)|\b(?:missing|permission|denied|rejected|approv\w*|allow|password|credentials?|token|key|expired|administrator|sudo|disk|offline|unreachable|disconnected|reconnect|choose|decide|decision|(?:log(?:ged)?|sign(?:ed)?)[\s-]?in|not\s+(?:installed|running)|does\s+not\s+exist)\b/i;
+// Only the agent's own tools: "the tools", "every command", "the Read tool". A named kind ("Docker commands",
+// "the build tools") is a thing in the world that the probe cannot vouch for.
+const OWN_KIND = String.raw`(?:(?:bash|shell|read|write|edit|file|basic)[\s/]+)`;
+const TOOLING_SUBJECT = new RegExp(
+  String.raw`(?:^[\s#*>-]*|[,:;(–—]\s*|\b(?:all|my|the|these|of|from|and|but|because|since|that|own)\s+)` +
+  String.raw`(?:${OWN_KIND}*(?:tools|tooling|toolchain|harness|bash|shell|commands|reads|writes|(?:tool|command)\s+(?:calls?|execution|outputs?|results?))|${OWN_KIND}+tool)\b` +
+  String.raw`|\b(?:every|each|any)\s+${OWN_KIND}*(?:tool|command|read|write)\b`,
+  'i',
+);
+const TOOLING_SYMPTOM =
+  /\b(?:(?:non-?|un)responsive|(?:not|\w+n['’]t)\s+(?:working|responding)|stopped\s+(?:working|responding)|dead|broken|wedged|degraded|synthetic|hallucinat\w*|no\s+output|empty\s+(?:outputs?|results?|responses?)|return\w*\s+(?:nothing|empty)|(?:outputs?|results?|reads)\s+(?:\w+\s+){0,3}empty)\b/i;
+// The claim has to end there: "cannot read files under /srv" names a place, not dead tools.
+const CANNOT_USE_TOOLS =
+  /\b(?:cannot|can['’]t|unable\s+to)\s+(?:read|run|write|execute)\s+(?:anything|(?:any\s+)?(?:files|commands|tools)|any\s+(?:file|command|tool))(?=\s*(?:$|[.,;!]|(?:at\s+all|any\s?more|in\s+this\s+(?:session|environment))\b))/i;
 
-  // Heuristics for "tooling/harness/environment looks broken" narratives.
-  const patterns: readonly RegExp[] = [
-    /\btoolchain\b/i,
-    /\btool(?:s|ing)?\b.*\b(?:non-?responsive|unresponsive|dead|not\s+working|return(?:ing)?\s+empty|empty\s+output)\b/i,
-    /\bcannot\s+(?:read|run|write|access)\b/i,
-    /\bharness\b/i,
-    /\bdegraded\b/i,
-    /\bsynthetic\b/i,
-    /\bhallucinat\w*\b/i,
-    /\bbash\b.*\bempty\b/i,
-    /\b(?:read|write|tool)\b.*\b(?:empty|returned\s+nothing|no\s+output)\b/i,
-  ];
-  return patterns.some((pattern) => pattern.test(summary));
+/**
+ * True when a block says the agent's own tools are broken, which the liveness
+ * probe can disprove. Anything else, and any block that asks a question or
+ * names something a person has to supply, goes to a person: a wrong "false"
+ * costs one pause, while a wrong "true" throws the question away.
+ */
+export function isToolchainClassBlock(message: string): boolean {
+  if (NEEDS_A_PERSON.test(message)) return false;
+  return message
+    .split(/[.!;]\s+|\n\s*(?=[-*#\n])/)
+    .some((sentence) =>
+      (TOOLING_SUBJECT.test(sentence) && TOOLING_SYMPTOM.test(sentence)) || CANNOT_USE_TOOLS.test(sentence));
+}
+
+/** The round before this one was overruled too, so a second block has to reach a person. */
+export function wasBlockOverruledLastRound(
+  state: Pick<LoopState, 'blockOverruledAtIteration' | 'totalIterations'>,
+): boolean {
+  return state.blockOverruledAtIteration === state.totalIterations - 1;
 }
 
 export async function runWorkspaceLivenessProbe(

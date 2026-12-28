@@ -353,13 +353,15 @@ export class LoopCoordinator extends EventEmitter {
     readBlockedFile: readBlockedFileIfPresentHelper,
     isToolchainClassBlock: isToolchainClassBlockHelper,
     runLivenessProbe: runWorkspaceLivenessProbeHelper,
-    moveBlockedFileAside: async (state) => {
+    moveBlockedFileAside: async (state, outcome) => {
       const loopControl = this.loopControls.get(state.id);
-      await moveBlockedFileAsideHelper({
+      return moveBlockedFileAsideHelper({
         state,
+        outcome,
         loopControlDir: loopControl?.controlDir,
         warn: ({ errorCode, error }) => {
-          logger.warn('Failed to move BLOCKED.md aside after override', {
+          logger.warn('Failed to move BLOCKED.md aside', {
+            outcome,
             loopRunId: state.id,
             errorCode,
             error,
@@ -3875,9 +3877,6 @@ export class LoopCoordinator extends EventEmitter {
 
   private async pauseForBlockIntent(state: LoopState, intent: LoopTerminalIntent): Promise<void> {
     const loopControl = this.loopControls.get(state.id);
-    // A3 (#29): a block-intent pause is waiting for operator input — sticky
-    // state exempt from idle/stall kills until resumed.
-    state.pausedForInput = true;
     await pauseForBlockIntentAction({
       state,
       intent,

@@ -14,6 +14,7 @@ import {
   getBlockOverrideInterventionText as getBlockOverrideInterventionTextHelper,
   isToolchainClassBlock as isToolchainClassBlockHelper,
   runWorkspaceLivenessProbe as runWorkspaceLivenessProbeHelper,
+  wasBlockOverruledLastRound,
 } from './loop-coordinator-block-utils';
 
 const logger = getLogger('LoopTerminalIntentActions');
@@ -92,7 +93,11 @@ export async function pauseForBlockIntentAction(params: {
   const { state, intent } = params;
   const probeCfg = state.config.blockSanityProbe;
   let failedProbeDetail: string | undefined;
-  if (probeCfg?.enabled !== false && isToolchainClassBlockHelper(intent.summary, intent.evidence)) {
+  if (
+    probeCfg?.enabled !== false &&
+    !wasBlockOverruledLastRound(state) &&
+    isToolchainClassBlockHelper(intent.summary)
+  ) {
     const probe = await runWorkspaceLivenessProbeHelper(
       // Probe the tree the agent actually works in. Under isolation the repo
       // root is trivially alive while the worktree is wedged, which would
@@ -101,6 +106,7 @@ export async function pauseForBlockIntentAction(params: {
       probeCfg?.timeoutMs ?? 5000,
     );
     if (probe.alive) {
+      state.blockOverruledAtIteration = state.totalIterations;
       params.transitionTerminalIntent(
         state,
         intent,
@@ -135,6 +141,8 @@ export async function pauseForBlockIntentAction(params: {
   state.terminalIntentPending = undefined;
   await archiveBlockedFileForIntent(params);
   state.status = 'paused';
+  // A3 (#29): waiting for operator input, so exempt from idle/stall kills until resumed.
+  state.pausedForInput = true;
   const signal: ProgressSignalEvidence = {
     id: 'BLOCKED',
     verdict: 'CRITICAL',

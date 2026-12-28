@@ -576,9 +576,10 @@ export interface LoopConfig {
   phase4?: LoopPhase4Config;
   /** Supergoal-inspired planning, preflight, and final-audit controls. */
   audit: LoopAuditConfig;
-  /** Sanity gate: before honoring a toolchain/environment-class block intent or
-   *  BLOCKED.md, run a cheap liveness probe in the workspace. If the toolchain is
-   *  actually responsive, the block is self-refuting and is NOT honored. */
+  /** Sanity gate: when a block intent or BLOCKED.md says the agent's own tools
+   *  are broken, run a cheap liveness probe in the workspace. If they respond,
+   *  the block is overruled once; a block in the next round pauses the loop.
+   *  A question or a missing thing always pauses. */
   blockSanityProbe?: LoopBlockSanityProbeConfig;
   /** Resilience: retry a transient invocation failure or a "void" iteration
    *  (no output, no files, no tool calls) with a fresh session before counting

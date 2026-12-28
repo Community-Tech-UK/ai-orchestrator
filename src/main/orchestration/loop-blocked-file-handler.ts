@@ -3,7 +3,7 @@ import {
   type LoopState,
   type ProgressSignalEvidence,
 } from '../../shared/types/loop.types';
-import { getBlockOverrideInterventionText } from './loop-coordinator-block-utils';
+import { getBlockOverrideInterventionText, wasBlockOverruledLastRound } from './loop-coordinator-block-utils';
 import { loopExecutionCwd } from './loop-cwd';
 
 interface BlockedFileContents {
@@ -17,9 +17,10 @@ interface LivenessProbeResult {
 
 interface LoopBlockedFileHandlerDependencies {
   readBlockedFile(state: LoopState): Promise<BlockedFileContents | null>;
-  isToolchainClassBlock(message: string, evidence: []): boolean;
+  isToolchainClassBlock(message: string): boolean;
   runLivenessProbe(workspaceCwd: string, timeoutMs: number): Promise<LivenessProbeResult>;
-  moveBlockedFileAside(state: LoopState): Promise<void>;
+  /** Resolves false when the file could not be moved. */
+  moveBlockedFileAside(state: LoopState, outcome: 'overridden' | 'handled'): Promise<boolean>;
   setConvergenceNote(loopRunId: string, note: string): void;
   cloneStateForBroadcast(state: LoopState): LoopState;
   emit(eventName: string, payload: unknown): void;
@@ -40,7 +41,8 @@ export class LoopBlockedFileHandler {
     let failedProbeDetail: string | undefined;
     if (
       probeEnabled &&
-      this.dependencies.isToolchainClassBlock(blockedFile.message, [])
+      !wasBlockOverruledLastRound(state) &&
+      this.dependencies.isToolchainClassBlock(blockedFile.message)
     ) {
       const probe = await this.dependencies.runLivenessProbe(
         // Same as the block-intent probe: a healthy repo root says nothing about
@@ -48,7 +50,9 @@ export class LoopBlockedFileHandler {
         loopExecutionCwd(state.config),
         probeConfig?.timeoutMs ?? 5000,
       );
-      if (probe.alive) {
+      // A file that cannot be moved would be overruled again with no round between, so it pauses instead.
+      if (probe.alive && await this.dependencies.moveBlockedFileAside(state, 'overridden')) {
+        state.blockOverruledAtIteration = state.totalIterations;
         state.pendingInterventions.push(
           createLoopPendingInput(getBlockOverrideInterventionText(), {
             source: 'block-override',
@@ -58,7 +62,6 @@ export class LoopBlockedFileHandler {
           state.id,
           'BLOCKED.md overridden by liveness probe',
         );
-        await this.dependencies.moveBlockedFileAside(state);
         this.dependencies.emit('loop:activity', {
           loopRunId: state.id,
           seq: state.totalIterations,
@@ -71,9 +74,13 @@ export class LoopBlockedFileHandler {
         this.dependencies.onOverridden?.(state.id, probe.detail);
         return 'restart';
       }
-      failedProbeDetail = probe.detail;
+      if (!probe.alive) failedProbeDetail = probe.detail;
     }
 
+    // Left in place, the file would pause the loop again as soon as it is answered and resumed.
+    await this.dependencies.moveBlockedFileAside(state, 'handled');
+    // Stopped by a person while the file was being moved: do not bring it back as paused.
+    if ((state.status as LoopState['status']) !== 'running') return 'restart';
     state.status = 'paused';
     state.pausedForInput = true;
     const signal: ProgressSignalEvidence = {

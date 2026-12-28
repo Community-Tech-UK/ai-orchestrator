@@ -555,6 +555,8 @@ export interface LoopState {
   pausedForInput?: boolean;
   /** The signal the current pause was raised with; unset for a pause by hand. Host only. Cleared on resume. */
   pauseSignalId?: string;
+  /** `totalIterations` when a broken-tools block was last overruled; a block in the next round is honoured. Host only. */
+  blockOverruledAtIteration?: number;
   /**
    * Lowest `LOOP_TASKS.md` open-item count observed so far this run (undefined
    * until the first ledger reading). "Net ledger progress" = reaching a new low.

@@ -327,36 +327,41 @@ export async function readBlockedFileIfPresent(state: LoopState): Promise<{ mess
   }
 }
 
+/** Resolves false when the file is still there, so it would be read again at the next boundary. */
 export async function moveBlockedFileAside(params: {
   state: LoopState;
+  outcome: 'overridden' | 'handled';
   loopControlDir?: string;
   warn: (details: { errorCode: string | null; error: string }) => void;
-}): Promise<void> {
+}): Promise<boolean> {
   const fs = await import('node:fs/promises');
   const blockedPath = await firstExistingBlockedFile(params.state);
-  if (!blockedPath) return;
+  if (!blockedPath) return true;
+  const workspaceTarget = path.join(params.state.config.workspaceCwd, `BLOCKED.${params.outcome}.md`);
   const preferredTarget = params.loopControlDir
-    ? path.join(params.loopControlDir, `blocked-overridden-${params.state.totalIterations}.md`)
-    : path.join(params.state.config.workspaceCwd, 'BLOCKED.overridden.md');
+    ? path.join(params.loopControlDir, `blocked-${params.outcome}-${params.state.totalIterations}.md`)
+    : workspaceTarget;
 
   try {
     await fs.rename(blockedPath, preferredTarget);
-    return;
+    return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
-    if (code === 'ENOENT') return;
+    if (code === 'ENOENT') return true;
     if (!params.loopControlDir) {
       params.warn({ errorCode: code ?? null, error: err instanceof Error ? err.message : String(err) });
-      return;
+      return false;
     }
   }
 
   try {
-    await fs.rename(blockedPath, path.join(params.state.config.workspaceCwd, 'BLOCKED.overridden.md'));
+    await fs.rename(blockedPath, workspaceTarget);
+    return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
-    if (code === 'ENOENT') return;
+    if (code === 'ENOENT') return true;
     params.warn({ errorCode: code ?? null, error: err instanceof Error ? err.message : String(err) });
+    return false;
   }
 }
 

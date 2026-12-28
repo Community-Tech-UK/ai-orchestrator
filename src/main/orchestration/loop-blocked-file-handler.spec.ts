@@ -36,7 +36,7 @@ function makeHarness(
   overrides: Partial<ConstructorParameters<typeof LoopBlockedFileHandler>[0]> = {},
 ) {
   const emit = vi.fn();
-  const moveBlockedFileAside = vi.fn(async () => undefined);
+  const moveBlockedFileAside = vi.fn(async () => true);
   const runLivenessProbe = vi.fn(async () => ({ alive: true, detail: 'exec-ok; fs-ok' }));
   const handler = new LoopBlockedFileHandler({
     readBlockedFile: vi.fn(async () => ({ message: 'toolchain returns empty output' })),
@@ -105,7 +105,7 @@ describe('LoopBlockedFileHandler', () => {
       state.id,
       'BLOCKED.md overridden by liveness probe',
     );
-    expect(harness.moveBlockedFileAside).toHaveBeenCalledWith(state);
+    expect(harness.moveBlockedFileAside).toHaveBeenCalledWith(state, 'overridden');
     expect(harness.emit).toHaveBeenCalledWith(
       'loop:activity',
       expect.objectContaining({ loopRunId: state.id, kind: 'status' }),
@@ -133,12 +133,47 @@ describe('LoopBlockedFileHandler', () => {
     );
   });
 
+  it.each([
+    { overruledAt: 1, status: 'paused', why: 'the round before was overruled' },
+    { overruledAt: 2, status: 'running', why: 'only this round was overruled, by the block command' },
+    { overruledAt: 0, status: 'running', why: 'work happened since the last overruled block' },
+  ])('leaves the loop $status when $why', async ({ overruledAt, status }) => {
+    const state = { ...makeState(), blockOverruledAtIteration: overruledAt };
+    const harness = makeHarness();
+
+    await expect(harness.handler.handle(state)).resolves.toBe('restart');
+    expect(state.status).toBe(status);
+    expect(harness.runLivenessProbe).toHaveBeenCalledTimes(status === 'paused' ? 0 : 1);
+  });
+
+  it('stays stopped when the loop is stopped while the file is being moved', async () => {
+    const state = makeState();
+    const harness = makeHarness({
+      isToolchainClassBlock: vi.fn(() => false),
+      moveBlockedFileAside: vi.fn(async () => { state.status = 'cancelled'; return true; }),
+    });
+
+    await harness.handler.handle(state);
+    expect(state.status).toBe('cancelled');
+    expect(harness.emit).not.toHaveBeenCalled();
+  });
+
+  it('pauses instead of overruling when the file cannot be moved out of the way', async () => {
+    const state = makeState();
+    const harness = makeHarness({ moveBlockedFileAside: vi.fn(async () => false) });
+
+    await expect(harness.handler.handle(state)).resolves.toBe('restart');
+    expect(state.status).toBe('paused');
+    expect(state.pendingInterventions).toEqual([]);
+  });
+
   it('honors a non-toolchain block without probing', async () => {
     const state = makeState();
     const harness = makeHarness({ isToolchainClassBlock: vi.fn(() => false) });
 
     await expect(harness.handler.handle(state)).resolves.toBe('restart');
     expect(state.status).toBe('paused');
+    expect(harness.moveBlockedFileAside).toHaveBeenCalledWith(state, 'handled');
     expect(harness.runLivenessProbe).not.toHaveBeenCalled();
   });
 });
