@@ -9,7 +9,7 @@ launchd runs one short check every minute (see --install):
 - Freeze: the kernel marks a process it paused this way (PROC_FLAG_PA_SUSP). The mark stays after the process carries
   on, so a freeze is the mark plus no processor time at all over a few seconds. SIGCONT wakes it; no work is lost.
 - Memory, every five minutes: how much swap is used, and how big fseventsd is. Free swap is no guide, because macOS
-  adds swap files as it needs them.
+  adds swap files as it needs them. One reading an hour goes in the log, to show when growth starts.
 
 It never stops, restarts or quits anything. A Harness stopped on purpose (SIGSTOP) does not carry the mark and is left
 alone. Python because reading the mark needs a system call that Node cannot make without a native module.
@@ -38,6 +38,7 @@ PLIST = os.path.join(HOME, 'Library', 'LaunchAgents', LABEL + '.plist')
 
 CHECK_SECONDS = 60
 MEMORY_CHECK_SECONDS = 5 * 60
+HISTORY_SECONDS = 3600
 FREEZE_SAMPLE_SECONDS = 5
 WAKE_SETTLE_SECONDS = 5
 MAX_WAKES_PER_HOUR = 5
@@ -187,10 +188,14 @@ def check_memory(mac, state, log):
     events = max((size for name, size in biggest if name == 'fseventsd'), default=0)
     found = max(level(swap, SWAP_GB), level(events, FSEVENTSD_GB), key=RANK.get)
     state['memoryLevel'] = found
+    name, size = biggest[0] if biggest else ('unknown', 0)
+    reading = f'swap used {swap:.1f} GB, fseventsd {events:.1f} GB, biggest {name} {size:.1f} GB'
+    if not 0 <= now - state.get('readingLoggedAt', 0) < HISTORY_SECONDS:
+        state['readingLoggedAt'] = now
+        log(f'Reading: {reading}')
     if found is None:
         state.get('alerts', {}).pop('memory', None)
         return None
-    name, size = biggest[0] if biggest else ('unknown', 0)
     if level(events, FSEVENTSD_GB):
         cause = (f'fseventsd, the macOS file-change service, has grown to {events:.0f} GB. '
                  'Restarting the Mac clears it.')
@@ -199,7 +204,7 @@ def check_memory(mac, state, log):
     title = 'Memory is nearly out' if found == 'urgent' else 'Memory is getting low'
     advice = ' macOS may pause Harness. Use "Pause for restart" in Harness first.' if found == 'urgent' else ''
     if alert(mac, state, 'memory', found, title, f'{cause}{advice}'):
-        log(f'{title}: swap used {swap:.1f} GB, fseventsd {events:.1f} GB, biggest {name} {size:.1f} GB')
+        log(f'{title}: {reading}')
     return found
 
 

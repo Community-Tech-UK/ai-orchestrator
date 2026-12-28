@@ -154,6 +154,14 @@ class MemoryTests(unittest.TestCase):
         mac.clock += guard.MEMORY_CHECK_SECONDS
         self.assertEqual(self.check(mac, state), 'urgent')
 
+    def test_logs_one_reading_an_hour(self):
+        mac, state, readings = FakeMac(biggest=[('fseventsd', 3)]), {}, 0
+        for _ in range(24):
+            self.check(mac, state)
+            readings += sum(line.startswith('Reading: ') and 'fseventsd 3.0 GB' in line for line in self.lines)
+            mac.clock += guard.MEMORY_CHECK_SECONDS
+        self.assertEqual(readings, 2)
+
 
 class PlumbingTests(unittest.TestCase):
     def test_one_failing_check_does_not_stop_the_other(self):
