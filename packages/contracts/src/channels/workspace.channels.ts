@@ -16,6 +16,7 @@ export const WORKSPACE_CHANNELS = {
   VCS_FIND_REPOS: 'vcs:find-repos',
   VCS_WATCH_REPOS: 'vcs:watch-repos',
   VCS_STATUS_CHANGED: 'vcs:status-changed',
+  VCS_WATCHING_CHANGED: 'vcs:watching-changed',
   VCS_STAGE_FILES: 'vcs:stage-files',
   VCS_UNSTAGE_FILES: 'vcs:unstage-files',
   // Phase 2d items 8–11

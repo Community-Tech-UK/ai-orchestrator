@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { EventEmitter } from 'events';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { CrossModelReviewService } from './cross-model-review-service';
 import { resolveCliType } from '../cli/adapters/adapter-factory';
 import {
@@ -970,7 +973,7 @@ describe('CrossModelReviewService', () => {
   });
 
   describe('reviewer spawn options', () => {
-    async function spawnOptionsFor(cliType: string): Promise<Record<string, unknown>> {
+    async function spawnOptionsFor(cliType: string, request: Partial<ReviewDispatchRequest> = {}): Promise<Record<string, unknown>> {
       const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
       let captured: Record<string, unknown> | undefined;
       mockCreateAdapter(({ options }) => {
@@ -989,7 +992,7 @@ describe('CrossModelReviewService', () => {
           terminate: vi.fn().mockResolvedValue(undefined),
         };
       });
-      await service.executeOneReview(makeRequest(), cliType, 30, new AbortController().signal);
+      await service.executeOneReview(makeRequest(request), cliType, 30, new AbortController().signal);
       if (!captured) throw new Error('createAdapter was not called');
       return captured;
     }
@@ -1003,6 +1006,18 @@ describe('CrossModelReviewService', () => {
         maxTurns: CLAUDE_REVIEWER_MAX_TURNS,
         maxBudgetUsd: 1,
       });
+    });
+
+    it('a Claude reviewer may read another repository the turn changed; other reviewers already can', async () => {
+      const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'review-clone-'));
+      try {
+        fs.mkdirSync(path.join(clone, '.git'));
+        const changedFiles = ['src/a.ts', path.join(clone, 'b.ts')];
+        expect((await spawnOptionsFor('claude', { changedFiles }))['readOnlyReviewDirs']).toEqual([clone]);
+        expect(await spawnOptionsFor('codex', { changedFiles })).not.toHaveProperty('readOnlyReviewDirs');
+      } finally {
+        fs.rmSync(clone, { recursive: true, force: true });
+      }
     });
 
     it('a non-Claude reviewer gets neither readOnlyReview nor the Claude turn cap', async () => {

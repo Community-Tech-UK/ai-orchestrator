@@ -79,6 +79,9 @@ export function registerVcsHandlers(deps?: {
     watcher.on('status-changed', (event: GitStatusChangedEvent) => {
       wm.sendToRenderer(IPC_CHANNELS.VCS_STATUS_CHANGED, event);
     });
+    watcher.on('watching-changed', (watching: boolean) => {
+      wm.sendToRenderer(IPC_CHANNELS.VCS_WATCHING_CHANGED, { watching });
+    });
   }
 
   // Check if working directory is a git repository
@@ -328,7 +331,11 @@ export function registerVcsHandlers(deps?: {
         await watcher.setRepos(validated.repoPaths);
         return {
           success: true,
-          data: { watchedCount: watcher.watchedRepos().length, gitAvailable: true },
+          data: {
+            watchedCount: watcher.watchedRepos().length,
+            gitAvailable: true,
+            watching: watcher.isWatching(),
+          },
         };
       } catch (error) {
         return {

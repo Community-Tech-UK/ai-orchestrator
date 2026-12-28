@@ -1,0 +1,62 @@
+import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { UnifiedSpawnOptions } from './adapter-factory.types';
+
+const spawnMock = vi.hoisted(() => vi.fn());
+vi.mock('child_process', async (original) => ({ ...(await original<typeof import('child_process')>()), spawn: spawnMock }));
+vi.mock('../../sandbox/signal-fence', async (original) => ({
+  ...(await original<typeof import('../../sandbox/signal-fence')>()), isSignalFenceAvailable: () => true,
+}));
+
+import { SIGNAL_FENCE_EXEC } from '../../sandbox/signal-fence';
+import { createCliAdapter } from './adapter-factory';
+import type { BaseCliAdapter } from './base-cli-adapter';
+
+interface Spawnable { spawnProcess(args: string[]): unknown; buildArgs(message: { role: 'user'; content: string }): string[] }
+
+/**
+ * macOS refuses a sandbox inside a sandbox. Codex and Antigravity put their own round each command unless they have
+ * full access, so inside the signal fence every command a reviewer ran exited 71 (found 28 December 2026).
+ */
+describe('reviewers that sandbox their own commands', () => {
+  afterEach(() => { spawnMock.mockReset(); });
+
+  function spawnOf(cliType: 'codex' | 'antigravity' | 'claude', options: Partial<UnifiedSpawnOptions>): { fenced: boolean; args: string[]; wanted: boolean } {
+    spawnMock.mockReturnValue(Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), pid: 4242 }));
+    const adapter = createCliAdapter(cliType, { instanceId: 'reviewed', workingDirectory: tmpdir(), ...options });
+    const args = (adapter as unknown as Spawnable).buildArgs({ role: 'user', content: 'Review this.' });
+    (adapter as unknown as Spawnable).spawnProcess(args);
+    return { fenced: spawnMock.mock.lastCall?.[0] === SIGNAL_FENCE_EXEC, args, wanted: (adapter as BaseCliAdapter).isSignalFenceWanted() };
+  }
+
+  it('starts a Codex reviewer outside the fence, with the rules that let a command skip its sandbox left out', () => {
+    const { fenced, args, wanted } = spawnOf('codex', { sessionKind: 'review', yoloMode: false });
+    expect(fenced).toBe(false);
+    expect(args[args.indexOf('--sandbox') + 1]).toBe('read-only');
+    expect(args).toContain('--ignore-rules');
+    // The long-lived app-server has no such option, so it asks for the fence whatever the session is.
+    expect(wanted).toBe(true);
+  });
+
+  it.each([
+    ['chat', { sessionKind: 'chat', yoloMode: false }],
+    ['session with no kind', { yoloMode: false }],
+    ['reviewer with full access', { sessionKind: 'review', yoloMode: true }],
+  ] as const)('keeps the fence and the rules for a Codex %s', (_name, options) => {
+    const { fenced, args } = spawnOf('codex', options);
+    expect(fenced).toBe(true);
+    expect(args).not.toContain('--ignore-rules');
+  });
+
+  it('starts Antigravity outside the fence only when it does not approve everything', () => {
+    expect(spawnOf('antigravity', { sessionKind: 'review', yoloMode: false }).fenced).toBe(false);
+    expect(spawnOf('antigravity', { yoloMode: true }).fenced).toBe(true);
+    expect(spawnOf('antigravity', {}).fenced).toBe(true);
+  });
+
+  it('keeps the fence for a Claude reviewer, which has no sandbox of its own', () => {
+    expect(spawnOf('claude', { sessionKind: 'review', yoloMode: false, readOnlyReview: true }).fenced).toBe(true);
+  });
+});

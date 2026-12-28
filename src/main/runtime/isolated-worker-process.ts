@@ -39,6 +39,7 @@ export interface IsolatedWorkerProcessOptions {
 // enforces that no module reintroduces a fork/ELECTRON_RUN_AS_NODE spawn.
 
 interface UtilityProcessLike extends NodeJS.EventEmitter {
+  readonly pid?: number;
   postMessage(message: unknown): void;
   kill(): boolean;
 }
@@ -162,16 +163,28 @@ class UtilityProcessWorkerHandle<TInbound extends Serializable, TOutbound>
     if (this.exited) {
       return this.exitCode ?? 0;
     }
-    const exitPromise = new Promise<number>((resolve) => {
-      this.child.once('exit', (code: number | null) => resolve(code ?? 0));
-    });
     this.child.kill();
-    // Don't let shutdown paths hang if the worker refuses to die.
-    const timeout = new Promise<number>((resolve) => {
-      const timer = setTimeout(() => resolve(0), 3000);
+    return new Promise<number>((resolve) => {
+      // Don't let shutdown paths hang if the worker refuses to die, and don't leave it running either.
+      const timer = setTimeout(() => {
+        this.forceKill();
+        resolve(0);
+      }, 3000);
       timer.unref?.();
+      this.child.once('exit', (code: number | null) => {
+        clearTimeout(timer);
+        resolve(code ?? 0);
+      });
     });
-    return Promise.race([exitPromise, timeout]);
+  }
+
+  private forceKill(): void {
+    if (this.child.pid === undefined) return;
+    try {
+      process.kill(this.child.pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
   }
 }
 

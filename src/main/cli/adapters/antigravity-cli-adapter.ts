@@ -162,6 +162,11 @@ export class AntigravityCliAdapter extends BaseCliAdapter {
 
   // ============ BaseCliAdapter Abstract Implementations ============
 
+  /** Without `--dangerously-skip-permissions` agy sandboxes each command, and cannot ask to run one outside it. */
+  protected override sandboxesOwnCommands(): boolean {
+    return !this.cliConfig.yolo;
+  }
+
   getName(): string {
     return 'antigravity-cli';
   }

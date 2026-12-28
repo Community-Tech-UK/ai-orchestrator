@@ -29,6 +29,7 @@ import { runCodememMaintenance } from './codemem-pruner';
 import { CodeIndexManager } from './code-index-manager';
 import { PeriodicScan } from './periodic-scan';
 import { getLogger } from '../logging/logger';
+import { getFileWatchRevival } from '../util/file-watch-revival';
 
 const logger = getLogger('CodememIndexWorker');
 import { searchHydratedChunks } from './workspace-chunk-search';
@@ -173,6 +174,10 @@ indexManager.on('code-index:ignore-rules-failed', (event: { workspacePath: strin
   reconciledWorkspaces.delete(workspaceHashForPath(event.workspacePath));
   transport.postMessage({ type: 'ignore-rules-failed', ...event } satisfies IndexWorkerOutboundMsg);
 });
+
+// Changes made while watches were quiet were missed, so the next warm reconciles each workspace again.
+getFileWatchRevival().onRevived(() => reconciledWorkspaces.clear());
+getFileWatchRevival().start();
 
 // ── IPC ───────────────────────────────────────────────────────────────────────
 
@@ -319,6 +324,7 @@ async function handleControlMessage(msg: Exclude<IndexWorkerInboundMsg, HeavyInd
       shuttingDown = true;
       stopPeriodicDriftScan();
       stopSpaceReclaim();
+      getFileWatchRevival().stop();
       await indexManager.stop().catch(() => undefined);
       db.close();
       respond(msg.id);

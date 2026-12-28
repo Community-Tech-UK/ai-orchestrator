@@ -98,6 +98,15 @@ describe('buildClaudeCliArgs', () => {
     expect(args).not.toContain('--allowedTools');
   });
 
+  it('lets a read-only reviewer read the extra folders it is given, and no other kind of session', () => {
+    const folders = { readOnlyReviewDirs: ['/tmp/clone-a', '/tmp/clone-b'] };
+    const args = buildClaudeCliArgs(baseInput({ spawnOptions: { readOnlyReview: true, ...folders } }));
+    expect(args.flatMap((arg, index) => (arg === '--add-dir' ? [args[index + 1]] : []))).toEqual(['/tmp/clone-a', '/tmp/clone-b']);
+    // `--add-dir` takes every value up to the next flag, so a flag must follow the last folder.
+    expect(args[args.lastIndexOf('--add-dir') + 2]).toMatch(/^--/);
+    expect(buildClaudeCliArgs(baseInput({ spawnOptions: folders }))).not.toContain('--add-dir');
+  });
+
   it('plainCompletion grants no tools, no MCP servers, no settings and adds nothing to the prompt', () => {
     const args = buildClaudeCliArgs(baseInput({ shouldUsePermissionHook: true, subagentWaitingRuleOptIn: true, cliVersion: '2.1.300',
       spawnOptions: {

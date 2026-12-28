@@ -227,7 +227,9 @@ export function buildClaudeCliArgs(input: BuildClaudeCliArgsInput): string[] {
     args.push('--permission-mode', 'dontAsk', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands',
       '--no-session-persistence');
   } else if (spawnOptions.readOnlyReview) {
-    args.push('--permission-mode', 'dontAsk', '--tools', CLAUDE_READ_ONLY_REVIEW_TOOLS.join(','));
+    // Claude refuses to read outside its working directory unless the folder is named here.
+    args.push(...(spawnOptions.readOnlyReviewDirs ?? []).flatMap(dir => ['--add-dir', dir]),
+      '--permission-mode', 'dontAsk', '--tools', CLAUDE_READ_ONLY_REVIEW_TOOLS.join(','));
   } else if (spawnOptions.yoloMode) {
     logger.warn('YOLO mode enabled for Claude CLI instance', {
       sessionId,

@@ -116,6 +116,7 @@ const fakeWatcher = {
   on: vi.fn(),
   setRepos: vi.fn().mockResolvedValue(undefined),
   watchedRepos: vi.fn(() => []),
+  isWatching: vi.fn(() => true),
 };
 
 vi.mock('../../../workspace/git/git-status-watcher', () => ({
@@ -264,6 +265,9 @@ describe('vcs-handlers — stage / unstage (Phase 2d)', () => {
       await invoke(IPC_CHANNELS.VCS_WATCH_REPOS, { repoPaths: ['/work'] });
       expect(VcsManager.findRepositoriesAsync).toHaveBeenCalledWith('/work', []);
       expect(fakeWatcher.setRepos).toHaveBeenCalledWith(['/work']);
+      fakeWatcher.isWatching.mockReturnValueOnce(false);
+      expect((await invoke(IPC_CHANNELS.VCS_WATCH_REPOS, { repoPaths: ['/work'] })).data)
+        .toEqual({ watchedCount: 0, gitAvailable: true, watching: false });
       expect(isGitAvailable).not.toHaveBeenCalled();
     });
 

@@ -116,6 +116,12 @@ export class VcsIpcService {
     return this.api.onVcsStatusChanged(callback);
   }
 
+  /** Subscribe to source control stopping, or going back to, updating by itself. */
+  onVcsWatchingChanged(callback: (event: { watching: boolean }) => void): () => void {
+    if (!this.api) return () => { /* no-op */ };
+    return this.api.onVcsWatchingChanged(callback);
+  }
+
   /**
    * Stage one or more files (`git add -- <paths>`).
    *

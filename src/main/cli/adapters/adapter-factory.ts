@@ -253,6 +253,7 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
     machineSession: options.machineSession,
     contextCeilingTokens: options.contextCeilingTokens ?? resolveContextCeilingTokens(Boolean(options.machineSession)),
     readOnlyReview: options.readOnlyReview,
+    readOnlyReviewDirs: options.readOnlyReviewDirs,
     plainCompletion: options.plainCompletion,
     sessionId: options.sessionId,
     workingDirectory: options.workingDirectory,

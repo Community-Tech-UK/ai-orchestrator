@@ -747,6 +747,8 @@ describe('renderer event validation', () => {
       reason: 'index',
       timestamp: 123,
     })).toBe(true);
+    expect(validateRendererEventPayload(IPC_CHANNELS.VCS_WATCHING_CHANGED, { watching: false })).toBe(true);
+    expect(validateRendererEventPayload(IPC_CHANNELS.VCS_WATCHING_CHANGED, {})).toBe(false);
     expect(validateRendererEventPayload(IPC_CHANNELS.VCS_OPERATION_PROGRESS, {
       opId: 'op-1',
       kind: 'push',

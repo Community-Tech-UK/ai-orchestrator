@@ -1,5 +1,6 @@
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { getElectronParentPort } from '../../runtime/electron-parent-port';
+import { getFileWatchRevival } from '../../util/file-watch-revival';
 import { GitStatusWatcher } from './git-status-watcher';
 import type {
   GitStatusWatcherWorkerInboundMsg,
@@ -57,6 +58,9 @@ watcher.on('status-changed', event => {
   transport.postMessage({ type: 'status-changed', event });
 });
 
+getFileWatchRevival().onRevived(() => watcher.announceAll());
+getFileWatchRevival().start();
+
 transport.onMessage(message => {
   void handleMessage(message);
 });
@@ -74,6 +78,7 @@ async function handleMessage(message: GitStatusWatcherWorkerInboundMsg): Promise
       return;
     }
 
+    getFileWatchRevival().stop();
     await watcher.stop();
     transport.postMessage({
       type: 'response',

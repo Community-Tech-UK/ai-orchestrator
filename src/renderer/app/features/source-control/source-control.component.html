@@ -46,6 +46,11 @@
             <p class="hint">Nothing under <code>{{ rootName() }}</code> contains a <code>.git</code> folder.</p>
           </div>
         } @else {
+          @if (store.updatesPaused()) {
+            <p class="updates-paused" role="status">
+              Source control isn't updating by itself right now. Press Refresh to see new changes.
+            </p>
+          }
           @if (store.canToggleNestedRepos()) {
             <div class="repo-visibility-bar">
               <button

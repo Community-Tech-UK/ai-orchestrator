@@ -129,6 +129,16 @@ describe('SourceControlComponent (VS Code SCM restyle)', () => {
     },
   );
 
+  it('says when source control is not updating by itself, and nothing when it is', async () => {
+    const fixture = await render();
+    expect(fixture.nativeElement.querySelector('.updates-paused')).toBeNull();
+    store.updatesPaused.set(true);
+    fixture.detectChanges();
+    const notice = fixture.nativeElement.querySelector('.updates-paused') as HTMLElement;
+    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.textContent).toContain("isn't updating by itself");
+  });
+
   it('updates the commit hint after rebinding and dispatches once only inside its commit box', async () => {
     const fixture = await render();
     const keybindings = TestBed.inject(KeybindingService);

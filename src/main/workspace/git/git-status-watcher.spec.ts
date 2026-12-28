@@ -510,11 +510,12 @@ describe('WorkerBackedGitStatusWatcher', () => {
     reply(message: GitStatusWatcherWorkerOutboundMsg): void {
       this.emit('message', message);
     }
-  }
 
-  async function flushMicrotasks(times = 4): Promise<void> {
-    for (let i = 0; i < times; i++) {
-      await Promise.resolve();
+    /** Answer the latest request as a healthy worker does. */
+    acknowledge(): void {
+      const message = this.messages[this.messages.length - 1];
+      if (message.type !== 'set-repos') throw new Error('Nothing to acknowledge');
+      this.reply({ type: 'response', id: message.id, ok: true, watchedRepos: message.repoPaths });
     }
   }
 
@@ -590,107 +591,168 @@ describe('WorkerBackedGitStatusWatcher', () => {
     await watcher.stop();
   });
 
-  it('does not report repos as watched before the worker acknowledges them', async () => {
-    const { watcher, workers } = setupWorkerBackedWatcher({ rpcTimeoutMs: 5 });
+  describe('when a worker fails', () => {
     const repoPath = workPath('A');
+    const seconds = (count: number) => vi.advanceTimersByTimeAsync(count * 1_000);
 
-    await watcher.setRepos([repoPath]);
-    await flushMicrotasks();
+    beforeEach(() => { vi.useFakeTimers(); });
 
-    expect(workers[0].terminate).toHaveBeenCalledOnce();
-    expect(watcher.watchedRepos()).toEqual([]);
-    expect(workers).toHaveLength(2);
-    expect(workers[1].messages[0]).toMatchObject({
-      type: 'set-repos',
-      repoPaths: [repoPath],
+    /** A watcher whose first worker never answered and has been told to stop. */
+    async function withTimedOutWorker() {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      const states: boolean[] = [];
+      watcher.on('watching-changed', state => states.push(state));
+      const pending = watcher.setRepos([repoPath]);
+      await vi.advanceTimersByTimeAsync(50);
+      await pending;
+      expect(workers[0].terminate).toHaveBeenCalledOnce();
+      return { watcher, workers, states };
+    }
+
+    it('waits before replacing a worker, and says it is not watching until the new one answers', async () => {
+      const { watcher, workers, states } = await withTimedOutWorker();
+      workers[0].emit('exit', 0, null);
+      expect(watcher.watchedRepos()).toEqual([]);
+      expect(watcher.isWatching()).toBe(false);
+
+      await seconds(4.9);
+      expect(workers).toHaveLength(1);
+      await seconds(0.1);
+      expect(workers).toHaveLength(2);
+      expect(workers[1].messages[0]).toMatchObject({ type: 'set-repos', repoPaths: [repoPath] });
+      expect(watcher.isWatching()).toBe(false);
+
+      workers[1].acknowledge();
+      await seconds(0);
+      expect(watcher.watchedRepos()).toEqual([repoPath]);
+      expect(states).toEqual([false, true]);
+      await watcher.stop();
     });
 
-    const resyncMessage = workers[1].messages[0];
-    workers[1].reply({
-      type: 'response',
-      id: resyncMessage.id,
-      ok: true,
-      watchedRepos: [repoPath],
-    });
-    await flushMicrotasks();
+    it('does not start a new worker until the old one has exited', async () => {
+      const { watcher, workers } = await withTimedOutWorker();
+      await seconds(3_600);
+      await watcher.setRepos([repoPath, workPath('B')]);
+      expect(workers).toHaveLength(1);
 
-    expect(watcher.watchedRepos()).toEqual([repoPath]);
-    await watcher.stop();
-  });
-
-  it('resyncs desired repos after the current worker emits an error', async () => {
-    const { watcher, workers } = setupWorkerBackedWatcher();
-    const repoPath = workPath('A');
-
-    const initialSet = watcher.setRepos([repoPath]);
-    const initialMessage = workers[0].messages[0];
-    workers[0].reply({
-      type: 'response',
-      id: initialMessage.id,
-      ok: true,
-      watchedRepos: [repoPath],
-    });
-    await initialSet;
-
-    workers[0].emit('error', new Error('worker broke'));
-    await flushMicrotasks();
-
-    expect(workers[0].terminate).toHaveBeenCalledOnce();
-    expect(workers).toHaveLength(2);
-    expect(workers[1].messages[0]).toMatchObject({
-      type: 'set-repos',
-      repoPaths: [repoPath],
+      workers[0].emit('exit', 0, null);
+      await seconds(0);
+      expect(workers).toHaveLength(2);
+      expect(workers[1].messages[0]).toMatchObject({ repoPaths: [repoPath, workPath('B')] });
+      await watcher.stop();
     });
 
-    const resyncMessage = workers[1].messages[0];
-    workers[1].reply({
-      type: 'response',
-      id: resyncMessage.id,
-      ok: true,
-      watchedRepos: [repoPath],
+    it('waits longer each time and stops after five retries, until asked again later', async () => {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      const failLatest = async () => {
+        await vi.advanceTimersByTimeAsync(50);
+        workers[workers.length - 1].emit('exit', 0, null);
+      };
+      void watcher.setRepos([repoPath]);
+      await failLatest();
+      for (const wait of [5, 15, 45, 135, 300]) {
+        const before = workers.length;
+        await seconds(wait - 1);
+        expect(workers).toHaveLength(before);
+        await seconds(1);
+        expect(workers).toHaveLength(before + 1);
+        await failLatest();
+      }
+      expect(workers).toHaveLength(6);
+      await seconds(200);
+      await watcher.setRepos([repoPath]);
+      await seconds(24 * 3_600);
+      expect(workers).toHaveLength(6);
+      expect(watcher.isWatching()).toBe(false);
+
+      void watcher.setRepos([repoPath]);
+      expect(workers).toHaveLength(7);
+      workers[6].acknowledge();
+      await seconds(0);
+      expect(watcher.isWatching()).toBe(true);
+      await watcher.stop();
     });
-    await flushMicrotasks();
 
-    expect(watcher.watchedRepos()).toEqual([repoPath]);
-    await watcher.stop();
-  });
+    it('keeps counting when workers answer and then die, but starts afresh after a healthy spell', async () => {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      void watcher.setRepos([repoPath]);
+      workers[0].acknowledge();
+      await seconds(1);
+      workers[0].emit('exit', 5, null);
+      await seconds(5);
+      expect(workers).toHaveLength(2);
+      workers[1].acknowledge();
+      await seconds(1);
+      workers[1].emit('exit', 5, null);
+      await seconds(5);
+      expect(workers).toHaveLength(2);
+      await seconds(10);
+      expect(workers).toHaveLength(3);
 
-  it('ignores status events from a worker after it has been replaced', async () => {
-    const { watcher, workers } = setupWorkerBackedWatcher({ rpcTimeoutMs: 5 });
-    const repoPath = workPath('A');
-    const events: GitStatusChangedEvent[] = [];
-    watcher.on('status-changed', event => events.push(event));
-
-    await watcher.setRepos([repoPath]);
-    await flushMicrotasks();
-
-    expect(workers[0].terminate).toHaveBeenCalledOnce();
-    expect(workers).toHaveLength(2);
-
-    const staleEvent: GitStatusChangedEvent = {
-      repoPath,
-      reason: 'worktree',
-      timestamp: Date.now(),
-    };
-    workers[0].reply({ type: 'status-changed', event: staleEvent });
-    expect(events).toEqual([]);
-
-    const resyncMessage = workers[1].messages[0];
-    workers[1].reply({
-      type: 'response',
-      id: resyncMessage.id,
-      ok: true,
-      watchedRepos: [repoPath],
+      workers[2].acknowledge();
+      await seconds(300);
+      workers[2].emit('exit', 5, null);
+      await seconds(5);
+      expect(workers).toHaveLength(4);
+      await watcher.stop();
     });
-    await flushMicrotasks();
 
-    const currentEvent: GitStatusChangedEvent = {
-      repoPath,
-      reason: 'index',
-      timestamp: Date.now(),
-    };
-    workers[1].reply({ type: 'status-changed', event: currentEvent });
-    expect(events).toEqual([currentEvent]);
-    await watcher.stop();
+    it('counts one failure when several requests were waiting on the same worker', async () => {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      void watcher.setRepos([repoPath]);
+      void watcher.setRepos([workPath('B')]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(workers[0].terminate).toHaveBeenCalledOnce();
+      workers[0].emit('exit', 0, null);
+      await seconds(5);
+      expect(workers).toHaveLength(2);
+      expect(workers[1].messages[0]).toMatchObject({ repoPaths: [workPath('B')] });
+      await watcher.stop();
+    });
+
+    it('replaces a worker that reports an error', async () => {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      void watcher.setRepos([repoPath]);
+      workers[0].acknowledge();
+      await seconds(0);
+      workers[0].emit('error', new Error('worker broke'));
+      expect(workers[0].terminate).toHaveBeenCalledOnce();
+      expect(watcher.isWatching()).toBe(false);
+      workers[0].emit('exit', 1, null);
+      await seconds(5);
+      expect(workers).toHaveLength(2);
+      await watcher.stop();
+    });
+
+    it('is not failing when nothing needs watching, and does not retry', async () => {
+      const { watcher, workers } = await withTimedOutWorker();
+      workers[0].emit('exit', 0, null);
+      await watcher.setRepos([]);
+      expect(watcher.isWatching()).toBe(true);
+      await seconds(600);
+      expect(workers).toHaveLength(1);
+      await watcher.stop();
+    });
+
+    it('starts nothing after stop', async () => {
+      const { watcher, workers } = await withTimedOutWorker();
+      await watcher.stop();
+      workers[0].emit('exit', 0, null);
+      await seconds(600);
+      expect(workers).toHaveLength(1);
+    });
+
+    it('ignores status events from a worker that has been replaced', async () => {
+      const { watcher, workers } = await withTimedOutWorker();
+      const events: GitStatusChangedEvent[] = [];
+      watcher.on('status-changed', event => events.push(event));
+      const event = (reason: GitStatusChangedEvent['reason']): GitStatusChangedEvent => ({ repoPath, reason, timestamp: 1 });
+      workers[0].reply({ type: 'status-changed', event: event('worktree') });
+      workers[0].emit('exit', 0, null);
+      await seconds(5);
+      workers[1].reply({ type: 'status-changed', event: event('index') });
+      expect(events).toEqual([event('index')]);
+      await watcher.stop();
+    });
   });
 });

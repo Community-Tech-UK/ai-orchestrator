@@ -102,6 +102,7 @@ export abstract class CodexExecAdapter extends CodexBaseAdapter {
       }
     }
 
+    if (this.sandboxesOwnCommands()) args.push('--ignore-rules');
     args.push('--skip-git-repo-check');
     for (const attachment of message.attachments || []) {
       if (attachment.type === 'image' && attachment.path) {
@@ -505,6 +506,15 @@ export abstract class CodexExecAdapter extends CodexBaseAdapter {
     this.resumeCursor = null;
     this.systemPromptSent = false;
     this.rtkAwarenessSent = false;
+  }
+
+  /**
+   * A read-only reviewer. Codex runs a command matched by an `allow` rule in a `.rules` file outside its sandbox, and
+   * James's rules allow a `pkill`, so such a run also ignores the rules (`buildArgs`). Other read-only sessions keep
+   * their rules and so keep the fence.
+   */
+  protected override sandboxesOwnCommands(): boolean {
+    return this.cliConfig.sessionKind === 'review' && this.resolveExecSandboxMode() === 'read-only';
   }
 
   private resolveExecSandboxMode(): CodexSandboxMode | null {

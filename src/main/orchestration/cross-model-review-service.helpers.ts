@@ -3,6 +3,9 @@
  * directory validation. Extracted to keep the class file focused.
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { getLogger } from '../logging/logger';
 import { directoryExists } from '../cli/adapters/base-cli-adapter-utils';
 
@@ -25,6 +28,32 @@ export function resolveReviewWorkingDirectory(candidate: string | undefined): st
     });
   }
   return process.cwd();
+}
+
+/**
+ * Other repositories the turn changed files in, such as a clone in the temp folder. Claude refuses to read outside
+ * its working directory, so a reviewer has to be given these. A loose file adds nothing: its folder could hold
+ * anything (saved passwords, say). Nor does a repository that contains the project or the home folder.
+ */
+export function changedReposOutside(workingDirectory: string, changedFiles: readonly string[]): string[] {
+  const contains = (folder: string, file: string): boolean => {
+    const relative = path.relative(folder, file);
+    return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+  const real = (folder: string): string => fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
+  const [project, home] = [real(workingDirectory), real(os.homedir())];
+  const repos = new Map<string, string>();
+  for (const file of changedFiles) {
+    const absolute = path.resolve(workingDirectory, file);
+    if (contains(workingDirectory, absolute)) continue;
+    let folder = path.dirname(absolute);
+    while (!fs.existsSync(path.join(folder, '.git')) && path.dirname(folder) !== folder) folder = path.dirname(folder);
+    if (!fs.existsSync(path.join(folder, '.git'))) continue;
+    // Compared by real path: `/tmp` and `/var` are links on macOS, so one folder has two spellings.
+    const repo = real(folder);
+    if (!contains(repo, project) && !contains(repo, home) && !repos.has(repo)) repos.set(repo, folder);
+  }
+  return [...repos.values()];
 }
 
 /**

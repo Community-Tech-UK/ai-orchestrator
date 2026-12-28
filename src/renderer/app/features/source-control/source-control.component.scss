@@ -183,6 +183,15 @@
 .loading { color: var(--text-muted); }
 .error { color: var(--error-color); }
 
+.updates-paused {
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-tertiary) 70%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .repo-visibility-bar {
   display: flex;
   align-items: center;

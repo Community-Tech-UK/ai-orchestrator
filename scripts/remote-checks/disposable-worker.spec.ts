@@ -36,6 +36,9 @@ const pids: number[] = [];
 let openssl = true;
 try { execFileSync('openssl', ['version'], { stdio: 'ignore' }); } catch { openssl = false; }
 
+/** The stand-ins run detached, so one whose test run was killed must end by itself: nothing else will stop it. */
+const STAND_IN_LIFE_MS = 120_000;
+
 function freshData(): string {
   const data = `/tmp/aio-lt-spec-${randomBytes(5).toString('hex')}`;
   mkdirSync(data);
@@ -549,7 +552,7 @@ describe('disposable-worker start and stop together', () => {
       const fs = require('fs');
       fs.writeFileSync(process.env.HOME + '/seen.json', JSON.stringify({ ca: process.env.NODE_EXTRA_CA_CERTS, hasToken: Boolean(process.env.AIO_WORKER_TOKEN), leaked: process.env.SPEC_SECRET ?? null, home: process.env.HOME }));
       console.log('Registration accepted');
-      setInterval(() => undefined, 1000);
+      setTimeout(() => process.exit(), ${STAND_IN_LIFE_MS});
     `);
     chmodSync(entry, 0o600);
     return entry;
@@ -639,7 +642,7 @@ describe('disposable-worker start and stop together', () => {
         fs.writeFileSync(process.env.HOME + '/seen.json', JSON.stringify({ open, cut, claude }));
         console.log('Registration accepted');
       })();
-      setInterval(() => undefined, 1000);
+      setTimeout(() => process.exit(), ${STAND_IN_LIFE_MS});
     `);
     const lines: string[] = [];
     const options = { ...worker.parse(['start', '--port', '9500', '--coordinator-port', '4979', '--claude-stand-in']) };

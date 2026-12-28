@@ -65,6 +65,7 @@ export class SourceControlStore {
    * outside Electron (tests / web preview).
    */
   private statusChangedUnsubscribe: (() => void) | null = null;
+  private watchingChangedUnsubscribe: (() => void) | null = null;
 
   /**
    * Whenever a `status-changed` event arrives from the main-process
@@ -83,21 +84,30 @@ export class SourceControlStore {
    */
   private ensureStatusSubscription(): void {
     if (this.statusChangedUnsubscribe) return;
-    this.statusChangedUnsubscribe = this.vcs.onVcsStatusChanged(event => {
-      // Drop events for repos we're not currently tracking (e.g. the
-      // user switched roots and the new event set hasn't propagated to
-      // the main-process watcher yet).
-      if (!this.repos().some(r => r.absolutePath === event.repoPath)) return;
-
-      // Write-token coalescing: a write is mid-flight for this repo.
-      // Buffer the event until `endWrite()` drains it.
-      if (this.activeWritesByRepo.has(event.repoPath)) {
-        this.pendingRefreshAfterWrite.add(event.repoPath);
-        return;
+    this.statusChangedUnsubscribe = this.vcs.onVcsStatusChanged(event => this.handleRepoChanged(event.repoPath));
+    this.watchingChangedUnsubscribe = this.vcs.onVcsWatchingChanged(({ watching }) => {
+      this.updatesPaused.set(!watching);
+      // Changes made while nothing was watching were never announced, so read every repo again.
+      if (watching) {
+        for (const repo of this.repos()) this.handleRepoChanged(repo.absolutePath);
       }
-
-      void this.refreshOne(event.repoPath);
     });
+  }
+
+  private handleRepoChanged(repoPath: string): void {
+    // Drop events for repos we're not currently tracking (e.g. the
+    // user switched roots and the new event set hasn't propagated to
+    // the main-process watcher yet).
+    if (!this.repos().some(r => r.absolutePath === repoPath)) return;
+
+    // Write-token coalescing: a write is mid-flight for this repo.
+    // Buffer the event until `endWrite()` drains it.
+    if (this.activeWritesByRepo.has(repoPath)) {
+      this.pendingRefreshAfterWrite.add(repoPath);
+      return;
+    }
+
+    void this.refreshOne(repoPath);
   }
 
   // ---------------------------------------------------------------------
@@ -111,6 +121,8 @@ export class SourceControlStore {
   readonly isRefreshing = signal(false);
   readonly initialLoad = signal(true);
   readonly loadError = signal<string | null>(null);
+  /** True while the main process is not watching these repos, so changes only show after a manual refresh. */
+  readonly updatesPaused = signal(false);
   readonly expandedRepos = signal<Set<string>>(new Set());
   readonly diffRequest = signal<DiffViewerRequest | null>(null);
   /**
@@ -423,9 +435,9 @@ export class SourceControlStore {
 
       // Push the new watch set to the main-process GitStatusWatcher so
       // it can start emitting `vcs:status-changed` for these repos.
-      // Fire-and-forget — failures only mean no auto-refresh, never
-      // a correctness issue. The store stays usable.
-      void this.vcs.vcsWatchRepos(repoPaths);
+      // Not awaited: without it there is only no auto-refresh, which
+      // the panel says. The store stays usable.
+      void this.watchRepos(repoPaths);
 
       // Fan-out status calls; each result is gated on the sequence counter.
       await Promise.all(
@@ -454,6 +466,12 @@ export class SourceControlStore {
         this.initialLoad.set(false);
       }
     }
+  }
+
+  private async watchRepos(repoPaths: string[]): Promise<void> {
+    const response = await this.vcs.vcsWatchRepos(repoPaths);
+    const data = response.data as { watching?: boolean } | undefined;
+    this.updatesPaused.set(!response.success || data?.watching === false);
   }
 
   /**
@@ -956,6 +974,10 @@ export class SourceControlStore {
     if (this.statusChangedUnsubscribe) {
       this.statusChangedUnsubscribe();
       this.statusChangedUnsubscribe = null;
+    }
+    if (this.watchingChangedUnsubscribe) {
+      this.watchingChangedUnsubscribe();
+      this.watchingChangedUnsubscribe = null;
     }
     if (this.operationProgressUnsubscribe) {
       this.operationProgressUnsubscribe();

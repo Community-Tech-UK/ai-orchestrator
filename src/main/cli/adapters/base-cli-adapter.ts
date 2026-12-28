@@ -555,6 +555,14 @@ export abstract class BaseCliAdapter extends EventEmitter {
   disableSessionSignalFence(): void {
     this.sessionSignalFenceDisabled = true;
   }
+  /**
+   * True when the CLI this adapter spawns puts every command in a macOS sandbox of its own. The signal fence is a
+   * sandbox too and macOS refuses one inside another, so in the fence each of those commands exits 71. Such a spawn
+   * goes without the fence, so only answer true when that sandbox also denies signals outside itself.
+   */
+  protected sandboxesOwnCommands(): boolean {
+    return false;
+  }
   /** False when the operator switch or this session's override lifts the macOS signal fence. */
   isSignalFenceWanted(): boolean {
     return !this.sessionSignalFenceDisabled && isSignalFenceSettingEnabled();
@@ -658,7 +666,7 @@ export abstract class BaseCliAdapter extends EventEmitter {
       writableRoots: this.hardenedMode?.writableRoots ?? [],
       ...(this.config.command === 'claude' ? { claudeConfigDir: mergedEnv['CLAUDE_CONFIG_DIR'] } : {}),
       // `false` only: `undefined` keeps the platform availability check.
-      ...(this.isSignalFenceWanted() ? {} : { signalFence: false }),
+      ...(this.isSignalFenceWanted() && !this.sandboxesOwnCommands() ? {} : { signalFence: false }),
     });
     if (this.hardenedMode) {
       // LT-027: log the roots the jail was actually GRANTED, not the ones we

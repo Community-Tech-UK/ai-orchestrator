@@ -211,6 +211,11 @@ export const VcsStatusChangedEventSchema = z.object({
   timestamp: z.number(),
 }).strict();
 
+/** `vcs:watching-changed` — whether source control is updating by itself. */
+export const VcsWatchingChangedEventSchema = z.object({
+  watching: z.boolean(),
+}).strict();
+
 /** `vcs:operation-progress` — fetch/pull/push progress envelope. */
 export const VcsOperationProgressEventSchema = z.object({
   opId: z.string(),

@@ -36,6 +36,7 @@ import {
   WORKER_NODE_WS_MAX_PAYLOAD_BYTES,
 } from '../main/remote-node/rpc-schemas';
 import { NodeFilesystemHandler } from '../main/remote-node/node-filesystem-handler';
+import { getFileWatchRevival } from '../main/util/file-watch-revival';
 import { SyncHandler } from './sync-handler';
 import { WorkerTerminalHandler } from './worker-terminal-handler';
 import { WorkerInstanceNotifier } from './worker-instance-notifier';
@@ -255,6 +256,7 @@ export class WorkerAgent extends EventEmitter {
     if (this.hasLiveSocket()) return;
     this.connecting = true;
     this.isShuttingDown = false;
+    getFileWatchRevival().start();
     this.connectionStatus?.set('connecting');
 
     try {
@@ -513,6 +515,7 @@ export class WorkerAgent extends EventEmitter {
     await this.instanceManager.terminateAll();
     await this.localModelSessionManager.terminateAll();
     this.fsHandler?.cleanupAllWatchers();
+    getFileWatchRevival().stop();
     this.terminalHandler?.killAll();
     this.cdpTunnel.closeAll();
     this.extensionTestInstall.dispose();

@@ -6,6 +6,7 @@ import { getScratchDirectory } from '../util/scratch-directory';
 import { getCompactionCoordinator } from '../context/compaction-coordinator';
 import { registerInputRequiredNotifier } from '../notifications/input-required-notifier';
 import { registerCleanup } from '../util/cleanup-registry';
+import { getFileWatchRevival } from '../util/file-watch-revival';
 import { app } from 'electron';
 import { getHookManager } from '../hooks/hook-manager';
 import {
@@ -484,6 +485,13 @@ export function createInitializationSteps(
           },
         });
         watchdog.start();
+      },
+    },
+    {
+      name: 'File watch revival',
+      fn: () => {
+        getFileWatchRevival().start();
+        registerCleanup(() => getFileWatchRevival().stop());
       },
     },
     { name: 'Leftover process sweeper', fn: () => startLeftoverProcessSweeper(instanceManager) },

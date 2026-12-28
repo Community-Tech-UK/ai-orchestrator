@@ -167,14 +167,19 @@ export class InstanceSecondOpinionFollowUp {
       this.held.add(instanceId);
       return;
     }
+    // A hold can outlast a lot of work: the agent restarts itself when its background jobs finish.
+    const repliedSince = instance.outputBuffer.some((message) => message.type === 'assistant'
+      && message.timestamp > (entry.review.reviewStartedAt ?? entry.review.timestamp));
+    const prompt = buildSecondOpinionFollowUp(entry.review, { repliedSince }) ?? entry.prompt;
     const reservation = this.dispatch.reserve({
       instanceId, trigger: 'second-opinion', requestCount: instance.requestCount,
-      prompt: entry.prompt, internalSource: 'second-opinion-follow-up',
+      prompt, internalSource: 'second-opinion-follow-up',
       isCurrent: () => this.started && this.waiting.get(instanceId) === entry && this.externals.enabled(),
       onCommitted: () => { entry.committed = true; },
     });
     // Not now: the session is held, or another automatic reply owns this turn. The next trigger tries again.
     if (!reservation) return;
+    entry.prompt = prompt;
     const attempt = { again: false };
     this.attempts.set(instanceId, attempt);
     try {

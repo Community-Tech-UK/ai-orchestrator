@@ -171,6 +171,20 @@ describe('second-opinion concerns sent to the agent automatically', () => {
     await vi.waitFor(() => expect(inputs).toHaveLength(1));
   });
 
+  // 28 December 2026: notes held at 05:20 while background work ran were sent at 09:29 as if about the latest reply.
+  it.each([
+    ['has replied since the review started', 2_000, true],
+    ['has not replied since the review started', 500, false],
+  ])('words held concerns for an agent that %s', async (_name, repliedAt, repliedSince) => {
+    const value = { ...review(), reviewStartedAt: 1_000, timestamp: 1_500 };
+    instance.status = 'busy';
+    finish(value);
+    instance.outputBuffer.push({ id: 'reply', type: 'assistant', timestamp: repliedAt, content: 'Done.' });
+    becomeIdle();
+    await vi.waitFor(() => expect(inputs).toHaveLength(1));
+    expect(inputs[0].prompt).toBe(buildSecondOpinionFollowUp(value, { repliedSince }));
+  });
+
   it('replaces waiting concerns with a newer result', async () => {
     instance.status = 'busy';
     finish(review('review-1'));

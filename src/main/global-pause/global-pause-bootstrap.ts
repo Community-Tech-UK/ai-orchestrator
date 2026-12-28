@@ -7,6 +7,7 @@ import { getRLMDatabase } from '../persistence/rlm-database';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { isRunningHelperAgent } from '../work-admission/helper-admission';
 import { registerCleanup } from '../util/cleanup-registry';
+import { getFileWatchRevival } from '../util/file-watch-revival';
 import { getGracefulShutdownManager, ShutdownPriority } from '../process/graceful-shutdown';
 import { getAutomationEvents } from '../automations/automation-events';
 import { getLoopCoordinator } from '../orchestration/loop-coordinator';
@@ -33,6 +34,7 @@ export function initializeGlobalPauseRuntime(manager: InstanceManager): GlobalPa
   engageSentinel();
   const watcher = watch(app.getPath('userData'), (_event, filename) => { if (filename?.toString() === 'hold-new-work') engageSentinel(); });
   watcher.unref();
+  const stopRevivalCheck = getFileWatchRevival().onRevived(engageSentinel);
   const listeners: (() => void)[] = [];
   const wire = <T>(emitter: EventEmitter, event: string, callback: (payload: T) => void): void => {
     emitter.on(event, callback); listeners.push(() => emitter.off(event, callback));
@@ -58,6 +60,6 @@ export function initializeGlobalPauseRuntime(manager: InstanceManager): GlobalPa
   // Before the sessions are taken down, so a Resume that is still running reads the quit as a quit (LT-1332).
   getGracefulShutdownManager().register({ name: 'global-pause-stop-resume', priority: ShutdownPriority.SESSION_SYNC, budgetMs: 500,
     handler: () => service.beginShutdown() });
-  registerCleanup(() => { watcher.close(); service.shutdown(); service.off('state-changed', refire); unregisterCounter(); unregisterLoopCounter(); for (const cleanup of listeners) cleanup(); admission.off('admission-changed', refresh); admission.dispose(); });
+  registerCleanup(() => { watcher.close(); stopRevivalCheck(); service.shutdown(); service.off('state-changed', refire); unregisterCounter(); unregisterLoopCounter(); for (const cleanup of listeners) cleanup(); admission.off('admission-changed', refresh); admission.dispose(); });
   return service;
 }

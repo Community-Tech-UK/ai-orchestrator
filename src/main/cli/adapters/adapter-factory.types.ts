@@ -54,6 +54,8 @@ export interface UnifiedSpawnOptions {
   contextCeilingTokens?: number;
   /** Claude only: read-only built-in tools, dontAsk permissions, never auto-approve. */
   readOnlyReview?: boolean;
+  /** Claude `readOnlyReview` only: folders outside the working directory the reviewer may read as well. */
+  readOnlyReviewDirs?: string[];
   /**
    * Claude only: a plain text completion. No tools at all, no MCP servers, none of the user's settings files,
    * hooks or slash commands, and nothing added to the system prompt. For one-shot calls that read untrusted

@@ -39,4 +39,14 @@ describe('second opinion follow-up', () => {
     expect(notes).toMatch(/\n\(1[0-9] more notes left out for length\.\)$/);
     expect(text.match(/<\/second_opinion>/g)).toHaveLength(1);
   });
+
+  it('says the notes are about an earlier reply when the agent has replied since', () => {
+    const value = review({ criticalIssues: ['Retry counter never resets'] });
+    const late = buildSecondOpinionFollowUp(value, { repliedSince: true })!;
+    expect(late).toContain('Another model reviewed an earlier reply of yours');
+    expect(late).toContain('may already be dealt with');
+    expect(late).not.toContain('reviewed your last reply');
+    expect(late).toContain('- Retry counter never resets');
+    expect(buildSecondOpinionFollowUp(value)).toContain('Another model reviewed your last reply');
+  });
 });

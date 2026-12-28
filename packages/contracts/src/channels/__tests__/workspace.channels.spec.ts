@@ -7,6 +7,7 @@ describe('WORKSPACE_CHANNELS', () => {
     expect(WORKSPACE_CHANNELS.VCS_FIND_REPOS).toBe('vcs:find-repos');
     expect(WORKSPACE_CHANNELS.VCS_WATCH_REPOS).toBe('vcs:watch-repos');
     expect(WORKSPACE_CHANNELS.VCS_STATUS_CHANGED).toBe('vcs:status-changed');
+    expect(WORKSPACE_CHANNELS.VCS_WATCHING_CHANGED).toBe('vcs:watching-changed');
     expect(WORKSPACE_CHANNELS.VCS_STAGE_FILES).toBe('vcs:stage-files');
     expect(WORKSPACE_CHANNELS.VCS_UNSTAGE_FILES).toBe('vcs:unstage-files');
     expect(WORKSPACE_CHANNELS.VCS_DISCARD_FILES).toBe('vcs:discard-files');

@@ -101,7 +101,7 @@ function makeVcsMock() {
 
   const vcsWatchRepos = vi.fn((repoPaths: string[]) => {
     vcsWatchReposCalls.push([...repoPaths]);
-    return Promise.resolve({ success: true, data: { watchedCount: repoPaths.length } });
+    return Promise.resolve({ success: true, data: { watchedCount: repoPaths.length, watching: true } });
   });
 
   function makeWrite(kind: PendingWriteResponse['kind'], failureResponse?: { success: false; error: { message: string }; data?: unknown }) {
@@ -149,6 +149,12 @@ function makeVcsMock() {
     }),
   );
 
+  let watchingChangedCallback: ((event: { watching: boolean }) => void) | null = null;
+  const onVcsWatchingChanged = vi.fn((callback: (event: { watching: boolean }) => void) => {
+    watchingChangedCallback = callback;
+    return () => { watchingChangedCallback = null; };
+  });
+
   const onVcsStatusChanged = vi.fn(
     (callback: (event: { repoPath: string; reason: string; timestamp: number }) => void) => {
       statusChangedCallback = callback;
@@ -179,6 +185,7 @@ function makeVcsMock() {
       vcsGetStatus,
       vcsWatchRepos,
       onVcsStatusChanged,
+      onVcsWatchingChanged,
       vcsStageFiles,
       vcsUnstageFiles,
       vcsDiscardFiles,
@@ -209,6 +216,11 @@ function makeVcsMock() {
       if (!statusChangedCallback) throw new Error('No status-changed subscription is active');
       statusChangedCallback({ ...event, timestamp: event.timestamp ?? Date.now() });
     },
+    vcsWatchRepos,
+    fireWatchingChanged: (watching: boolean) => {
+      if (!watchingChangedCallback) throw new Error('No watching-changed subscription is active');
+      watchingChangedCallback({ watching });
+    },
     fireOperationProgress: (event: {
       opId: string;
       kind: 'fetch' | 'pull' | 'push';
@@ -231,6 +243,8 @@ describe('SourceControlStore', () => {
   let pendingStatuses: PendingStatusResponse[];
   let pendingWrites: PendingWriteResponse[];
   let vcsWatchReposCalls: string[][];
+  let vcsWatchReposMock: ReturnType<typeof makeVcsMock>['vcsWatchRepos'];
+  let fireWatchingChanged: ReturnType<typeof makeVcsMock>['fireWatchingChanged'];
   let fireStatusChanged: ReturnType<typeof makeVcsMock>['fireStatusChanged'];
   let fireOperationProgress: ReturnType<typeof makeVcsMock>['fireOperationProgress'];
   let vcsCheckoutBranchMock: ReturnType<typeof makeVcsMock>['vcsCheckoutBranch'];
@@ -243,6 +257,8 @@ describe('SourceControlStore', () => {
     pendingStatuses = mockBundle.pendingStatuses;
     pendingWrites = mockBundle.pendingWrites;
     vcsWatchReposCalls = mockBundle.vcsWatchReposCalls;
+    vcsWatchReposMock = mockBundle.vcsWatchRepos;
+    fireWatchingChanged = mockBundle.fireWatchingChanged;
     fireStatusChanged = mockBundle.fireStatusChanged;
     fireOperationProgress = mockBundle.fireOperationProgress;
     vcsCheckoutBranchMock = mockBundle.vcsCheckoutBranch;
@@ -753,6 +769,36 @@ describe('SourceControlStore', () => {
       await store.loadForRoot(null);
       const lastCall = vcsWatchReposCalls[vcsWatchReposCalls.length - 1];
       expect(lastCall).toEqual([]);
+    });
+
+    it('says updates are paused, then reads every repo again once they resume', async () => {
+      const load = store.loadForRoot('/work/two');
+      pendingFinds[0].resolve({ repositories: ['/work/two/r1', '/work/two/r2'], gitAvailable: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      pendingStatuses[0].resolve(status('main', 1, 0));
+      pendingStatuses[1].resolve(status('main', 1, 0));
+      await load;
+      expect(store.updatesPaused()).toBe(false);
+
+      fireWatchingChanged(false);
+      expect(store.updatesPaused()).toBe(true);
+      expect(pendingStatuses).toHaveLength(2);
+
+      fireWatchingChanged(true);
+      expect(store.updatesPaused()).toBe(false);
+      expect(pendingStatuses).toHaveLength(4);
+    });
+
+    it('learns that updates are already paused when it asks for repos to be watched', async () => {
+      vcsWatchReposMock.mockResolvedValueOnce({ success: true, data: { watchedCount: 0, watching: false } });
+      const load = store.loadForRoot('/work/one');
+      pendingFinds[0].resolve({ repositories: ['/work/one'], gitAvailable: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      pendingStatuses[0].resolve(status('main', 0, 0));
+      await load;
+      expect(store.updatesPaused()).toBe(true);
     });
 
     it('refreshOne updates ONE repo without touching the others', async () => {

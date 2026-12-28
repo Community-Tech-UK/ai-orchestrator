@@ -37,6 +37,7 @@ import * as path from 'path';
 import { promisify } from 'util';
 import * as chokidar from 'chokidar';
 import { getLogger } from '../../logging/logger';
+import { computeBackoff } from '../../util/backoff';
 import { registerCleanup as registerGlobalCleanup } from '../../util/cleanup-registry';
 import {
   createIsolatedWorkerProcess,
@@ -87,6 +88,12 @@ type WorkTreeWatchFactory = (
 const DEFAULT_DEBOUNCE_MS = 250;
 const DEFAULT_WORKER_RPC_TIMEOUT_MS = 5_000;
 
+/** Waits between tries after a worker fails: 5 s, 15 s, 45 s, 2 min 15 s, 5 min. */
+const RESTART_BACKOFF = { baseMs: 5_000, factor: 3, maxMs: 300_000, jitterRatio: 0 };
+const MAX_AUTOMATIC_RESTARTS = 5;
+/** Shorter healthy spells do not reset the count, so a worker that starts and then dies still reaches the limit. */
+const HEALTHY_RESET_MS = 300_000;
+
 export interface GitStatusWatcherOptions {
   /** Override the per-(repo, reason) debounce window. */
   debounceMs?: number;
@@ -105,6 +112,8 @@ export interface GitStatusWatcherPort extends EventEmitter {
   setRepos(repoPaths: string[]): Promise<void>;
   stop(): Promise<void>;
   watchedRepos(): string[];
+  /** False while the requested repos are not being watched because the worker failed. Changes emit `watching-changed`. */
+  isWatching(): boolean;
 }
 
 /**
@@ -214,6 +223,13 @@ export class GitStatusWatcher extends EventEmitter {
   /** Currently-watched repo paths (test introspection). */
   watchedRepos(): string[] {
     return Array.from(this.repoWatches.keys());
+  }
+
+  /** Report every repo as changed, after a spell in which changes could have been missed. */
+  announceAll(): void {
+    for (const repoPath of this.repoWatches.keys()) {
+      this.emitDebounced(repoPath, 'worktree');
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -373,8 +389,16 @@ export interface WorkerBackedGitStatusWatcherOptions {
   registerCleanup?: (cleanup: () => void | Promise<void>) => void | (() => void);
 }
 
+/**
+ * Runs the watcher in its own process and replaces that process when it fails.
+ *
+ * Opening watches is slow when macOS's file-change service is struggling, and every new worker adds to its load. So
+ * replacements wait longer each time, stop after a limit, and never overlap the process they replace.
+ */
 export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitStatusWatcherPort {
   private worker: GitStatusWatcherWorkerProcess | null = null;
+  /** A worker told to stop whose exit has not been seen yet. */
+  private retiring: GitStatusWatcherWorkerProcess | null = null;
   private pending = new Map<number, PendingWorkerRpc>();
   private rpcId = 0;
   private readonly rpcTimeoutMs: number;
@@ -382,6 +406,11 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
   private readonly desiredRepos = new Set<string>();
   private currentRepos: string[] = [];
   private stopping = false;
+  private watching = true;
+  private healthySince: number | null = null;
+  private failures = 0;
+  private nextStartAt = 0;
+  private startTimer: NodeJS.Timeout | null = null;
 
   constructor(options: WorkerBackedGitStatusWatcherOptions = {}) {
     super();
@@ -392,73 +421,137 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
   }
 
   async setRepos(repoPaths: string[]): Promise<void> {
+    this.stopping = false;
     this.desiredRepos.clear();
     for (const repoPath of repoPaths) {
       this.desiredRepos.add(repoPath);
     }
-    const desiredRepoPaths = [...this.desiredRepos];
-
-    const worker = this.ensureWorker();
-    const id = this.nextId();
-    try {
-      const watchedRepos = await this.postRpc(worker, {
-        type: 'set-repos',
-        id,
-        repoPaths: desiredRepoPaths,
-      });
-      this.currentRepos = watchedRepos;
-    } catch (error) {
-      logger.warn('git status watcher worker setRepos failed; restarting worker', {
-        error: errorMessage(error),
-      });
-      this.restartWorker();
-      this.resyncWorkerFireAndForget();
+    if (!this.worker && (this.retiring || Date.now() < this.nextStartAt)) {
+      this.setWatching(this.desiredRepos.size === 0);
+      this.scheduleStart();
+      return;
     }
+    await this.syncWorker();
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.clearStartTimer();
     this.failAllPending(new Error('git status watcher stopped'));
+    this.currentRepos = [];
+    this.desiredRepos.clear();
     const worker = this.worker;
     this.worker = null;
     if (worker) {
-      await worker.terminate().catch(err =>
-        logger.warn('git status watcher worker terminate failed', { error: errorMessage(err) }),
-      );
+      await this.retire(worker);
     }
-    this.currentRepos = [];
-    this.desiredRepos.clear();
   }
 
   watchedRepos(): string[] {
     return [...this.currentRepos];
   }
 
-  private ensureWorker(): GitStatusWatcherWorkerProcess {
-    if (this.worker) {
-      return this.worker;
+  isWatching(): boolean {
+    return this.watching;
+  }
+
+  private async syncWorker(): Promise<void> {
+    let worker: GitStatusWatcherWorkerProcess | null = null;
+    try {
+      worker = this.worker ?? this.startWorker();
+      this.currentRepos = await this.postRpc(worker, {
+        type: 'set-repos',
+        id: this.nextId(),
+        repoPaths: [...this.desiredRepos],
+      });
+    } catch (error) {
+      // Several requests can be waiting on one worker. The first failure retires it; the rest find it already replaced.
+      if (this.worker === worker) {
+        this.handleWorkerFailure(errorMessage(error));
+      }
+      return;
     }
-    this.stopping = false;
+    this.healthySince ??= Date.now();
+    this.setWatching(true);
+  }
+
+  private startWorker(): GitStatusWatcherWorkerProcess {
+    this.clearStartTimer();
     const worker = this.workerFactory();
     this.worker = worker;
     worker.on('message', message => this.handleWorkerMessage(worker, message));
     worker.on('error', error => {
-      logger.warn('git status watcher worker error', { error: errorMessage(error) });
-      if (this.worker === worker) {
-        this.restartWorker();
-        this.resyncWorkerFireAndForget();
-      }
+      if (this.worker === worker) this.handleWorkerFailure(errorMessage(error));
     });
     worker.on('exit', (code, signal) => {
-      if (this.worker !== worker) return;
-      this.worker = null;
-      this.failAllPending(new Error(`git status watcher worker exited (${code ?? 'null'} ${signal ?? 'null'})`));
-      if (!this.stopping && this.desiredRepos.size > 0) {
-        logger.warn('git status watcher worker exited; restarting', { code, signal });
-        this.resyncWorkerFireAndForget();
+      if (this.worker === worker) {
+        this.handleWorkerFailure(`worker exited (${code ?? 'null'} ${signal ?? 'null'})`);
+      }
+      if (this.retiring === worker) {
+        this.retiring = null;
+        this.scheduleStart();
       }
     });
     return worker;
+  }
+
+  private handleWorkerFailure(reason: string): void {
+    const now = Date.now();
+    if (this.healthySince !== null && now - this.healthySince >= HEALTHY_RESET_MS) {
+      this.failures = 0;
+    }
+    this.healthySince = null;
+    this.failures += 1;
+    const waitMs = computeBackoff(Math.min(this.failures, MAX_AUTOMATIC_RESTARTS) - 1, RESTART_BACKOFF);
+    this.nextStartAt = now + waitMs;
+    logger.warn('git status watcher worker failed', {
+      error: reason,
+      failures: this.failures,
+      retryInMs: this.failures > MAX_AUTOMATIC_RESTARTS ? null : waitMs,
+    });
+
+    const worker = this.worker;
+    this.worker = null;
+    this.currentRepos = [];
+    this.failAllPending(new Error('git status watcher worker restarting'));
+    if (worker) {
+      void this.retire(worker);
+    }
+    this.setWatching(this.desiredRepos.size === 0);
+    this.scheduleStart();
+  }
+
+  private async retire(worker: GitStatusWatcherWorkerProcess): Promise<void> {
+    this.retiring = worker;
+    await worker.terminate().catch(err =>
+      logger.warn('git status watcher worker terminate failed', { error: errorMessage(err) }),
+    );
+  }
+
+  /** Arrange the next try, unless something else has to happen first: that something calls this again. */
+  private scheduleStart(): void {
+    if (this.stopping || this.worker || this.retiring || this.startTimer || this.desiredRepos.size === 0) {
+      return;
+    }
+    if (this.failures > MAX_AUTOMATIC_RESTARTS) {
+      return;
+    }
+    this.startTimer = setTimeout(() => {
+      this.startTimer = null;
+      if (this.desiredRepos.size > 0) void this.syncWorker();
+    }, Math.max(0, this.nextStartAt - Date.now()));
+    this.startTimer.unref();
+  }
+
+  private clearStartTimer(): void {
+    if (this.startTimer) clearTimeout(this.startTimer);
+    this.startTimer = null;
+  }
+
+  private setWatching(watching: boolean): void {
+    if (this.watching === watching) return;
+    this.watching = watching;
+    this.emit('watching-changed', watching);
   }
 
   private handleWorkerMessage(
@@ -505,29 +598,6 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
         this.pending.delete(message.id);
         reject(error instanceof Error ? error : new Error(String(error)));
       }
-    });
-  }
-
-  private restartWorker(): void {
-    const worker = this.worker;
-    this.worker = null;
-    this.failAllPending(new Error('git status watcher worker restarting'));
-    if (worker) {
-      void worker.terminate().catch(err =>
-        logger.warn('git status watcher worker terminate failed', { error: errorMessage(err) }),
-      );
-    }
-  }
-
-  private resyncWorkerFireAndForget(): void {
-    if (this.stopping || this.desiredRepos.size === 0) {
-      return;
-    }
-    const repoPaths = [...this.desiredRepos];
-    queueMicrotask(() => {
-      void this.setRepos(repoPaths).catch(error => {
-        logger.warn('git status watcher worker resync failed', { error: errorMessage(error) });
-      });
     });
   }
 

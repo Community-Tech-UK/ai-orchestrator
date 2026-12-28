@@ -138,6 +138,7 @@ export interface ClaudeCliSpawnOptions {
   contextCeilingTokens?: number;
   bashOutputMaxChars?: number;
   readOnlyReview?: boolean;
+  readOnlyReviewDirs?: string[];
   /** A plain text completion: no tools, MCP servers, settings files, hooks or prompt additions. */
   plainCompletion?: boolean;
   sessionId?: string;

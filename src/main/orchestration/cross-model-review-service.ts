@@ -67,6 +67,7 @@ import { runHeadlessReviewCommand } from './headless-review-runner';
 import { DEFAULT_SETTINGS } from '../../shared/types/settings.types';
 import { automaticReviewSkipReason } from './automatic-review-skip';
 import { buildCrossModelReviewDispatch } from './cross-model-review-dispatch';
+import { changedReposOutside } from './cross-model-review-service.helpers';
 import { getReviewDailyUsage, reserveReviewDispatch, recordReviewLifecycle } from './review-dispatch-ledger';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { runTrackedConsult, trackConsult, waitForConsult } from '../work-admission/consult-admission';
@@ -569,7 +570,8 @@ export class CrossModelReviewService extends EventEmitter {
               sessionKind: 'review',
               timeout: timeoutMs,
               yoloMode: false,
-              ...(resolvedCli === 'claude' ? { readOnlyReview: true, maxTurns: CLAUDE_REVIEWER_MAX_TURNS, maxBudgetUsd: 1, noSessionPersistence: true } : {}),
+              ...(resolvedCli === 'claude' ? { readOnlyReview: true, maxTurns: CLAUDE_REVIEWER_MAX_TURNS, maxBudgetUsd: 1, noSessionPersistence: true,
+                readOnlyReviewDirs: changedReposOutside(request.workingDirectory, request.changedFiles ?? []) } : {}),
               ...(isCodex ? { reasoningEffort: 'low' as const } : {}),
               // When no override is configured, leave `model` unset so the
               // reviewer CLI uses its own default/auto routing.

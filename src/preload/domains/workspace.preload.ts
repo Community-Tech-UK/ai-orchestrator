@@ -90,6 +90,11 @@ export function createWorkspaceDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
       ipcRenderer.on(ch.VCS_STATUS_CHANGED, handler);
       return () => ipcRenderer.removeListener(ch.VCS_STATUS_CHANGED, handler);
     },
+    onVcsWatchingChanged: (callback: (event: { watching: boolean }) => void): (() => void) => {
+      const handler = (_event: IpcRendererEvent, data: { watching: boolean }) => callback(data);
+      ipcRenderer.on(ch.VCS_WATCHING_CHANGED, handler);
+      return () => ipcRenderer.removeListener(ch.VCS_WATCHING_CHANGED, handler);
+    },
     vcsStageFiles: (payload: {
       workingDirectory: string;
       filePaths: string[];
