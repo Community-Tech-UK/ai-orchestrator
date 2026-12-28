@@ -100,7 +100,11 @@ lands on the checked-out branch as one local squash commit (never pushed).
 also share that folder's largest effective limit, including workload minimums.
 Lightest/Light retain their machine-wide check cap, and load admission still
 applies. A job holds one check slot from Harness's gate commands through the
-checker's review; there is no separate queue-wide gate slot. Gate receipts are
+checker's review, except while its commands run on another computer: those count
+against that computer's own limit (three on the Windows PC, one on a test Mac;
+this computer also runs one checklist at a time). Their reviews then start
+here without waiting for a slot, so they can briefly exceed the limit; no new
+checklist starts until they are back under it. Gate receipts are
 reused when the job's worktree HEAD is unchanged.
 
 | Tool | Args | Purpose |

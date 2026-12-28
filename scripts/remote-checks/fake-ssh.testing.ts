@@ -44,11 +44,16 @@ case "$cmd" in
         if [ "$project" = work-finding ]; then
           node_file=apps/desk/.nvmrc
           lock_file=apps/desk/package-lock.json
+        elif [ "$project" = lantern-hq ]; then
+          node_file=
+          lock_file=server/package-lock.json
         fi
         ;;
     esac
     tree="$(git -C "$repo" rev-parse "$commit^{tree}")"
-    node="$(git -C "$repo" cat-file blob "$commit:$node_file")"
+    # With no Node file, the recipe itself asks for 24.
+    node=24
+    [ -z "$node_file" ] || node="$(git -C "$repo" cat-file blob "$commit:$node_file")"
     lock="$(git -C "$repo" cat-file blob "$commit:$lock_file" | sha | cut -d' ' -f1)"
     code=0
     case "$scenario" in

@@ -24,7 +24,9 @@ const { cleanGitEnv } = require('./snapshot');
  * tests read. `sendsIgnored` names folders git ignores that go too when this copy has them: private data the tests
  * use if it is there and skip otherwise, which must never be committed (or un-ignored) to reach a Plan Queue copy.
  * `needsMac` keeps a suite off Linux test machines. `macOnly` is run here after a run on Linux: the
- * runner, then the files it runs, relative to `folder`.
+ * runner, then the files it runs, relative to `folder`. `macCommand` is a whole command run here after a run elsewhere passes.
+ * `node` is the version for a repository with no Node file. Its Plan Queue checklist, where the queue may send one here,
+ * is PROJECT_CHECKLISTS in src/main/plan-queue/plan-queue-gate-receipts.ts.
  */
 const PROJECTS = [
   {
@@ -61,6 +63,17 @@ const PROJECTS = [
         lockFile: 'package-lock.json',
         needsMac: true,
       },
+    ],
+  },
+  {
+    id: 'lantern-hq',
+    repository: 'work/lanternhq',
+    suites: [
+      // Its whole checklist: `npm run install:all`, then `npm run check`. Its browser tests measure layout, which comes
+      // out differently on Linux, and open addresses such as northgate.localhost, which only a Mac looks up by itself.
+      // The test Mac has no PHP.
+      { suite: 'check', folder: '.', node: '24', lockFile: 'server/package-lock.json', needsMac: true,
+        macCommand: ['npm', '--prefix', 'website', 'run', 'test:php'] },
     ],
   },
 ];

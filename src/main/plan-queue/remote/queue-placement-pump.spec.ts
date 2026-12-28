@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,7 @@ vi.mock('../plan-queue-default-gates', async original => ({
 
 const roots: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   WorkAdmission._resetForTesting();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -637,11 +638,73 @@ describe('a session without coordinator tools', () => {
       expect(f.on()).toEqual({ a: 'default', b: null });
     });
 
-    it('sends only Harness\'s own checklist elsewhere', async () => {
+    it('runs a checklist the test machines have no recipe for here, one at a time', async () => {
       const f = waitingJobs(['a', 'b']);
       for (const run of [f.host.getRun('a'), f.host.getRun('b')]) run.config.verifierGates = ['npm run check'];
       await f.pass();
       expect(f.on()).toEqual({ a: 'default', b: null });
+    });
+
+    describe('Lantern HQ\'s whole checklist', () => {
+      const lantern = (names: string[], change: Partial<PlanQueueRemoteDeps> = {}, folder = 'work/lanternhq') => {
+        const f = waitingJobs(names, change);
+        const root = f.host.getRun(names[0]!)!.workspaceCwd;
+        const home = realpathSync(mkdtempSync(join(tmpdir(), 'queue-home-')));
+        roots.push(home);
+        mkdirSync(join(home, 'work'));
+        symlinkSync(root, join(home, folder));
+        vi.stubEnv('HOME', home);
+        // It has no Harness test command, and its history is not Harness's.
+        writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { check: 'true' } }));
+        for (const name of names) f.host.getRun(name)!.config.verifierGates = ['npm run install:all', 'npm run check'];
+        return f;
+      };
+
+      it('goes to the test Mac, never the PC, then here, and the rest wait', async () => {
+        const f = lantern(['a', 'b', 'c']);
+        await f.pass();
+        expect(f.on()).toEqual({ a: 'mac', b: 'here', c: null });
+      });
+
+      it('waits when the test Mac is full and this Mac is switched off, without holding up a Harness job behind it', async () => {
+        const f = lantern(['a', 'b', 'c'], { useThisMac: () => false });
+        const harness = realpathSync(mkdtempSync(join(tmpdir(), 'queue-harness-')));
+        roots.push(harness);
+        writeFileSync(join(harness, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
+        Object.assign(f.host.getRun('c'), { workspaceCwd: harness });
+        f.host.getRun('c').config.verifierGates = ['npm run lint'];
+        await f.pass();
+        expect(f.on()).toEqual({ a: 'mac', b: null, c: 'pc' });
+      });
+
+      it('needs only the Tests switch', async () => {
+        const machine = (testRuns: boolean, checks: boolean) => () => new Map([['mac', { nodeName: 'mac', label: 'mac', host: 'mac',
+          platform: 'darwin' as const, testRuns, checks, paused: false, slots: 3 }]]);
+        const tests = lantern(['a'], { testMachines: machine(true, false) });
+        await tests.pass();
+        expect(tests.on()).toEqual({ a: 'mac' });
+        const checks = lantern(['a'], { testMachines: machine(false, true) });
+        await checks.pass();
+        expect(checks.on()).toEqual({ a: 'default' });
+      });
+
+      it.each([
+        ['the test Mac is paused', { testMachines: () => new Map([['mac', { nodeName: 'mac', label: 'mac', host: 'mac', platform: 'darwin' as const, testRuns: true, checks: true, paused: true, slots: 3 }]]) }],
+        ['no computer is linked', { testMachines: () => new Map() }],
+        ['the test machines may not take the queue\'s checks', { queueChecksElsewhere: () => false }],
+      ])('waits, saying why, rather than use a Mac that is switched off, when %s', async (_why, change) => {
+        const f = lantern(['a'], { useThisMac: () => false, ...change });
+        const explain = vi.spyOn(f.host.store.waits, 'explain');
+        await f.pass();
+        expect(f.on()).toEqual({ a: null });
+        expect(explain).toHaveBeenLastCalledWith('a', { routeWait: expect.stringContaining('Check Tests and Pause in Settings') });
+      });
+
+      it('stays here for another folder with the same commands', async () => {
+        const f = lantern(['a', 'b'], {}, 'work/something-else');
+        await f.pass();
+        expect(f.on()).toEqual({ a: 'default', b: null });
+      });
     });
 
     it('starts nothing anywhere while this Mac is over its load limit or Harness is held', async () => {

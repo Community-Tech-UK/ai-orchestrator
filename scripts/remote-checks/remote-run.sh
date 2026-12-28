@@ -263,7 +263,7 @@ cmd_slot_job() {
   local tree version lock
   tree="$(git rev-parse 'HEAD^{tree}')"
   [ -z "$PROJECT" ] || load_recipe || setup_failed "$dir" 'this repository has no recipe here'
-  version="$(cat "${NODE_FILE:-.nvmrc}" 2>/dev/null)"
+  version="${NODE_VERSION:-$(cat "${NODE_FILE:-.nvmrc}" 2>/dev/null)}"
   [ -n "$version" ] || setup_failed "$dir" 'the snapshot has no Node version file'
   ensure_node "$version" || setup_failed "$dir" 'could not fetch the Node version'
   lock="$(sha256 "${LOCK_FILE:-package-lock.json}" 2>/dev/null | cut -d' ' -f1)"
@@ -711,6 +711,45 @@ load_recipe() {
       }
       RECIPE_LOG=_scratch/test-machine-run.log
       recipe_test_count() { node -p 'require(process.argv[1]).numTotalTests' "$PWD/_scratch/test-machine-run.json" 2>/dev/null | grep . || echo 0; }
+      ;;
+    lantern-hq/check)
+      # The project's own checklist: install everything, then `npm run check`. It has no Node file, only ">=24".
+      # Its browser tests give the MacBook's results only on another Mac (see projects.js), so it is unknown elsewhere.
+      [ "$MAC" = 1 ] || return 1
+      NODE_VERSION=24
+      LOCK_FILE=server/package-lock.json
+      INSTALL_INPUTS='package.json server/package-lock.json server/package.json web/package-lock.json web/package.json website/package-lock.json website/package.json'
+      recipe_install() {
+        npm run install:all && (cd web && npx playwright install chromium chromium-headless-shell) \
+          && (cd website && npx playwright install chromium chromium-headless-shell)
+      }
+      # One of its tests needs PHP, which the test Mac lacks, so projects.js has it run on the Mac that asked. The stand-in
+      # takes that one file and nothing else, so any other use of PHP fails here instead of passing unseen.
+      recipe_test() {
+        local tools code
+        mkdir -p _scratch
+        tools="$(mktemp -d)" || return 1
+        printf '%s\n' '#!/bin/sh' \
+          '[ "$*" = hosting/tests/demo-request.test.php ] || { echo "PHP is not on this test machine: php $*" >&2; exit 127; }' \
+          'echo "[remote checks] $* runs on the Mac that asked"' > "$tools/php"
+        chmod +x "$tools/php"
+        (umask 022 && AIO_REMOTE_CHECKS=off PATH="$tools:$PATH" npm run check) > "$RECIPE_LOG" 2>&1
+        code=$?
+        rm -rf "$tools"
+        # All of a failure: the queue compares it with main's, and part of one could pass a new failure off as an old one.
+        if [ "$code" -eq 0 ]; then echo "$(recipe_test_count) tests passed"; else cat "$RECIPE_LOG"; fi
+        return "$code"
+      }
+      RECIPE_LOG=_scratch/check-run.log
+      # Every suite's own total: the server's "All N tests passed", the unit tests' "Tests  N passed" and the browser
+      # tests' "N passed (". A check that stops before any tests has none, and its failure still counts.
+      recipe_test_count() {
+        sed $'s/\x1b\\[[0-9;]*m//g' "$RECIPE_LOG" 2>/dev/null | awk '
+          /^All [0-9]+ tests passed/ { n += $2 }
+          /^ *Tests +.*[0-9]+ passed/ { for (i = 2; i <= NF; i++) if ($i == "passed") n += $(i - 1) }
+          /^ *[0-9]+ passed \(/ { n += $1 }
+          END { print n + 0 }'
+      }
       ;;
     *) return 1 ;;
   esac

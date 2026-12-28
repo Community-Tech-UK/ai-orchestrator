@@ -2,7 +2,7 @@ import { ownTestMachines } from '../../../shared/utils/computers-order';
 import { readTestMachines } from '../../computers/test-machine-file';
 import { getRemoteNodeRosterService } from '../../remote-node/remote-node-roster-service';
 import { findThisRepository } from '../plan-queue-default-gates';
-import { canRouteQueueChecks, usesHarnessTests } from '../plan-queue-gate-receipts';
+import { canRouteQueueChecks, hasProjectChecklist, isProjectChecklist, usesHarnessTests } from '../plan-queue-gate-receipts';
 import type { ChecklistComputer, CheckPlacement, CheckRoom } from '../plan-queue-checklist-turns';
 import type { PlanQueueRemoteDeps } from './plan-queue-remote-turns';
 import type { PlanQueueItem, PlanQueueRun } from '../plan-queue.types';
@@ -16,24 +16,29 @@ export function pairedTestMachines() {
 
 const FULL_TESTS = 'npm run test:quiet';
 const UNREADABLE: CheckPlacement = { kind: 'wait', reason: 'Waiting for the computer settings to be readable.' };
+const NONE_ALLOWED: CheckPlacement = { kind: 'wait', reason: 'Waiting for a computer allowed to run these checks. Check Tests and Pause in Settings, Computers.' };
 const COMPUTERS_FULL: CheckPlacement = { kind: 'wait', reason: 'Waiting for other checks to finish.', full: true };
 const COMPUTERS_RESTING: CheckPlacement = { kind: 'wait', reason: 'Waiting for a test computer that was just full or not working. Harness tries it again within 5 minutes.' };
 
-/** The switches on the Computers page: the full suite needs Tests, everything else needs Checks. */
-function takes(machine: { paused: boolean; testRuns: boolean; checks: boolean }, commands: readonly string[]): boolean {
+/**
+ * The switches on the Computers page: the full suite and another project's checklist need Tests, everything else needs
+ * Checks. The one project listed also needs a Mac: `needsMac` in scripts/remote-checks/projects.js says why.
+ */
+function takes(machine: { paused: boolean; testRuns: boolean; checks: boolean; platform: string }, commands: readonly string[]): boolean {
+  if (isProjectChecklist(commands)) return !machine.paused && machine.testRuns && machine.platform === 'darwin';
   return !machine.paused && (machine.testRuns || !commands.includes(FULL_TESTS))
     && (machine.checks || commands.every(command => command === FULL_TESTS));
 }
 
 /**
- * Without the 80% option: the first test machine in the saved order with room for Harness's own checklist. When none of
- * them can be named, the scripts choose as they always have, and the checklist counts as running here.
+ * Without the 80% option: the first test machine in the saved order with room for a checklist it can run. When none of
+ * them can be named, the scripts choose as they always have, and the checklist counts as running here. Another project's
+ * has no such scripts, so it runs here only while this Mac is in use.
  */
 function chooseInOrder(deps: PlanQueueRemoteDeps, commands: readonly string[], turns: CheckRoom, itemId: string): CheckPlacement {
   try {
-    if (!deps.queueChecksElsewhere?.()) return { kind: 'default' };
-    const machines = [...deps.testMachines?.().values() ?? []].filter(machine => takes(machine, commands));
-    if (!machines.length) return { kind: 'default' };
+    const machines = deps.queueChecksElsewhere?.() ? [...deps.testMachines?.().values() ?? []].filter(machine => takes(machine, commands)) : [];
+    if (!machines.length) return isProjectChecklist(commands) && !deps.useThisMac() ? NONE_ALLOWED : { kind: 'default' };
     const free = machines.find(machine => turns.hasRoom(itemId, machine));
     if (free) return { kind: 'there', nodeName: free.nodeName! };
     if (deps.useThisMac() && turns.hasRoom(itemId)) return { kind: 'here' };
@@ -69,7 +74,7 @@ export function chooseChecks(deps: PlanQueueRemoteDeps, scope: QueueScope, comma
     }
     if ((!portable || bothBusy(deps)) && deps.useThisMac()) return hasRoom() ? { kind: 'here' } : COMPUTERS_FULL;
     if (full) return COMPUTERS_FULL;
-    return { kind: 'wait', reason: 'Waiting for a computer allowed to run these checks. Check Tests and Pause in Settings, Computers.' };
+    return NONE_ALLOWED;
   } catch { return UNREADABLE; }
 }
 
@@ -90,8 +95,9 @@ export class QueueCheckPlacement {
   isHarness(root: string): boolean { return this.harness.has(root); }
 
   /**
-   * Only Harness's own checks may run elsewhere, and only its history proves a folder is Harness. A folder with Harness's
-   * test command is asked again until it does, since one failed look must not keep its checks here until a restart.
+   * Only Harness's own checks and the whole checklists in PROJECT_CHECKLISTS may run elsewhere, and only its history
+   * proves a folder is Harness. A folder with Harness's test command is asked again until it does, since one failed
+   * look must not keep its checks here until a restart.
    */
   async learnProject(run: PlanQueueRun): Promise<void> {
     const root = run.workspaceCwd;
@@ -103,7 +109,8 @@ export class QueueCheckPlacement {
     const known = this.harness.has(run.workspaceCwd);
     if (!strict) {
       // A job that changes the test command itself has to run its own.
-      return turns && known && canRouteQueueChecks(commands) && (!item.worktreePath || usesHarnessTests(item.worktreePath))
+      const harness = known && canRouteQueueChecks(commands) && (!item.worktreePath || usesHarnessTests(item.worktreePath));
+      return turns && (harness || hasProjectChecklist(run.workspaceCwd, commands))
         ? chooseInOrder(this.deps, commands, turns, item.id) : { kind: 'default' };
     }
     try {

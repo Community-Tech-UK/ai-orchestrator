@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { PlanQueueGateRunSchema } from '@contracts/schemas/plan-queue';
-import { blockingGateReceipts, canRouteQueueChecks, classifyGateEvidence, GATE_TIMEOUT_MS, notRunCause, notRunReasonOf, onlyTimedOut, PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { blockingGateReceipts, canRouteQueueChecks, classifyGateEvidence, GATE_TIMEOUT_MS, hasProjectChecklist, isProjectChecklist, notRunCause, notRunReasonOf, onlyTimedOut, PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { runInProcessGroup } from './plan-queue-process';
 import { gitExec } from '../workspace/git/git-exec';
 
@@ -745,12 +745,99 @@ describe('Harness queue checks sent as one batch', () => {
       expect(notRunCause('This project uses a different test runner.')).toBeNull();
     });
 
-    it('ships both trusted runners and their dependencies as resources', () => {
+    describe('another project\'s whole checklist', () => {
+      const install = 'npm run install:all';
+      const check = 'npm run check';
+      const project = { ...input, commands: [install, check] };
+
+      it('is known only as the exact commands, in order, and only in the project\'s own folder', () => {
+        expect(isProjectChecklist([install, check])).toBe(true);
+        for (const other of [[check], [check, install], [install, check, lint], [install, 'npm run check -- --fix'], []]) {
+          expect(isProjectChecklist(other)).toBe(false);
+        }
+        const home = worktree();
+        const [root, copy, link] = ['work/lanternhq', 'work/copies/lanternhq', 'linked'].map(path => join(home, path));
+        expect(hasProjectChecklist(root!, [install, check], home)).toBe(false);
+        for (const folder of [root!, copy!]) mkdirSync(folder, { recursive: true });
+        symlinkSync(root!, link!);
+        expect(hasProjectChecklist(root!, [install, check], home)).toBe(true);
+        expect(hasProjectChecklist(link!, [install, check], home)).toBe(true);
+        expect(hasProjectChecklist(copy!, [install, check], home)).toBe(false);
+        expect(hasProjectChecklist(root!, [check], home)).toBe(false);
+      });
+
+      it('runs once through the app\'s own runner, whatever it is made of, and gives each command a result', async () => {
+        const execute = vi.fn<NonNullable<ConstructorParameters<typeof PlanQueueGateRunner>[0]>>(async (command, _cwd, _signal, env, args) => {
+          expect(command).toBe('node');
+          expect(args).toEqual([expect.stringMatching(/remote-checks\/harness-remote-check\.js$/)]);
+          expect(env).toMatchObject({ AIO_QUEUE_CHECK_NODE: 'chosen', AIO_QUEUE_CHECK_TREE: fakeTree() });
+          await new Promise(resolve => setTimeout(resolve, 60));
+          return { exitCode: 0, output: testReport('chosen') };
+        });
+        const onConfirmed = vi.fn();
+        const receipts = await fakeRunner(execute).run({ ...project, cwd: worktree(), onConfirmed });
+        expect(receipts).toMatchObject([
+          { command: install, exitCode: 0, classification: 'passed', ranOn: 'the test Mac', tail: 'Installed as part of the next check.' },
+          { command: check, exitCode: 0, classification: 'passed', ranOn: 'the test Mac' },
+        ]);
+        expect(receipts[1]!.tail).not.toContain('AIO_QUEUE_RAN_ON_NODE');
+        expect(receipts[1]!.durationMs).toBeGreaterThanOrEqual(50);
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(onConfirmed).toHaveBeenCalledWith('chosen');
+      });
+
+      it('compares a failure with main on the same computer, blaming the job only for what main passes', async () => {
+        const fail = (name: string) => ({ exitCode: 1, output: `FAIL src/a.spec.ts > ${name}\n${testReport('chosen')}` });
+        const verdict = async (onMain: { exitCode: number; output: string }) => {
+          const nodes: (string | undefined)[] = [];
+          const runner = fakeRunner(async (_command, cwd, _signal, env) => {
+            nodes.push(env?.['AIO_QUEUE_CHECK_NODE']);
+            return cwd === '/base' ? onMain : fail('one');
+          });
+          const receipts = await runner.run({ ...project, baseSha: 'base', withBaseline: <T>(action: (cwd: string) => Promise<T>) => action('/base') });
+          expect(nodes).toEqual(['chosen', 'chosen']);
+          return receipts.map(({ classification, baseline, timedOut }) => ({ classification, baseline, timedOut }));
+        };
+        const passed = { classification: 'passed', baseline: 'new', timedOut: false };
+        expect(await verdict({ exitCode: 0, output: testReport('chosen') })).toEqual([passed, { classification: 'failed', baseline: 'new', timedOut: false }]);
+        expect(await verdict(fail('one'))).toEqual([passed, { classification: 'failed', baseline: 'also-failing-on-base', timedOut: false }]);
+      });
+
+      it('does not match a failure with main once either output was cut off, even by no more than the line naming the computer', async () => {
+        const report = `FAIL src/a.spec.ts > one\n${testReport('chosen')}`;
+        const clipped = 'x'.repeat(256_000 - report.length - 1) + '\n' + report;
+        expect(clipped).toHaveLength(256_000);
+        const [, receipt] = await fakeRunner(async () => ({ exitCode: 1, output: clipped }))
+          .run({ ...project, baseSha: 'base', withBaseline: <T>(action: (cwd: string) => Promise<T>) => action('/base') });
+        expect(receipt).toMatchObject({ classification: 'failed', baseline: 'new' });
+      });
+
+      it.each([
+        ['it was full', { exitCode: 69, output: 'Not run: the PC had no free slot.' }, 'the PC had no free slot'],
+        ['another computer answered', { exitCode: 0, output: testReport('other') }, 'did not confirm'],
+        ['nothing said where it ran', { exitCode: 0, output: '5 tests passed' }, 'did not confirm'],
+      ])('counts as not run, with no result for either command, when %s', async (_why, answer, reason) => {
+        const runner = fakeRunner(async () => answer);
+        const receipts = await runner.run(project);
+        expect(receipts).toHaveLength(1);
+        expect(notRunReasonOf(receipts)).toContain(reason);
+        expect(runner.cached(project)).toBeUndefined();
+      });
+
+      it('reports running out of time as that, and not as a pass for the install', async () => {
+        const receipts = await fakeRunner(async () => ({ exitCode: 1, output: '', timedOut: true })).run(project);
+        expect(receipts).toHaveLength(1);
+        expect(onlyTimedOut(receipts)).toBe(true);
+      });
+    });
+
+    it('ships the trusted runners and their dependencies as resources', () => {
       const config = JSON.parse(readFileSync('electron-builder.json', 'utf8')) as { extraResources: { from: string; to: string; filter: string[] }[] };
       const scripts = config.extraResources.find(entry => entry.from === 'scripts' && entry.to === 'scripts')!;
       expect(scripts.filter).toEqual(expect.arrayContaining(['run-tests-quiet.js', 'check-node.js', 'verify-package-exports.js',
         'remote-checks/checks.js', 'remote-checks/route.js', 'remote-checks/run-remote.js', 'remote-checks/snapshot.js',
-        'remote-checks/mac-turn.js', 'remote-checks/mac-only.js', 'remote-checks/remote-run.sh']));
+        'remote-checks/mac-turn.js', 'remote-checks/mac-only.js', 'remote-checks/remote-run.sh',
+        'remote-checks/harness-remote-check.js', 'remote-checks/projects.js']));
       for (const file of scripts.filter) expect(existsSync(join('scripts', file))).toBe(true);
     });
   });

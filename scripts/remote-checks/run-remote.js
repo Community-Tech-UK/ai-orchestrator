@@ -255,7 +255,7 @@ async function fetchChecks(config, script, id, remoteRoot, root, checks) {
  * @param {string[]} [options.relatedTo] run only the tests related to these files, not the whole suite
  * @param {string[]} [options.checks] run these check commands instead of the tests. Each must be on the far machine's
  *   list. The result's `checks` holds each one's exit code, time and output, and `jsonPath` is unused.
- * @param {{id: string, suite: string, nodeFile: string, lockFile: string}} [options.project] another repository's
+ * @param {{id: string, suite: string, node?: string, nodeFile?: string, lockFile: string}} [options.project] another repository's
  *   recipe, from projects.js. Its own runner reports on the far machine, so no report comes back: the result
  *   line's test count is the proof instead, and `jsonPath` is unused.
  * @param {string[]} [options.argv] the runner's own arguments, such as a folder or `-t name`, sent as data
@@ -283,7 +283,7 @@ async function runOnRemote({
     }
     const expected = {
       tree: snapshot.tree,
-      node: snapshotFileText(root, snapshot, project?.nodeFile ?? '.nvmrc'),
+      node: project?.node ?? snapshotFileText(root, snapshot, project?.nodeFile ?? '.nvmrc'),
       lock: snapshotFileHash(root, snapshot, project?.lockFile ?? LOCK_FILE),
     };
     // The id and suite are fixed names from projects.js, never anything a run supplied.

@@ -413,6 +413,95 @@ describe.runIf(process.platform === 'darwin').concurrent('remote-run.sh running 
   }, LIMIT);
 });
 
+/** Lantern HQ's own scripts, as far as the recipe can tell: what each prints, and the one use of PHP. */
+const FAKE_LANTERN_NPM = `#!/usr/bin/env bash
+echo "$*" >> "$FAKE_LOG"
+case "$*" in
+  'run install:all') [ "$(cat "$FAKE_BEHAVIOUR")" = no-install ] && { echo 'the install broke'; exit 1; } ;;
+  'run check')
+    echo "off=$AIO_REMOTE_CHECKS" >> "$FAKE_LOG"
+    [ "$(cat "$FAKE_BEHAVIOUR")" = no-types ] && { echo 'src/a.ts(1,1): error TS2322'; seq 1 500 | sed 's/^/more /'; exit 2; }
+    echo 'All 120 tests passed in 8s'
+    printf '\\033[2m      Tests \\033[22m \\033[1m\\033[32m30 passed\\033[39m\\033[22m (30)\\n'
+    echo ' Test Files  3 passed (3)'
+    echo '      Tests  1 failed | 4 passed (5)'
+    php hosting/tests/demo-request.test.php || exit
+    [ "$(cat "$FAKE_BEHAVIOUR")" = other-php ] && { php hosting/index.php || exit; }
+    echo '  24 passed (1.2m)'
+    ;;
+esac
+exit 0
+`;
+
+describe.runIf(process.platform === 'darwin').concurrent('remote-run.sh running Lantern HQ on a Mac', () => {
+  function setUpLantern(behaviour: string) {
+    const machine = setUp();
+    const bin = join(machine.base, 'fake-bin');
+    mkdirSync(bin);
+    for (const [name, text] of [['npm', FAKE_LANTERN_NPM], ['npx', '#!/usr/bin/env bash\necho "npx $* in ${PWD##*/}" >> "$FAKE_LOG"\n']]) {
+      writeFileSync(join(bin, name!), text!);
+      chmodSync(join(bin, name!), 0o755);
+    }
+    const files = { behaviour: join(machine.base, 'behaviour'), log: join(machine.base, 'npm-log') };
+    writeFileSync(files.behaviour, behaviour);
+    writeFileSync(files.log, '');
+    // The recipe asks for Node 24 itself, since the project has no Node file.
+    rmSync(join(machine.project, '.nvmrc'));
+    for (const folder of ['server', 'web', 'website']) {
+      mkdirSync(join(machine.project, folder));
+      for (const file of ['package.json', 'package-lock.json']) writeFileSync(join(machine.project, folder, file), '{}\n');
+    }
+    const env = { ...process.env, AIO_PROJECT: 'lantern-hq', AIO_SUITE: 'check', FAKE_BEHAVIOUR: files.behaviour, FAKE_LOG: files.log,
+      PATH: `${bin}:${process.env['PATH']}` };
+    git(machine.project, 'init', '-q', '-b', 'main');
+    git(machine.project, 'add', '-A');
+    git(machine.project, 'commit', '-qm', 'project');
+    const commit = git(machine.project, 'rev-parse', 'HEAD');
+    const pack = execFileSync('git', ['pack-objects', '--revs', '--stdout', '--quiet'], {
+      cwd: machine.project, input: `${commit}\n`, maxBuffer: 64 * 1024 * 1024,
+    });
+    execFileSync('bash', [machine.script, 'receive', commit, 'none'], { input: pack, env });
+    const runOnce = async () => {
+      const child = spawn('bash', [machine.script, 'run', `lantern-${behaviour}-${process.pid}`, commit, '0', '0'], { stdio: 'pipe', env });
+      children.push(child);
+      let output = '';
+      child.stdout.on('data', (chunk) => { output += String(chunk); });
+      await new Promise<void>(resolve => child.on('close', () => resolve()));
+      const line = output.split('\n').find(text => text.startsWith('AIO_REMOTE_RESULT '));
+      return { output, result: line ? JSON.parse(line.slice('AIO_REMOTE_RESULT '.length)) as Record<string, unknown> : null };
+    };
+    return { runOnce, calls: () => readFileSync(files.log, 'utf8').split('\n').filter(Boolean) };
+  }
+
+  it('installs everything and the test browsers, runs the project\'s own check, and adds up every suite\'s tests', async () => {
+    const machine = setUpLantern('pass');
+    const run = await machine.runOnce();
+    // 120 on the server, 30 and 4 in the unit tests, 24 in the browser. "3 passed" counts files, not tests.
+    expect(run.result).toMatchObject({ status: 'ok', exit: 0, tests: 178 });
+    expect(machine.calls()).toEqual(['run install:all', 'npx playwright install chromium chromium-headless-shell in web',
+      'npx playwright install chromium chromium-headless-shell in website', 'run check', 'off=off']);
+    expect(run.output).toContain('178 tests passed');
+  }, LIMIT);
+
+  it('fails for any other use of PHP, rather than letting it pass unrun', async () => {
+    const run = await setUpLantern('other-php').runOnce();
+    expect(run.result).toMatchObject({ status: 'ok', exit: 127 });
+    expect(run.output).toContain('PHP is not on this test machine: php hosting/index.php');
+  }, LIMIT);
+
+  it('passes on a failure that came before any tests, showing all of it', async () => {
+    const run = await setUpLantern('no-types').runOnce();
+    expect(run.result).toMatchObject({ status: 'ok', exit: 2, tests: 0 });
+    expect(run.output.split('[remote checks] full log follows')[0]).toContain('error TS2322');
+  }, LIMIT);
+
+  it('says it could not set up when the install fails', async () => {
+    const machine = setUpLantern('no-install');
+    expect((await machine.runOnce()).result).toMatchObject({ status: 'setup-failed' });
+    expect(machine.calls()).not.toContain('run check');
+  }, LIMIT);
+});
+
 // Each test has its own machine folder, so they run side by side; only the one that times a wait runs alone.
 describe.runIf(canRunHere())('remote-run.sh on a real machine', () => {
   it.each(['full', 'argv', 'related'] as const)('leaves worker sizing to the test runner for %s runs', async mode => {

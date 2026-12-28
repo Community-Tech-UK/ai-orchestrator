@@ -1,7 +1,7 @@
 /** Machine-owned evidence, taken before a read-only checker sees the worktree. */
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
@@ -79,7 +79,15 @@ const BATCHED_CHECKS = new Set([
 const CHECKS_SCRIPT = 'scripts/remote-checks/checks.js';
 const TEST_SCRIPT = 'scripts/run-tests-quiet.js';
 const FULL_TESTS = 'npm run test:quiet';
+const PROJECT_SCRIPT = 'scripts/remote-checks/harness-remote-check.js';
 const UNCONFIRMED = 'The chosen computer did not confirm the check.';
+/**
+ * Other projects' whole checklists that a test machine can run as one, by the folder under the home folder.
+ * scripts/remote-checks/projects.js lists the project and remote-run.sh has its recipe. Any other checklist runs here.
+ */
+const PROJECT_CHECKLISTS = [
+  { repository: 'work/lanternhq', commands: ['npm run install:all', 'npm run check'] },
+] as const;
 
 /**
  * What a check that did not run says: `no-place` when the computer was full or away, `fault` when it broke off, which
@@ -91,6 +99,21 @@ export function notRunCause(notRun: string): 'no-place' | 'fault' | 'work' | nul
 
 export function canRouteQueueChecks(commands: readonly string[]): boolean {
   return commands.length > 0 && commands.every(command => BATCHED_CHECKS.has(command) || command === FULL_TESTS);
+}
+
+export function isProjectChecklist(commands: readonly string[]): boolean {
+  return PROJECT_CHECKLISTS.some(entry => entry.commands.length === commands.length
+    && entry.commands.every((command, at) => command === commands[at]));
+}
+
+/** The folder counts too, by its real path: a copy with the same scripts is not the project the recipe was written for. */
+export function hasProjectChecklist(root: string, commands: readonly string[], home = homedir()): boolean {
+  try {
+    return isProjectChecklist(commands)
+      && PROJECT_CHECKLISTS.some(({ repository }) => realpathSync(join(home, repository)) === realpathSync(root));
+  } catch {
+    return false;
+  }
 }
 
 function unavailable(reason: string): GateExecution {
@@ -288,18 +311,20 @@ export class PlanQueueGateRunner {
 
   /** Batch only consecutive checks, so a test between two builds stays between them. */
   private async executeAssigned(input: GateInput, index: number, node: string, tree: string, wait: Record<string, string> = {}): Promise<GateExecution[]> {
-    if (!node.trim() || !canRouteQueueChecks(input.commands)) return [unavailable('This checklist needs a different computer.')];
+    const project = isProjectChecklist(input.commands);
+    if (!node.trim() || !project && !canRouteQueueChecks(input.commands)) return [unavailable('This checklist needs a different computer.')];
     const env = { AIO_REMOTE_CHECKS_DIR: remoteChecksDir(), ...input.extraEnv, ...wait, AIO_QUEUE_CHECK_TREE: tree };
+    if (project) {
+      const started = Date.now();
+      const result = await this.executeOn(node, PROJECT_SCRIPT, input, env);
+      if (result.timedOut || result.notRun) return [result];
+      // One run does it all, and an install that fails there is reported as the computer not being able to set up.
+      const install = { exitCode: 0, output: 'Installed as part of the next check.', durationMs: 0, ranOn: ranOn(result.output) };
+      return [...input.commands.slice(1).map(() => install), { ...result, durationMs: Date.now() - started }];
+    }
     if (input.commands[index] === FULL_TESTS) {
       if (!usesHarnessTests(input.cwd)) return [unavailable('This project uses a different test runner.')];
-      const result = await this.execute('node', input.cwd, input.signal, env, [runnerPath(TEST_SCRIPT)]);
-      if (result.timedOut || result.exitCode !== 0 && PREFLIGHT_FAILED.test(result.output)) return [result];
-      const expected = `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(node)}`;
-      const markers = result.output.split(/\r?\n/).map(line => line.trimStart()).filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='));
-      if (markers.length !== 1 || markers[0] !== expected || !ranOn(result.output)) {
-        return [unavailable(notRunReason(result.output) ?? UNCONFIRMED)];
-      }
-      return [{ ...result, output: result.output.replace(expected, '') }];
+      return [await this.executeOn(node, TEST_SCRIPT, input, env)];
     }
     let end = index + 1;
     while (end < input.commands.length && BATCHED_CHECKS.has(input.commands[end]!)) end++;
@@ -317,6 +342,17 @@ export class PlanQueueGateRunner {
     } finally {
       rmSync(jsonPath, { force: true });
     }
+  }
+
+  /** Runs one of the app's own runners, which has to name the computer it was sent to. */
+  private async executeOn(node: string, script: string, input: GateInput, env: Record<string, string>): Promise<GateExecution> {
+    const result = await this.execute('node', input.cwd, input.signal, env, [runnerPath(script)]);
+    if (result.timedOut || result.exitCode !== 0 && PREFLIGHT_FAILED.test(result.output)) return result;
+    const expected = `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(node)}`;
+    const markers = result.output.split(/\r?\n/).map(line => line.trimStart()).filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='));
+    if (markers.length !== 1 || markers[0] !== expected || !ranOn(result.output)) return unavailable(notRunReason(result.output) ?? UNCONFIRMED);
+    // As long as before, so output that was cut off at the limit still counts as cut off.
+    return { ...result, output: result.output.replace(expected, ' '.repeat(expected.length)) };
   }
 
   /**

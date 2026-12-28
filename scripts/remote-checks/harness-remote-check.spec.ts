@@ -154,9 +154,19 @@ describe('findProject', () => {
     expect(findProject(root, base)).toMatchObject({ id: 'undistilled', suite: 'all', root, needsMac: true });
   });
 
+  it('knows Lantern HQ at its root, for its whole checklist, as needing a Mac', () => {
+    const base = home();
+    const root = join(base, 'work/lanternhq');
+    repository(root);
+    mkdirSync(join(root, 'server'));
+    const project = findProject(root, base);
+    expect(project).toMatchObject({ id: 'lantern-hq', suite: 'check', root, node: '24', lockFile: 'server/package-lock.json', needsMac: true });
+    expect(findProject(join(root, 'server'), base)).toBeNull();
+  });
+
   it('lists nothing under ebrd, and only what James named', () => {
     const { PROJECTS } = require('./projects.js') as { PROJECTS: { repository: string }[] };
-    expect(PROJECTS.map(project => project.repository)).toEqual(['work/communitytech/work-finding', 'work/undistilled']);
+    expect(PROJECTS.map(project => project.repository)).toEqual(['work/communitytech/work-finding', 'work/undistilled', 'work/lanternhq']);
     expect(PROJECTS.some(project => project.repository.split('/').includes('ebrd'))).toBe(false);
   });
 
@@ -489,4 +499,105 @@ describe('remote-run.sh and unlisted repositories', () => {
     const listed = [...script.matchAll(/^ {4}([a-z0-9-]+\/[a-z0-9-]+)\)$/gm)].map(match => match[1]);
     expect(listed.sort()).toEqual(PROJECTS.flatMap(project => project.suites.map(entry => `${project.id}/${entry.suite}`)).sort());
   });
+});
+
+// The far side is the real remote-run.sh, which knows Lantern HQ only on a Mac.
+describe.runIf(process.platform === 'darwin')('a whole checklist the Plan Queue sent to one computer', () => {
+  const PHP_CALL = '--prefix website run test:php';
+
+  /** Lantern HQ beside the usual set-up, on a machine linked to a paired computer, with this Mac switched off as it is in use. */
+  function setUpLantern(change: Record<string, unknown> = {}) {
+    const setup = setUp();
+    const root = join(setup.base, 'work/lanternhq');
+    mkdirSync(join(root, 'server'), { recursive: true });
+    writeFileSync(join(root, '.gitignore'), 'node_modules\n_scratch\n');
+    writeFileSync(join(root, 'server/package-lock.json'), '{}\n');
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'base');
+    const bin = join(setup.base, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'npm'), '#!/bin/bash\necho "$*" >> "$FAKE_DIR/npm.log"\nexit "${FAKE_PHP_EXIT:-0}"\n');
+    chmodSync(join(bin, 'npm'), 0o755);
+    const configFile = join(setup.dir, 'config.json');
+    writeFileSync(configFile, JSON.stringify({ ...JSON.parse(readFileSync(configFile, 'utf8')), label: 'the test Mac', nodeName: 'ct-test-mac', platform: 'darwin', useThisMac: false, ...change }));
+    const assigned = (scenario = 'pass', env: NodeJS.ProcessEnv = {}) => {
+      const result = run(setup, { cwd: root, scenario, env: { PATH: `${bin}:${process.env['PATH']}`, AIO_QUEUE_CHECK_NODE: 'ct-test-mac',
+        AIO_QUEUE_CHECK_TREE: git(root, 'rev-parse', 'HEAD^{tree}'), ...env } });
+      const log = join(setup.fake, 'npm.log');
+      return { ...result, npm: existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [] };
+    };
+    return { setup, root, assigned };
+  }
+
+  it('says which computer ran it, and runs the PHP test here, which the test Mac cannot', () => {
+    const { assigned } = setUpLantern();
+    const result = assigned();
+    expect(result.code).toBe(0);
+    expect(result.stdout.split('\n').filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='))).toEqual(['AIO_QUEUE_RAN_ON_NODE="ct-test-mac"']);
+    expect(result.stdout).toMatch(/^Ran on the test Mac in \d+s\.$/m);
+    expect(result.npm).toEqual([PHP_CALL]);
+    expect(result.runLog[0]).toMatchObject({ project: 'lantern-hq', ranOn: 'far', exitCode: 0 });
+  }, LIMIT);
+
+  it('fails, still naming the computer, when only the PHP test fails', () => {
+    const result = setUpLantern().assigned('pass', { FAKE_PHP_EXIT: '3' });
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="ct-test-mac"');
+  }, LIMIT);
+
+  it('stops at a failure there, so what the queue reads last is what failed', () => {
+    const result = setUpLantern().assigned('tests-fail');
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="ct-test-mac"');
+    expect(result.npm).toEqual([]);
+  }, LIMIT);
+
+  it.each([['no-slot', 'no free slot'], ['unreachable', 'could not be reached'], ['setup-failed', 'could not set up'], ['wrong-tree', 'did not match']])(
+    'is not run after one try, and runs nothing here, for %s', (scenario, reason) => {
+      const { assigned } = setUpLantern();
+      const result = assigned(scenario);
+      expect(result.code).toBe(69);
+      expect(result.stdout).toMatch(new RegExp(`^Not run: .*${reason}`, 'm'));
+      expect(result.stdout).not.toContain('AIO_QUEUE_RAN_ON_NODE');
+      expect(result.sshCalls.filter(call => call.includes(' run ')).length).toBeLessThanOrEqual(1);
+      expect(result.npm).toEqual([]);
+    }, LIMIT);
+
+  it('sends the commit alone, whatever else is in the folder, such as the set-up file Harness puts in each one', () => {
+    const { assigned, root } = setUpLantern();
+    writeFileSync(join(root, '.mise.local.toml'), 'trusted\n');
+    writeFileSync(join(root, 'server/package-lock.json'), '{"edited":true}\n');
+    const result = assigned();
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="ct-test-mac"');
+  }, LIMIT);
+
+  it('is not run when the commit is no longer the one the queue asked about', () => {
+    const { assigned, root } = setUpLantern();
+    const tree = git(root, 'rev-parse', 'HEAD^{tree}');
+    writeFileSync(join(root, 'late.ts'), 'late\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'late');
+    const result = assigned('pass', { AIO_QUEUE_CHECK_TREE: tree });
+    expect(result.code).toBe(69);
+    expect(result.stdout).toContain('the project changed before it could be checked');
+    expect(result.npm).toEqual([]);
+  }, LIMIT);
+
+  it('goes to the computer named, never another one', () => {
+    const { assigned } = setUpLantern();
+    const elsewhere = assigned('pass', { AIO_QUEUE_CHECK_NODE: 'windows-pc' });
+    expect(elsewhere.code).toBe(69);
+    expect(elsewhere.sshCalls).toEqual([]);
+  }, LIMIT);
+
+  it.each([false, true])('is not run on a computer that is not a Mac, with this Mac in use: %s', (useThisMac) => {
+    const { assigned } = setUpLantern({ platform: 'linux', useThisMac, queueChecks: true });
+    const result = assigned();
+    expect(result.code).toBe(69);
+    expect(result.stdout).toContain('Not run: the chosen computer is not a Mac.');
+    expect(result.sshCalls).toEqual([]);
+    expect(result.npm).toEqual([]);
+  }, LIMIT);
 });

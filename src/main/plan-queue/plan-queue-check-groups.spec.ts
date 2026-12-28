@@ -261,6 +261,18 @@ describe('combined queue checks', () => {
     expect(nodes).toEqual(['pc']);
   });
 
+  it('takes a group with another project\'s whole checklist to the chosen computer, though it has no Harness test command', async () => {
+    Object.assign(host, { remote: { strictPlacement: () => false, checkPlacement: () => ({ kind: 'default' }) } });
+    const { groups, runner, input } = setup();
+    const cwds: string[] = [];
+    vi.spyOn(runner, 'executeCommands').mockImplementation(async request => { cwds.push(request.cwd); return []; });
+    groups.reserve(item('leader'), run());
+    await groups.run(item('leader'), run(), { ...input(), commands: ['npm run install:all', 'npm run check'],
+      extraEnv: { AIO_QUEUE_CHECK_NODE: 'pc' } }).catch(() => undefined);
+    groups.release('leader');
+    expect(cwds).toEqual(['/combined']);
+  });
+
   it('does not group when the leader opts out or a member already has current receipts', async () => {
     const { groups, runner } = setup();
     store.upsertRun({ ...run(), config: { ...run().config, checkBatchSize: 1 } });

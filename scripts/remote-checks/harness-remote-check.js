@@ -104,7 +104,11 @@ async function main() {
   const scratch = path.resolve('_scratch');
   fs.mkdirSync(scratch, { recursive: true });
   const logPath = path.join(scratch, `test-machine.pid-${process.pid}.log`);
-  const machines = machinesFor(config, 'testRuns').filter(machine => !project.needsMac || machine.platform === 'darwin');
+  // The Plan Queue chose the machine: one try there, and a line that proves it, as scripts/run-tests-quiet.js does.
+  const { queueMachine } = route;
+  const machines = (queueMachine ? [queueMachine] : machinesFor(config, 'testRuns'))
+    .filter(machine => !project.needsMac || machine.platform === 'darwin');
+  if (!machines.length && queueMachine) return notRun(project, started, 'the chosen computer is not a Mac');
   if (!machines.length && thisMacOff) return notRun(project, started, 'no test machine taking test runs is a Mac, and this Mac is switched off');
   if (!machines.length) return fellBack(project, started, 'no test machine taking test runs is a Mac', logPath);
   const progress = setInterval(() => say('still running elsewhere'), PROGRESS_INTERVAL_MS);
@@ -113,12 +117,17 @@ async function main() {
     say(`running on ${machines.length === 1 ? machines[0].label : 'your test machines'}`);
     remote = await runOnMachines(machines, {
       root: project.root, logPath, noCache: false, ci: process.env.CI, project,
-      take: root => takeSnapshot(root, { folders: project.sends, ignored: project.sendsIgnored }),
-      ...(thisMacOff ? { patient: true, small: farArgs.length > 0 } : {}),
+      // The queue checks a commit, so nothing loose goes: Harness's own set-up file in each work folder isn't ignored here.
+      take: root => takeSnapshot(root, queueMachine ? { folders: [] } : { folders: project.sends, ignored: project.sendsIgnored }),
+      ...(queueMachine ? { singleAttempt: true } : thisMacOff ? { patient: true, small: farArgs.length > 0 } : {}),
       ...(farArgs.length ? { argv: farArgs } : {}),
     });
   } finally {
     clearInterval(progress);
+  }
+  if (!remote.ok && queueMachine) {
+    fs.rmSync(logPath, { force: true });
+    return notRun(project, started, remote.reason);
   }
   if (!remote.ok && thisMacOff) {
     fs.rmSync(logPath, { force: true });
@@ -138,7 +147,10 @@ async function main() {
   const macOnly = !project.macOnly ? null
     : !args.length ? project.macOnly
       : reached.length ? [project.macOnly[0], ...args.filter(arg => !namesFiles(arg)), ...reached] : null;
-  const macExit = macOnly ? spawnSync(process.execPath, macOnly, { stdio: 'inherit' }).status ?? 1 : 0;
+  // Not after a failure: a checklist stops at its first one, and the queue reads the last command's output as what failed.
+  const macCommand = !args.length && !remote.exitCode && project.macCommand;
+  const macExit = (macOnly ? spawnSync(process.execPath, macOnly, { stdio: 'inherit' }).status ?? 1 : 0)
+    || (macCommand ? spawnSync(macCommand[0], macCommand.slice(1), { stdio: 'inherit' }).status ?? 1 : 0);
   const failed = remote.exitCode || macExit;
   const exitCode = !failed ? 0 : (remote.exitCode !== STAY_HERE && remote.exitCode !== NOT_RUN && remote.exitCode) || 1;
   appendRunLog({
@@ -146,9 +158,10 @@ async function main() {
     ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: started.tookMs(), exitCode, fellBackBecause: null,
   });
   const took = `Ran on ${remote.machine.label} in ${Math.round(started.tookMs() / 1000)}s`;
+  if (queueMachine) process.stdout.write(`\nAIO_QUEUE_RAN_ON_NODE=${JSON.stringify(remote.machine.nodeName)}\n${took}.\n`);
   if (exitCode === 0) {
     fs.rmSync(logPath, { force: true });
-    say(`passed: ${remote.tests} tests. ${took}${macOnly ? ', and the Mac-only tests here' : ''}.`);
+    say(`passed: ${remote.tests} tests. ${took}${macOnly || macCommand ? ', and the Mac-only tests here' : ''}.`);
   } else {
     // Last, because the Mac-only run's own summary above can read as a pass.
     say(`FAILED: ${remote.exitCode ? `tests failed on ${remote.machine.label}` : 'the Mac-only tests failed'}. ${took}. Its full log: ${logPath}`);

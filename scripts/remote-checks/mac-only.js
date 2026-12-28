@@ -17,7 +17,7 @@ const MAC_ONLY_SPECS = [
   // HEIC conversion uses macOS's sips to build and convert a real image fixture.
   'src/main/services/heic-converter.spec.ts',
   'scripts/remote-checks/run-tests-quiet-remote.spec.ts',
-  // Undistilled's recipe exists only on a Mac.
+  // Undistilled's and Lantern HQ's recipes exist only on a Mac.
   'scripts/remote-checks/harness-remote-check.spec.ts',
   'scripts/remote-checks/remote-run.linux.spec.ts',
   // iPhone work only ever runs on a Mac, and its stand-in test Mac needs PlistBuddy.

@@ -5,7 +5,7 @@ import { WorktreeCapacityError } from '../workspace/git/worktree-manager';
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { pathCompareKey } from '../util/path-helpers';
 import { ChecklistTurns, type CheckPlacement } from './plan-queue-checklist-turns';
-import { blockingGateReceipts, notRunCause, notRunReasonOf, onlyTimedOut, usesHarnessTests, type GateInput, type PlanQueueGateReceipt, type PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { blockingGateReceipts, isProjectChecklist, notRunCause, notRunReasonOf, onlyTimedOut, usesHarnessTests, type GateInput, type PlanQueueGateReceipt, type PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import { recordCheckTimeout } from './plan-queue-check-timeouts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueVerification } from './plan-queue-verification';
@@ -298,7 +298,7 @@ export class PlanQueueCheckGroups {
     // A documents-only job runs no checks of its own; sharing a batch would give it code-check receipts and a full review.
     const node = input.extraEnv?.['AIO_QUEUE_CHECK_NODE'];
     if (!this.mayRunBeside(item, node === undefined ? undefined : { kind: 'there', nodeName: node })) return;
-    if (node !== undefined && !usesHarnessTests(item.worktreePath!)) return;
+    if (node !== undefined && !isProjectChecklist(input.commands) && !usesHarnessTests(item.worktreePath!)) return;
     if (await changesDocumentsOnly(item, this.host.getRun(item.runId))) return;
     let head = await gitExec(['rev-parse', 'HEAD'], item.worktreePath!);
     if (this.gates.cached({ ...input, cwd: item.worktreePath!, head }) || this.host.history.hasFailedCheckGroup(id, head)) return;
