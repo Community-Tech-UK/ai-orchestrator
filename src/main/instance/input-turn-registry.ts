@@ -7,7 +7,8 @@
  * decide it, and this registry keeps the two that need memory of the session:
  *
  *   - the latest input of any kind is that message. Every send passes through
- *     `InstanceManager.sendInput`, which reports each one here, so an automation
+ *     `InstanceManager.sendInput` (a new session's first message through
+ *     `sendAsFirstInput`), which reports each one here, so an automation
  *     prompt, another agent's message or a Harness notice written after
  *     the person's message replaces it as the latest input. The exception is
  *     anything the Plan Queue sends a session about a run it owns (the run summary,
@@ -134,7 +135,7 @@ export class InputTurnRegistry {
     };
   }
 
-  /** The send failed, so no turn will start from it. */
+  /** The send failed or was held, so no turn will start from it. */
   noteInputFailed(instanceId: string, messageId: string): void {
     const state = this.sessions.get(instanceId);
     if (state?.latestInput?.messageId === messageId) state.latestInput.awaitingTurn = false;

@@ -1556,7 +1556,7 @@ export class InstanceManager extends EventEmitter {
     });
     const deferInputCommitUntilDispatch = options?.signal !== undefined && !options?.isRetry;
     let hookError: string | undefined;
-    let recordedInputId: string | undefined;
+    let recordedInputId: string | undefined, delivered = false;
     try {
 
     await this.awaitInputReady(instance, options);
@@ -1904,19 +1904,20 @@ export class InstanceManager extends EventEmitter {
       inputContextDelivery: options?.inputContextDelivery,
       signal: options?.signal,
       beforeProviderDispatch,
-      onProviderInputDelivered: guidance || options?.onProviderInputDelivered ? () => {
-        guidance?.commit();
-        options?.onProviderInputDelivered?.();
-      } : undefined,
+      onProviderInputDelivered: () => {
+        delivered = true; guidance?.commit(); options?.onProviderInputDelivered?.();
+      },
       turnCostTag: options?.turnCostTag, assertProviderDispatchCurrent: options?.assertProviderDispatchCurrent,
     });
     if ((!options?.isRetry || options?.userMessageId) && !internalSource) await withMessageDelivery(instanceId, getSendInputTimeoutMs(instance.provider), userMessage, output => this.publishOutput(instanceId, output), send);
     else await send();
     } catch (error) {
       hookError = error instanceof Error ? error.message : String(error);
-      if (recordedInputId) getInputTurnRegistry().noteInputFailed(instanceId, recordedInputId);
+      delivered = false;
       throw error;
     } finally {
+      // Failed, or held by a limit: the next turn Harness starts must not be credited to this message.
+      if (recordedInputId && !delivered) getInputTurnRegistry().noteInputFailed(instanceId, recordedInputId);
       emitPluginHook('instance.input.after', {
         ...inputHookBase,
         success: hookError === undefined,

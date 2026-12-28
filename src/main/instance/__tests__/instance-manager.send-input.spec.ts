@@ -883,6 +883,8 @@ import { getAccountFailoverCoordinator, type AccountFailoverDeps } from '../../p
 import { buildReplayContinuityMessage } from '../../session/replay-continuity';
 import { buildFallbackHistoryMessage } from '../../session/fallback-history';
 import { getInputTurnRegistry, InputTurnRegistry } from '../input-turn-registry';
+import { OrchestratorPausedError } from '../../pause/orchestrator-paused-error';
+import type { InstanceCreateConfig } from '../../../shared/types/instance.types';
 import { WorkerNodeRegistry } from '../../remote-node/worker-node-registry';
 import { SessionAdmissionStore } from '../../session/session-admission-store';
 import { _resetSessionAdmissionServiceForTesting } from '../../session/session-admission-service';
@@ -1287,14 +1289,15 @@ describe('InstanceManager', () => {
 
   describe('who typed a message, and which turn it started (Plan Queue "Land anyway")', () => {
     /** An adapter that reports turn starts, as the Claude CLI and the Codex app-server adapters do. */
-    async function reportingInstance(): Promise<{ id: string; instance: Awaited<ReturnType<InstanceManager['createInstance']>>; adapter: EventEmitter }> {
+    const reportingAdapter = () => Object.assign(makeMockAdapter(), {
+      getAdapterCapabilities: () => ({ residentSession: true, liveInterrupt: true, liveSteer: true, reportsTurnStarts: true }),
+    });
+    async function reportingInstance(config: Partial<InstanceCreateConfig> = {}, given?: EventEmitter): Promise<{ id: string; instance: Awaited<ReturnType<InstanceManager['createInstance']>>; adapter: EventEmitter }> {
       InputTurnRegistry._resetForTesting();
-      mockCreateCliAdapter.mockImplementation(() => Object.assign(makeMockAdapter(), {
-        getAdapterCapabilities: () => ({ residentSession: true, liveInterrupt: true, liveSteer: true, reportsTurnStarts: true }),
-      }));
-      const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
+      mockCreateCliAdapter.mockImplementation(() => given ?? reportingAdapter());
+      const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR, ...config });
       await instance.readyPromise;
-      const adapter = mockCreateCliAdapter.mock.results.at(-1)!.value as EventEmitter;
+      const adapter = given ?? mockCreateCliAdapter.mock.results.at(-1)!.value as EventEmitter;
       return { id: instance.id, instance, adapter };
     }
     const userMessages = (instance: { outputBuffer: { type: string; metadata?: Record<string, unknown> }[] }) =>
@@ -1395,6 +1398,68 @@ describe('InstanceManager', () => {
       expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'latest-input-not-person' });
     });
 
+    describe('the message a new session opens with', () => {
+      const prompt = 'take over sorting the Set aside list';
+      const typedAt = 1_000;
+      const origin = { kind: 'person' as const, typedAt };
+      const typedSeed = [{ id: 'first', type: 'user' as const, content: prompt, timestamp: 1, metadata: { inputOrigin: origin } }];
+
+      it.each([
+        ['typed on the new-session screen', { initialUserMessageSource: 'current-submission' as const, initialOutputBuffer: typedSeed }],
+        ['typed on the phone, or edited and sent again', { initialPromptOrigin: origin }],
+      ])('counts one %s', async (_label, config) => {
+        const { id, adapter } = await reportingInstance({ initialPrompt: prompt, ...config });
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'turn-not-started' });
+        adapter.emit('turn_started', harnessSend);
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: true, messageId: expect.any(String), typedAt });
+        adapter.emit('turn_started', providerStart);
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'another-turn-started' });
+      });
+
+      it.each([
+        ['nobody typed, such as an automation or a queue worker', {}],
+        ['Harness wrote for a plan hand-off', { initialUserMessageSource: 'current-submission' as const, initialOutputBuffer: [{ id: 'first', type: 'user' as const, content: prompt, timestamp: 1 }] }],
+        ['replayed from an earlier transcript', { initialOutputBuffer: typedSeed }],
+        ['of a restored session', { initialUserMessageSource: 'current-submission' as const, isRestoredSession: true, initialOutputBuffer: typedSeed }],
+        ['of a crash recovery', { initialUserMessageSource: 'current-submission' as const, metadata: { reason: 'crash-recovery' }, initialOutputBuffer: typedSeed }],
+      ])('never counts one %s', async (_label, config) => {
+        const { id, adapter } = await reportingInstance({ initialPrompt: prompt, ...config });
+        adapter.emit('turn_started', harnessSend);
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'latest-input-not-person' });
+      });
+
+      it.each([['a fresh spawn', false], ['a warm-start adapter', true]])('counts one whose turn starts while it is still being sent, as Codex reports it, on %s', async (_label, warm) => {
+        const adapter = reportingAdapter();
+        if (warm) vi.spyOn((manager as unknown as { warmStart: { consume(): unknown } }).warmStart, 'consume').mockReturnValue(adapter);
+        mockAdapterSendInput.mockImplementationOnce(async () => { adapter.emit('turn_started', harnessSend); });
+        const { id } = await reportingInstance({ provider: 'claude', initialPrompt: prompt, initialPromptOrigin: origin }, adapter);
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toMatchObject({ ok: true, typedAt });
+      });
+
+      it.each(['a usage limit before sending', 'a usage limit while sending', 'a pause'])('does not credit Harness\'s next message to one held by %s', async (held) => {
+        const limit = getInstanceProviderLimitHandler();
+        const known = vi.spyOn(limit, 'maybeParkKnown').mockReturnValue(held.endsWith('before sending') ? 'switching-account' : 'skipped');
+        const park = vi.spyOn(limit, 'maybePark').mockReturnValue('switching-account');
+        mockAdapterSendInput.mockClear();
+        if (held.endsWith('while sending')) mockAdapterSendInput.mockRejectedValueOnce(Object.assign(new Error('usage limit reached'), { quota: { exhausted: true } }));
+        if (held === 'a pause') mockAdapterSendInput.mockRejectedValueOnce(new OrchestratorPausedError('paused'));
+        try {
+          const { id, adapter } = await reportingInstance({ initialPrompt: prompt, initialPromptOrigin: origin });
+          expect(mockAdapterSendInput).toHaveBeenCalledTimes(held.endsWith('before sending') ? 0 : 1);
+          // An account-change notice goes straight to the adapter, so nothing replaces the held message as the latest input.
+          adapter.emit('turn_started', harnessSend);
+          expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'turn-not-started' });
+        } finally { known.mockRestore(); park.mockRestore(); }
+      });
+
+      it('does not count one that could not be sent', async () => {
+        mockAdapterSendInput.mockRejectedValueOnce(new Error('provider refused'));
+        const { id, adapter } = await reportingInstance({ initialPrompt: prompt, initialPromptOrigin: origin });
+        adapter.emit('turn_started', harnessSend);
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'turn-not-started' });
+      });
+    });
+
     it('refuses once a turn starts by itself after the message (background job ended, goal turn)', async () => {
       const { id, adapter } = await reportingInstance();
       await manager.sendInput(id, 'land it anyway', undefined, person());
@@ -1423,6 +1488,18 @@ describe('InstanceManager', () => {
       await expect(manager.sendInput(id, 'land it anyway', undefined, person())).rejects.toThrow('provider refused');
       adapter.emit('turn_started', harnessSend);
       expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'turn-not-started' });
+    });
+
+    it('does not credit Harness\'s next message to one a usage limit held', async () => {
+      const { id, adapter } = await reportingInstance();
+      const known = vi.spyOn(getInstanceProviderLimitHandler(), 'maybeParkKnown').mockReturnValue('switching-account');
+      mockAdapterSendInput.mockClear();
+      try {
+        await manager.sendInput(id, 'land it anyway', undefined, person());
+        expect(mockAdapterSendInput).not.toHaveBeenCalled();
+        adapter.emit('turn_started', harnessSend);
+        expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'turn-not-started' });
+      } finally { known.mockRestore(); }
     });
 
     it('never records a time in the future for a message', async () => {

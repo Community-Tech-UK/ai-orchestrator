@@ -159,7 +159,7 @@ import { interpretUnconfirmedResumeAttempt } from './lifecycle/resume-attempt-in
 import { shouldPreWarmReplacement } from './lifecycle/warm-start-policy';
 import { InstanceTerminationCoordinator, type TerminateInstanceOptions } from './lifecycle/instance-termination';
 import { SpawnConfigBuilder } from './lifecycle/spawn-config-builder';
-import { createInitialUserMessage, getSeededInitialUserMessage } from './lifecycle/initial-user-message';
+import { createInitialUserMessage, getSeededInitialUserMessage, isCurrentSubmission, sendAsFirstInput } from './lifecycle/initial-user-message';
 import { getCompactionCoordinator } from '../context/compaction-coordinator';
 import { recordContextManifest } from '../context/context-manifest-store';
 import { getCodemem } from '../codemem';
@@ -1633,8 +1633,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         // IPC seeds the current submission for immediate display. Publish that
         // same record before provider startup without adding it to the buffer
         // again; restored/replayed records never acquire current provenance.
-        if (seededInitialUserMessage && config.initialUserMessageSource === 'current-submission'
-          && !config.resume && !config.isRestoredSession && !isCrashRecoveryCreation && !deferPublication) {
+        if (seededInitialUserMessage && isCurrentSubmission(config) && !deferPublication) {
           this.emit('output', { instanceId: instance.id, message: seededInitialUserMessage });
         }
         logger.info('Resolved CLI provider', {
@@ -1832,7 +1831,7 @@ export class InstanceLifecycleManager extends EventEmitter {
             await deliverInitialPromptAfterSpawn(
               instance,
               signal,
-              () => sendInitialPromptWithAttachmentFallback({
+              () => sendAsFirstInput(instance.id, config, initialUserMessage, () => sendInitialPromptWithAttachmentFallback({
                 instance,
                 adapter,
                 resolvedCliType,
@@ -1840,7 +1839,7 @@ export class InstanceLifecycleManager extends EventEmitter {
                 contextBlock: initialRuntimeContextBlock,
                 guidance: initialPromptGuidance,
                 attachments: config.attachments,
-              }, this.initialPromptSendDeps),
+              }, this.initialPromptSendDeps)),
               this.initialPromptRecoveryDeps,
             );
           }
@@ -1934,7 +1933,7 @@ export class InstanceLifecycleManager extends EventEmitter {
               await deliverInitialPromptAfterSpawn(
                 instance,
                 signal,
-                () => sendInitialPromptWithAttachmentFallback({
+                () => sendAsFirstInput(instance.id, config, initialUserMessage, () => sendInitialPromptWithAttachmentFallback({
                   instance,
                   adapter,
                   resolvedCliType,
@@ -1942,7 +1941,7 @@ export class InstanceLifecycleManager extends EventEmitter {
                   contextBlock: initialRuntimeContextBlock,
                   guidance: initialPromptGuidance,
                   attachments: config.attachments,
-                }, this.initialPromptSendDeps),
+                }, this.initialPromptSendDeps)),
                 this.initialPromptRecoveryDeps,
               );
             }

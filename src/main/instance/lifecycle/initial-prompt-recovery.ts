@@ -74,7 +74,10 @@ export interface InitialPromptSendDeps {
   emitAttachmentDropWarnings(instance: Instance, adapterName: string, attachments: FileAttachment[]): void;
 }
 
-/** The direct initial turn and its attachment retry share one actual-delivery boundary. */
+/**
+ * The direct initial turn and its attachment retry share one actual-delivery boundary. False when the message was not
+ * handed to the provider: a limit or a pause holds it to be sent again later, or nothing was left of it to send.
+ */
 export async function sendInitialPromptWithAttachmentFallback(params: {
   instance: Instance;
   adapter: CliAdapter;
@@ -83,10 +86,13 @@ export async function sendInitialPromptWithAttachmentFallback(params: {
   contextBlock?: string;
   attachments?: FileAttachment[];
   guidance?: InitialPromptGuidance;
-}, deps: InitialPromptSendDeps): Promise<void> {
+}, deps: InitialPromptSendDeps): Promise<boolean> {
   const { instance, adapter, resolvedCliType, message, guidance } = params;
   const runtimeMessage = withContext(message, params.contextBlock);
-  if (hasAgentOpening(instance)) return sendInitialPromptToAdapter(instance, adapter, runtimeMessage);
+  if (hasAgentOpening(instance)) {
+    await sendInitialPromptToAdapter(instance, adapter, runtimeMessage);
+    return true;
+  }
   const queuedMessage = guidance ? withContext(message, guidance.contextBlockBeforeGuidance) : runtimeMessage;
   let commit: (() => void) | undefined;
   if (guidance?.text) {
@@ -95,36 +101,37 @@ export async function sendInitialPromptWithAttachmentFallback(params: {
     commit = deliveryCommit(instance, pending, guidance);
   }
   const limitGate = deps.providerLimitGate;
-  if (limitGate?.holdBeforeSend(instance, message)) return;
+  if (limitGate?.holdBeforeSend(instance, message)) return false;
   let attachments = params.attachments;
   try {
     await sendInitialPromptToAdapter(instance, adapter, runtimeMessage, attachments);
     commit?.();
-    return;
+    return true;
   } catch (initialError) {
     if (isOrchestratorPausedError(initialError)) {
       deps.queuePausedPrompt({ instance, message: queuedMessage, attachments });
-      return;
+      return false;
     }
-    if (limitGate?.handleSendError(instance, adapter, initialError, message)) return;
+    if (limitGate?.handleSendError(instance, adapter, initialError, message)) return false;
     if (!attachments?.length || !isUnsupportedOrchestratorAttachmentError(initialError)) throw initialError;
     deps.emitAttachmentDropWarnings(instance, adapter.getName(), attachments);
     if (!runtimeMessage.trim()) {
       logger.info('Dropped unsupported attachments from attachment-only initial prompt', {
         instanceId: instance.id, provider: resolvedCliType,
       });
-      return;
+      return false;
     }
     attachments = undefined;
     try {
       await sendInitialPromptToAdapter(instance, adapter, runtimeMessage, attachments);
       commit?.();
+      return true;
     } catch (retryError) {
       if (isOrchestratorPausedError(retryError)) {
         deps.queuePausedPrompt({ instance, message: queuedMessage, attachments });
-        return;
+        return false;
       }
-      if (limitGate?.handleSendError(instance, adapter, retryError, message)) return;
+      if (limitGate?.handleSendError(instance, adapter, retryError, message)) return false;
       throw retryError;
     }
   }
@@ -165,7 +172,7 @@ export interface InitialPromptRecoveryDeps {
 export async function deliverInitialPromptAfterSpawn(
   instance: Instance,
   signal: AbortSignal,
-  send: () => Promise<void>,
+  send: () => Promise<unknown>,
   deps: InitialPromptRecoveryDeps,
 ): Promise<void> {
   assertAutomaticStartupCurrent();
