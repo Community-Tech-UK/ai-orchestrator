@@ -61,7 +61,13 @@ type FileSnapshot =
   | { kind: 'binary'; size: number; mtimeMs: number }
   | { kind: 'absent' };
 
-export interface TurnFileChanges { seq: number; changedPaths: string[]; editedPaths: string[] }
+export interface TurnFileChanges {
+  seq: number;
+  changedPaths: string[];
+  editedPaths: string[];
+  /** Code files outside the working directory that an edit tool changed. Kept apart: they count in no stats and start no review. */
+  outsideCodePaths: string[];
+}
 
 function fingerprint(snapshot: FileSnapshot): string {
   return snapshot.kind === 'text'
@@ -219,7 +225,8 @@ export class SessionDiffTracker {
   /** First observed state of paths actually touched in this turn. */
   private turnFingerprints = new Map<string, string>();
   private editIntentPaths = new Set<string>();
-  private lastTurnChanges: TurnFileChanges = { seq: 0, changedPaths: [], editedPaths: [] };
+  private outsideCodeEdits = new Set<string>();
+  private lastTurnChanges: TurnFileChanges = { seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [] };
 
   /**
    * Net diff stats for the entire session. Recomputed from scratch on every
@@ -246,7 +253,8 @@ export class SessionDiffTracker {
    *   separate fingerprint, while net session stats retain the original state.
    * - Paths outside `workingDirectory` are only tracked if they are
    *   user-facing artifacts (md, pdf, png, docx, etc.). Code files outside
-   *   cwd stay ignored.
+   *   cwd stay out of the stats; a confirmed edit to one is only named in
+   *   `getLastTurnChanges().outsideCodePaths`.
    * - Non-existent files get an `absent` baseline.
    * - Binary files get a `binary` baseline (size + mtimeMs only — no content).
    * - Files larger than 10 MB are skipped.
@@ -263,14 +271,11 @@ export class SessionDiffTracker {
     // user-facing artifacts (documentation, generated assets, exports).
     // Agents sometimes drop these into /tmp or absolute paths, and we want
     // them to surface in the chat UI so the user can find them. Code files
-    // outside cwd stay ignored to avoid polluting per-session diff stats.
+    // outside cwd are noted apart to avoid polluting per-session diff stats.
     const rel = path.relative(this.workingDirectory, absolute);
     const outsideCwd = rel.startsWith('..') || path.isAbsolute(rel);
     if (outsideCwd && !isArtifactPath(absolute)) {
-      logger.debug('captureBaseline: ignoring non-artifact file outside working directory', {
-        filePath: absolute,
-        workingDirectory: this.workingDirectory,
-      });
+      if (options.editIntent) this.outsideCodeEdits.add(absolute);
       return;
     }
     if (options.editIntent) this.editIntentPaths.add(absolute);
@@ -335,8 +340,10 @@ export class SessionDiffTracker {
 
     this.stats = { totalAdded, totalDeleted, files };
     this.lastTurnChanges = { seq: this.lastTurnChanges.seq + 1, changedPaths,
-      editedPaths: [...this.editIntentPaths].map(absolute => path.relative(this.workingDirectory, absolute)) };
+      editedPaths: [...this.editIntentPaths].map(absolute => path.relative(this.workingDirectory, absolute)),
+      outsideCodePaths: [...this.outsideCodeEdits].map(absolute => path.relative(this.workingDirectory, absolute)) };
     this.editIntentPaths.clear();
+    this.outsideCodeEdits.clear();
     this.turnFingerprints.clear();
 
     logger.debug('computeDiff: completed', {
@@ -361,7 +368,8 @@ export class SessionDiffTracker {
   }
 
   getLastTurnChanges(): TurnFileChanges {
-    return { ...this.lastTurnChanges, changedPaths: [...this.lastTurnChanges.changedPaths], editedPaths: [...this.lastTurnChanges.editedPaths] };
+    const { seq, changedPaths, editedPaths, outsideCodePaths } = this.lastTurnChanges;
+    return { seq, changedPaths: [...changedPaths], editedPaths: [...editedPaths], outsideCodePaths: [...outsideCodePaths] };
   }
 
   /**
@@ -372,7 +380,8 @@ export class SessionDiffTracker {
     this.sessionBaselines.clear();
     this.turnFingerprints.clear();
     this.editIntentPaths.clear();
-    this.lastTurnChanges = { seq: 0, changedPaths: [], editedPaths: [] };
+    this.outsideCodeEdits.clear();
+    this.lastTurnChanges = { seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [] };
     this.stats = {
       totalAdded: 0,
       totalDeleted: 0,

@@ -299,6 +299,21 @@ describe('InstanceDetailComponent history preview restore send', () => {
       instance.id, expect.stringContaining('Another model reviewed your last reply'), []);
   });
 
+  it('says the review is of an earlier reply when the agent has replied since it started', () => {
+    const instance = { ...createInstance(), outputBuffer: [{ id: 'later', type: 'assistant' as const, timestamp: 2_000, content: 'Done.' }] };
+    instanceStore.selectedInstance.set(instance);
+
+    const reviews = TestBed.inject(CrossModelReviewIpcService) as unknown as { getReviewForInstance: ReturnType<typeof vi.fn> };
+    reviews.getReviewForInstance.mockReturnValue({
+      reviewStartedAt: 1_000, timestamp: 1_500,
+      reviews: [{ parseSuccess: true, scores: { correctness: { score: 1, issues: ['Missing check'], reasoning: 'x' } } }],
+    });
+    fixture.componentInstance.onReviewAction({ reviewId: 'review-1', instanceId: instance.id, action: 'ask-primary' });
+
+    expect(instanceStore.sendInput).toHaveBeenLastCalledWith(
+      instance.id, expect.stringContaining('Another model reviewed an earlier reply of yours'), []);
+  });
+
   it('waits for the selected model to apply before sending the first restored message', async () => {
     const sessions = TestBed.inject(HistoryPreviewSessionService);
     sessions.select('history-1', { provider: 'codex', model: 'gpt-6-astra', reasoning: 'high' });

@@ -14,6 +14,9 @@
  * turn at a fixed five minutes, cutting off long jobs that were still working.
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import {
   BaseCliAdapter,
   type AdapterInputDispatch,
@@ -63,6 +66,25 @@ export const ANTIGRAVITY_SILENCE_LIMIT_MS = 5 * 60_000;
 export const ANTIGRAVITY_TOOL_SILENCE_LIMIT_MS = 30 * 60_000;
 /** How much of agy's stderr is kept as a failure reason. */
 const STDERR_TAIL_LIMIT = 4000;
+
+/**
+ * The `allow` rules saved in agy's own settings. agy uses a session's `--settings` list instead of the saved one, so
+ * the two have to be sent together. Null when the file cannot be understood: agy is then left to its own settings.
+ */
+function savedAllowRules(): string[] | null {
+  const file = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8')) as { permissions?: { allow?: unknown } };
+    const allow = settings.permissions?.allow ?? [];
+    if (Array.isArray(allow)) return allow as string[];
+  } catch (error) {
+    logger.warn('Could not read the saved Antigravity settings', errorDiagnostic(error));
+    return null;
+  }
+  logger.warn('The saved Antigravity allow rules are not a list');
+  return null;
+}
 
 /**
  * A turn that agy accepted and then failed. sendInputImpl puts the reason in
@@ -161,11 +183,6 @@ export class AntigravityCliAdapter extends BaseCliAdapter {
   }
 
   // ============ BaseCliAdapter Abstract Implementations ============
-
-  /** Without `--dangerously-skip-permissions` agy sandboxes each command, and cannot ask to run one outside it. */
-  protected override sandboxesOwnCommands(): boolean {
-    return !this.cliConfig.yolo;
-  }
 
   getName(): string {
     return 'antigravity-cli';
@@ -463,6 +480,14 @@ export class AntigravityCliAdapter extends BaseCliAdapter {
     // directory the instance is actually scoped to (LT-146).
     if (this.cliConfig.workingDir) {
       args.push('--add-dir', this.cliConfig.workingDir);
+      // agy asks before reading anything in `.git`. Print mode cannot ask, so the refusal ended the turn with a blank
+      // reply. Only the branch and history files are allowed: `.git/config` can hold a sign-in.
+      const saved = this.cliConfig.yolo ? null : savedAllowRules();
+      if (saved) {
+        const git = path.join(this.cliConfig.workingDir, '.git');
+        const allow = ['HEAD', 'packed-refs', 'refs', 'logs'].map(entry => `read_file(${path.join(git, entry)})`);
+        args.push('--settings', JSON.stringify({ permissions: { allow: [...saved, ...allow] } }));
+      }
     }
 
     // Auto-approve all tool permission requests (the orchestrator is the

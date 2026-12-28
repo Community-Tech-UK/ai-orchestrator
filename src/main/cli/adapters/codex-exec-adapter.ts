@@ -102,7 +102,7 @@ export abstract class CodexExecAdapter extends CodexBaseAdapter {
       }
     }
 
-    if (this.sandboxesOwnCommands()) args.push('--ignore-rules');
+    if (this.sandboxesOwnCommands()) args.push('--ignore-rules', '-c', 'approval_policy="never"');
     args.push('--skip-git-repo-check');
     for (const attachment of message.attachments || []) {
       if (attachment.type === 'image' && attachment.path) {
@@ -509,9 +509,9 @@ export abstract class CodexExecAdapter extends CodexBaseAdapter {
   }
 
   /**
-   * A read-only reviewer. Codex runs a command matched by an `allow` rule in a `.rules` file outside its sandbox, and
-   * James's rules allow a `pkill`, so such a run also ignores the rules (`buildArgs`). Other read-only sessions keep
-   * their rules and so keep the fence.
+   * A read-only `review` session (second opinions, and Harness's other one-shot judging calls). Codex can run a command
+   * outside its sandbox when an `allow` rule in a `.rules` file matches it (James's rules allow a `pkill`) or when it
+   * asks and is approved, so `buildArgs` shuts off both. Other read-only sessions keep both and so keep the fence.
    */
   protected override sandboxesOwnCommands(): boolean {
     return this.cliConfig.sessionKind === 'review' && this.resolveExecSandboxMode() === 'read-only';

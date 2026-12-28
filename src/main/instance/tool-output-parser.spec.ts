@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extractFilePaths } from './tool-output-parser';
 import type { OutputMessage } from '../../shared/types/instance.types';
+import { getFileChangeInput, getFileChangePath } from '../cli/adapters/codex/thread-item-accessors';
 
 const WD = '/home/user/project';
 
@@ -362,6 +363,26 @@ describe('Cross-cutting', () => {
       command: 'echo data > /tmp/outside.ts',
     });
     expect(extractFilePaths(msg, WD, 'claude')).toEqual([]);
+  });
+
+  it.each([
+    ['claude', 'Edit', { file_path: '/tmp/clone/a.ts' }],
+    ['claude', 'MultiEdit', { edits: [{ file_path: '/tmp/clone/a.ts' }] }],
+    ['codex', 'write_file', { path: '/tmp/clone/a.ts' }],
+    ['codex', 'apply_patch', { patch: '--- a/x\n+++ /tmp/clone/a.ts\n' }],
+    ['copilot', 'editFile', { path: '/tmp/clone/a.ts' }],
+  ] as const)('names a code file outside the working directory only when asked (%s %s)', (provider, tool, input) => {
+    expect(extractFilePaths(toolUse(tool, input), WD, provider)).toEqual([]);
+    expect(extractFilePaths(toolUse(tool, input), WD, provider, true)).toEqual(['/tmp/clone/a.ts']);
+  });
+
+  it('names every file of one Codex edit, as its adapter reports it', () => {
+    const item = { id: 'edit-1', type: 'fileChange', status: 'completed', changes: [
+      { path: `${WD}/a.ts`, kind: 'update' }, { path: '/tmp/clone/b.ts', kind: 'update' }, { path: 'c.ts', kind: 'add' }] };
+    const msg = { id: 'result-1', timestamp: 1, type: 'tool_result', content: 'File modified',
+      metadata: { name: 'Edit', input: getFileChangeInput(item), path: getFileChangePath(item) } } as OutputMessage;
+    expect(extractFilePaths(msg, WD, 'codex')).toEqual([`${WD}/a.ts`, `${WD}/c.ts`]);
+    expect(extractFilePaths(msg, WD, 'codex', true)).toEqual([`${WD}/a.ts`, '/tmp/clone/b.ts', `${WD}/c.ts`]);
   });
 
   it('allows document artifacts outside the working directory', () => {

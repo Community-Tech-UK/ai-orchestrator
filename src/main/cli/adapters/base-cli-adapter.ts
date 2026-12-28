@@ -556,13 +556,10 @@ export abstract class BaseCliAdapter extends EventEmitter {
     this.sessionSignalFenceDisabled = true;
   }
   /**
-   * True when the CLI this adapter spawns puts every command in a macOS sandbox of its own. The signal fence is a
-   * sandbox too and macOS refuses one inside another, so in the fence each of those commands exits 71. Such a spawn
-   * goes without the fence, so only answer true when that sandbox also denies signals outside itself.
+   * The CLI sandboxes each command itself. macOS refuses a sandbox inside the signal fence (exit 71), so such a spawn
+   * goes without the fence. Only answer true when that sandbox also denies signals outside itself.
    */
-  protected sandboxesOwnCommands(): boolean {
-    return false;
-  }
+  protected sandboxesOwnCommands(): boolean { return false; }
   /** False when the operator switch or this session's override lifts the macOS signal fence. */
   isSignalFenceWanted(): boolean {
     return !this.sessionSignalFenceDisabled && isSignalFenceSettingEnabled();

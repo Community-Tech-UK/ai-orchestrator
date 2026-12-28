@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CrossModelReviewService } from './cross-model-review-service';
+import { changedReposOutside } from './cross-model-review-service.helpers';
 import { InstanceToolResultProcessor } from '../instance/instance-tool-result-processor';
 import { SessionDiffTracker } from '../instance/session-diff-tracker';
 import { buildInstanceRecord } from '../instance/lifecycle/instance-create-builder';
@@ -22,10 +23,10 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
   beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'aio-edit-outcomes-')); CrossModelReviewService._resetForTesting(); });
   afterEach(() => { CrossModelReviewService._resetForTesting(); vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }); });
 
-  function harness() {
-    const instance = buildInstanceRecord({ workingDirectory: directory, provider: 'claude' }, getDefaultAgent(), { defaultYoloMode: false, getParent: () => undefined });
+  function harness(workingDirectory = directory) {
+    const instance = buildInstanceRecord({ workingDirectory, provider: 'claude' }, getDefaultAgent(), { defaultYoloMode: false, getParent: () => undefined });
     instance.status = 'idle'; instance.activeTurnId = 'turn-1';
-    const tracker = new SessionDiffTracker(directory);
+    const tracker = new SessionDiffTracker(workingDirectory);
     const triggerLifecycleHooks = vi.fn().mockResolvedValue(undefined);
     const processor = new InstanceToolResultProcessor({ getDiffTracker: () => tracker,
       hookManager: { triggerLifecycleHooks } as unknown as HookManager });
@@ -71,6 +72,25 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     await h.idle();
     expect(h.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the reviewer code changed in another repository, which does not start a review by itself', async () => {
+    const [project, clone] = ['project', 'clone'].map(name => join(directory, name));
+    for (const folder of [project, clone]) mkdirSync(join(folder, '.git'), { recursive: true });
+    const h = harness(project);
+    const edit = async (id: string, file: string) => {
+      const use = h.use(id);
+      await h.process({ ...use, metadata: { ...use.metadata, input: { file_path: file, old_string: 'a', new_string: 'b' } } });
+      writeFileSync(file, `${id}\n`);
+      await h.process(h.result(id, false));
+    };
+    await edit('edit-1', join(clone, 'b.ts')); await h.idle();
+    expect(h.dispatch).not.toHaveBeenCalled();
+    await edit('edit-2', join(project, 'a.ts')); await edit('edit-3', join(clone, 'b.ts')); await h.idle();
+    expect(h.dispatch).toHaveBeenCalledTimes(1);
+    const changedFiles = h.dispatch.mock.calls[0][4] as string[];
+    expect(changedFiles).toEqual([join('..', 'clone', 'b.ts'), 'a.ts']);
+    expect(changedReposOutside(project, changedFiles)).toEqual([clone]);
   });
 
   it('still reviews actual disk changes made before a failed result', async () => {

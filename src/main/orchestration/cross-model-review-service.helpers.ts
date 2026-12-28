@@ -40,7 +40,7 @@ export function changedReposOutside(workingDirectory: string, changedFiles: read
     const relative = path.relative(folder, file);
     return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
   };
-  const real = (folder: string): string => fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
+  const real = (folder: string): string => fs.existsSync(folder) ? fs.realpathSync.native(folder) : folder;
   const [project, home] = [real(workingDirectory), real(os.homedir())];
   const repos = new Map<string, string>();
   for (const file of changedFiles) {

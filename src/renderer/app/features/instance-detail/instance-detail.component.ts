@@ -22,7 +22,7 @@ import {
   untracked
 } from '@angular/core';
 import { SessionStatusDockComponent } from './session-status-dock.component';
-import { buildSecondOpinionFollowUp } from '../../../../shared/utils/second-opinion-follow-up';
+import { buildSecondOpinionFollowUp, hasRepliedSinceReview } from '../../../../shared/utils/second-opinion-follow-up';
 import { Router } from '@angular/router';
 import { ContextWarningComponent } from './context-warning.component';
 import { IdleCacheHintComponent } from './idle-cache-hint.component';
@@ -668,7 +668,8 @@ export class InstanceDetailComponent {
       const review = this.currentReview();
       if (!review) return;
 
-      const message = buildSecondOpinionFollowUp(review);
+      const repliedSince = hasRepliedSinceReview(review, this.instance()?.outputBuffer ?? []);
+      const message = buildSecondOpinionFollowUp(review, { repliedSince });
       if (message) this.sendFromApp(message);
     }
 

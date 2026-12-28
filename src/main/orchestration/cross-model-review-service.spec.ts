@@ -79,7 +79,7 @@ const REVIEWABLE_CONTENT = 'Here is the implementation:\n```ts\nconst x = 1;\nco
 
 function makeInstanceManager(instance: Record<string, unknown> | undefined) {
   return { getInstance: (id: string) => instance ? { id, ...instance } : undefined,
-    getTurnFileChanges: () => ({ seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[] }) };
+    getTurnFileChanges: () => ({ seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[], outsideCodePaths: [] as string[] }) };
 }
 
 function makeRequest(overrides: Partial<ReviewDispatchRequest> = {}): ReviewDispatchRequest {
@@ -1335,7 +1335,7 @@ describe('CrossModelReviewService', () => {
     const instance = { id: 'main', displayName: 'Main chat', parentId: null, launchMode: 'orchestrated', provider: 'claude', sessionId: 'session',
       adapterGeneration: 1, status: 'idle', requestCount: 1, workingDirectory: process.cwd(), executionLocation: { type: 'local' },
       outputBuffer: [{ id: 'user-1', timestamp: 1, type: 'user', content: 'Add a retry counter' }] } as unknown as Instance;
-    const turn = { seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[] };
+    const turn = { seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[], outsideCodePaths: [] as string[] };
     service.setInstanceManager({ getInstance: (id: string) => (id === 'main' ? instance : undefined), getTurnFileChanges: () => turn } as never);
     const events = new EventEmitter();
     // What the instance manager does with an automatic Harness message: announce it, then record it as a system message.
@@ -1602,7 +1602,7 @@ describe('CrossModelReviewService', () => {
       const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
       const manager = makeInstanceManager({ provider: 'claude', workingDirectory: process.cwd(),
         outputBuffer: [{ type: 'assistant', content: 'Saved the requested change.' }], ...fields });
-      const turn = { seq: 1, changedPaths: changes, editedPaths: [] as string[] };
+      const turn = { seq: 1, changedPaths: changes, editedPaths: [] as string[], outsideCodePaths: [] as string[] };
       manager.getTurnFileChanges = () => turn;
       service.setInstanceManager(manager as never);
       const execute = vi.spyOn(service, 'executeReviews').mockResolvedValue(undefined);
@@ -1626,6 +1626,21 @@ describe('CrossModelReviewService', () => {
       turn.changedPaths = [];
       await service.onInstanceIdle('main');
       expect(execute).toHaveBeenCalledOnce();
+    });
+    // The notes say "an earlier reply" when the agent has replied since this time, and it can reply while the review waits to start.
+    it.each(['automatic', 'manual'] as const)('dates a review (%s) from when its reply was read, not from when the reviewers start', async trigger => {
+      const { service, execute, turn } = setup();
+      Object.assign(turn, { outsideCodePaths: ['../clone/b.ts'] });
+      let waitedUntil = 0;
+      vi.spyOn(service as unknown as { refreshAvailability: () => Promise<void> }, 'refreshAvailability').mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        waitedUntil = Date.now();
+      });
+      service.bufferMessage('main', 'assistant', 'Saved the requested change.');
+      await (trigger === 'automatic' ? service.onInstanceIdle('main') : service.requestReview('main'));
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0][0].timestamp).toBeLessThan(waitedUntil);
+      expect(execute.mock.calls[0][0].changedFiles).toContain('../clone/b.ts');
     });
     it.each([
       { parentId: 'parent' }, { metadata: { planQueueRunId: 'queue' } },

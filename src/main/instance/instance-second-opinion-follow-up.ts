@@ -3,7 +3,7 @@ import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-run
 import type { AggregatedReview } from '../../shared/types/cross-model-review.types';
 import type { Instance } from '../../shared/types/instance.types';
 import { reviewHasRemoteConcerns } from '../../shared/utils/cross-model-review-concerns';
-import { buildSecondOpinionFollowUp } from '../../shared/utils/second-opinion-follow-up';
+import { buildSecondOpinionFollowUp, hasRepliedSinceReview } from '../../shared/utils/second-opinion-follow-up';
 import { getLogger } from '../logging/logger';
 import { logPromptInjection } from '../logging/prompt-injection-log';
 import { isMainChatSession } from '../orchestration/automatic-review-skip';
@@ -168,8 +168,7 @@ export class InstanceSecondOpinionFollowUp {
       return;
     }
     // A hold can outlast a lot of work: the agent restarts itself when its background jobs finish.
-    const repliedSince = instance.outputBuffer.some((message) => message.type === 'assistant'
-      && message.timestamp > (entry.review.reviewStartedAt ?? entry.review.timestamp));
+    const repliedSince = hasRepliedSinceReview(entry.review, instance.outputBuffer);
     const prompt = buildSecondOpinionFollowUp(entry.review, { repliedSince }) ?? entry.prompt;
     const reservation = this.dispatch.reserve({
       instanceId, trigger: 'second-opinion', requestCount: instance.requestCount,

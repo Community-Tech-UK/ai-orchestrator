@@ -12,7 +12,10 @@ export function buildCrossModelReviewDispatch(input: {
   classification: OutputClassification; reviewDepth: 'structured' | 'tiered';
   preferredReviewers: string[]; maxReviewers: number;
   selectReviewers: (primary: string, max: number, excluded: string[], preferred: string[]) => string[];
+  /** Only the first 50 are kept. */
   changedFiles: string[]; turnSeq?: number; trigger: 'automatic' | 'manual';
+  /** When the reply under review was read. The agent can reply again while the review waits to start. */
+  capturedAt: number;
 }): { request: ReviewDispatchRequest; reviewers: CheckerCandidate[]; blockedReason?: string } {
   const { instance } = input;
   const workingDirectory = resolveReviewWorkingDirectory(instance.workingDirectory);
@@ -22,10 +25,9 @@ export function buildCrossModelReviewDispatch(input: {
     context: 'crossModelReview.inSession', minCheckers: 1 });
   const licencePinned = plan.candidates.some(checker => checker.rationale === 'licence-pinned');
   const copilotProfileId = plan.candidates.find(checker => checker.copilotProfileId)?.copilotProfileId;
-  const timestamp = Date.now();
   return { reviewers: plan.candidates, blockedReason: plan.blockedReason,
-    request: { id: `review-${timestamp}-${Math.random().toString(36).slice(2, 8)}`, instanceId: instance.id,
-      primaryProvider: input.primaryProvider, workingDirectory, timestamp, trigger: input.trigger,
+    request: { id: `review-${input.capturedAt}-${Math.random().toString(36).slice(2, 8)}`, instanceId: instance.id,
+      primaryProvider: input.primaryProvider, workingDirectory, timestamp: input.capturedAt, trigger: input.trigger,
       changedFiles: input.changedFiles.slice(0, 50), turnSeq: input.turnSeq,
       ...(instance.modelRuntimeTarget ? { builderModelRuntimeTarget: instance.modelRuntimeTarget } : {}),
       ...(instance.currentModel ? { implementerModel: instance.currentModel } : {}),

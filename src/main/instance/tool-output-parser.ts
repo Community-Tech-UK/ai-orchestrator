@@ -4,7 +4,8 @@
  * Only `tool_use` messages are processed; all other message types are ignored.
  * Read-only tools are skipped so that we only track mutations.
  * Returned paths are absolute and either inside workingDirectory or user-facing
- * artifacts outside it. Outside code files are ignored.
+ * artifacts outside it. Outside code files are ignored unless the caller asks for
+ * those an edit tool names.
  */
 
 import * as path from 'path';
@@ -59,10 +60,10 @@ function pathApiFor(workingDirectory: string, filePath?: string): path.PlatformP
 /**
  * Resolves `p` relative to `workingDirectory` when it is relative, then
  * returns the absolute path only if it lives inside `workingDirectory` or is a
- * user-facing artifact. Outside code files stay ignored.
+ * user-facing artifact. Outside code files stay ignored unless `outsideCode`.
  * Returns `null` otherwise.
  */
-function resolveWithinDir(p: unknown, workingDirectory: string): string | null {
+function resolveWithinDir(p: unknown, workingDirectory: string, outsideCode = false): string | null {
   if (typeof p !== 'string' || p.trim() === '') return null;
 
   const pathApi = pathApiFor(workingDirectory, p);
@@ -73,7 +74,7 @@ function resolveWithinDir(p: unknown, workingDirectory: string): string | null {
   if (normalised === base || normalised.startsWith(base + pathApi.sep)) {
     return normalised;
   }
-  if (isArtifactPath(normalised)) {
+  if (outsideCode || isArtifactPath(normalised)) {
     return normalised;
   }
   return null;
@@ -171,7 +172,7 @@ function extractFromContent(content: string, workingDirectory: string): string[]
 /**
  * Parses a unified diff patch (Codex apply_patch) and extracts destination paths.
  */
-function extractFromPatch(patch: string, workingDirectory: string): string[] {
+function extractFromPatch(patch: string, workingDirectory: string, outsideCode: boolean): string[] {
   const found: string[] = [];
 
   for (const line of patch.split('\n')) {
@@ -180,7 +181,7 @@ function extractFromPatch(patch: string, workingDirectory: string): string[] {
     if (plusMatch) {
       const p = plusMatch[1].split('\t')[0].trim();
       if (p !== '/dev/null') {
-        const resolved = resolveWithinDir(p, workingDirectory);
+        const resolved = resolveWithinDir(p, workingDirectory, outsideCode);
         if (resolved) found.push(resolved);
       }
       continue;
@@ -189,7 +190,7 @@ function extractFromPatch(patch: string, workingDirectory: string): string[] {
     // rename to <path>
     const renameMatch = /^rename to\s+(.+)$/.exec(line.trimEnd());
     if (renameMatch) {
-      const resolved = resolveWithinDir(renameMatch[1].trim(), workingDirectory);
+      const resolved = resolveWithinDir(renameMatch[1].trim(), workingDirectory, outsideCode);
       if (resolved) found.push(resolved);
       continue;
     }
@@ -204,12 +205,12 @@ function extractFromPatch(patch: string, workingDirectory: string): string[] {
 
 type ToolInput = Record<string, unknown>;
 
-function extractClaude(toolName: string, input: ToolInput, workingDirectory: string): string[] {
+function extractClaude(toolName: string, input: ToolInput, workingDirectory: string, outsideCode: boolean): string[] {
   switch (toolName) {
     case 'Write':
     case 'Edit':
     case 'NotebookEdit': {
-      const resolved = resolveWithinDir(input[toolName === 'NotebookEdit' ? 'notebook_path' : 'file_path'], workingDirectory);
+      const resolved = resolveWithinDir(input[toolName === 'NotebookEdit' ? 'notebook_path' : 'file_path'], workingDirectory, outsideCode);
       return resolved ? [resolved] : [];
     }
     case 'MultiEdit': {
@@ -219,7 +220,8 @@ function extractClaude(toolName: string, input: ToolInput, workingDirectory: str
         if (e && typeof e === 'object') {
           const resolved = resolveWithinDir(
             (e as Record<string, unknown>)['file_path'],
-            workingDirectory
+            workingDirectory,
+            outsideCode
           );
           return resolved ? [resolved] : [];
         }
@@ -236,16 +238,22 @@ function extractClaude(toolName: string, input: ToolInput, workingDirectory: str
   }
 }
 
-function extractCodex(toolName: string, input: ToolInput, workingDirectory: string): string[] {
+function extractCodex(toolName: string, input: ToolInput, workingDirectory: string, outsideCode: boolean): string[] {
   switch (toolName) {
+    // What the Codex adapter calls every file change; one can cover several files.
+    case 'Edit': {
+      const changes = input['changes'];
+      if (!Array.isArray(changes)) return [];
+      return changes.flatMap((change: { path?: unknown } | null) => resolveWithinDir(change?.path, workingDirectory, outsideCode) ?? []);
+    }
     case 'write_file': {
-      const resolved = resolveWithinDir(input['path'], workingDirectory);
+      const resolved = resolveWithinDir(input['path'], workingDirectory, outsideCode);
       return resolved ? [resolved] : [];
     }
     case 'apply_patch': {
       const patch = input['patch'];
       if (typeof patch !== 'string') return [];
-      return extractFromPatch(patch, workingDirectory);
+      return extractFromPatch(patch, workingDirectory, outsideCode);
     }
     case 'shell': {
       const cmd = input['command'];
@@ -257,11 +265,11 @@ function extractCodex(toolName: string, input: ToolInput, workingDirectory: stri
   }
 }
 
-function extractCopilot(toolName: string, input: ToolInput, workingDirectory: string): string[] {
+function extractCopilot(toolName: string, input: ToolInput, workingDirectory: string, outsideCode: boolean): string[] {
   switch (toolName) {
     case 'editFile':
     case 'createFile': {
-      const resolved = resolveWithinDir(input['path'], workingDirectory);
+      const resolved = resolveWithinDir(input['path'], workingDirectory, outsideCode);
       return resolved ? [resolved] : [];
     }
     case 'runCommand': {
@@ -277,13 +285,13 @@ function extractCopilot(toolName: string, input: ToolInput, workingDirectory: st
 /**
  * Generic fallback that probes common field names found across providers.
  */
-function extractGeneric(input: ToolInput, workingDirectory: string): string[] {
+function extractGeneric(input: ToolInput, workingDirectory: string, outsideCode: boolean): string[] {
   const found: string[] = [];
 
   for (const key of ['file_path', 'path', 'filePath', 'filename']) {
     const val = input[key];
     if (typeof val === 'string') {
-      const resolved = resolveWithinDir(val, workingDirectory);
+      const resolved = resolveWithinDir(val, workingDirectory, outsideCode);
       if (resolved) found.push(resolved);
     }
   }
@@ -309,12 +317,14 @@ function extractGeneric(input: ToolInput, workingDirectory: string): string[] {
  * @param message          The output message to inspect.
  * @param workingDirectory Absolute path to the instance working directory.
  * @param provider         CLI provider hint ('claude' | 'codex' | 'copilot' | ...).
+ * @param outsideCode      Also return code files outside `workingDirectory` that an edit tool names.
  * @returns                Deduplicated list of absolute paths to track.
  */
 export function extractFilePaths(
   message: OutputMessage,
   workingDirectory: string,
-  provider: string
+  provider: string,
+  outsideCode = false
 ): string[] {
   if (message.type !== 'tool_use' && message.type !== 'tool_result') return [];
 
@@ -335,18 +345,18 @@ export function extractFilePaths(
   let paths: string[];
 
   if (lowerProvider === 'claude') {
-    paths = extractClaude(toolName, input, workingDirectory);
+    paths = extractClaude(toolName, input, workingDirectory, outsideCode);
   } else if (lowerProvider === 'codex') {
-    paths = extractCodex(toolName, input, workingDirectory);
+    paths = extractCodex(toolName, input, workingDirectory, outsideCode);
   } else if (lowerProvider === 'copilot') {
-    paths = extractCopilot(toolName, input, workingDirectory);
+    paths = extractCopilot(toolName, input, workingDirectory, outsideCode);
   } else {
-    paths = extractGeneric(input, workingDirectory);
+    paths = extractGeneric(input, workingDirectory, outsideCode);
   }
 
   // If provider-specific extraction yielded nothing, try the generic fallback
   if (paths.length === 0) {
-    paths = extractGeneric({ ...metadataAsInput, ...input }, workingDirectory);
+    paths = extractGeneric({ ...metadataAsInput, ...input }, workingDirectory, outsideCode);
   }
 
   if (paths.length === 0) {
@@ -363,8 +373,9 @@ export class ToolOutputParser {
   extractFilePaths(
     message: OutputMessage,
     workingDirectory: string,
-    provider: string
+    provider: string,
+    outsideCode = false
   ): string[] {
-    return extractFilePaths(message, workingDirectory, provider);
+    return extractFilePaths(message, workingDirectory, provider, outsideCode);
   }
 }

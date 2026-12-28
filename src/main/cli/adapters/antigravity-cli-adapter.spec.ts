@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearKnownModelCatalogSnapshotForTesting,
@@ -103,6 +106,51 @@ describe('AntigravityCliAdapter buildArgs model forwarding', () => {
     const addDirIdx = args.indexOf('--add-dir');
     expect(addDirIdx).toBeGreaterThanOrEqual(0);
     expect(args[addDirIdx + 1]).toBe('/tmp/aio-lt-evidence-batchC');
+  });
+
+  describe('files in .git, for a session that asks for approval', () => {
+    const workingDir = path.resolve('repo');
+    const gitRules = ['HEAD', 'packed-refs', 'refs', 'logs'].map(entry => `read_file(${path.join(workingDir, '.git', entry)})`);
+    let home: string;
+
+    beforeEach(() => {
+      home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-home-'));
+      vi.stubEnv('HOME', home);
+      vi.stubEnv('USERPROFILE', home);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    const saveSettings = (text: string): void => {
+      fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+      fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), text);
+    };
+    const sessionSettings = (yoloMode = false): unknown => {
+      const args = buildArgs(new AntigravityCliAdapter({ workingDir, yoloMode }));
+      return args.includes('--settings') ? JSON.parse(args[args.indexOf('--settings') + 1]) : undefined;
+    };
+
+    // agy refuses to read inside `.git` and then ends its turn with a blank reply, so a reviewer that looked there said nothing.
+    it('allows the branch and history files, and not the config', () => {
+      expect(sessionSettings()).toEqual({ permissions: { allow: gitRules } });
+      expect(sessionSettings(true)).toBeUndefined();
+      expect(buildArgs(new AntigravityCliAdapter({ yoloMode: false }))).not.toContain('--settings');
+    });
+
+    // agy uses the session's allow list instead of the saved one, not as well as it.
+    it('keeps the allow rules the user has saved', () => {
+      saveSettings(JSON.stringify({ permissions: { allow: ['command(npm test)'], deny: ['command(rm)'] } }));
+      expect(sessionSettings()).toEqual({ permissions: { allow: ['command(npm test)', ...gitRules] } });
+      saveSettings(JSON.stringify({ trustedWorkspaces: ['/x'] }));
+      expect(sessionSettings()).toEqual({ permissions: { allow: gitRules } });
+    });
+
+    it.each(['{ not json', '{"permissions":{"allow":"command(ls)"}}', 'null'])('leaves agy to its own settings when the saved ones cannot be understood: %s', (text) => {
+      saveSettings(text);
+      expect(sessionSettings()).toBeUndefined();
+    });
   });
 
   it('LT-146: omits --add-dir when no working directory is configured', () => {

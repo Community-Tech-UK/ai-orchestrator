@@ -120,27 +120,27 @@ describe('SessionDiffTracker', () => {
       writeFile(file, 'own edit\n'); tracker.computeDiff();
       writeFile(file, 'other session edit\n');
       expect(tracker.computeDiff().totalAdded).toBe(1);
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
       tracker.captureBaseline(file); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
     });
     it('reports a re-edit even when the session net line counts stay the same, then clears it on a read-only turn', () => {
       const file = path.join(tmpDir, 'reedit.ts');
       writeFile(file, 'first\n'); tracker.captureBaseline(file);
       writeFile(file, 'second\n'); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 1, changedPaths: ['reedit.ts'], editedPaths: [] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 1, changedPaths: ['reedit.ts'], editedPaths: [], outsideCodePaths: [] });
       tracker.captureBaseline(file); writeFile(file, 'third\n'); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: ['reedit.ts'], editedPaths: [] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: ['reedit.ts'], editedPaths: [], outsideCodePaths: [] });
       tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
     });
 
     it('keeps edit intent when the first baseline arrives after the edit', () => {
       writeFile(path.join(tmpDir, 'late.ts'), 'already edited\n');
       tracker.captureBaseline('late.ts', { editIntent: true }); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 1, changedPaths: [], editedPaths: ['late.ts'] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 1, changedPaths: [], editedPaths: ['late.ts'], outsideCodePaths: [] });
       tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [] });
+      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
     });
     it('computes additions and deletions across multiple files', () => {
       const fileA = path.join(tmpDir, 'a.txt');
@@ -365,6 +365,26 @@ describe('SessionDiffTracker', () => {
 
         expect(stats.totalAdded).toBe(0);
         expect(Object.keys(stats.files)).toHaveLength(0);
+      } finally {
+        rmDir(outsideDir);
+      }
+    });
+
+    it('names code files edited outside the working directory apart from the project\'s own changes, one turn at a time', () => {
+      const outsideDir = makeTmpDir();
+      try {
+        const [edited, onlyNamed] = ['a.js', 'b.js'].map(name => path.join(outsideDir, name));
+        for (const file of [edited, onlyNamed]) writeFile(file, 'one\n');
+
+        tracker.captureBaseline(edited, { editIntent: true });
+        tracker.captureBaseline(onlyNamed);
+
+        expect(tracker.computeDiff().files).toEqual({});
+        expect(tracker.getLastTurnChanges()).toEqual({
+          seq: 1, changedPaths: [], editedPaths: [], outsideCodePaths: [path.relative(tmpDir, edited)],
+        });
+        tracker.computeDiff();
+        expect(tracker.getLastTurnChanges().outsideCodePaths).toEqual([]);
       } finally {
         rmDir(outsideDir);
       }

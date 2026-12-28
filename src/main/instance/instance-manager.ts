@@ -1027,7 +1027,7 @@ export class InstanceManager extends EventEmitter {
     return this.state.getInstance(id);
   }
 
-  getTurnFileChanges(id: string) { return this.state.getDiffTracker(id)?.getLastTurnChanges() ?? { seq: 0, changedPaths: [], editedPaths: [] }; }
+  getTurnFileChanges(id: string) { return this.state.getDiffTracker(id)?.getLastTurnChanges() ?? { seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [] }; }
 
   /** Published or still-private crash-recovery instance: for spawn-time capability minting and keeping its stored output. */
   hasRuntimeInstance(id: string): boolean {

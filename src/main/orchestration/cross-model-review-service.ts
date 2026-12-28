@@ -55,10 +55,7 @@ import { resolveCheckerPlan, type CheckerCandidate } from '../review/checker-pla
 import { learnFromCheckerFailure } from '../review/copilot-model-entitlements';
 import { getLocalModelInventoryService } from '../local-models/local-model-inventory-service';
 import { LocalReviewer } from '../review/local-reviewer';
-import {
-  createLocalReviewExecutionPlan,
-  runReviewExecutionBatch,
-} from './review-execution-batch';
+import { createLocalReviewExecutionPlan, runReviewExecutionBatch } from './review-execution-batch';
 import { isLikelyReviewRefusal, parseCrossModelReviewResponse } from './review-response-parser';
 import { withReadableEvidence } from './readable-review-evidence';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
@@ -279,19 +276,21 @@ export class CrossModelReviewService extends EventEmitter {
     if (!changedFiles.length || !buffer?.messages.length || !instance) return;
     if (Date.now() - (this.lastReviewTime.get(instanceId) ?? 0) < MIN_COOLDOWN_MS) return;
     await this.dispatchReview(instance, buffer.messages.map(message => message.content).join('\n\n'),
-      buffer.primaryProvider, buffer.firstUserPrompt, changedFiles, turn.seq, 'automatic');
+      buffer.primaryProvider, buffer.firstUserPrompt, [...turn.outsideCodePaths, ...changedFiles], turn.seq, 'automatic');
   }
 
   async requestReview(instanceId: string): Promise<{ status: 'started' | 'no-output' | 'no-reviewers'; reviewId?: string }> {
     const instance = this.instanceManager?.getInstance(instanceId);
     const reply = instance?.outputBuffer.slice().reverse().find(message => message.type === 'assistant' && message.content.trim());
     if (!instance || !reply) return { status: 'no-output' };
-    return this.dispatchReview(instance, reply.content, instance.provider, '', Object.keys(instance.diffStats?.files ?? {}),
-      this.instanceManager?.getTurnFileChanges(instanceId)?.seq, 'manual');
+    const turn = this.instanceManager?.getTurnFileChanges(instanceId);
+    return this.dispatchReview(instance, reply.content, instance.provider, '',
+      [...(turn?.outsideCodePaths ?? []), ...Object.keys(instance.diffStats?.files ?? {})], turn?.seq, 'manual');
   }
 
   private async dispatchReview(instance: Instance, content: string, primaryProvider: string, firstUserPrompt: string,
     changedFiles: string[], turnSeq: number | undefined, trigger: 'automatic' | 'manual') {
+    const capturedAt = Date.now();
     const source = captureReviewSource(instance.id, instance, this.userTurnEpoch.get(instance.id) ?? 0);
     const generation = this.reviewGeneration;
     if (this.stopped || this.isPaused || getPauseCoordinator().isPaused()) return { status: 'no-reviewers' as const };
@@ -311,7 +310,7 @@ export class CrossModelReviewService extends EventEmitter {
       classification, reviewDepth: settings.crossModelReviewDepth === 'structured' && classification.isComplex ? 'tiered' : settings.crossModelReviewDepth as 'structured' | 'tiered',
       preferredReviewers: normalizeReviewerCliList(settings.crossModelReviewProviders as string[]),
       maxReviewers: settings.crossModelReviewMaxReviewers, selectReviewers: (...args) => this.reviewerPool.selectReviewers(...args),
-      changedFiles, turnSeq, trigger });
+      changedFiles, turnSeq, trigger, capturedAt });
     if (!dispatch.reviewers.length && dispatch.blockedReason) return { status: 'no-reviewers' as const };
     const { request } = dispatch;
     Object.assign(request, source);

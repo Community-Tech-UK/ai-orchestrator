@@ -154,7 +154,7 @@ export class InstanceToolResultProcessor {
     const structured = ['claude', 'codex', 'copilot'].includes(instance.provider)
       && EDIT_TOOL_NAMES.has(String(metadata['name'] ?? ''));
     const id = metadata['tool_use_id'] ?? metadata['id'] ?? metadata['toolCallId'];
-    const paths = structured ? this.toolOutputParser.extractFilePaths(message, instance.workingDirectory, instance.provider) : [];
+    const paths = structured ? this.toolOutputParser.extractFilePaths(message, instance.workingDirectory, instance.provider, true) : [];
     if (message.type === 'tool_use') {
       if (typeof id === 'string' && paths.length) pending.calls.set(id, paths);
       return new Set();

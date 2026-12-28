@@ -1,4 +1,5 @@
 import type { AggregatedReview } from '../types/cross-model-review.types';
+import type { OutputMessage } from '../types/instance.types';
 import { escapeClosingTag } from './escape-closing-tag';
 import { getReviewResultConcernItems } from './cross-model-review-concerns';
 
@@ -18,6 +19,13 @@ function capNotes(notes: readonly string[]): string[] {
   }
   const leftOut = notes.length - kept.length;
   return leftOut ? [...kept, `(${leftOut} more note${leftOut === 1 ? '' : 's'} left out for length.)`] : kept;
+}
+
+/** The agent has replied since the review started, so the review is not about its latest reply. */
+export function hasRepliedSinceReview(
+  review: Pick<AggregatedReview, 'reviewStartedAt' | 'timestamp'>, messages: readonly Pick<OutputMessage, 'type' | 'timestamp'>[],
+): boolean {
+  return messages.some(message => message.type === 'assistant' && message.timestamp > (review.reviewStartedAt ?? review.timestamp));
 }
 
 /**

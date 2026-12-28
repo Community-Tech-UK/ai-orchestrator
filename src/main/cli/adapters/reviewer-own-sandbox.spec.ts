@@ -17,10 +17,10 @@ import type { BaseCliAdapter } from './base-cli-adapter';
 interface Spawnable { spawnProcess(args: string[]): unknown; buildArgs(message: { role: 'user'; content: string }): string[] }
 
 /**
- * macOS refuses a sandbox inside a sandbox. Codex and Antigravity put their own round each command unless they have
- * full access, so inside the signal fence every command a reviewer ran exited 71 (found 28 December 2026).
+ * macOS refuses a sandbox inside a sandbox. Codex puts its own round each command unless it has full access, so
+ * inside the signal fence every command a Codex reviewer ran exited 71 (found 28 December 2026).
  */
-describe('reviewers that sandbox their own commands', () => {
+describe('reviewers and the signal fence', () => {
   afterEach(() => { spawnMock.mockReset(); });
 
   function spawnOf(cliType: 'codex' | 'antigravity' | 'claude', options: Partial<UnifiedSpawnOptions>): { fenced: boolean; args: string[]; wanted: boolean } {
@@ -31,11 +31,13 @@ describe('reviewers that sandbox their own commands', () => {
     return { fenced: spawnMock.mock.lastCall?.[0] === SIGNAL_FENCE_EXEC, args, wanted: (adapter as BaseCliAdapter).isSignalFenceWanted() };
   }
 
-  it('starts a Codex reviewer outside the fence, with the rules that let a command skip its sandbox left out', () => {
+  it('starts a Codex reviewer outside the fence, with both ways for a command to skip its sandbox shut', () => {
     const { fenced, args, wanted } = spawnOf('codex', { sessionKind: 'review', yoloMode: false });
     expect(fenced).toBe(false);
     expect(args[args.indexOf('--sandbox') + 1]).toBe('read-only');
     expect(args).toContain('--ignore-rules');
+    // The user's own settings may let Codex ask to run a command unsandboxed, and a second model say yes.
+    expect(args[args.indexOf('approval_policy="never"') - 1]).toBe('-c');
     // The long-lived app-server has no such option, so it asks for the fence whatever the session is.
     expect(wanted).toBe(true);
   });
@@ -48,12 +50,12 @@ describe('reviewers that sandbox their own commands', () => {
     const { fenced, args } = spawnOf('codex', options);
     expect(fenced).toBe(true);
     expect(args).not.toContain('--ignore-rules');
+    expect(args).not.toContain('approval_policy="never"');
   });
 
-  it('starts Antigravity outside the fence only when it does not approve everything', () => {
-    expect(spawnOf('antigravity', { sessionKind: 'review', yoloMode: false }).fenced).toBe(false);
-    expect(spawnOf('antigravity', { yoloMode: true }).fenced).toBe(true);
-    expect(spawnOf('antigravity', {}).fenced).toBe(true);
+  // agy lets its own second model approve a command outside its sandbox (136 in 15 reviews), so only the fence holds it.
+  it.each([true, false, undefined])('keeps the fence for an Antigravity reviewer with yoloMode %s', (yoloMode) => {
+    expect(spawnOf('antigravity', { sessionKind: 'review', yoloMode }).fenced).toBe(true);
   });
 
   it('keeps the fence for a Claude reviewer, which has no sandbox of its own', () => {
