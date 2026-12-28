@@ -152,6 +152,7 @@ describe('loop-outstanding-panel decision-surface gate', () => {
     const fixture = mountPanel([]);
     expect(fixture.nativeElement.querySelector('.outstanding')).toBeNull();
     expect(fixture.nativeElement.textContent.trim()).toBe('');
+    expect(fixture.nativeElement.classList).not.toContain('has-content');
   });
 
   it('renders the live question surface when an open question exists', async () => {
@@ -160,5 +161,6 @@ describe('loop-outstanding-panel decision-surface gate', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-loop-question-row')).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain('Waiting for you');
+    expect(fixture.nativeElement.classList).toContain('has-content');
   });
 });

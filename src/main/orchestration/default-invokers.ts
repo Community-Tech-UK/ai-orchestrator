@@ -814,7 +814,7 @@ import { maybeExternalizeLoopOutput } from './loop-output-externalize';
 import { buildBranchCandidatePrompt } from './loop-branch-task-prompt';
 import { getWorktreeManager } from '../workspace/git/worktree-manager';
 import { loopExecutionCwd } from './loop-cwd';
-import { watchBorrowedTurn } from './loop-borrowed-turn';
+import { pauseStoppedLoop, watchBorrowedTurn } from './loop-borrowed-turn';
 import {
   classifyIterationErrors,
   createPersistentLoopAdapter,
@@ -1691,12 +1691,8 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
             chatId: p.chatId,
             chatStatus,
           });
-          // Signal the loop coordinator that this was a user-requested pause, not
-          // a degraded iteration. Calling cancelLoop pauses it cleanly.
-          const pauseLoop = (coordinator as { pauseLoop?: (id: string) => boolean }).pauseLoop;
-          if (typeof pauseLoop === 'function') {
-            pauseLoop.call(coordinator, p.loopRunId);
-          }
+          if (borrowedTurn?.stoppedByPerson()) pauseStoppedLoop(coordinator, p.loopRunId);
+          else coordinator.pauseLoop(p.loopRunId);
           p.callback({ error: 'instance-interrupted' });
           return;
         }
@@ -1720,7 +1716,7 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
         reason: attemptObserver.failureNote(),
       });
       // D6 for a stopped turn that ended as an error: pause first, so the coordinator does not retry the step.
-      if (borrowedTurn?.stoppedByPerson()) coordinator.pauseLoop(p.loopRunId);
+      if (borrowedTurn?.stoppedByPerson()) pauseStoppedLoop(coordinator, p.loopRunId);
       p.callback(failure);
     }
     } finally {

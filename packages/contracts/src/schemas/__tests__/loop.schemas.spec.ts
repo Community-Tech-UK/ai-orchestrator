@@ -853,6 +853,11 @@ describe('Loop schemas — type/schema drift guards', () => {
       });
     });
 
+    it('keeps the note left for the step after a person pressed Stop', () => {
+      const note = { id: 'note-1', kind: 'queue', message: 'Resuming is the go-ahead.', enqueuedAt: 123, source: 'person-stop' };
+      expect(LoopStateSchema.parse({ ...minimalState, pendingInterventions: [note] }).pendingInterventions).toEqual([note]);
+    });
+
     it('accepts an auto-unstick pending input and in-flight state', () => {
       const parsed = LoopStateSchema.parse({
         ...minimalState,

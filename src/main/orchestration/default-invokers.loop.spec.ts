@@ -1614,7 +1614,8 @@ describe('Loop Mode invoker plumbing', () => {
 
     it('D6: pauses the loop when the borrowed parent instance was interrupted mid-iteration', async () => {
       const pauseLoop = vi.fn(() => true);
-      (hoisted.loopCoordinatorRef.current as unknown as { pauseLoop: typeof pauseLoop }).pauseLoop = pauseLoop;
+      const intervene = vi.fn(() => true);
+      Object.assign(hoisted.loopCoordinatorRef.current, { pauseLoop, intervene, getLoop: () => undefined });
       const instanceManager = {
         getInstance: vi.fn(() => ({
           id: 'chat-live',
@@ -1645,12 +1646,15 @@ describe('Loop Mode invoker plumbing', () => {
 
       expect(result).toEqual({ error: 'instance-interrupted' });
       expect(pauseLoop).toHaveBeenCalledWith('loop-int');
+      // Nobody pressed Stop here, so the next step must not be told that a person did.
+      expect(intervene).not.toHaveBeenCalled();
     });
 
     describe('LT-1552: the chat turn a loop step borrows', () => {
       function startStep() {
         const pauseLoop = vi.fn(() => true);
-        Object.assign(hoisted.loopCoordinatorRef.current, { pauseLoop });
+        const intervene = vi.fn(() => true);
+        Object.assign(hoisted.loopCoordinatorRef.current, { pauseLoop, intervene, getLoop: () => undefined });
         const chat = { id: 'chat-live', provider: 'claude', workingDirectory: '/tmp/ws', status: 'busy' };
         const instances = Object.assign(new EventEmitter(), {
           getInstance: vi.fn(() => chat),
@@ -1660,15 +1664,28 @@ describe('Loop Mode invoker plumbing', () => {
         });
         registerDefaultLoopInvoker(instances as never);
         let failTurn!: (error: Error) => void;
+        let endTurn!: (reply: unknown) => void;
         const turnStarted = new Promise<void>((started) => {
-          hoisted.sendMessage.mockImplementation(() => new Promise((_, reject) => { failTurn = reject; started(); }));
+          hoisted.sendMessage.mockImplementation(() => new Promise((resolve, reject) => { endTurn = resolve; failTurn = reject; started(); }));
         });
         const result = emitIteration({ chatId: 'chat-live', workspaceCwd: '/tmp/ws', config: { contextStrategy: 'same-session' } });
         const cancelLoop = (loopRunId: string) => hoisted.loopCoordinatorRef.current.emit('loop:state-changed', {
           loopRunId, state: { status: 'cancelled', chatId: 'chat-live' },
         });
-        return { pauseLoop, chat, instances, result, turnStarted, cancelLoop, failTurn: (message: string) => failTurn(new Error(message)) };
+        return { pauseLoop, intervene, chat, instances, result, turnStarted, cancelLoop, endTurn: () => endTurn({ content: 'partial', usage: { totalTokens: 5 } }),
+          failTurn: (message: string) => failTurn(new Error(message)) };
       }
+
+      it('pauses the loop and leaves the note when a stopped turn ends as a short reply', async () => {
+        const step = startStep();
+        await step.turnStarted;
+        step.instances.emit('instance:interrupt-requested', { instanceId: 'chat-live', origin: 'renderer-ipc' });
+        step.endTurn();
+
+        expect(await step.result).toEqual({ error: 'instance-interrupted' });
+        expect(step.pauseLoop).toHaveBeenCalledExactlyOnceWith('loop-1');
+        expect(step.intervene).toHaveBeenCalledExactlyOnceWith('loop-1', expect.any(String), 'queue', undefined, 'person-stop');
+      });
 
       it.each(['renderer-ipc', 'mobile-gateway', 'channel-command', 'thin-client'])(
         'pauses the loop when a person stops the turn (%s) and Claude reports it as an error', async (origin) => {
@@ -1679,6 +1696,7 @@ describe('Loop Mode invoker plumbing', () => {
 
           expect(await step.result).toMatchObject({ error: expect.stringContaining('ede_diagnostic') });
           expect(step.pauseLoop).toHaveBeenCalledExactlyOnceWith('loop-1');
+          expect(step.intervene).toHaveBeenCalledExactlyOnceWith('loop-1', expect.any(String), 'queue', undefined, 'person-stop');
         });
 
       it.each([
@@ -1692,6 +1710,7 @@ describe('Loop Mode invoker plumbing', () => {
 
         await step.result;
         expect(step.pauseLoop).not.toHaveBeenCalled();
+        expect(step.intervene).not.toHaveBeenCalled();
       });
 
       it('stops the turn when its loop is cancelled, and only then', async () => {
@@ -1724,7 +1743,8 @@ describe('Loop Mode invoker plumbing', () => {
 
     it('D6: does NOT pause when the borrowed parent finished normally', async () => {
       const pauseLoop = vi.fn(() => true);
-      (hoisted.loopCoordinatorRef.current as unknown as { pauseLoop: typeof pauseLoop }).pauseLoop = pauseLoop;
+      const intervene = vi.fn(() => true);
+      Object.assign(hoisted.loopCoordinatorRef.current, { pauseLoop, intervene, getLoop: () => undefined });
       const instanceManager = {
         getInstance: vi.fn(() => ({
           id: 'chat-live',
@@ -1755,6 +1775,7 @@ describe('Loop Mode invoker plumbing', () => {
 
       expect((result as { error?: string }).error).not.toBe('instance-interrupted');
       expect(pauseLoop).not.toHaveBeenCalled();
+      expect(intervene).not.toHaveBeenCalled();
     });
 
     it('borrows the live Claude adapter even when loop control is active (control reaches it via the self-locating shim, not spawn env)', async () => {

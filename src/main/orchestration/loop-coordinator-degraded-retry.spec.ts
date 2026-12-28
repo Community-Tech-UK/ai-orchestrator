@@ -7,6 +7,7 @@ import type { ProviderLimitResumeScheduler } from './loop-coordinator.types';
 import { runLoopControlCli } from './loop-control-cli';
 import { CompletedFileWatcher } from './loop-completion-detector';
 import { classifyDegradedIteration } from './loop-coordinator-block-utils';
+import { pauseStoppedLoop } from './loop-borrowed-turn';
 import type { LoopStageMachine } from './loop-stage-machine';
 import { defaultLoopConfig, type LoopState } from '../../shared/types/loop.types';
 
@@ -97,11 +98,14 @@ describe('LoopCoordinator degraded iteration retry', () => {
 
   it('waits paused, without retrying, when the person stopped the step and it ended as an error (LT-1552)', async () => {
     const seqs: number[] = [];
+    const prompts: string[] = [];
     coordinator.on('loop:invoke-iteration', (payload: unknown) => {
-      const p = payload as { loopRunId: string; seq: number; callback: (result: unknown) => void };
+      const p = payload as { loopRunId: string; seq: number; prompt: string; callback: (result: unknown) => void };
       seqs.push(p.seq);
+      prompts.push(p.prompt);
       if (seqs.length > 1) { p.callback(iterationResult('carried on')); return; }
-      coordinator.pauseLoop(p.loopRunId);
+      pauseStoppedLoop(coordinator, p.loopRunId);
+      pauseStoppedLoop(coordinator, p.loopRunId);
       p.callback({ error: '[ede_diagnostic] stop_reason=tool_use', attemptEvidence: noneObservedEvidence });
     });
     const state = await coordinator.startLoop('chat-person-stop', { initialPrompt: 'keep going', workspaceCwd: workspace });
@@ -114,6 +118,9 @@ describe('LoopCoordinator degraded iteration retry', () => {
     expect(coordinator.resumeLoop(state.id)).toBe(true);
     await waitForCondition(() => seqs.length >= 2, 5000);
     expect(seqs.slice(0, 2)).toEqual([0, 0]);
+    expect(prompts[0]).not.toContain('Resuming is the go-ahead');
+    expect(prompts[1]).toContain('1. [queue/person-stop] A person stopped');
+    expect(prompts[1]).not.toContain('2. [queue/person-stop]');
   });
 
   it('retries a void iteration before seq advances', async () => {

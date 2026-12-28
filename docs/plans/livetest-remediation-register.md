@@ -52,6 +52,8 @@ evidence records.
 | LT-1548 | **FIXED + LIVE VERIFIED.** A goal that finished and only waited for sign-off looked like a failed one on the loop panel, and the wait used up its time limit. [Detail](#lt-1548). |
 | LT-1549 | **FIXED + LIVE VERIFIED.** A loop that asked for help by writing `BLOCKED.md` never paused while the computer's tools worked: one asked the same question for 44 rounds. [Detail](#lt-1549). |
 | LT-1553 | **OPEN. Seen live on 28 December 2026; not fixed. Priority P3.** On a loop waiting for an answer, "Answer and resume" resumes at once without taking the answer. [Detail](#lt-1553). |
+| LT-1552 | **FIXED + LIVE VERIFIED.** Stop in a chat whose loop was running counted as a failed step, so the loop restarted it until the third press and then said it was stopped by an error. Stopping such a loop also left its command running. [Detail](#lt-1552). |
+| LT-1556 | **FIXED + LIVE VERIFIED in a test copy.** Loop cards could fill a session page and push the message box, with its Stop button, below the window, and a finished loop's card could not be folded away. [Detail](#lt-1556). |
 
 ### Goals end at once in the installed app, 27 December 2026
 
@@ -22503,3 +22505,69 @@ sends that to `onResumeAnyway()`.
 
 - "Answer and resume" opens a place to type, and the loop resumes only when the answer is sent.
 - The next round starts with that answer.
+
+## LT-1552
+
+### LT-1552 — Stop in the chat restarts a running loop's step instead of stopping the loop
+
+### Observed behaviour
+
+On 27 December 2026 at 23:37, in the installed app, James pressed Stop in a chat whose `/goal` loop was running a 400-second
+command. The loop restarted the step at once. He pressed Stop twice more within 1.4 seconds. The loop then ended as "Stopped by an
+error" with the sentence `[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null`, and the chat showed three "The
+agent stopped" lines and a "Claude couldn't finish this request" card.
+
+### Root cause
+
+A `/goal` loop in a Claude chat borrows that chat's own session. A rule already pauses the loop when a person interrupts the
+session (`default-invokers.ts`, D6), but it ran only when the interrupted turn came back as a normal reply. Here Claude reported
+the cut-off turn as an error, which skipped the rule and reached the coordinator as a failed step, retried twice.
+
+A second fault came up in review: cancelling such a loop never stopped its turn, because loop cleanup leaves a borrowed session
+alone. "Stop loop" showed the loop as stopped while its command carried on.
+
+### Required behaviour and acceptance
+
+- One Stop in the chat (button, Escape, phone, channel or thin client) ends the step and leaves the loop paused, however Claude
+  reports the cut-off turn. Resume runs the same step again.
+- Stop loop ends the turn as well as the loop. The chat's session stays usable.
+- An interrupt Harness makes itself keeps its existing handling, and a loop that does not borrow the session is unaffected.
+- The ended card's sentence does not show Claude's internal code for a cut-off reply; Details still does.
+
+### Fix and evidence
+
+- `watchBorrowedTurn` (`loop-borrowed-turn.ts`) remembers a person's stop and ends the turn when its loop is cancelled.
+  `pauseStoppedLoop` pauses the loop and queues one `person-stop` note, so the resumed step does not wait for a go-ahead: before
+  the note, a resumed loop spent eight rounds asking for one.
+- Live on the test Mac, 28 December 2026, real Claude (Haiku) in a fresh chat: one Stop paused the loop at once and its command
+  ended with no retry; Resume ran the command again in 4 seconds; Stop loop while it ran ended the command and left the chat ready;
+  a new `/goal` in the same chat then did its work.
+
+## LT-1556
+
+### LT-1556 — Loop cards push the message box off the page, and a finished loop's card cannot be folded
+
+### Observed behaviour
+
+On 28 December 2026 James sent a picture of a session after a loop ended: the card's details filled the page and nothing folded
+them. In a test copy 1,100 pixels high, the loop cards left the conversation 20 pixels and put the message box at 1,292, below the
+window, so its Stop button could not be pressed.
+
+### Root cause
+
+The loop cards could not shrink and the conversation could, down to nothing, so every extra card took the conversation's room and
+then the message box's.
+
+### Required behaviour and acceptance
+
+- When a session or chat page is short of room, the loop cards scroll inside themselves first, then the conversation shrinks, then
+  the message box. A card with something in it keeps room for its status line and buttons.
+- A finished loop's card opens as its result and one sentence. "Show details" opens the rest. A recovery button, or a line about
+  work that was not merged, stays visible while folded. The card is not shown beside a running loop.
+
+### Evidence
+
+Live on the test Mac, 28 December 2026: the message box was fully visible at 1,100 and 820 pixels with a loop waiting for
+sign-off, with or without a 420-pixel card added to the question panel, and at 900 pixels with the finished card. At 600 pixels
+the loop's buttons and the text box stayed visible; with the added card as well, the text box did not fit. The finished card took
+63 pixels folded, and scrolled when open. The chats page has the same rules, and was not tried live.

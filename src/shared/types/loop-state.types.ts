@@ -96,7 +96,7 @@ export type LoopPendingInputSource =
   | 'wakeup'
   | 'cap-wrap-up'
   | 'auto-unstick'
-  | 'finish-phase' | 'verify-baseline' | 'loop-question' | 'failed-step'
+  | 'finish-phase' | 'verify-baseline' | 'loop-question' | 'failed-step' | 'person-stop'
   /** L1: same-session "you are not done" nudge on a quiet turn. */
   | 'step-limit'
   | 'idle-nudge';

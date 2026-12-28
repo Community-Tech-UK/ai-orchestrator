@@ -53,3 +53,22 @@ export function watchBorrowedTurn(
     },
   };
 }
+
+/** Without it the agent takes the stop as still standing, and asks for a go-ahead every round until the loop gives up. */
+const STEP_RESUMED_NOTE =
+  'A person stopped the previous turn partway, then resumed this loop. Resuming is the go-ahead, so do not wait for, or '
+  + 'ask for, permission to continue. Follow anything they have said since; otherwise pick up where the stop cut you off.';
+
+interface StoppableLoops {
+  getLoop(loopRunId: string): { pendingInterventions: readonly { source: string }[] } | undefined;
+  pauseLoop(loopRunId: string): boolean;
+  intervene(loopRunId: string, message: string, kind: 'queue', drainMode: undefined, source: 'person-stop'): boolean;
+}
+
+/** Pauses a loop whose step a person stopped, and leaves a note for the step that runs when they resume it. */
+export function pauseStoppedLoop(loops: StoppableLoops, loopRunId: string): void {
+  loops.pauseLoop(loopRunId);
+  // A note stays queued until a step finishes, so a second stop before then already has one.
+  if (loops.getLoop(loopRunId)?.pendingInterventions.some((input) => input.source === 'person-stop')) return;
+  loops.intervene(loopRunId, STEP_RESUMED_NOTE, 'queue', undefined, 'person-stop');
+}

@@ -96,6 +96,7 @@ export function buildOutstandingQuery(
   standalone: true,
   imports: [AioTooltipDirective, LoopQuestionRowComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.has-content]': 'items().length > 0' },
   template: `
     @if (items().length > 0) {
     <div class="outstanding">
