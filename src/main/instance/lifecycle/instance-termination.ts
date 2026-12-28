@@ -69,7 +69,7 @@ export interface InstanceTerminationDeps {
    * lightweight constructions (and existing tests) need not provide it.
    */
   setWaitReason?: (instanceId: string, waitReason: InstanceWaitReason | null) => void;
-  terminateChild: (instanceId: string, graceful: boolean) => Promise<void>;
+  terminateChild: (instanceId: string, graceful: boolean, options?: TerminateInstanceOptions) => Promise<void>;
   unregisterSupervisor: (instanceId: string) => void;
   unregisterOrchestration: (instanceId: string) => void;
   clearFirstMessageTracking: (instanceId: string) => void;
@@ -83,6 +83,12 @@ export interface InstanceTerminationDeps {
 }
 
 export class InstanceTerminationCoordinator {
+  /**
+   * Sessions asked to close and not yet gone. App quit and "Close all" close every session at once.
+   * One whose stop failed stays listed, so closing its parent tries it again.
+   */
+  private readonly closing = new Set<string>();
+
   constructor(private readonly deps: InstanceTerminationDeps) {}
 
   async terminateInstance(
@@ -90,6 +96,12 @@ export class InstanceTerminationCoordinator {
     graceful = true,
     options: TerminateInstanceOptions = {},
   ): Promise<void> {
+    this.closing.add(instanceId);
+    await this.closeInstance(instanceId, graceful, options);
+    this.closing.delete(instanceId);
+  }
+
+  private async closeInstance(instanceId: string, graceful: boolean, options: TerminateInstanceOptions): Promise<void> {
     // Every termination route (including idle/child/bulk cleanup) crosses here.
     // Cancel naming before teardown awaits, so no late title changes the archive.
     getAutoTitleService().clearInstance(instanceId);
@@ -323,7 +335,12 @@ export class InstanceTerminationCoordinator {
     }
   }
 
-  private async applyChildPolicy(instance: Instance, graceful: boolean, childPolicy = instance.terminationPolicy): Promise<void> {
+  /**
+   * A Plan Queue run outlives the session that started it, so its workers and checkers are detached unless the caller
+   * asked for the helpers to be closed. Stopping them with it set their jobs aside as crashed. One already being
+   * closed itself keeps its parent, or it would be filed in History as a conversation of its own.
+   */
+  private async applyChildPolicy(instance: Instance, graceful: boolean, requested?: Instance['terminationPolicy']): Promise<void> {
     if (instance.parentId) {
       const parent = this.deps.getInstance(instance.parentId);
       if (parent) {
@@ -333,9 +350,9 @@ export class InstanceTerminationCoordinator {
 
     const childrenToTerminate: string[] = [];
 
-    switch (childPolicy) {
+    switch (requested ?? instance.terminationPolicy) {
       case 'terminate-children':
-        childrenToTerminate.push(...instance.childrenIds);
+        childrenToTerminate.push(...instance.childrenIds.filter(childId => requested || !this.queueChildToKeep(childId)));
         break;
       case 'orphan-children':
         for (const childId of instance.childrenIds) {
@@ -351,23 +368,35 @@ export class InstanceTerminationCoordinator {
       case 'reparent-to-root':
         for (const childId of instance.childrenIds) {
           const child = this.deps.getInstance(childId);
-          if (child) {
-            child.parentId = null;
-            child.depth = 0;
-            this.recordDetachedChild(childId);
-            this.deps.onChildDetached?.(child);
-            logger.info('Reparented child instance to root', {
-              childId,
-              formerParentId: instance.id,
-            });
-          }
+          if (child) this.reparentToRoot(child, instance.id);
         }
         break;
     }
 
     for (const childId of childrenToTerminate) {
-      await this.deps.terminateChild(childId, graceful);
+      // Named as the caller's choice, the helper's own policy also closes a queue session under that helper.
+      const own = requested && this.deps.getInstance(childId)?.terminationPolicy;
+      await this.deps.terminateChild(childId, graceful, ...(own ? [{ childPolicy: own }] : []));
     }
+    if (requested) return;
+    // Last, with nothing awaited before this session is deleted: until then the queue may hand it a session again.
+    for (const childId of instance.childrenIds) {
+      const child = this.queueChildToKeep(childId);
+      if (child) this.reparentToRoot(child, instance.id);
+    }
+  }
+
+  private queueChildToKeep(childId: string): Instance | undefined {
+    const child = this.deps.getInstance(childId);
+    return child?.metadata?.['planQueueRunId'] && !this.closing.has(childId) ? child : undefined;
+  }
+
+  private reparentToRoot(child: Instance, formerParentId: string): void {
+    child.parentId = null;
+    child.depth = 0;
+    this.recordDetachedChild(child.id);
+    this.deps.onChildDetached?.(child);
+    logger.info('Reparented child instance to root', { childId: child.id, formerParentId });
   }
 
   private deleteOutputStorage(instanceId: string): void {

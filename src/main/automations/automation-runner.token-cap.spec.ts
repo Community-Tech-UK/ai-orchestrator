@@ -7,6 +7,7 @@ import { createTables, createMigrationsTable, runMigrations } from '../persisten
 import { AutomationStore } from './automation-store';
 import { AutomationRunner } from './automation-runner';
 import * as monitor from './automation-monitor';
+import { recordCostAttribution } from '../core/system/cost-attribution';
 import type { InstanceManager } from '../instance/instance-manager';
 import type { AutomationAttachmentService } from './automation-attachment-service';
 import type { InstanceCreateConfig } from '../../shared/types/instance.types';
@@ -169,6 +170,37 @@ describe('a run stopped at its token limit is partial, not failed', () => {
     clock += 60_000; await vi.advanceTimersByTimeAsync(60_000);
     event('complete');
     expect(latest(job.id)).toMatchObject({ status: 'failed', error: 'Stopped after 1 minutes' });
+  });
+
+  // The nightly live-check job only starts a Plan Queue run. Its time limit stopped the run's worker 90 minutes later.
+  it('ends when its own turn ends and leaves the Plan Queue sessions it started running', async () => {
+    const job = await seed();
+    clock += 1_000;
+    await runner.fire(job.id, { trigger: 'manual' });
+    instances.set('worker', { id: 'worker', parentId: 'root', childrenIds: [], status: 'busy', metadata: { planQueueRunId: 'queue-run', planQueueRole: 'worker' } });
+    instances.set('helper', { id: 'helper', parentId: 'worker', childrenIds: [], status: 'busy' });
+    event('output', { messageType: 'assistant', content: 'Started the live checks' });
+    event('complete', { inputTokens: CAP + 1_000_000 }, 'worker');
+    event('complete', { inputTokens: CAP + 1_000_000 }, 'helper');
+    // Usage that settles after a worker has gone names its parent, so it must not count against the job either.
+    recordCostAttribution({ source: 'instance-turn', taskType: 'child', instanceId: 'gone', parentId: 'root',
+      usage: { inputTokens: CAP + 1_000_000 }, planQueue: { runId: 'queue-run', itemId: null, role: 'worker', round: null } });
+    expect(latest(job.id).status).toBe('running');
+    event('complete');
+    expect(latest(job.id)).toMatchObject({ status: 'succeeded', error: null });
+    clock += 24 * 60 * 60_000; await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(manager.terminateInstance).not.toHaveBeenCalled();
+  });
+
+  it('stops only itself and its helpers when its own turn is still going at the time limit', async () => {
+    const job = await store.create({ name: 'Slow', schedule: { type: 'cron', expression: '*/10 * * * *', timezone: 'UTC' },
+      action: { prompt: 'Slow', workingDirectory: '/repo', maxRunMinutes: 1 } }, 600_000, clock);
+    await runner.fire(job.id, { trigger: 'manual' });
+    instances.set('helper', { id: 'helper', parentId: 'root', childrenIds: [], status: 'busy' });
+    instances.set('worker', { id: 'worker', parentId: 'root', childrenIds: [], status: 'busy', metadata: { planQueueRunId: 'queue-run', planQueueRole: 'worker' } });
+    clock += 60_000; await vi.advanceTimersByTimeAsync(60_000);
+    expect(latest(job.id).status).toBe('failed');
+    expect(manager.terminateInstance.mock.calls.map(([id]) => id).sort()).toEqual(['helper', 'root']);
   });
 
   it('keeps a moved job on the cheaper model when a scheduled run is stopped at its token limit after a reply', async () => {

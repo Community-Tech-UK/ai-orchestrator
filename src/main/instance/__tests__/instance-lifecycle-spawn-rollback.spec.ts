@@ -115,6 +115,7 @@ vi.mock('../../process', () => ({
   getSupervisorTree: () => ({
     registerInstance: mocks.supervisorRegister,
     unregisterInstance: mocks.supervisorUnregister,
+    reparentInstance: vi.fn(),
   }),
 }));
 
@@ -1507,6 +1508,27 @@ describe('createInstance spawn transaction rollback', () => {
     expect(harness.endRlmSession).toHaveBeenCalledWith(instance.id);
     expect(harness.removedEvents).toContain(instance.id);
     expect(mocks.clearAutoTitleInstance).toHaveBeenCalledWith(instance.id);
+  });
+
+  it.each([
+    ['closes a Plan Queue session under a helper when the caller asked for the helpers to be closed', 'terminate-children' as const, false],
+    ['leaves a Plan Queue session under a helper running otherwise', undefined, true],
+  ])('%s', async (_name, childPolicy, queueSessionKept) => {
+    const harness = makeHarness();
+    mocks.createAdapter.mockImplementation(() => makeFakeAdapter());
+    const create = async (parentId?: string, metadata?: Record<string, unknown>): Promise<Instance> => {
+      const created = await harness.manager.createInstance({ workingDirectory: '/tmp/project', provider: 'claude', parentId, metadata });
+      await created.readyPromise;
+      return created;
+    };
+    const parent = await create();
+    const helper = await create(parent.id);
+    const queueSession = await create(helper.id, { planQueueRunId: 'run', planQueueRole: 'worker' });
+
+    await harness.manager.terminateInstance(parent.id, false, childPolicy ? { childPolicy } : {});
+
+    expect(harness.instances.has(helper.id)).toBe(false);
+    expect(harness.instances.has(queueSession.id)).toBe(queueSessionKept);
   });
 
   it('rolls back an in-flight create when termination wins the race', async () => {

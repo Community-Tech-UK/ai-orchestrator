@@ -25,7 +25,10 @@ interface TrackedLimit {
   observedEvents: Set<string>;
   descendants: AutomationDescendantSettlement;
 }
-/** Run-wide limits stay live until terminalization, including descendants that finish first. */
+/**
+ * Run-wide limits stay live until terminalization, including descendants that finish first. The sessions of a Plan
+ * Queue run the job started are not part of the job: the queue has its own end time and spend record.
+ */
 export class AutomationRunLimits {
   private unsubscribeUsage: (() => void) | undefined;
   private readonly tracked = new Map<string, TrackedLimit>();
@@ -54,7 +57,7 @@ export class AutomationRunLimits {
     });
     this.tracked.set(rootId, { deadline, minutes, cap: action.maxProcessedTokens!, processed: run.processedTokens ?? 0, timer, members: new Set([rootId]), runId: run.id, automationId: run.automationId, settled: new Map(), observedEvents: new Set(), descendants });
     this.unsubscribeUsage ??= subscribeCostAttribution(record => {
-      if (record.source !== 'instance-turn' || !record.instanceId || !record.usage) return;
+      if (record.source !== 'instance-turn' || !record.instanceId || !record.usage || record.planQueue) return;
       const root = this.rootFor(record.instanceId) ?? (record.parentId ? this.rootFor(record.parentId) : undefined);
       if (!root) return;
       (this.tracked.get(root) ?? this.stopping.get(root))?.members.add(record.instanceId);
@@ -81,7 +84,7 @@ export class AutomationRunLimits {
       if (limit.members.has(instanceId)) { if (instanceId !== rootId && this.tracked.has(rootId)) limit.descendants.watch(instanceId); return rootId; }
       let current = this.manager.getInstance?.(instanceId);
       const visited = new Set<string>();
-      while (current?.parentId && !visited.has(current.id)) {
+      while (current?.parentId && !visited.has(current.id) && !current.metadata?.['planQueueRunId']) {
         visited.add(current.id);
         if (limit.members.has(current.parentId)) { limit.members.add(instanceId); if (this.tracked.has(rootId)) limit.descendants.watch(instanceId); return rootId; }
         current = this.manager.getInstance(current.parentId);

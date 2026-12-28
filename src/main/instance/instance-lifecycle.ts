@@ -392,7 +392,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         }
       },
       onChildDetached: (child) => { getSupervisorTree().reparentInstance(child.id, null); this.emit('state-update', { instanceId: child.id, status: child.status, parentId: null }); },
-      terminateChild: (id, graceful) => this.terminateInstance(id, graceful),
+      terminateChild: (id, graceful, options) => this.terminateInstance(id, graceful, options),
       unregisterSupervisor: (id) => getSupervisorTree().unregisterInstance(id),
       unregisterOrchestration: (id) => deps.unregisterOrchestration(id),
       clearFirstMessageTracking: (id) => deps.clearFirstMessageTracking(id),

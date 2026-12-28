@@ -205,6 +205,62 @@ describe('InstanceTerminationCoordinator — deliberate terminate vs unexpected 
     expect(instance.status).toBe('terminated');
   });
 
+  it.each([
+    ['closes its helpers and leaves its Plan Queue sessions running', undefined, ['helper']],
+    ['closes both when the caller asked for the helpers to be closed', 'terminate-children' as const, ['helper', 'queue-worker']],
+  ])('%s', async (_name, childPolicy, closed) => {
+    const helper = makeInstance({ id: 'helper', parentId: instance.id, terminationPolicy: 'orphan-children' });
+    const worker = makeInstance({ id: 'queue-worker', parentId: instance.id, depth: 1, metadata: { planQueueRunId: 'run', planQueueRole: 'worker' } });
+    instance.childrenIds = [helper.id, worker.id];
+    deps.getInstance = vi.fn((id: string) => [instance, helper, worker].find(candidate => candidate.id === id));
+    deps.onChildDetached = vi.fn();
+    // While a helper is still stopping, the queue worker stays put: the queue could hand a detached one back.
+    vi.mocked(deps.terminateChild).mockImplementation(async () => { expect(worker.parentId).toBe(instance.id); });
+
+    await new InstanceTerminationCoordinator(deps).terminateInstance(instance.id, false, childPolicy ? { childPolicy } : {});
+
+    // An explicit choice names each helper's own policy, so it reaches a queue session under a helper too.
+    expect(vi.mocked(deps.terminateChild).mock.calls).toEqual(closed.map(id =>
+      [id, false, ...(childPolicy ? [{ childPolicy: id === 'helper' ? 'orphan-children' : 'terminate-children' }] : [])]));
+    expect(worker.parentId).toBe(childPolicy ? instance.id : null);
+    expect(deps.onChildDetached).toHaveBeenCalledTimes(childPolicy ? 0 : 1);
+  });
+
+  it('keeps a Plan Queue session under its parent when both are being closed, as when the app quits', async () => {
+    const worker = makeInstance({ id: 'queue-worker', parentId: instance.id, depth: 1, metadata: { planQueueRunId: 'run', planQueueRole: 'worker' } });
+    const workerAdapter = makeAdapter();
+    let finishStop = (): void => undefined;
+    vi.mocked(workerAdapter.terminate).mockImplementation(() => new Promise<void>(resolve => { finishStop = resolve; }));
+    instance.childrenIds = [worker.id];
+    deps.getInstance = vi.fn((id: string) => [instance, worker].find(candidate => candidate.id === id));
+    deps.getAdapter = vi.fn((id: string) => (id === worker.id ? workerAdapter : adapter));
+    const coordinator = new InstanceTerminationCoordinator(deps);
+
+    const closingWorker = coordinator.terminateInstance(worker.id, false);
+    await coordinator.terminateInstance(instance.id, false);
+    expect(worker.parentId).toBe(instance.id);
+    finishStop();
+    await closingWorker;
+
+    expect(archiveInstance.mock.calls.map(([archived]) => archived.id)).toEqual([instance.id]);
+  });
+
+  it('closes a Plan Queue session with its parent when stopping it had already failed', async () => {
+    const worker = makeInstance({ id: 'queue-worker', parentId: instance.id, metadata: { planQueueRunId: 'run', planQueueRole: 'worker' } });
+    const workerAdapter = makeAdapter();
+    vi.mocked(workerAdapter.terminate).mockRejectedValueOnce(new Error('stop failed'));
+    instance.childrenIds = [worker.id];
+    deps.getInstance = vi.fn((id: string) => [instance, worker].find(candidate => candidate.id === id));
+    deps.getAdapter = vi.fn((id: string) => (id === worker.id ? workerAdapter : adapter));
+    const coordinator = new InstanceTerminationCoordinator(deps);
+
+    await expect(coordinator.terminateInstance(worker.id, false)).rejects.toThrow('stop failed');
+    await coordinator.terminateInstance(instance.id, false);
+
+    expect(vi.mocked(deps.terminateChild).mock.calls).toEqual([[worker.id, false]]);
+    expect(worker.parentId).toBe(instance.id);
+  });
+
   it('retains the adapter and session when runtime termination fails so its owner can retry', async () => {
     vi.mocked(adapter.terminate).mockRejectedValueOnce(new Error('stop failed'));
     const coordinator = new InstanceTerminationCoordinator(deps);
