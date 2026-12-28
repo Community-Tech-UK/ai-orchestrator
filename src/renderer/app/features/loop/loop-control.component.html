@@ -58,7 +58,11 @@
             </span>
             <span class="loop-banner-actions">
               <button type="button" (click)="onToggleInspector()">Inspect</button>
-              <button type="button" (click)="onInjectHint()">Inject hint</button>
+              @if (waitingForAnswer()) {
+                <button type="button" (click)="onAnswer()">Answer and resume</button>
+              } @else {
+                <button type="button" (click)="onInjectHint()">Inject hint</button>
+              }
               <button type="button" (click)="onResumeAnyway()">Resume anyway</button>
               <button type="button" (click)="onStop()">Stop</button>
             </span>
@@ -589,7 +593,7 @@
     [isOpen]="hintModalOpen()"
     [heading]="hintCopy().heading"
     [message]="hintCopy().message"
-    placeholder="e.g. Skip councils that need a login; move on to the next one."
+    [placeholder]="hintMode() === 'answer' ? 'Type your answer' : 'e.g. Skip councils that need a login; move on to the next one.'"
     [confirmLabel]="hintCopy().confirm"
     [multiline]="true"
     (submitted)="onHintSubmitted($event)"

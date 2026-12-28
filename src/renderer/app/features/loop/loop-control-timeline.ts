@@ -54,8 +54,8 @@ export function loopTimelineForRun(run: LoopTimelineRun | undefined | null): Loo
 }
 
 /** Each advertised recovery has a concrete panel action. */
-export function timelineRecoveryTarget(id: string): 'resume' | 'reattempt' | 'inspect' | null {
-  if (id === 'resume') return 'resume';
+export function timelineRecoveryTarget(id: string): 'resume' | 'answer' | 'reattempt' | 'inspect' | null {
+  if (id === 'resume' || id === 'answer') return id;
   if (id === 'raise-cap' || id === 'wait-or-switch-provider' || id === 'retry-failed-step') return 'reattempt';
   return id === 'review-now' ? 'inspect' : null;
 }

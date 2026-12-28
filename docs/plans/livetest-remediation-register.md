@@ -51,7 +51,7 @@ evidence records.
 | --- | --- |
 | LT-1548 | **FIXED + LIVE VERIFIED.** A goal that finished and only waited for sign-off looked like a failed one on the loop panel, and the wait used up its time limit. [Detail](#lt-1548). |
 | LT-1549 | **FIXED + LIVE VERIFIED.** A loop that asked for help by writing `BLOCKED.md` never paused while the computer's tools worked: one asked the same question for 44 rounds. [Detail](#lt-1549). |
-| LT-1553 | **OPEN. Seen live on 28 December 2026; not fixed. Priority P3.** On a loop waiting for an answer, "Answer and resume" resumes at once without taking the answer. [Detail](#lt-1553). |
+| LT-1553 | **FIXED + LIVE VERIFIED.** On a loop waiting for an answer, "Answer and resume" resumed at once without taking the answer. [Detail](#lt-1553). |
 | LT-1552 | **FIXED + LIVE VERIFIED.** Stop in a chat whose loop was running counted as a failed step, so the loop restarted it until the third press and then said it was stopped by an error. Stopping such a loop also left its command running. [Detail](#lt-1552). |
 | LT-1556 | **FIXED + LIVE VERIFIED in a test copy.** Loop cards could fill a session page and push the message box, with its Stop button, below the window, and a finished loop's card could not be folded away. [Detail](#lt-1556). |
 
@@ -22505,6 +22505,14 @@ sends that to `onResumeAnyway()`.
 
 - "Answer and resume" opens a place to type, and the loop resumes only when the answer is sent.
 - The next round starts with that answer.
+
+### Fix and evidence
+
+Fixed on 28 December 2026. The button has its own `answer` action: it opens the prompt box, and `onHintSubmitted` sends the text and
+resumes only if it was accepted. The pause banner offers it in place of "Inject hint" when the agent asked for something.
+
+On the test Mac with real Claude, a loop asked whether to keep a file. Pressing the button left it paused after round 1 with the box
+open. Sending "No, delete it." started round 2, which deleted the file and finished.
 
 ## LT-1552
 

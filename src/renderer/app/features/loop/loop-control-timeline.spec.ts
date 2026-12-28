@@ -33,6 +33,7 @@ describe('loopTimelineForRun spend provenance', () => {
 describe('timelineRecoveryTarget', () => {
   it('maps resume and retry recovery to their live actions', () => {
     expect(timelineRecoveryTarget('resume')).toBe('resume');
+    expect(timelineRecoveryTarget('answer')).toBe('answer');
     expect(timelineRecoveryTarget('raise-cap')).toBe('reattempt');
   });
 

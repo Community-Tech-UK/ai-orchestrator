@@ -96,6 +96,10 @@ const HINT_COPY = {
     heading: 'Ask for more work', confirm: 'Start another round',
     message: 'The loop starts another round and works on this.',
   },
+  answer: {
+    heading: 'Answer and resume', confirm: 'Send and resume',
+    message: 'The loop carries on with your answer.',
+  },
 } as const;
 
 /**
@@ -206,6 +210,7 @@ export class LoopControlComponent implements OnDestroy {
   onTimelineRecovery(id: string): void {
     const target = timelineRecoveryTarget(id);
     if (target === 'resume') void this.onResumeAnyway();
+    else if (target === 'answer') this.onAnswer();
     else if (target === 'inspect') this.inspectorExpanded.set(true);
     else if (target === 'reattempt') {
       const active = this.active();
@@ -299,6 +304,9 @@ export class LoopControlComponent implements OnDestroy {
       bannerSignalId: this.pauseSignalId(),
     });
   });
+
+  /** The loop asked for something (BLOCKED.md or a block command), so the banner takes an answer instead of a hint. */
+  protected readonly waitingForAnswer = computed(() => this.active()?.pausedForInput === true && this.pauseKind() === 'blocked');
 
   /** The pause is the finish phase asking for sign-off: Accept re-runs the full check. */
   readonly finishSignOff = computed(() => {
@@ -788,6 +796,13 @@ export class LoopControlComponent implements OnDestroy {
     this.hintModalOpen.set(true);
   }
 
+  /** A loop waiting for an answer: send it, then start the next round with it. */
+  onAnswer(): void {
+    if (!this.controlLoopId()) return;
+    this.hintMode.set('answer');
+    this.hintModalOpen.set(true);
+  }
+
   async onHintSubmitted(message: string): Promise<void> {
     this.hintModalOpen.set(false);
     const loopId = this.controlLoopId();
@@ -795,7 +810,7 @@ export class LoopControlComponent implements OnDestroy {
     if (!loopId || !trimmed) return;
     const mode = this.hintMode();
     const sent = await this.store.intervene(loopId, trimmed, mode === 'follow-up' ? 'follow-up' : undefined, undefined, { typedByPerson: true });
-    if (sent && mode === 'more-work') await this.store.resume(loopId);
+    if (sent && (mode === 'more-work' || mode === 'answer')) await this.store.resume(loopId);
   }
 
   /** N4 — structured findings for an activity row, or null for every other row. */

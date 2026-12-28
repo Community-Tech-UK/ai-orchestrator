@@ -55,7 +55,7 @@ export interface LoopRecoveryAction {
    * `LoopCausalTimelineComponent`), never for `wait-or-switch-provider` or
    * `review-now`.
    */
-  id: 'resume' | 'raise-cap' | 'wait-or-switch-provider' | 'review-now' | 'retry-failed-step' | 'none';
+  id: 'resume' | 'answer' | 'raise-cap' | 'wait-or-switch-provider' | 'review-now' | 'retry-failed-step' | 'none';
   label: string;
   /** What pressing it does, in one sentence. */
   description: string;
@@ -221,7 +221,7 @@ export function buildLoopCausalTimeline(input: LoopTimelineInput): LoopTimeline 
     detail = 'The run asked you a question and is waiting for an answer.';
     nextAutomaticAction = 'Nothing. It stays paused until you reply.';
     recovery = {
-      id: 'resume',
+      id: 'answer',
       label: 'Answer and resume',
       description: 'Send your answer; the run continues from where it paused.',
     };

@@ -75,6 +75,7 @@ describe('paused', () => {
     expect(timeline.steps.find((s) => s.id === 'decision')?.detail)
       .toContain('asked you a question');
     expect(timeline.recovery.label).toBe('Answer and resume');
+    expect(timeline.recovery.id).toBe('answer');
   });
 
   it('a failed-step pause says the step stopped, not that the run asked a question (LT-1381)', () => {

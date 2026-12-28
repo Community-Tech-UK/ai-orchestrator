@@ -1096,6 +1096,65 @@ describe('LoopControlComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Loop paused — no progress');
   });
 
+  describe('while the loop waits for an answer', () => {
+    const pauseOn = (signalId: string, over: Partial<LoopStatePayload> = {}): void => {
+      listeners.stateChanged.forEach((cb) => cb({
+        loopRunId: 'loop-1',
+        state: { ...activeState(), status: 'paused', pausedForInput: true, ...over },
+      }));
+      listeners.pausedNoProgress.forEach((cb) => cb({
+        loopRunId: 'loop-1',
+        signal: { id: signalId, message: 'BLOCKED.md present: Is photo.raw still wanted?', verdict: 'CRITICAL' },
+      }));
+      fixture.detectChanges();
+    };
+    const panel = () => fixture.componentInstance as unknown as {
+      hintModalOpen: () => boolean;
+      hintCopy: () => { heading: string };
+      onHintSubmitted: (message: string) => Promise<void>;
+      onHintCancelled: () => void;
+    };
+    const labels = (): (string | undefined)[] => Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.loop-banner button'),
+    ).map((b) => b.textContent?.trim());
+
+    it.each(['banner', 'timeline'])('asks for the answer from the %s, then sends it and resumes', async (from) => {
+      pauseOn('BLOCKED');
+      if (from === 'banner') bannerButton('Answer and resume').click();
+      else (fixture.nativeElement.querySelector('.loop-timeline__recovery-btn') as HTMLButtonElement).click();
+      await settle(fixture);
+      expect(ipc.resume).not.toHaveBeenCalled();
+      expect(panel().hintModalOpen()).toBe(true);
+      expect(panel().hintCopy().heading).toBe('Answer and resume');
+
+      await panel().onHintSubmitted('No, delete it.');
+      expect(ipc.intervene.mock.calls.map((call) => call.slice(0, 3))).toEqual([['loop-1', 'No, delete it.', undefined]]);
+      expect(ipc.resume).toHaveBeenCalledWith('loop-1');
+      expect(ipc.intervene.mock.invocationCallOrder[0]).toBeLessThan(ipc.resume.mock.invocationCallOrder[0]);
+    });
+
+    it('stays paused when the box is closed or the answer cannot be sent', async () => {
+      pauseOn('BLOCKED');
+      bannerButton('Answer and resume').click();
+      panel().onHintCancelled();
+      expect(ipc.intervene).not.toHaveBeenCalled();
+
+      ipc.intervene.mockResolvedValue({ success: false, error: { message: 'no such loop' } });
+      bannerButton('Answer and resume').click();
+      await panel().onHintSubmitted('No, delete it.');
+      expect(ipc.resume).not.toHaveBeenCalled();
+    });
+
+    it('offers the answer in the banner only for a loop that asked for one', () => {
+      pauseOn('BLOCKED');
+      expect(labels()).toEqual(['Inspect', 'Answer and resume', 'Resume anyway', 'Stop']);
+      pauseOn('BLOCKED', { pausedForInput: false });
+      expect(labels()).toEqual(['Inspect', 'Inject hint', 'Resume anyway', 'Stop']);
+      pauseOn('STEP_FAILED');
+      expect(labels()).not.toContain('Answer and resume');
+    });
+  });
+
   it('stops a paused no-progress loop from the banner', async () => {
     listeners.stateChanged.forEach((cb) => cb({
       loopRunId: 'loop-1',
