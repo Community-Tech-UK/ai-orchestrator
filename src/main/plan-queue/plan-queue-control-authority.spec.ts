@@ -6,7 +6,7 @@ import type { PlanQueueRun } from './plan-queue.types';
 const run = { id: 'run', parentInstanceId: 'parent', workspaceCwd: '/repo' } as PlanQueueRun;
 describe('routing authority', () => {
   it('allows only the parent or panel, even when the run is stranded', () => {
-    const lookup = { instanceExists: (id: string) => id === 'rescuer', isQueueInstance: () => false, setAsideFolder: () => undefined };
+    const lookup = { instanceExists: (id: string) => id === 'rescuer', isQueueInstance: () => false, sortsSetAside: () => false };
     expect(authorizePlanQueueControl(run, 'set-routing', undefined, lookup)).toBe('James');
     expect(authorizePlanQueueControl(run, 'set-routing', 'parent', lookup)).toBe('James');
     expect(() => authorizePlanQueueControl(run, 'set-routing', 'rescuer', lookup)).toThrow('Only the session that started');
@@ -15,8 +15,20 @@ describe('routing authority', () => {
 });
 
 describe('resume authority', () => {
+  it('lets another session resume a pause without granting other owner controls', () => {
+    const lookup = { instanceExists: () => true, isQueueInstance: () => false, sortsSetAside: () => false };
+    const paused = { ...run, status: 'paused' as const };
+    expect(authorizePlanQueueControl(paused, 'resume', 'other', lookup)).toBe('session other');
+    expect(authorizePlanQueueControl(paused, 'resume-item', 'other', lookup)).toBe('session other');
+    for (const action of ['authorize-repairs', 'pause', 'cancel', 'handover', 'set-routing', 'retry-landing', 'land-anyway', 'skip-item', 'recheck-readiness'] as const) {
+      expect(() => authorizePlanQueueControl(paused, action, 'other', lookup), action).toThrow('Only the session');
+    }
+    const held = { ...run, status: 'running' as const, holdReason: 'Repeated failures' };
+    expect(() => authorizePlanQueueControl(held, 'resume', 'other', lookup)).toThrow('clear a hold');
+  });
+
   it.each(['resume', 'resume-item'] as const)('requires a real, non-queue caller for %s, even for the named parent', action => {
-    const lookup = { instanceExists: (id: string) => id !== 'missing', isQueueInstance: (id: string) => id === 'parent', setAsideFolder: () => undefined };
+    const lookup = { instanceExists: (id: string) => id !== 'missing', isQueueInstance: (id: string) => id === 'parent', sortsSetAside: () => false };
     expect(authorizePlanQueueControl(run, action, 'other', lookup)).toBe('session other');
     expect(authorizePlanQueueControl({ ...run, parentInstanceId: 'missing' }, action, 'other', lookup)).toBe('session other');
     for (const caller of ['parent', 'missing', '']) expect(() => authorizePlanQueueControl(run, action, caller, lookup)).toThrow('live Harness session');
@@ -27,7 +39,7 @@ describe('discard authority', () => {
   const lookup = {
     instanceExists: () => true,
     isQueueInstance: (id: string) => id === 'worker',
-    setAsideFolder: () => undefined,
+    sortsSetAside: () => false,
   };
 
   it('lets any session the queue did not spawn discard or restore a job while the owner is alive, and names it', () => {
@@ -49,7 +61,7 @@ describe('Set aside agent authority', () => {
   const lookup = {
     instanceExists: (id: string) => id === 'agent',
     isQueueInstance: () => false,
-    setAsideFolder: (id: string) => (id === 'agent' ? '/repo' : undefined),
+    sortsSetAside: (id: string) => id === 'agent',
   };
 
   it('may skip, retry a merge, merge without checks, or resume, discard or restore a job in any folder, named in the audit trail', () => {
@@ -91,7 +103,7 @@ describe('a spare-time run has no owner', () => {
   const lookup = {
     instanceExists: () => true,
     isQueueInstance: (id: string) => id === 'queue-worker',
-    setAsideFolder: (id: string) => (id === 'set-aside-agent' ? '/repo' : undefined),
+    sortsSetAside: (id: string) => id === 'set-aside-agent',
   };
   const gone = { ...lookup, instanceExists: () => false };
 

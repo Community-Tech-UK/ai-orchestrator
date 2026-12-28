@@ -183,9 +183,9 @@ export class InstanceIpcService {
     return this.api.sendInput({ instanceId, message, continueInterrupted: true, idempotencyKey });
   }
 
-  async steerInput(instanceId: string, message: string, attachments?: FileAttachment[]): Promise<IpcResponse> {
+  async steerInput(instanceId: string, message: string, attachments?: FileAttachment[], origin?: PersonInputOrigin): Promise<IpcResponse> {
     if (!this.api?.steerInput) return { success: false, error: { message: 'Not in Electron' } };
-    return this.api.steerInput({ instanceId, message, attachments });
+    return this.api.steerInput({ instanceId, message, attachments, origin });
   }
 
   async instanceQueueSave(instanceId: string, queue: PersistedQueuedMessage[]): Promise<IpcResponse> {

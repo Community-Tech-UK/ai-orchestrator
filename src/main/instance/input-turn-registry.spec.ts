@@ -48,7 +48,7 @@ describe('InputTurnRegistry.checkPersonTurn', () => {
 
   it('refuses when a later input of any other kind replaced the message', () => {
     personTurn();
-    registry.noteInput(S, { messageId: 'notice', personTypedAt: null }); // queue notice, automation, other agent, packet, steer
+    registry.noteInput(S, { messageId: 'notice', personTypedAt: null }); // queue notice, automation, other agent, packet
     expect(registry.checkPersonTurn(S)).toEqual({ ok: false, reason: 'latest-input-not-person' });
     registry.noteTurnStarted(S, 'harness-send');
     expect(registry.checkPersonTurn(S)).toEqual({ ok: false, reason: 'latest-input-not-person' });

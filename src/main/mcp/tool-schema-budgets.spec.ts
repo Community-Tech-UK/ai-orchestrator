@@ -96,7 +96,9 @@ const BUDGET = {
   // 25 Dec 2026 (Set aside follow-up): `plan_queue_set_aside_report`, `item_ids` on plan_queue_set_aside and
   // `corrects_item_id` on plan_queue_start add about 3,000 bytes: 108,048 measured; next 1 KiB ceiling is 108,544.
   // None is a core tool, so the deferred and stable lists did not move.
-  orchestratorFull: { bytes: 108544, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // 28 Dec 2026 (taking over sorting): `plan_queue_set_aside_take_over` and `plan_queue_set_aside_answer` add about 1,430
+  // bytes: 109,475 measured; next 1 KiB ceiling is 109,568. Neither is a core tool.
+  orchestratorFull: { bytes: 109568, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

@@ -21,6 +21,8 @@ button {
   border-radius: 8px; font-size: 12px;
 }
 .loop-card.paused { border-color: rgba(247,192,122,0.5); background: rgba(247,192,122,0.05); }
+.loop-card > app-loop-questions-chip:empty { display: none; }
+.loop-details:not([hidden]) { display: contents; }
 
 .loop-status {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -422,7 +424,8 @@ button {
   background: rgba(247, 192, 122, 0.08);
 }
 .lsum-title { display: flex; justify-content: space-between; align-items: center; font-weight: 600; gap: 8px; }
-.lsum-title-text { display: inline-flex; align-items: center; gap: 6px; }
+.lsum-title-text { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lsum-title-actions { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .lsum-status-pill {
   font-size: 10px;
   padding: 1px 6px; border-radius: 3px;
@@ -451,6 +454,7 @@ button {
   font-size: 11px;
   background: rgba(255,255,255,0.06);
 }
+.lsum-managed[hidden] { display: none; }
 .lsum-managed[data-tone="success"] { color: #8edc8e; background: rgba(142,220,142,0.10); }
 .lsum-managed[data-tone="blocked"] { color: #f7c07a; background: rgba(247,192,122,0.12); }
 .lsum-managed[data-tone="preserved"] { color: #b9c7ef; background: rgba(150,175,235,0.10); }

@@ -124,6 +124,7 @@
             <details class="pq-item-detail"><summary>Details</summary>{{ detail.text }}</details>
           }
         }
+        @for (answer of item.jamesAnswers ?? []; track $index) { <p>Your answer: “{{ answer.words }}” You were asked: {{ answer.question }}</p> }
         @if (item.planningNote) {
           <div class="pq-item-planning-note">{{ plain(item.planningNote) }}</div>
         }

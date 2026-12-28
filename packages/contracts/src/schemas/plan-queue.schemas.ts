@@ -381,6 +381,10 @@ export const PlanQueueItemDtoSchema = z.object({
   verifierInstanceId: z.string().max(200).nullable(),
   question: PlanQueueQuestionSchema.nullable(),
   answer: z.string().max(2000).nullable(),
+  /** What James answered while the job was set aside, in his own words, oldest first; absent when nothing. */
+  jamesAnswers: z.array(z.object({ question: z.string().max(2000), words: z.string().max(2000), at: z.number().int() })).max(50).optional(),
+  /** His answers cover everything this set-aside job was waiting for him to say. */
+  jamesAnswered: z.boolean().optional(),
   parkReason: PlanQueueParkReasonSchema.nullable(),
   detail: z.string().max(8000).nullable(),
   /** What Harness did with planning files the worker left in its work folder; outlasts `detail`. Absent when none. */

@@ -347,16 +347,18 @@ export class InstanceMessagingStore {
    * Native same-turn steering is provider-specific. The cross-provider fallback
    * is to preserve the message at the front of the queue and request a single
    * interrupt; the normal queue drain then delivers it as soon as the provider
-   * reaches a prompt again.
+   * reaches a prompt again. `typedByPerson` means the same as in sendInput.
    */
   async steerInput(
     instanceId: string,
     message: string,
-    files?: File[]
+    files?: File[],
+    options: { typedByPerson?: boolean } = {},
   ): Promise<void> {
     const target = this.resolveMessageTarget(instanceId);
     if (!target) return;
     const { instance, instanceId: targetInstanceId } = target;
+    const origin = typedOrigin(options.typedByPerson);
 
     if (this.globalPause.holdsAutomaticInput(targetInstanceId) && !await this.globalPause.pickUp(targetInstanceId)) return;
 
@@ -377,21 +379,21 @@ export class InstanceMessagingStore {
     // Nothing to steer while hibernated — there is no turn and no process.
     // Same contract as sendInput: queue the text and wake the session.
     if (instance.status === 'hibernated') {
-      await this.queueMessageAndWakeHibernatedInstance(targetInstanceId, { message, files, kind: 'steer' });
+      await this.queueMessageAndWakeHibernatedInstance(targetInstanceId, { message, files, kind: 'steer', origin });
       return;
     }
 
     if (isReadyForInputStatus(instance.status)) {
       if (this.pauseStore.isPaused()) {
-        this.enqueueSteerMessage(targetInstanceId, { message, files, kind: 'steer' });
+        this.enqueueSteerMessage(targetInstanceId, { message, files, kind: 'steer', origin });
         return;
       }
-      await this.sendInputImmediate(targetInstanceId, message, files);
+      await this.sendInputImmediate(targetInstanceId, message, files, 0, origin ? { origin } : {});
       return;
     }
 
     if (this.pauseStore.isPaused() || this.hasRecentInterruptRequest(targetInstanceId)) {
-      this.enqueueSteerMessage(targetInstanceId, { message, files, kind: 'steer' });
+      this.enqueueSteerMessage(targetInstanceId, { message, files, kind: 'steer', origin });
       await this.requestInterruptForSteer(targetInstanceId, instance.status);
       return;
     }
@@ -403,14 +405,14 @@ export class InstanceMessagingStore {
 
     this.noteInterruptRequested(targetInstanceId);
     const result = await sendInputWithTimeout(
-      this.ipc.steerInput(targetInstanceId, message, attachments),
+      this.ipc.steerInput(targetInstanceId, message, attachments, origin),
       getSendInputTimeoutMs(instance.provider)
     );
 
     if (!result.success) {
       console.error('InstanceMessagingStore: steerInput failed', result.error);
       this.interruptRequests.delete(targetInstanceId);
-      this.enqueueSteerMessage(targetInstanceId, { message, files, kind: 'steer' });
+      this.enqueueSteerMessage(targetInstanceId, { message, files, kind: 'steer', origin });
       this.addErrorToOutput(
         targetInstanceId,
         'Your message is queued because the agent could not take it during this turn.', result.error?.message

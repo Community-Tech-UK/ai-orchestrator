@@ -61,6 +61,19 @@ whole campaign.
 Turn the debug record on before a campaign that needs adapter-event evidence.
 Leftover-folder removal is an ask-first action: review one folder, then get James’s confirmation before removing real folders or branches.
 
+### Which AI accounts a test copy may use
+
+James chose these on 27 and 28 December 2026. Treat the choice as answered instead of asking again:
+
+- **Claude:** any account except the SUAS one.
+- **Codex:** any account, including the Community Tech OpenAI one (James allowed it again on 28 December 2026). That account is
+  on OpenAI's free plan with a small monthly allowance, so use another Codex account first. If OpenAI asks it for a phone
+  number, stop and use another account; never add one.
+- **Copilot:** James's personal account only, never the enterprise (EBRD work) seat.
+
+This says which accounts may be used, nothing more. It does not approve a new sign-in, copying a login, paid extra usage,
+confirming who owns an account, or removing one. Those still go through the normal approval steps.
+
 ### Dev app — for anything interactive
 
 **Start it with `dev-app.js`, not by hand on this Mac.** This overrides an older instruction you may have been given to

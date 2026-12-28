@@ -36,7 +36,7 @@ describe('authorizeLandAnyway', () => {
     ['provider-cannot-report', /can't report when a turn starts/],
     ['no-input', /no message from James in this session/],
     ['latest-input-not-person', /wasn't a message James typed or spoke/],
-    ['turn-not-started', /hasn't seen a turn start/],
+    ['turn-not-started', /didn't see James's last message start this reply/],
     ['another-turn-started', /Another turn has started since/],
   ] as const)('refuses the parent when the check says %s, with a plain reason', (reason, message) => {
     expect(() => authorizeLandAnyway(run, item, 'parent', port({ turn: { ok: false, reason } }))).toThrow(message);

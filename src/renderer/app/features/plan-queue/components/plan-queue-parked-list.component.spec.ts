@@ -67,6 +67,22 @@ describe('PlanQueueParkedListComponent', () => {
     fixture = TestBed.createComponent(PlanQueueParkedListComponent);
   });
 
+  it('shows James\'s own words and what he was asked, on the job they were given for', () => {
+    fixture.componentRef.setInput('items', [makeItem({ jamesAnswers: [{ question: 'Which colour should the badge be?', words: 'Make it blue.', at: 5 }] })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.pq-parked-answer').textContent).toBe('Your answer: “Make it blue.” You were asked: Which colour should the badge be?');
+  });
+
+  it('moves a job out of "Waiting for your answer" once he has answered it', () => {
+    fixture.componentRef.setInput('items', [makeItem({ parkReason: 'needs-james', detail: 'Say which colour.' })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Waiting for your answer');
+    fixture.componentRef.setInput('items', [makeItem({ parkReason: 'needs-james', detail: 'Say which colour.', jamesAnswered: true })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Waiting for your answer');
+    expect(fixture.nativeElement.textContent).toContain('You have answered');
+  });
+
   it('shows an empty message with no parked items', () => {
     fixture.componentRef.setInput('items', []);
     fixture.detectChanges();

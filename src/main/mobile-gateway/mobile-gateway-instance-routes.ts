@@ -72,7 +72,7 @@ export interface GatewayInstanceSource extends EmitterLike {
     attachments?: FileAttachment[],
     options?: { origin?: PersonInputOrigin },
   ): Promise<void>;
-  steerInput(instanceId: string, message: string, attachments?: FileAttachment[]): Promise<void>;
+  steerInput(instanceId: string, message: string, attachments?: FileAttachment[], origin?: PersonInputOrigin): Promise<void>;
   interruptInstance(instanceId: string, origin?: InterruptOrigin): boolean;
   terminateInstance(instanceId: string, graceful?: boolean): Promise<void>;
   resumeAfterDeferredPermission(
@@ -371,7 +371,7 @@ export class MobileGatewayInstanceRoutes {
     this.deps.markCompletionViewed(instanceId);
     revealHiddenAutomationSession(this.source(), instanceId); // operator took it over
     // The manager owns status races and compaction; do not queue or interrupt here.
-    await this.source().steerInput(instanceId, body.message, body.attachments);
+    await this.source().steerInput(instanceId, body.message, body.attachments, { kind: 'person', typedAt: Date.now() });
     const response: MobileSteerResponse = { ok: true };
     sendJsonResponse(res, 200, response);
   }
@@ -385,7 +385,7 @@ export class MobileGatewayInstanceRoutes {
     this.sendInFlight.add(instanceId);
     try {
       revealHiddenAutomationSession(this.source(), instanceId); // operator took it over
-      // The phone's send box is a person typing; steering (handleSteer) is deliberately not marked.
+      // The phone's message box is a person typing, whether it sends or steers (handleSteer).
       await this.source().sendInput(instanceId, message, attachments, { origin: { kind: 'person', typedAt } });
     } finally {
       this.sendInFlight.delete(instanceId);

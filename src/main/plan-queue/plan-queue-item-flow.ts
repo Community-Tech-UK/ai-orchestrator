@@ -227,7 +227,7 @@ export class PlanQueueItemFlow {
       const prompt = resuming
         ? await this.workerSessions.resumePrompt(run, item, resumeReason(item)) + (await this.workerSessions.conflictAddendum(item, run))
         : await this.workerSessions.firstPrompt(run, item);
-      await this.spawnWorker(item, prompt, 'working', resuming ? buildContinuePrompt(this.workerSessions.continueContext(run, item), resumeReason(item)) + (await this.workerSessions.conflictAddendum(item, run)) : undefined);
+      await this.spawnWorker(item, prompt, 'working', resuming ? buildContinuePrompt(this.workerSessions.continueContext(run, item), resumeReason(item)) + this.workerSessions.answersNote(item) + (await this.workerSessions.conflictAddendum(item, run)) : undefined);
     });
   }
 
@@ -265,7 +265,7 @@ export class PlanQueueItemFlow {
       }
       if (this.remoteFlow) { const arranged = await this.remoteFlow.arrange(item, run); if (!arranged) return; item = arranged; }
       const prompt = await this.workerSessions.resumePrompt(run, item, 'the app restarted') + (await this.workerSessions.conflictAddendum(item, run));
-      await this.spawnWorker(item, prompt, item.state === 'preparing' ? 'working' : null, buildContinuePrompt(this.workerSessions.continueContext(run, item), 'the app restarted') + (await this.workerSessions.conflictAddendum(item, run)));
+      await this.spawnWorker(item, prompt, item.state === 'preparing' ? 'working' : null, buildContinuePrompt(this.workerSessions.continueContext(run, item), 'the app restarted') + this.workerSessions.answersNote(item) + (await this.workerSessions.conflictAddendum(item, run)));
     });
   }
 
@@ -363,7 +363,7 @@ export class PlanQueueItemFlow {
         const here = await this.host.remote.fallBackHere(this.host.getItem(item.id), `${failedRemote.label} could not start the worker (${errorMessage(error)})`);
         const reason = 'the other computer could not start the session';
         await this.spawnWorker(here, await this.workerSessions.resumePrompt(run, here, reason), nextState,
-          buildContinuePrompt(this.workerSessions.continueContext(run, here), reason));
+          buildContinuePrompt(this.workerSessions.continueContext(run, here), reason) + this.workerSessions.answersNote(here));
         return;
       }
       if (!(error instanceof PlanQueueSpawnStoppedByUser) && this.preparationErrors.defer(this.host.getItem(item.id), error)) return;
@@ -408,7 +408,7 @@ export class PlanQueueItemFlow {
     const run = this.host.getRun(item.runId);
     if (this.remoteFlow) { const arranged = await this.remoteFlow.arrange(item, run); if (!arranged) return; item = arranged; }
     const resume = await this.workerSessions.resumePrompt(run, item, 'the previous worker session ended');
-    await this.spawnWorker(item, resume, null, buildContinuePrompt(this.workerSessions.continueContext(run, item), 'the previous worker session ended'));
+    await this.spawnWorker(item, resume, null, buildContinuePrompt(this.workerSessions.continueContext(run, item), 'the previous worker session ended') + this.workerSessions.answersNote(item));
   }
 
   onWorkerOutcome(instanceId: string, outcome: PlanQueueTurnOutcome): Promise<void> {
@@ -537,10 +537,10 @@ export class PlanQueueItemFlow {
   }
 
   /** James answered a worker's question from the panel or the parent session. The Set aside agent parking one is not his stop: the question stays his. */
-  answerWorker(itemId: string, choice: PlanQueueAnswerChoice, byProjectAgent = false): Promise<void> {
+  answerWorker(itemId: string, choice: PlanQueueAnswerChoice, byProjectAgent = false, allowed: () => boolean = () => true): Promise<void> {
     return this.withItemLock(itemId, async () => {
       const item = this.host.getItem(itemId);
-      if (!item.question || (item.state !== 'working' && item.state !== 'fixing')) return;
+      if (!item.question || (item.state !== 'working' && item.state !== 'fixing') || !allowed()) return;
       if ('optionId' in choice && choice.optionId === 'park') {
         if (byProjectAgent) return this.parkUnlocked(item, 'needs-james', `The project agent did not answer its worker's question: ${item.question.question}`);
         return this.parkUnlocked(item, 'cancelled', 'Parked at James\'s request while the worker waited for input.');
@@ -892,13 +892,13 @@ export class PlanQueueItemFlow {
       if (!allowed()) return;
       // Work still on a computer that was kept for James to look at is dropped; an away computer removes it when it is back.
       if (item.remote && this.remoteFlow) await this.remoteFlow.release(item);
-      if (allowed()) await discardParkedItem(this.host, this.host.getItem(itemId), actor);
+      if (allowed()) await discardParkedItem(this.host, this.host.getItem(itemId), actor, allowed);
     });
   }
 
   /** Undo a Discard while its reference is kept. */
-  restoreDiscarded(itemId: string): Promise<void> {
-    return this.withItemLock(itemId, () => restoreDiscardedWork(this.host, itemId));
+  restoreDiscarded(itemId: string, allowed?: () => boolean): Promise<void> {
+    return this.withItemLock(itemId, () => restoreDiscardedWork(this.host, itemId, allowed));
   }
 
   /**

@@ -26,7 +26,7 @@ describe('what a press covered', () => {
     const first = new SetAsideWorld();
     first.job('a', first.run('run', '/p')); first.job('b', 'run');
     first.followUp.begin(['/p'], first.now);
-    first.store.setAside.setOwner(first.store.setAside.latest('/p')!.id, 'agent', 'thread');
+    first.store.setAside.setOwner(first.store.setAside.latest('/p')!.id, 'agent', 'thread', false, 1);
 
     const again = new SetAsideWorld(first.db);
     const request = again.store.setAside.latest('/p')!;

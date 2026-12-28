@@ -689,9 +689,9 @@ export class InstanceStore implements OnDestroy {
     return this.messagingStore.sendInput(instanceId, message, files, options);
   }
 
-  /** Steer the active turn, interrupting once if the provider needs a prompt first. */
-  async steerInput(instanceId: string, message: string, files?: File[]): Promise<void> {
-    return this.messagingStore.steerInput(instanceId, message, files);
+  /** Steer the active turn, interrupting once if the provider needs a prompt first. `typedByPerson` as for sendInput. */
+  async steerInput(instanceId: string, message: string, files?: File[], options?: { typedByPerson?: boolean }): Promise<void> {
+    return this.messagingStore.steerInput(instanceId, message, files, options);
   }
 
   /** Promote an existing queued message into a steer request. */

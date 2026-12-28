@@ -15,7 +15,7 @@ async function pressed(jobs = ['a'], finishTurn = true): Promise<SetAsideWorld> 
 const record = (w: SetAsideWorld, id: string) => w.store.setAside.member(w.store.setAside.latest(P)!.id, id)!.record;
 const request = (w: SetAsideWorld) => w.store.setAside.latest(P)!;
 const settle = (w: SetAsideWorld, id: string, explanation = 'It waits for a file.') => {
-  const facts = w.scope.followed(request(w).ownerInstanceId!)!.find(({ member }) => member.itemId === id)!;
+  const facts = w.scope.followed(request(w).ownerInstanceId!).facts!.find(({ member }) => member.itemId === id)!;
   return import('./plan-queue-set-aside-progress').then(({ setAsideKey }) => w.store.setAside.patchMember(request(w).id, id, (current) =>
     ({ ...current, reason: { outcome: 'cannot-observe', key: setAsideKey(facts), at: w.now, explanation, evidence: null, changesWhen: 'The file is saved' } })));
 };
@@ -81,7 +81,7 @@ describe('pressing the button', () => {
     expect(await w.followUp.press(P)).toMatchObject([{ outcome: 'joined', added: 1, instanceId: w.launched[0].id }]);
     expect(w.launched).toHaveLength(1);
     // The agent reads it as one of its own, and is asked about it if its turn ends first.
-    expect(w.scope.followed(w.launched[0].id)!.map(({ member }) => member.itemId).sort()).toEqual(['a', 'b']);
+    expect(w.scope.followed(w.launched[0].id).facts!.map(({ member }) => member.itemId).sort()).toEqual(['a', 'b']);
   });
 
   it('keeps the session when only the permission to repair failed, and completes that on the next press', async () => {
@@ -273,7 +273,7 @@ describe('after the agent finishes', () => {
     const w = await pressed(['a']);
     w.job('other', w.run('elsewhere', P), { state: 'working', parkReason: null });
     const { setAsideKey } = await import('./plan-queue-set-aside-progress');
-    const facts = w.scope.followed(w.launched[0].id)![0];
+    const facts = w.scope.followed(w.launched[0].id).facts![0];
     // The key covers the wait itself, so it is worked out with the wait in place, as the report does.
     w.store.setAside.patchMember(request(w).id, 'a', (current) => ({ ...current, reason: { outcome: 'waiting-for-job', waitsFor: 'other', key: setAsideKey(facts), at: 1, explanation: 'It needs the other one first', evidence: null } }));
     w.followUp.touch(request(w).id);

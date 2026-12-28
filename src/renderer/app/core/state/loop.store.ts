@@ -63,6 +63,8 @@ export class LoopStore {
 
   /** Map of chatId → active loop state. */
   private activeByChat = signal<Map<string, LoopStatePayload>>(new Map());
+  /** Remember the panel across session switches, only for the life of the run. */
+  private readonly collapsedRuns = signal(new Set<string>());
   /** Map of chatId → banner. */
   private bannerByChat = signal<Map<string, LoopBanner | null>>(new Map());
   /** Map of chatId → final summary card. */
@@ -96,6 +98,18 @@ export class LoopStore {
 
   activeForChat = (chatId: string) =>
     computed(() => this.activeByChat().get(chatId));
+
+  detailsExpanded(loopRunId: string): boolean {
+    return !this.collapsedRuns().has(loopRunId);
+  }
+
+  setDetailsExpanded(loopRunId: string, expanded: boolean): void {
+    if (this.detailsExpanded(loopRunId) === expanded) return;
+    const next = new Set(this.collapsedRuns());
+    if (expanded) next.delete(loopRunId);
+    else next.add(loopRunId);
+    this.collapsedRuns.set(next);
+  }
 
   bannerForChat = (chatId: string) =>
     computed(() => this.bannerByChat().get(chatId) ?? null);
@@ -595,6 +609,8 @@ export class LoopStore {
 
   private upsertActive(state: LoopStatePayload): void {
     const map = new Map(this.activeByChat());
+    const previous = map.get(state.chatId);
+    if (previous && previous.id !== state.id) this.setDetailsExpanded(previous.id, true);
     map.set(state.chatId, state);
     this.activeByChat.set(map);
   }
@@ -630,6 +646,7 @@ export class LoopStore {
       // the per-event clearers like onCancelled) walks activeByChat and
       // would no longer be able to map this loopRunId back to a chat.
       this.setBanner(state.chatId, null);
+      this.setDetailsExpanded(state.id, true);
       this.endedLoopIds.add(state.id);
 
       this.upsertSummary(state.chatId, {

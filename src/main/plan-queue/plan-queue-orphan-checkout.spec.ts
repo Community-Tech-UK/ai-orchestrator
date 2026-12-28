@@ -108,7 +108,7 @@ describe('explicit orphan Discard through the real queue flow', () => {
         workerProvider: null, workerModel: null, relaxation: null, startedAt: 1, endedAt: 1 });
       store.upsertItem(item);
       const control = new PlanQueueCoordinator();
-      vi.spyOn(control, 'setAside', 'get').mockReturnValue({ agents: { folderOf: () => undefined, checkRestart: () => undefined }, scope: { begin: () => null, assertItem: () => null } } as unknown as PlanQueueCoordinator['setAside']);
+      vi.spyOn(control, 'setAside', 'get').mockReturnValue({ agents: { folderOf: () => undefined, checkRestart: () => undefined }, scope: { begin: () => null, assertItem: () => null, sortsOut: () => false } } as unknown as PlanQueueCoordinator['setAside']);
       // Resuming a job in a finished run runs the start checks, which choose a checker.
       Object.assign(control, { deps: { store, now: Date.now, selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }) }, worktreeService: service,
         parents: { follow: (value: unknown) => value }, authorizeControl: () => 'James',
@@ -461,7 +461,7 @@ describe('ownership proof failures retain their real cause', () => {
       config: { ...DEFAULT_PLAN_QUEUE_CONFIG.plans, baseBranch: 'main', verifierGates: [] },
       workerProvider: 'claude', workerModel: null, relaxation: null, startedAt: 1, endedAt: null };
     const host = {
-      getItem: () => item, getRun: () => run, worktrees: service, store: { capabilities: { forRepairItem: () => undefined }, checkerHealth: { holdExpired: () => [], outProviders: () => [] } },
+      getItem: () => item, getRun: () => run, worktrees: service, store: { jamesAnswers: { forItem: () => [] }, capabilities: { forRepairItem: () => undefined }, checkerHealth: { holdExpired: () => [], outProviders: () => [] } },
       save: (next: PlanQueueItem) => (item = next),
       transition: (next: PlanQueueItem, state: PlanQueueItem['state'], patch: Partial<PlanQueueItem>) => (item = { ...next, ...patch, state }),
       history: { listEvents: () => [], listVerdicts: () => [], getPin: () => null, openUsageStretchAt: () => null, usageStretches: () => [] },

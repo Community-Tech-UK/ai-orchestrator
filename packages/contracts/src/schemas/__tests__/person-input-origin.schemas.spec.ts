@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InstanceSendInputPayloadSchema } from '../instance.schemas';
+import { InstanceSendInputPayloadSchema, InstanceSteerInputPayloadSchema } from '../instance.schemas';
 import { LoopInterveneePayloadSchema, LoopStartPayloadSchema } from '../loop.schemas';
 import { SessionForkPayloadSchema } from '../session.schemas';
 
@@ -11,6 +11,7 @@ describe('typed-by-a-person marker on IPC payloads', () => {
 
   it.each([
     ['send input', InstanceSendInputPayloadSchema, { instanceId: 'inst-1', message: 'hi', origin }, 'origin'],
+    ['a message typed into a running reply', InstanceSteerInputPayloadSchema, { instanceId: 'inst-1', message: 'hi', origin }, 'origin'],
     ['edit and resend', SessionForkPayloadSchema, { instanceId: 'inst-1', initialPrompt: 'edited', initialPromptOrigin: origin }, 'initialPromptOrigin'],
     ['loop start', LoopStartPayloadSchema, { chatId: 'inst-1', config: loopConfig, origin }, 'origin'],
     ['loop hint', LoopInterveneePayloadSchema, { loopRunId: 'loop-1', message: 'hint', origin }, 'origin'],

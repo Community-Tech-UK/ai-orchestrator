@@ -1,11 +1,12 @@
 import type { SqliteDriver } from '../db/sqlite-driver';
+import { PLAN_QUEUE_JAMES_ANSWERS_MIGRATION } from './plan-queue-james-answers-store';
 
 /**
  * Migration 072: the jobs each press of "Go with your recommendations" covered, so they can be followed after they leave
  * the Set aside list. Additive: it starts nothing and infers no press from older rows. A member has no foreign key to its
  * job, so a job whose row has gone is still reported.
  */
-export const PLAN_QUEUE_SET_ASIDE_FOLLOW_UP_MIGRATION = {
+const FOLLOW_UP_MIGRATION = {
   version: 72,
   name: '072_plan_queue_set_aside_follow_up',
   up: (db: SqliteDriver): void => {
@@ -47,3 +48,5 @@ export const PLAN_QUEUE_SET_ASIDE_FOLLOW_UP_MIGRATION = {
     `);
   },
 };
+
+export const PLAN_QUEUE_SET_ASIDE_MIGRATIONS = [FOLLOW_UP_MIGRATION, PLAN_QUEUE_JAMES_ANSWERS_MIGRATION] as const;

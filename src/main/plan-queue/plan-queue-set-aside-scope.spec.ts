@@ -20,7 +20,7 @@ async function press(folder: string, ...jobs: string[]): Promise<void> {
   agent = w.launched[0].id;
 }
 const item = (id: string) => w.store.getItem(id)!;
-const read = () => w.scope.noteRead(agent, w.scope.followed(agent)!);
+const read = () => w.scope.noteRead(agent, w.scope.followed(agent).facts!);
 const report = (reports: unknown[], caller = agent) => recordSetAsideReport({ store: w.store, scope: w.scope, followUp: w.followUp, now: () => w.now }, caller, PlanQueueSetAsideReportArgsSchema.parse({ reports }));
 const heldBy = { outcome: 'cannot-observe', explanation: 'Another person is editing the file.', changes_when: 'They commit it.' };
 
@@ -131,7 +131,7 @@ describe('what the agent may act on', () => {
     expect(w.scope.assertItem(agent, item('built'))).toBeTruthy();
     w.followUp.stop(P);
     expect(() => start.recheck()).toThrow('James stopped');
-    expect(() => w.scope.prepareStart('ordinary', { correctsItemId: 'a' })).toThrow('corrects_item_id is only for the agent');
+    expect(() => w.scope.prepareStart('ordinary', { correctsItemId: 'a' })).toThrow('This session is not sorting out a Set aside list');
   });
 });
 
@@ -335,8 +335,8 @@ describe('a repair two projects share', () => {
     w.store.capabilities.save({ ...w.store.capabilities.get(second)!, sharedCorrectiveRunId: 'repairs' });
     await w.pass();
     const [one, two] = ['/a', '/b'].map((folder) => w.launched.find((launch) => launch.folder === folder)!.id);
-    expect(w.scope.followed(one)!.map(({ member }) => member.itemId)).toContain('fix');
-    expect(w.scope.followed(two)!.map(({ member }) => member.itemId)).toEqual(['b']);
+    expect(w.scope.followed(one).facts!.map(({ member }) => member.itemId)).toContain('fix');
+    expect(w.scope.followed(two).facts!.map(({ member }) => member.itemId)).toEqual(['b']);
     expect(() => w.scope.assertItem(two, item('fix'))).toThrow('Another project\'s agent is dealing with this shared job');
     expect(w.progress('/b').linked.jobs).toBe(1);
   });
@@ -377,7 +377,7 @@ describe('a repair two projects share', () => {
     await w.pass();
     expect(w.sent.length + w.launched.length - before).toBe(1);
     expect((w.sent.at(-1) ?? w.launched.at(-1))).toBeTruthy();
-    expect(w.scope.followed(w.store.setAside.latest('/b')!.ownerInstanceId!)!.map(({ member }) => member.itemId)).toContain('fix');
+    expect(w.scope.followed(w.store.setAside.latest('/b')!.ownerInstanceId!).facts!.map(({ member }) => member.itemId)).toContain('fix');
   });
 });
 
@@ -430,7 +430,7 @@ describe('reporting a reason', () => {
     read();
     const secret = `Bearer ${'x'.repeat(40)}`;
     await expect(report([{ item_ids: ['a'], ...heldBy, evidence: `Authorization: ${secret}` }])).rejects.toThrow('must not hold a password, key or token');
-    await expect(report([{ item_ids: ['a'], ...heldBy }], 'ordinary')).rejects.toThrow('Only the agent Harness started');
+    await expect(report([{ item_ids: ['a'], ...heldBy }], 'ordinary')).rejects.toThrow('This session is not sorting out a Set aside list');
     w.followUp.stop(P);
     await expect(report([{ item_ids: ['a'], ...heldBy }])).rejects.toThrow('James stopped');
   });

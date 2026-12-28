@@ -10,17 +10,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { InstanceStatus, InterruptOrigin } from '@contracts/types/instance-events';
 import { normalizeChecklistFolder, PlanQueueSetAsideProgressSchema, type PlanQueueSetAsideProgress, type PlanQueueSetAsideProject, type PlanQueueSetAsideStartResult } from '@contracts/schemas/plan-queue';
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
-import { generateId } from '../../shared/utils/id-generator';
 import { planQueueIsDiscarded } from '../../shared/utils/plan-queue-discarded';
 import { pluralise } from '../../shared/utils/plan-queue-item-display';
-import { getInputTurnRegistry, type PersonTurnCheck } from '../instance/input-turn-registry';
+import { isPersonStop } from '../instance/lifecycle/person-stop';
 import { getLogger } from '../logging/logger';
-import type { CapabilityRepair } from './plan-queue-capability-store';
-import type { PlanQueueInstancePort, PlanQueueInterruptPort } from './plan-queue-host';
-import { planQueueParentSendOptions } from './plan-queue-parent-send';
-import type { PlanQueueSetAsideAgents } from './plan-queue-set-aside';
-import { setAsideFollowUpMessage, setAsideTakeOverNote, type SetAsideHandedJob } from './plan-queue-set-aside-brief';
+import { sendQueueNotice } from './plan-queue-parent-send';
+import { canBeTold } from './plan-queue-handover';
+import { SET_ASIDE_MOVED_NOTICE, setAsideFollowUpMessage, setAsideTakeOverNote, type SetAsideHandedJob } from './plan-queue-set-aside-brief';
 import { awaitsSource, loadSetAsideFacts, stoppedIn } from './plan-queue-set-aside-facts';
+import { ASKING, BUSY_AGAIN, IDLE, ListTurns, errorText, inTurn, isLiveSession, STOPPING, type AgentState, type Problem, type SetAsideBegun, type SetAsideFollowUpDeps } from './plan-queue-set-aside-follow-up.types';
 import { readyToResume, resumeCorrectedRepair } from './plan-queue-set-aside-prerequisites';
 import { MAX_ASKS, cancelledByPerson, needsAgent, projectSetAsideProgress, setAsideKey, setAsideSettled, timesAsked, type SetAsideJobFacts } from './plan-queue-set-aside-progress';
 import type { SetAsideMemberRecord, SetAsideRequest, SetAsideRequestRecord } from './plan-queue-set-aside-store';
@@ -35,52 +33,20 @@ const WAIT_BEFORE_RETRY_MS = 5 * 60_000;
 const TURN_START_MS = 2 * 60_000;
 /** A provider that cannot be interrupted refuses every time. */
 const MAX_INTERRUPTS = 5;
-const IDLE: ReadonlySet<InstanceStatus> = new Set<InstanceStatus>(['idle', 'ready', 'hibernated']);
-/** It stopped mid-turn for a person's answer or permission, and carries on once it has it. */
-const ASKING: ReadonlySet<InstanceStatus> = new Set<InstanceStatus>(['waiting_for_input', 'waiting_for_permission']);
-const BUSY_AGAIN: ReadonlySet<InstanceStatus> = new Set<InstanceStatus>(['busy', 'processing', 'thinking_deeply']);
-/** A person pressed Stop. A message typed to steer the agent, a pause, a restart or a usage limit is not that. */
-const PERSON_STOPS: ReadonlySet<InterruptOrigin> = new Set<InterruptOrigin>(['renderer-ipc', 'mobile-gateway', 'channel-command', 'thin-client']);
-/** A second interruption goes through the last two. */
-const STOPPING: ReadonlySet<InstanceStatus> = new Set<InstanceStatus>(['interrupting', 'cancelling', 'interrupt-escalating', 'cancelled']);
-const inTurn = (state: AgentState): boolean => state === 'starting' || state === 'working' || state === 'asking';
-const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 1500);
 
-type Problem = NonNullable<SetAsideRequestRecord['problem']>;
-type AgentState = PlanQueueSetAsideProgress['agent']['status'];
-export interface SetAsideBegun { folder: string; request: SetAsideRequest | null; jobs: number; added: number; fresh: boolean; error: string | null }
-
-export interface SetAsideFollowUpDeps {
-  store: PlanQueueStore;
-  agents: Pick<PlanQueueSetAsideAgents, 'folderOf' | 'working' | 'launch' | 'handing'>;
-  instances: Pick<PlanQueueInstancePort, 'getInstance' | 'getAllInstances' | 'sendInput'> & PlanQueueInterruptPort;
-  findRestoredSession?: (instanceId: string) => string | undefined;
-  /** An idle session still waiting for a command or helper it started. */
-  hasBackgroundWork(instanceId: string): boolean;
-  checkPersonTurn(instanceId: string): PersonTurnCheck;
-  /** Lets the runs of these jobs build what the jobs are missing, the agent adopting any whose owner has gone. */
-  authoriseRepairs(itemIds: string[], agentId: string): Promise<void>;
-  withdrawRepairAuthority(itemIds: string[]): void;
-  /** Resumes a repair's own job through the queue's ordinary control path; `allowed` is asked again after each wait. */
-  resumeRepair(itemId: string, allowed: () => boolean): Promise<void>;
-  releaseRepair(repair: CapabilityRepair): void;
-  /** False while Harness is shutting down or paused: nothing may start a session's turn. */
-  mayDispatch(): boolean;
-  requestPump(): void;
-  /** The page has something new to show. */
-  wake(): void;
-  now(): number;
-}
+export type { SetAsideBegun, SetAsideFollowUpDeps } from './plan-queue-set-aside-follow-up.types';
 
 export class PlanQueueSetAsideFollowUp {
   /** Off until the queue has recovered after a restart, so no decision is made from half-recovered jobs. */
   private recovered = false;
   private readonly inFlight = new Map<string, Promise<string | null>>();
-  private readonly launching = new Set<string>();
+  /** Each start under way. A take-over drops it, so the session it was starting is not given the list after all. */
+  private readonly launching = new Map<string, symbol>();
   /** Sessions whose start has not settled: idle now is not yet a finished turn, and a failure is a failed start. */
   private readonly starting = new Set<string>();
   /** Sessions sent a message whose turn has not begun, and when that was: they still look idle. */
   private readonly turnDue = new Map<string, number>();
+  private readonly listTurns = new ListTurns();
   private readonly resuming = new Set<string>();
   /** Repairs that could not be started again, and when: nothing says when that may have changed, so it is tried now and then. */
   private readonly resumeFailed = new Map<string, { requestId: string; at: number }>();
@@ -118,13 +84,15 @@ export class PlanQueueSetAsideFollowUp {
 
   /** Called just before an interruption is tried, by whoever tries it. */
   noteInterrupt(instanceId: string, origin: InterruptOrigin): void {
-    if (this.owners.has(instanceId) && PERSON_STOPS.has(origin) && inTurn(this.stateOf(instanceId)) && !this.personStops.has(instanceId)) this.personStops.set(instanceId, 'asked');
+    if (origin !== 'plan-queue-stop') this.listTurns.over(instanceId);
+    if (this.owners.has(instanceId) && isPersonStop(origin) && inTurn(this.stateOf(instanceId)) && !this.personStops.has(instanceId)) this.personStops.set(instanceId, 'asked');
   }
 
   /** Every session event of the app arrives here, so it looks only at the sessions that own a request. */
   noteInstance(instanceId: string, status: InstanceStatus | undefined): void {
     const begun = status !== undefined && BUSY_AGAIN.has(status);
     if (begun) this.turnDue.delete(instanceId);
+    this.listTurns.note(instanceId, begun, status !== undefined && IDLE.has(status));
     if (begun && this.ending.has(instanceId)) this.deps.requestPump();
     if (begun || (status && IDLE.has(status))) this.ended.delete(instanceId);
     const owner = this.owners.get(instanceId);
@@ -267,9 +235,8 @@ export class PlanQueueSetAsideFollowUp {
     const earlier = this.inFlight.get(request.id), messaging = earlier !== undefined && request.record.turn?.kind === 'message';
     if (earlier && !messaging) return result(joined, await earlier);
     const facts = this.followLinked(request);
-    const attention = facts.filter((entry) => needsAgent(entry) && this.leads(request, entry));
-    const state = this.agentOf(request);
-    const working = messaging || inTurn(state) ? request.ownerInstanceId : this.deps.agents.working(folder);
+    const attention = facts.filter((entry) => needsAgent(entry) && this.leads(request, entry)), state = this.agentOf(request);
+    const working = messaging || inTurn(state) ? request.ownerInstanceId : request.record.takenOver && state === 'idle' ? null : this.deps.agents.working(folder);
     if (working) {
       this.bind(request.id, working);
       await this.authorise(request.id, facts, working);
@@ -288,8 +255,49 @@ export class PlanQueueSetAsideFollowUp {
     }
     const instanceId = await this.track(request.id, () => this.launch(request, facts, attention, false));
     if (instanceId) return result(joined, instanceId);
-    const after = this.store.get(request.id);
+    const after = this.store.get(request.id), owner = after?.state === 'open' ? this.ownerOf(after) : null;
+    if (owner) return result(joined, owner);
     return result('failed', null, after?.state === 'open' ? after.record.problem?.message ?? 'The agent could not be started.' : 'Follow-up was stopped while the agent was starting.');
+  }
+
+  /**
+   * James told this session to take the list over. Nothing is awaited until it has: from then on the session before it,
+   * and any start or message Harness had under way for that one, changes nothing. An open list moves as it is; with none
+   * open, whatever is set aside in the folder now becomes one.
+   */
+  takeOver(folder: string, instanceId: string): { request: SetAsideRequest; previous: string | null; told: boolean; ready: Promise<void> } {
+    let request = this.openIn(folder);
+    if (request) this.reopenJobs(request, undefined, false);
+    else {
+      const [begun] = this.begin([folder], this.deps.now());
+      if (begun.error) throw new Error(begun.error);
+      request = begun.request;
+    }
+    if (!request) throw new Error('Nothing is set aside in that project, so there is no list to take over');
+    const previous = this.ownerOf(request), id = request.id;
+    this.inFlight.delete(id);
+    this.launching.delete(id);
+    this.bind(id, instanceId);
+    this.patch(id, { turn: undefined, problem: undefined, ownerGoneAt: undefined });
+    const told = previous !== null && previous !== instanceId && this.dismiss(previous);
+    this.touch(id);
+    this.deps.requestPump();
+    logger.info('A session took over a project\'s set-aside jobs', { folder: request.folder, requestId: id, instanceId, previous });
+    return { request: this.store.get(id)!, previous: previous === instanceId ? null : previous, told, ready: this.authorise(id, this.followLinked(request), instanceId) };
+  }
+
+  /** Ends the turn Harness started in the session that had the list, and tells it that it has stopped; false when it isn't running to be told. A turn James's own message started is his. */
+  private dismiss(instanceId: string): boolean {
+    this.owners.delete(instanceId);
+    this.turnDue.delete(instanceId);
+    const status = this.deps.instances.getInstance(instanceId)?.status;
+    if (!status || !canBeTold(status)) return false;
+    if (!IDLE.has(status) && !this.deps.checkPersonTurn(instanceId).ok) this.interruptOwnTurn(instanceId);
+    // One end is enough: a later try would end the notice's turn. The notice can wait for the whole turn, so is not awaited.
+    this.ending.delete(instanceId);
+    void sendQueueNotice(this.deps.instances, instanceId, SET_ASIDE_MOVED_NOTICE)
+      .catch((error: unknown) => logger.warn('Could not tell a session that its set-aside list moved', { instanceId, error: errorText(error) }));
+    return true;
   }
 
   /** Ends the follow-up. Queued and running jobs carry on; nothing new is started for them. */
@@ -316,11 +324,12 @@ export class PlanQueueSetAsideFollowUp {
   }
 
   private openRequest(folder: string): SetAsideRequest {
-    const wanted = normalizeChecklistFolder(folder);
-    const request = this.store.listOpen().find((candidate) => normalizeChecklistFolder(candidate.folder) === wanted);
+    const request = this.openIn(folder);
     if (!request) throw new Error('Harness is not following that project. Press Sort out again to go on.');
     return request;
   }
+
+  private openIn(folder: string): SetAsideRequest | null { return this.store.listOpen().find((open) => normalizeChecklistFolder(open.folder) === normalizeChecklistFolder(folder)) ?? null; }
 
   // The scheduler
 
@@ -396,7 +405,7 @@ export class PlanQueueSetAsideFollowUp {
       if (now - ownerGoneAt < WAIT_BEFORE_RETRY_MS) return;
     }
     const again = Math.max(...left.map(timesAsked));
-    const replace = state !== 'idle' || again >= MAX_ASKS - 1;
+    const replace = state !== 'idle' || again >= MAX_ASKS - 1 || !this.deps.agents.mayHandle(request.ownerInstanceId!, left.flatMap(({ item }) => item ?? []));
     if (again > 0 && replace && state === 'idle') logger.warn('A project agent did not deal with its jobs after being asked again; starting another', { folder: request.folder, jobs: left.length });
     void this.track(request.id, () => replace ? this.launch(request, facts, left, state !== 'none', state === 'failed') : this.message(request, facts, left, again > 0));
   }
@@ -473,12 +482,12 @@ export class PlanQueueSetAsideFollowUp {
 
   /** Runs one start or message at a time per request; the request is read again when it ends. */
   private track(requestId: string, work: () => Promise<string | null>): Promise<string | null> {
-    const running = work().catch((error: unknown) => {
+    const running: Promise<string | null> = work().catch((error: unknown) => {
       logger.error('A Set aside agent could not be started or messaged', error instanceof Error ? error : undefined, { requestId });
-      this.problem(requestId, 'start', errorText(error));
+      if (this.inFlight.get(requestId) === running) this.problem(requestId, 'start', errorText(error));
       return null;
     }).finally(() => {
-      this.inFlight.delete(requestId);
+      if (this.inFlight.get(requestId) === running) this.inFlight.delete(requestId);
       this.touch(requestId);
       this.deps.requestPump();
     });
@@ -509,17 +518,19 @@ export class PlanQueueSetAsideFollowUp {
     const items = facts.flatMap(({ item }) => item?.state === 'parked' && !item.discardedAt ? [item] : []);
     const note = takeOver ? setAsideTakeOverNote(this.handed(request, facts, jobs)) : '';
     this.hand(request.id, 'start', jobs, last);
-    this.launching.add(request.id);
-    let instanceId: string;
+    const start = Symbol(request.id), wanted = (): boolean => this.launching.get(request.id) === start;
+    this.launching.set(request.id, start);
+    let instanceId: string, still: boolean;
     try { instanceId = await this.deps.agents.launch(request.folder, items, note); }
     catch (error) {
+      if (!wanted()) return null;
       this.problem(request.id, 'start', `The agent could not be started: ${errorText(error)}`);
       this.patch(request.id, { turn: undefined });
       return null;
-    } finally { this.launching.delete(request.id); }
+    } finally { still = wanted(); if (still) this.launching.delete(request.id); }
     this.watchStart(request.id, instanceId);
-    if (this.store.get(request.id)?.state !== 'open') {
-      // Stopped while it was starting: it has no right to act, and its first turn is ended, unless a new press already took it on.
+    if (!still || this.store.get(request.id)?.state !== 'open') {
+      // Stopped, or taken over by another session, while it was starting: it has no right to act, and its first turn is ended, unless a new press already took it on.
       if (!this.store.listOpen().some((other) => other.ownerInstanceId === instanceId)) this.interruptOwnTurn(instanceId);
       return null;
     }
@@ -534,7 +545,7 @@ export class PlanQueueSetAsideFollowUp {
     if (!ready) return;
     this.starting.add(instanceId);
     void ready.then(() => undefined, (error: unknown) => {
-      if (this.store.get(requestId)?.state === 'open') this.problem(requestId, 'start', `The agent could not be started: ${errorText(error)}`);
+      if (this.owns(requestId, instanceId)) this.problem(requestId, 'start', `The agent could not be started: ${errorText(error)}`);
     }).finally(() => { this.starting.delete(instanceId); this.touch(requestId); this.deps.requestPump(); });
   }
 
@@ -543,20 +554,16 @@ export class PlanQueueSetAsideFollowUp {
     const text = setAsideFollowUpMessage(this.handed(request, facts, jobs), again);
     this.hand(request.id, 'message', jobs);
     if (jobs.some(({ links }) => links.some((link) => link.nextAction === 'authorise'))) await this.authorise(request.id, facts, owner);
-    const current = this.store.get(request.id);
-    if (current?.state !== 'open' || current.ownerInstanceId !== owner || !this.deps.mayDispatch()) return null;
+    if (!this.owns(request.id, owner) || !this.deps.mayDispatch()) return null;
     this.deps.agents.handing(owner, jobs.flatMap(({ item }) => item ? [item] : []));
-    const userMessageId = generateId();
-    getInputTurnRegistry().expectNotice(owner, userMessageId);
-    this.turnDue.set(owner, this.deps.now());
+    this.turnDue.set(owner, this.deps.now()); this.listTurns.sent(owner);
     try {
-      await this.deps.instances.sendInput(owner, text, undefined, planQueueParentSendOptions({ userMessageId }));
-      this.delivered(request.id);
+      await sendQueueNotice(this.deps.instances, owner, text);
+      if (this.owns(request.id, owner)) this.delivered(request.id);
       if (this.store.get(request.id)?.state !== 'open') this.interruptOwnTurn(owner);
     } catch (error) {
-      getInputTurnRegistry().dropNotice(owner, userMessageId);
-      this.turnDue.delete(owner);
-      this.problem(request.id, 'message', `The project agent could not be reached: ${errorText(error)}`);
+      this.turnDue.delete(owner); this.listTurns.over(owner);
+      if (this.owns(request.id, owner)) this.problem(request.id, 'message', `The project agent could not be reached: ${errorText(error)}`);
     }
     return owner;
   }
@@ -568,14 +575,14 @@ export class PlanQueueSetAsideFollowUp {
       await this.deps.authoriseRepairs(jobs, agentId);
       if (this.store.get(requestId)?.state !== 'open') this.deps.withdrawRepairAuthority(jobs);
       else if (this.store.get(requestId)?.record.problem?.stage === 'repairs') this.patch(requestId, { problem: undefined });
-    } catch (error) { this.problem(requestId, 'repairs', `The agent is running, but repairs could not be allowed yet: ${errorText(error)}`); }
+    } catch (error) { if (this.owns(requestId, agentId)) this.problem(requestId, 'repairs', `The agent is running, but repairs could not be allowed yet: ${errorText(error)}`); }
   }
 
   /** Never ends a turn a person's message started. A turn that has not begun yet is ended by `reconcile` once it has. */
   private interruptOwnTurn(instanceId: string): void {
     const tries = this.ending.get(instanceId) ?? 0, person = this.deps.checkPersonTurn(instanceId);
     this.ending.delete(instanceId);
-    if (person.ok || person.reason === 'turn-not-started') return;
+    if (person.ok || person.reason === 'turn-not-started' || (this.deps.agents.folderOf(instanceId) === undefined && !this.listTurns.has(instanceId))) return;
     this.ended.add(instanceId);
     try { if (this.deps.instances.interruptInstance(instanceId, 'plan-queue-stop')) return; }
     catch (error) { logger.warn('A stopped Set aside agent\'s turn could not be ended', { instanceId, error: errorText(error) }); }
@@ -583,13 +590,21 @@ export class PlanQueueSetAsideFollowUp {
     if (tries < MAX_INTERRUPTS) this.ending.set(instanceId, tries + 1);
   }
 
-  private bind(requestId: string, instanceId: string): void {
+  private owns(requestId: string, instanceId: string): boolean {
+    const request = this.store.get(requestId);
+    return request?.state === 'open' && request.ownerInstanceId === instanceId;
+  }
+
+  /** `restored`: the owner's own conversation came back under a new id. Otherwise the list changes hands. */
+  private bind(requestId: string, instanceId: string, restored = false): void {
     const request = this.store.get(requestId);
     // A new press takes on a session an earlier Stop was still ending.
     this.ending.delete(instanceId);
     this.personStops.delete(instanceId);
     if (!request || request.ownerInstanceId === instanceId) return;
-    this.store.setOwner(requestId, instanceId, this.deps.instances.getInstance(instanceId)?.historyThreadId?.trim() || null);
+    const thread = this.threadOf(instanceId);
+    if (restored) this.store.followOwner(requestId, instanceId, thread);
+    else this.store.setOwner(requestId, instanceId, thread, this.deps.agents.folderOf(instanceId) === undefined, this.deps.now());
     if (request.record.ownerGoneAt) this.patch(requestId, { ownerGoneAt: undefined });
     this.owners.set(instanceId, { requestId, state: this.stateOf(instanceId) });
     this.touch(requestId);
@@ -598,29 +613,42 @@ export class PlanQueueSetAsideFollowUp {
   /** The session allowed to act for this request, following it across a restart or an edited message; null while there is none. */
   ownerOf(request: SetAsideRequest, caller?: string): string | null {
     // The agent's first call can arrive before its own start has returned.
-    if (caller && this.launching.has(request.id) && caller !== request.ownerInstanceId && this.startedSince(caller, request)) this.bind(request.id, caller);
-    const { ownerInstanceId, ownerThreadId } = this.store.get(request.id) ?? request;
-    const live = (id: string | null | undefined): boolean => !!id && this.isLive(id);
-    if (live(ownerInstanceId)) return ownerInstanceId;
+    if (caller && this.launching.has(request.id) && caller !== request.ownerInstanceId && this.deps.agents.folderOf(caller) === request.folder && this.startedSince(caller, request)) this.bind(request.id, caller);
+    const { ownerInstanceId, ownerThreadId, record } = this.store.get(request.id) ?? request;
+    const marker = record.takenOver ? undefined : request.folder;
+    if (ownerInstanceId && this.isLive(ownerInstanceId)) return ownerInstanceId;
     if (request.state !== 'open') return null;
-    const restored = this.deps.instances.getAllInstances().filter((candidate) => candidate.id !== ownerInstanceId && this.deps.agents.folderOf(candidate.id) === request.folder && this.isLive(candidate.id)
+    const restored = this.deps.instances.getAllInstances().filter((candidate) => candidate.id !== ownerInstanceId && this.deps.agents.folderOf(candidate.id) === marker && this.isLive(candidate.id)
       && !AUTOMATION_FAILURE_STATUSES.has(candidate.status)
       // With no owner recorded, Harness stopped between starting the session and noting it.
       && (ownerInstanceId ? !!ownerThreadId && candidate.historyThreadId?.trim() === ownerThreadId : request.record.turn?.kind === 'start' && !this.launching.has(request.id)))
       .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0]?.id ?? (ownerInstanceId ? this.deps.findRestoredSession?.(ownerInstanceId) : undefined);
-    if (!restored || this.deps.agents.folderOf(restored) !== request.folder) return null;
-    this.bind(request.id, restored);
+    if (!restored || this.deps.agents.folderOf(restored) !== marker) return null;
+    this.bind(request.id, restored, true);
     return restored;
   }
+
+  /** The lists this session works, then those it had before another session did, then its ended ones; a Set aside agent's is always its own folder's. */
+  requestsFor(caller: string): SetAsideRequest[] {
+    const folder = this.deps.agents.folderOf(caller);
+    if (folder !== undefined) return [this.store.latest(folder) ?? []].flat();
+    const all = this.store.listLatest(), own = all.filter((request) => request.record.takenOver && this.ownerOf(request) === caller);
+    return [...own.filter(({ state }) => state === 'open'), ...all.filter((request) => this.leftAt(request, caller) !== null), ...own.filter(({ state }) => state !== 'open')];
+  }
+
+  /** When this session lost the list to another; null when it never had it, or has it again. */
+  leftAt({ record }: SetAsideRequest, caller: string): number | null {
+    const thread = this.threadOf(caller);
+    return record.former?.filter((entry) => entry.instanceId === caller || (thread !== null && entry.threadId === thread)).at(-1)?.at ?? null;
+  }
+
+  private threadOf(instanceId: string): string | null { return this.deps.instances.getInstance(instanceId)?.historyThreadId?.trim() || null; }
 
   private startedSince(instanceId: string, request: SetAsideRequest): boolean {
     return (this.deps.instances.getInstance(instanceId)?.createdAt ?? 0) >= (this.store.get(request.id)?.record.turn?.at ?? Infinity);
   }
 
-  private isLive(instanceId: string): boolean {
-    const instance = this.deps.instances.getInstance(instanceId);
-    return instance !== undefined && instance.status !== 'superseded' && instance.status !== 'terminated';
-  }
+  private isLive(instanceId: string): boolean { return isLiveSession(this.deps.instances.getInstance(instanceId)); }
 
   private agentOf(request: SetAsideRequest): AgentState {
     if (this.launching.has(request.id)) return 'starting';
@@ -631,7 +659,7 @@ export class PlanQueueSetAsideFollowUp {
 
   private stateOf(instanceId: string): AgentState {
     const instance = this.deps.instances.getInstance(instanceId);
-    if (!instance || instance.status === 'superseded' || instance.status === 'terminated') return 'gone';
+    if (!isLiveSession(instance)) return 'gone';
     if (AUTOMATION_FAILURE_STATUSES.has(instance.status)) return this.starting.has(instanceId) ? 'starting' : 'failed';
     if (ASKING.has(instance.status)) return 'asking';
     // Held for a usage limit or its own background command: Harness or the session carries on by itself.
@@ -666,7 +694,7 @@ export class PlanQueueSetAsideFollowUp {
     const items = this.deps.store.capabilities.jobsOf([...repairs]);
     const ids = new Set([...requests, ...this.store.listFollowing([...runs], items).map((request) => request.id)]);
     for (const [requestId, watched] of this.watched) if ([...watched].some((runId) => runs.has(runId))) ids.add(requestId);
-    runs.clear(); repairs.clear(); requests.clear();
+    for (const seen of [runs, repairs, requests]) seen.clear();
     for (const id of ids) { this.unannounced.add(id); this.unchecked.add(id); }
   }
 }

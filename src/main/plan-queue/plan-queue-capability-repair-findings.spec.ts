@@ -79,6 +79,30 @@ describe('a repair job whose checker reports a further prerequisite and then FAI
     expect(summary).toContain(FURTHER_ACTION);
   });
 
+  it.each(['investigating', 'planned', 'waiting'] as const)('keeps the original job parked before a %s repair has a job', async state => {
+    const repair = seedOrigin(fake.addParent().id);
+    store.capabilities.save({ ...repair, state });
+    const other = fake.addParent();
+    await expect(coordinator.control({ action: 'resume-item', itemId: 'origin' }, other.id)).rejects.toThrow('waiting for a repair');
+    expect(coordinator.getItem('origin').state).toBe('parked');
+    expect(store.capabilities.get(repair.id)).toMatchObject({ state, repairItemId: null });
+    expect(store.history.listEvents('origin').some(event => event.toState === 'queued')).toBe(false);
+  });
+
+  it('keeps the original job parked while another session resumes its unfinished repair', async () => {
+    const { repair, itemId } = await runRepairJobThatNeedsMore();
+    const other = fake.addParent();
+    other.provider = 'copilot';
+    const resumeOriginal = () => coordinator.control({ action: 'resume-item', itemId: 'origin' }, other.id);
+    await expect(resumeOriginal()).rejects.toThrow('waiting for a repair');
+    fake.scripts.worker = () => new Promise<void>(() => undefined);
+    await coordinator.control({ action: 'resume-item', itemId }, other.id);
+    await expect(resumeOriginal()).rejects.toThrow('waiting for a repair');
+    expect(coordinator.getItem('origin').state).toBe('parked');
+    expect(store.capabilities.origins(repair.id)[0].state).toBe('waiting');
+    expect(store.history.listEvents('origin').some(event => event.toState === 'queued')).toBe(false);
+  });
+
   it('lets a different session resume the same repair after setup, keeping the original checks open', async () => {
     const { run, repair, itemId } = await runRepairJobThatNeedsMore();
     const other = fake.addParent();

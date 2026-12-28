@@ -1,9 +1,20 @@
-/** The tools of a project's Set aside agent. Names, descriptions and input schemas only: the queue checks the caller and its scope. */
+/**
+ * The tools for sorting out a project's Set aside list, for the agent Harness starts and any session James tells to take the
+ * list over. Names, descriptions and input schemas only: the queue checks the caller and its scope.
+ */
 const JOB_IDS = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 40 } as const;
 
 export const SET_ASIDE_TOOL_SPECS = {
+  plan_queue_set_aside_take_over: {
+    description: 'Take over sorting a project\'s Set aside list, only when James asks for it in the message he typed that you are replying to. The list and Harness\'s follow-up messages move to this session, and the session that had them is told it has stopped. After that the other plan_queue_set_aside tools work here.',
+    inputSchema: {
+      type: 'object',
+      properties: { workspace: { type: 'string', description: 'The project folder. Defaults to the folder this session works in.' } },
+      additionalProperties: false,
+    },
+  },
   plan_queue_set_aside: {
-    description: 'Set aside agent only: list the set-aside jobs you deal with, 40 at a time. Each job gives its itemId and runId and says what its branch still holds (holding: nothing, nothing-new, documents-only, new-code or unknown), whether it merges cleanly, whether its checks passed, whether its document was closed or landed later, and every repair it is linked to (repairs, each with nextAction). The last page lists the jobs still without an outcome under unhandled. Read-only.',
+    description: 'Only for the session sorting out the list: list the set-aside jobs you deal with, 40 at a time. Each job gives its itemId and runId and says what its branch still holds (holding: nothing, nothing-new, documents-only, new-code or unknown), whether it merges cleanly, whether its checks passed, whether its document was closed or landed later, and every repair it is linked to (repairs, each with nextAction). The last page lists the jobs still without an outcome under unhandled. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -14,11 +25,24 @@ export const SET_ASIDE_TOOL_SPECS = {
     },
   },
   plan_queue_set_aside_clear: {
-    description: 'Set aside agent only: remove every job you deal with in this folder that Harness proves holds nothing and has nothing left to do: no branch or one that adds nothing to the base branch, and a document that is closed, gone or has another attempt. Jobs holding any work or not yet built stay, and so does the last empty job waiting for an unfinished repair. Call again until more is false.',
+    description: 'Only for the session sorting out the list: remove every job you deal with in this folder that Harness proves holds nothing and has nothing left to do: no branch or one that adds nothing to the base branch, and a document that is closed, gone or has another attempt. Jobs holding any work or not yet built stay, and so does the last empty job waiting for an unfinished repair. Call again until more is false.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  plan_queue_set_aside_answer: {
+    description: 'Record James\'s answer when a set-aside job waits for his approval or for something only he knows, and the message he typed that you are replying to answers it. Harness checks the words against that message, shows them on the job, gives them to its next worker and reviewer, and stops listing the job as waiting for him. For a sign-in or a payment, only his words that he has done it himself. Never anything he did not say. The reply names the job to resume.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        item_id: { type: 'string', description: 'The job that waits for him.' },
+        answer: { type: 'string', maxLength: 2000, description: 'His own words, copied exactly from his message. Harness keeps the whole sentences.' },
+        question: { type: 'string', maxLength: 8000, description: 'The question he answered, word for word as the job asks it.' },
+      },
+      required: ['item_id', 'answer', 'question'],
+      additionalProperties: false,
+    },
+  },
   plan_queue_set_aside_report: {
-    description: 'Set aside agent only: record why jobs are still set aside, one entry per reason. Read each job first; a reason lapses when the job changes. It never marks a check as passed. The reply lists what was refused and the jobs still without an outcome.',
+    description: 'Only for the session sorting out the list: record why jobs are still set aside, one entry per reason. Read each job first; a reason lapses when the job changes. It never marks a check as passed. The reply lists what was refused and the jobs still without an outcome.',
     inputSchema: {
       type: 'object',
       properties: {

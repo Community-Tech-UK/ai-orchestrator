@@ -1,6 +1,6 @@
 /**
  * The Set aside agent: one ordinary session per project folder, started from
- * the Plan Queue page, that acts on its own recommendations for every job and
+ * the Plan Queue page or told by James to take the list over, that acts on its own recommendations for every job and
  * leaves James only the decisions too big to make for him. Which jobs it acts on,
  * and what happens after its reply ends, is up to plan-queue-set-aside-follow-up.ts.
  *
@@ -19,7 +19,7 @@ import type { PlanQueueControlPayload, PlanQueueSetAsideArgs } from '@contracts/
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
 import { planQueueIsDiscarded } from '../../shared/utils/plan-queue-discarded';
 import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
-import { canRunLinearTickets } from '../../shared/utils/linear-run-session';
+import { canRunLinearTickets, isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { getLogger } from '../logging/logger';
 import { gitExec } from '../workspace/git/git-exec';
 import { hermeticGitEnv } from '../workspace/git/git-env';
@@ -43,6 +43,7 @@ const MAX_UNHANDLED = 200;
 const MAX_ENDED_REPAIRS = 5;
 /** One `clear` call stops here and reports `more`, so a tool call never outlives its client's timeout. */
 const CLEAR_BUDGET_MS = 25_000;
+const TICKET_JOBS_NOTE = 'Jobs made from Linear tickets are left out, because this session has Linear\'s tools. James can press Sort out on the Plan Queue page to have an agent without them deal with those.';
 const DOCUMENT_FILE = /^(docs|documents)\/|\.md$/i;
 
 /** `unknown` covers every git failure, so a failed read can never count as "nothing here". */
@@ -140,12 +141,16 @@ export interface PlanQueueSetAsideDeps {
   lastCheckOfUnfinishedRepair(itemId: string): boolean;
   /** The `defaultCli` setting when it names a provider; null for 'auto'. */
   defaultProvider(): string | null;
-  /** The jobs this session follows for James's press, or null when it isn't limited to them. Throws once its right to act has ended. */
-  followed(instanceId: string): SetAsideJobFacts[] | null;
+  /** The folder whose list this session is sorting out. Throws, with the reason, for any other session. */
+  folderFor(instanceId: string): string;
+  /** The jobs on the list this session is sorting out, and whether it may act only on them. Throws once its right to act has ended. */
+  followed(instanceId: string): { facts: SetAsideJobFacts[] | null; limited: boolean };
+  /** A session that took the list over is acting on one of the list's jobs. */
+  sortsOut(instanceId: string, item: PlanQueueItem): boolean;
   noteRead(instanceId: string, jobs: readonly SetAsideJobFacts[]): void;
   noteCleared(instanceId: string, itemId: string, held: 'nothing' | 'nothing-new'): void;
-  /** Throws once James has stopped the follow-up this session acts for. */
-  assertActive(instanceId: string): void;
+  /** Throws once James has stopped the follow-up this session acts for, or moved the list from it since the call began. */
+  assertActive(instanceId: string, since: number): void;
   /** James cancelled the job's run after the press the session is following. */
   stoppedByJames(instanceId: string, item: PlanQueueItem): boolean;
   /** Harness's own source folder, if Harness can find it; the agent may fix Harness bugs there. */
@@ -175,6 +180,14 @@ export class PlanQueueSetAsideAgents {
   /** The folder this session may sort out; undefined for every other session. */
   folderOf(instanceId: string): string | undefined {
     return setAsideFolderOf(this.deps.instances.getInstance(instanceId)?.metadata);
+  }
+
+  /**
+   * False when a Linear ticket's text would reach a session that has Linear's tools. A Set aside agent never has them; a
+   * session of James's own that took a list over does.
+   */
+  mayHandle(instanceId: string, items: readonly PlanQueueItem[]): boolean {
+    return isLinearRunSession(this.deps.instances.getInstance(instanceId)?.metadata) || !items.some((item) => this.fromTicket(item));
   }
 
   /** The folder's agent that is working now, so two never work one list. Every live session counts, a revived one included. */
@@ -242,12 +255,13 @@ export class PlanQueueSetAsideAgents {
    * place in what the press covered, which never changes, so no page skips a job when others leave the list.
    */
   async review(callerInstanceId: string, { offset = 0, item_ids: wanted }: PlanQueueSetAsideArgs) {
-    const folder = this.requireFolder(callerInstanceId);
-    const followed = this.deps.followed(callerInstanceId);
+    const folder = this.deps.folderFor(callerInstanceId);
+    const { facts: followed, limited } = this.deps.followed(callerInstanceId);
     const facts = new Map(followed?.map((entry) => [entry.member.itemId, entry]));
-    const jobs = followed
-      ? followed.flatMap(({ item, member, landedLater }) => item?.state === 'parked' && !item.discardedAt ? [{ item, landedLater, place: member.position }] : [])
-      : this.jobs(folder).map((job, place) => ({ ...job, place }));
+    const listed = (followed ?? []).flatMap(({ item, member, landedLater }) => item?.state === 'parked' && !item.discardedAt ? [{ item, landedLater, place: member.position }] : []);
+    // In its reply to James the session may act on every job of the project, so it sees them all, with the list's linked jobs from elsewhere last.
+    const found = limited ? listed : ((here) => [...here, ...listed.filter(({ item }) => !here.some((job) => job.item.id === item.id))].map((job, place) => ({ ...job, place })))(this.jobs(folder));
+    const jobs = found.filter(({ item }) => this.mayHandle(callerInstanceId, [item])), withheld = found.length - jobs.length;
     const latest = latestAttempts(jobs.map(({ item }) => item));
     const rest = wanted ? jobs.filter(({ item }) => wanted.includes(item.id)) : jobs.filter(({ place }) => place >= offset);
     const page = rest.slice(0, PAGE_SIZE);
@@ -258,6 +272,7 @@ export class PlanQueueSetAsideAgents {
     return {
       folder,
       total: jobs.length,
+      ...(withheld ? { ticketJobsLeftOut: withheld, note: TICKET_JOBS_NOTE } : {}),
       nextOffset: last ? null : page.at(-1)!.place + 1,
       ...(followed && last ? { unhandled: unhandled.slice(0, MAX_UNHANDLED), unhandledTotal: unhandled.length } : {}),
       jobs: await Promise.all(page.map(async ({ item, landedLater }) => {
@@ -289,8 +304,8 @@ export class PlanQueueSetAsideAgents {
     };
   }
 
-  private isActive(callerInstanceId: string): boolean {
-    try { this.deps.assertActive(callerInstanceId); return true; }
+  private isActive(callerInstanceId: string, since: number): boolean {
+    try { this.deps.assertActive(callerInstanceId, since); return true; }
     catch { return false; }
   }
 
@@ -302,16 +317,18 @@ export class PlanQueueSetAsideAgents {
    * own job held unmerged code and could then be neither restarted nor checked. Such a job is judged again on every call.
    */
   clear(callerInstanceId: string) {
-    const folder = this.requireFolder(callerInstanceId);
+    const folder = this.deps.folderFor(callerInstanceId);
     const kept = this.kept(callerInstanceId);
-    const deadline = this.deps.now() + CLEAR_BUDGET_MS;
+    const since = this.deps.now(), deadline = since + CLEAR_BUDGET_MS;
     return this.deps.quietly(async () => {
       let cleared = 0;
       const failed: string[] = [];
       let more = false;
-      const listedJobs = (): { item: PlanQueueItem; landedLater: boolean }[] => this.deps.followed(callerInstanceId)
-        ?.flatMap(({ item, run, landedLater }) => item?.state === 'parked' && !item.discardedAt && run?.workspaceCwd === folder ? [{ item, landedLater }] : [])
-        ?? this.jobs(folder);
+      const listedJobs = (): { item: PlanQueueItem; landedLater: boolean }[] => {
+        const { facts, limited } = this.deps.followed(callerInstanceId);
+        const all = limited ? facts!.flatMap(({ item, run, landedLater }) => item?.state === 'parked' && !item.discardedAt && run?.workspaceCwd === folder ? [{ item, landedLater }] : []) : this.jobs(folder);
+        return all.filter(({ item }) => this.mayHandle(callerInstanceId, [item]));
+      };
       const jobs = listedJobs(), latest = latestAttempts(jobs.map(({ item }) => item));
       for (const { item: listed, landedLater } of jobs) {
         if (kept.has(listed.id)) continue;
@@ -324,10 +341,10 @@ export class PlanQueueSetAsideAgents {
         if (!landedLater && latest.has(item.id) && !this.deps.store.documentInPlay(item)
           && (await workSourceFor(item.sourceKind).setAsideView(item, folder)).documentState === 'open') { kept.add(item.id); continue; }
         if (this.deps.lastCheckOfUnfinishedRepair(item.id)) continue;
-        // James can stop the follow-up while git is being read; this throws once he has.
-        this.deps.assertActive(callerInstanceId);
+        // James can stop the follow-up, or move the list, while git is being read; this throws once he has.
+        this.deps.assertActive(callerInstanceId, since);
         try {
-          await this.deps.discard(item.id, `the Set aside agent (session ${callerInstanceId})`, () => this.isActive(callerInstanceId));
+          await this.deps.discard(item.id, `the Set aside agent (session ${callerInstanceId})`, () => this.isActive(callerInstanceId, since));
           if (!planQueueIsDiscarded(this.deps.getItem(item.id))) continue;
           this.deps.noteCleared(callerInstanceId, item.id, holding);
           cleared += 1;
@@ -349,8 +366,10 @@ export class PlanQueueSetAsideAgents {
    */
   checkRestart(callerInstanceId: string | undefined, action: PlanQueueControlPayload['action'], item: PlanQueueItem): void {
     // Applies on runs the agent started or adopted too: there it skips the owner's typed-message check, not this one.
-    if (callerInstanceId === undefined || this.folderOf(callerInstanceId) === undefined) return;
+    if (callerInstanceId === undefined || (this.folderOf(callerInstanceId) === undefined && !this.deps.sortsOut(callerInstanceId, item))) return;
     if (action !== 'resume-item' && action !== 'retry-landing' && action !== 'land-anyway') return;
+    // For a session that took the list over, that is James's own instruction, with its own rules.
+    if (action === 'land-anyway' && this.folderOf(callerInstanceId) === undefined) return;
     if (item.state !== 'parked') throw new Error('Only a set-aside job can be retried, resumed or merged');
     if (this.deps.store.documentInPlay(item)) throw new Error('Another attempt at this document is in progress');
   }
@@ -372,12 +391,6 @@ export class PlanQueueSetAsideAgents {
 
   private jobs(folder: string) {
     return this.deps.store.listParkedInFolder(folder).filter(({ item }) => !planQueueIsDiscarded(item));
-  }
-
-  private requireFolder(callerInstanceId: string): string {
-    const folder = this.folderOf(callerInstanceId);
-    if (!folder) throw new Error('Only the agent started from the Set aside tab on the Plan Queue page may use this tool');
-    return folder;
   }
 
   private kept(instanceId: string): Set<string> {

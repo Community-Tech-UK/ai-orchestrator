@@ -3,7 +3,7 @@ import { IPC_CHANNELS } from '../generated/channels';
 import type { IpcResponse } from './types';
 import type { ModelRuntimeTarget } from '../../shared/types/local-model-runtime.types';
 import type { ReasoningEffort } from '../../shared/types/provider.types';
-import type { InstanceSendInputPayload } from '@contracts/schemas/instance';
+import type { InstanceSendInputPayload, InstanceSteerInputPayload } from '@contracts/schemas/instance';
 
 export function createInstanceDomain(
   ipcRenderer: IpcRenderer,
@@ -81,11 +81,7 @@ export function createInstanceDomain(
     /**
      * Steer the active turn with a follow-up message.
      */
-    steerInput: (payload: {
-      instanceId: string;
-      message: string;
-      attachments?: unknown[];
-    }): Promise<IpcResponse> => {
+    steerInput: (payload: Omit<InstanceSteerInputPayload, 'attachments'> & { attachments?: unknown[] }): Promise<IpcResponse> => {
       return ipcRenderer.invoke(ch.INSTANCE_STEER_INPUT, payload);
     },
 

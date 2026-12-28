@@ -144,7 +144,7 @@ describe('building what a repair needs', () => {
     w.job('lease', correctiveRun('lease-run', one));
     expect(() => planCorrectiveRun(w.store, 'fix-one')).toThrow('its job is set aside');
     await w.pass();
-    const followed = w.scope.followed(agent)!;
+    const followed = w.scope.followed(agent).facts!;
     const { needsAgent } = await import('./plan-queue-set-aside-progress');
     expect(followed.filter(needsAgent).map(({ member }) => member.itemId)).toEqual(['b', 'lease']);
   });

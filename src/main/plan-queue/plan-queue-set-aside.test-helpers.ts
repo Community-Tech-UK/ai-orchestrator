@@ -65,7 +65,7 @@ export class SetAsideWorld {
     const deps: SetAsideFollowUpDeps = {
       store: this.store,
       agents: {
-        folderOf, handing: () => undefined,
+        folderOf, handing: () => undefined, mayHandle: (id, items) => folderOf(id) !== undefined || !items.some((item) => item.sourceKind === 'linear'),
         working: (folder) => [...this.sessions.keys()].find((id) => folderOf(id) === folder && busy(id)) ?? null,
         launch: async (folder, items, note = '') => {
           await this.onLaunch?.(folder);
@@ -101,7 +101,7 @@ export class SetAsideWorld {
       requestPump: () => { this.pumps += 1; }, wake: () => undefined, now: () => this.now,
     };
     this.followUp = new PlanQueueSetAsideFollowUp(deps);
-    this.scope = new PlanQueueSetAsideScope({ store: this.store, followUp: this.followUp, folderOf, checkPersonTurn: deps.checkPersonTurn });
+    this.scope = new PlanQueueSetAsideScope({ store: this.store, followUp: this.followUp, folderOf, checkPersonTurn: deps.checkPersonTurn, now: () => this.now });
     this.followUp.recover();
   }
 

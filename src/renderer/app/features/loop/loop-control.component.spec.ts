@@ -12,7 +12,9 @@ import type { LoopIterationPayload, LoopStatePayload } from '@contracts/schemas/
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLIPBOARD_SERVICE } from '../../core/services/clipboard.service';
 import { LoopIpcService, type LoopActivityPayload } from '../../core/services/ipc/loop-ipc.service';
+import { ReactionIpcService } from '../../core/services/ipc/reaction-ipc.service';
 import { LoopStore } from '../../core/state/loop.store';
+import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { LoopPanelOpenerService } from './loop-panel-opener.service';
 import { LoopControlComponent } from './loop-control.component';
@@ -163,7 +165,7 @@ describe('LoopControlComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(LoopControlComponent);
-    (fixture.componentInstance as unknown as { chatId: () => string }).chatId = () => 'chat-1';
+    fixture.componentRef.setInput('chatId', 'chat-1');
     fixture.detectChanges();
   });
 
@@ -271,6 +273,56 @@ describe('LoopControlComponent', () => {
     expect(line).toContain('cost unknown'); expect(line).not.toContain('$0.00');
   });
 
+  it('folds the end card to its result until Show details is pressed, and folds again for the next run', () => {
+    const end = (id: string) => {
+      listeners.stateChanged.forEach(cb => cb({ loopRunId: id, state: { ...activeState(), id, status: 'cancelled', endedAt: 1778310060000, endReason: 'user cancelled' } }));
+      fixture.detectChanges();
+    };
+    const card = () => fixture.nativeElement.querySelector('.loop-summary') as HTMLElement;
+    const toggle = () => card().querySelector('.lsum-title-actions [aria-expanded]') as HTMLButtonElement;
+    const details = () => card().querySelector(`#${toggle().getAttribute('aria-controls')}`) as HTMLElement;
+    end('loop-1');
+    expect((fixture.nativeElement as HTMLElement).classList).toContain('has-content');
+    expect(toggle().textContent?.trim()).toBe('Show details');
+    expect(details().hidden).toBe(true);
+    expect(details().contains(card().querySelector('.lsum-line'))).toBe(true);
+    expect(details().contains(card().querySelector('.lsum-prompt-actions'))).toBe(true);
+    expect(card().querySelector('.lsum-reason')?.textContent).toContain('You stopped it.');
+    expect(card().querySelector('.loop-timeline__steps')).toBeNull();
+
+    toggle().click(); fixture.detectChanges();
+    expect(toggle().textContent?.trim()).toBe('Hide details');
+    expect(details().hidden).toBe(false);
+    expect(card().querySelector('.loop-timeline__steps')).toBeTruthy();
+
+    end('loop-2');
+    expect(details().hidden).toBe(true);
+  });
+
+  it('unfolds the end card with its trace and closes the trace when folded, because Hide trace is inside the fold', () => {
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'cancelled', endedAt: 1778310060000 } })); fixture.detectChanges();
+    const toggle = fixture.nativeElement.querySelector('.lsum-title-actions [aria-expanded]') as HTMLButtonElement;
+    fixture.componentInstance.onTimelineRecovery('review-now'); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.loop-inspector')).toBeTruthy();
+    expect(toggle.textContent?.trim()).toBe('Hide details');
+    toggle.click(); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.loop-inspector')).toBeNull();
+    expect(toggle.textContent?.trim()).toBe('Show details');
+
+    fixture.componentInstance.onTimelineRecovery('review-now'); fixture.componentInstance.onToggleInspector(); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.loop-inspector')).toBeNull();
+    expect(toggle.textContent?.trim()).toBe('Hide details');
+  });
+
+  it('does not show an earlier run’s end card beside a loop that is running', () => {
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'cancelled', endedAt: 1778310060000 } })); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.loop-summary')).toBeTruthy();
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-2', state: { ...activeState(), id: 'loop-2' } })); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.loop-card')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.loop-summary')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).classList).toContain('has-content');
+  });
+
   it('dismisses Stop confirmation with Escape without cancelling', async () => {
     listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: activeState() })); fixture.detectChanges();
     (fixture.nativeElement.querySelector('.ls-actions .ls-stop') as HTMLButtonElement).click(); await settle(fixture);
@@ -294,6 +346,7 @@ describe('LoopControlComponent', () => {
     listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state })); fixture.detectChanges();
     const reason = fixture.nativeElement.querySelector('.lsum-reason')?.textContent;
     expect(reason).toContain('Nothing was merged'); expect(reason).toContain('task-loop');
+    expect((fixture.nativeElement.querySelector('.lsum-managed') as HTMLElement).hidden).toBe(false);
   });
 
   it('restores the failed-step pause label from checkpoint evidence without a live banner', () => {
@@ -369,6 +422,7 @@ describe('LoopControlComponent', () => {
 
     const status = fixture.nativeElement.querySelector('.lsum-managed') as HTMLElement;
     expect(status.getAttribute('role')).toBe('alert');
+    expect(status.hidden).toBe(false);
     expect(status.getAttribute('aria-live')).toBe('assertive');
     expect(status.getAttribute('aria-atomic')).toBe('true');
   });
@@ -398,6 +452,157 @@ describe('LoopControlComponent', () => {
     // The strip carries cost; a second spend meter here would contradict its
     // "pending" wording with a fabricated "$0.00".
     expect(card!.querySelector('.loop-timeline__spend')).toBeNull();
+  });
+
+  it('folds the details while keeping the controls, questions and live updates available', async () => {
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: activeState() }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const toggle = root.querySelector<HTMLButtonElement>('.ls-actions button[aria-controls]')!;
+    const details = root.querySelector<HTMLElement>('.loop-details')!;
+    expect(toggle.getAttribute('aria-controls')).toBe(details.id);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent?.trim()).toBe('Hide details');
+    expect(details.hidden).toBe(false);
+    expect(root.querySelector('.loop-timeline__steps')).toBeTruthy();
+    const live = root.querySelector('.loop-timeline__announcement[aria-live="polite"]')!;
+    for (const selector of ['.loop-meta', '.loop-runcfg', '.loop-activity']) {
+      expect(details.querySelector(selector)).toBeTruthy();
+    }
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(details.hidden).toBe(true);
+    expect(root.querySelector('.loop-timeline__steps')).toBeNull();
+    expect(root.querySelector('.loop-timeline__next')).toBeNull();
+    expect(root.querySelector('.lr-hint-warn')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent?.trim()).toBe('Show details');
+    for (const selector of ['.ls-pill', '.ls-actions .ls-stop', 'app-loop-questions-chip']) {
+      expect(root.querySelector(selector)!.closest('[hidden]')).toBeNull();
+    }
+    listeners.activity.forEach(cb => cb({
+      loopRunId: 'loop-1', seq: 1, stage: 'IMPLEMENT', kind: 'assistant',
+      message: 'Checked the latest changes.', timestamp: 1778310002000,
+    }));
+    root.querySelector<HTMLButtonElement>('[aria-label="Pause loop"]')!.click();
+    await settle(fixture);
+    expect(ipc.pause).toHaveBeenCalledWith('loop-1');
+    expect(root.querySelector('[aria-label="Resume loop"]')).toBeTruthy();
+    expect(details.hidden).toBe(true);
+    expect(live.isConnected).toBe(true);
+    expect(live.closest('[hidden]')).toBeNull();
+    expect(live.textContent).toContain('stays paused');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(details.hidden).toBe(false);
+    expect(root.querySelector('.loop-timeline__steps')).toBeTruthy();
+    expect(details.querySelector('.loop-activity')?.textContent).toContain('Checked the latest changes.');
+  });
+
+  it('keeps the auto-merge warning visible when armed and folded', async () => {
+    vi.spyOn(TestBed.inject(ReactionIpcService), 'getState').mockResolvedValue({
+      success: true, data: { armed: true, autoMergeAllowed: true },
+    });
+    const state = { ...activeState(), chatId: 'chat-2' };
+    fixture.componentRef.setInput('chatId', state.chatId);
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: state.id, state }));
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.loop-reactions .lr-hint-warn')?.textContent).toContain('Auto-merge armed');
+    root.querySelector<HTMLButtonElement>('.ls-actions button[aria-controls]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.loop-details[hidden]')).toBeTruthy();
+    const warning = Array.from(root.querySelectorAll('.lr-hint-warn')).find(el => !el.closest('[hidden]'));
+    expect(warning?.textContent).toContain('Auto-merge armed');
+  });
+
+  it('keeps the stuck tool hint visible while folded', () => {
+    vi.spyOn(TestBed.inject(ToolLoopAlertStore), 'hasCriticalAlert').mockReturnValue(true);
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: activeState() }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.ls-actions button[aria-controls]')!.click();
+    fixture.detectChanges();
+    const hint = root.querySelector('app-inline-hint [role="note"]')!;
+    expect(hint.textContent).toContain('Nothing will stop this loop but you');
+    expect(hint.closest('[hidden]')).toBeNull();
+  });
+
+  it('offers provider recovery while folded and still requires stop confirmation', async () => {
+    const state = activeState();
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: state.id, state }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.ls-actions button[aria-controls]')!.click();
+    fixture.detectChanges();
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: state.id, state: { ...state, status: 'provider-limit' } }));
+    fixture.detectChanges();
+    const retry = root.querySelector<HTMLButtonElement>('button[data-recovery-id="wait-or-switch-provider"]')!;
+    expect(retry.closest('[hidden], .sr-only')).toBeNull();
+    expect(root.querySelector('.loop-timeline__steps')).toBeNull();
+    retry.click();
+    await settle(fixture);
+    expect(root.querySelector('.loop-stop-confirm')).toBeTruthy();
+    expect(ipc.cancel).not.toHaveBeenCalled();
+  });
+
+  it('remembers each goal when switching sessions and when the panel is recreated', () => {
+    listeners.stateChanged.forEach(cb => {
+      cb({ loopRunId: 'loop-1', state: activeState() });
+      cb({ loopRunId: 'loop-2', state: { ...activeState(), id: 'loop-2', chatId: 'chat-2' } });
+    });
+    const visit = (chatId: string) => {
+      fixture.componentRef.setInput('chatId', chatId);
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector('.loop-details') as HTMLElement;
+    };
+    expect(visit('chat-1').hidden).toBe(false);
+    fixture.nativeElement.querySelector('.ls-actions button[aria-controls]').click();
+    fixture.detectChanges();
+    expect(visit('chat-2').hidden).toBe(false);
+    expect(visit('chat-1').hidden).toBe(true);
+    fixture.destroy();
+    fixture = TestBed.createComponent(LoopControlComponent);
+    expect(visit('chat-1').hidden).toBe(true);
+  });
+
+  it('shows new issues and review actions without reopening hidden details', () => {
+    const state = activeState();
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: state.id, state }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.ls-actions button[aria-controls]')!.click();
+    fixture.detectChanges();
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: state.id, state: {
+      ...state, lastIteration: loopIteration(),
+      pingPong: {
+        roundCount: 1, ledger: [], reviewerTokensUsed: 0, reviewerCostCents: 0,
+        consecutiveUnreliableRounds: 0, consecutiveContradictoryRounds: 0,
+        builderUnaddressedRounds: 0, lowOnlyChurnRounds: 0,
+      },
+    } }));
+    fixture.detectChanges();
+    expect(root.querySelector('.loop-details[hidden]')).toBeTruthy();
+    expect(root.querySelector('app-loop-issue-card [role="status"]')!.closest('[hidden]')).toBeNull();
+    const actions = Array.from(root.querySelectorAll('.lp-actions button'));
+    expect(actions.map(button => button.textContent?.trim())).toEqual(['Skip round', 'Arbitrate']);
+    for (const action of actions) expect(action.closest('[hidden]')).toBeNull();
+  });
+
+  it('opens the details for a new goal in the same session', () => {
+    const show = (id: string) => {
+      listeners.stateChanged.forEach(cb => cb({ loopRunId: id, state: { ...activeState(), id } }));
+      fixture.detectChanges();
+    };
+    show('loop-1');
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.ls-actions button[aria-controls]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.loop-details[hidden]')).toBeTruthy();
+    show('loop-2');
+    expect(root.querySelector('.loop-details:not([hidden])')).toBeTruthy();
   });
 
   it('shows human iteration numbers, the effective execution path, and an unambiguous prior verdict', async () => {

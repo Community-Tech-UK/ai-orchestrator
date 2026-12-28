@@ -9,6 +9,7 @@ import { countSetAsideGroups, SET_ASIDE_SETTLED_GROUPS, SET_ASIDE_STATUS, SET_AS
 import { isSpareTimeRun, SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
 import { heldForOwner, REPAIR_NEEDS_AUTHORITY } from './plan-queue-capability-store';
 import { isHumanGap, jobActivity, jobHold, type CapabilityLink, type CorrectiveWork, type JobActivity, type JobHold } from './plan-queue-capability-links';
+import type { JamesAnswer } from './plan-queue-james-answers-store';
 import type { PlanQueueItemEvent } from './plan-queue-history-store';
 import type { SetAsideMember, SetAsideRequest } from './plan-queue-set-aside-store';
 import { personCancelledRun, personEndedAt } from './plan-queue-state';
@@ -41,6 +42,8 @@ export interface SetAsideJobFacts {
   waitsForStep: number | null;
   /** Why the place its work comes from, such as Linear, keeps it from starting. */
   sourceHold: JobHold | null;
+  /** What James has answered about this job, oldest first. */
+  answers: readonly JamesAnswer[];
   /** The job the agent said this one waits for; `move` is its last move once it has ended, null while it is under way. */
   waitsFor: { label: string; endedMove: string | null } | null;
 }
@@ -71,16 +74,19 @@ export function needCancelled({ item, member, links, lastMove }: Pick<SetAsideJo
 /** True when a press must take this job on afresh: a person cancelled it, or something it waits for. */
 export const cancelledByPerson = (facts: SetAsideJobFacts): boolean => stoppedSincePress(facts) || facts.links.some((link) => cancelledSincePress(link, facts.member));
 
+/** Only for a job James has answered, so that every other job's code stays what it was. */
+const latestAnswer = ({ answers }: Pick<SetAsideJobFacts, 'answers'>): string[] => answers.slice(-1).map(({ id }) => id);
+
 /**
- * The job as it stands now, in one short code: its last move, its open repairs and the end of whatever it was waiting for.
+ * The job as it stands now, in one short code: its last move, its open repairs, James's last answer and the end of whatever it was waiting for.
  * A new note, a new time or another job's progress doesn't change it, so nothing is decided twice about the same facts.
  */
-export function setAsideKey(facts: Pick<SetAsideJobFacts, 'lastMove' | 'links' | 'waitsFor'>): string {
+export function setAsideKey(facts: Pick<SetAsideJobFacts, 'lastMove' | 'links' | 'waitsFor' | 'answers'>): string {
   const repairs = facts.links.filter((link) => link.open).map(({ repair, job, corrective }) => [
     repair.id, repair.generation, repair.state, heldForOwner(repair), repair.furtherPrerequisite ?? null, job?.activity === 'set-aside',
     corrective ? [corrective.runId, corrective.open, corrective.done] : null,
   ]);
-  return createHash('sha256').update(JSON.stringify([facts.lastMove?.id ?? null, repairs, facts.waitsFor?.endedMove ?? null])).digest('hex').slice(0, 32);
+  return createHash('sha256').update(JSON.stringify([facts.lastMove?.id ?? null, repairs, facts.waitsFor?.endedMove ?? null, ...latestAnswer(facts)])).digest('hex').slice(0, 32);
 }
 
 /** The agent's reason, while nothing has happened that could change it. */
@@ -95,7 +101,7 @@ export function standingReason(facts: SetAsideJobFacts): SetAsideMember['record'
  * reported again. Nor does an attempt whose newer one has merged. A resumed repair drops its need by itself.
  */
 function asksPerson(link: CapabilityLink, { resumedAt, landedLater }: Pick<SetAsideJobFacts, 'resumedAt' | 'landedLater'>): boolean {
-  if (!link.human || landedLater) return false;
+  if (!link.human || link.answered || landedLater) return false;
   return !isHumanGap(link.repair.gap) || resumedAt === null || link.origins.some((origin) => origin.reportedBy.at >= resumedAt);
 }
 
@@ -128,13 +134,13 @@ export function timesAsked(facts: SetAsideJobFacts): number {
 }
 
 /** What keeps failing: the reason it stopped, the checks and files that failed and the fixes made since. Wording and times are left out. */
-export function failureCause(facts: Pick<SetAsideJobFacts, 'item' | 'member' | 'links'>): string {
+export function failureCause(facts: Pick<SetAsideJobFacts, 'item' | 'member' | 'links' | 'answers'>): string {
   const { item, member, links } = facts;
   const findings = (item?.verdict?.findings ?? []).map((finding) => `${finding.kind ?? 'code'}:${(finding.file ?? '').replace(/[:#]L?\d[\d\s:,L-]*$/, '')}`).sort();
   const failedChecks = (item?.verdict?.gatesRun ?? []).filter((gate) => gate.exitCode !== 0).map((gate) => gate.command).sort();
   const landedRepairs = links.filter((link) => link.job?.activity === 'landed').map((link) => link.repair.id).sort();
   return createHash('sha256').update(JSON.stringify([item?.parkReason ?? null, [...new Set(findings)], [...new Set(failedChecks)], landedRepairs,
-    links.flatMap((link) => link.repair.usedCorrectiveRuns ?? []).sort(), member.record.fixes ?? [], item?.answer ?? null])).digest('hex').slice(0, 32);
+    links.flatMap((link) => link.repair.usedCorrectiveRuns ?? []).sort(), member.record.fixes ?? [], item?.answer ?? null, ...latestAnswer(facts)])).digest('hex').slice(0, 32);
 }
 
 const ACTIVE_STATUS: Partial<Record<JobActivity, PlanQueueSetAsideStatus>> = { working: 'working', reviewing: 'reviewing', merging: 'merging', queued: 'waiting-worker', paused: 'paused', 'waiting-for-edits': 'held-up' };
@@ -156,6 +162,7 @@ const holdStanding = ({ reason, next, needsJames }: JobHold, before = ''): Stand
 /** Where one repair stands, as this job sees it. Once James stops the follow-up, what only it would have done next is his to restart. */
 function repairStanding(link: CapabilityLink, facts: SetAsideJobFacts, { open, held }: Following): Standing {
   if (cancelledSincePress(link, facts.member)) return NEED_CANCELLED;
+  if (link.open && link.answered && !link.human && link.job?.activity === 'set-aside') return { status: 'blocked', reason: 'You answered what the repair needed.', ...(open ? { next: 'The project agent starts the repair again.', actor: 'agent' } : { next: FOLLOW_UP_STOPPED, actor: 'you' }) };
   if (link.open && link.human && !asksPerson(link, facts)) return { status: 'waiting-worker', reason: needsOf(link), next: 'Its next check says whether it has that now.', actor: 'harness' };
   const standing = followedRepairStanding(link, facts.item?.state === 'parked');
   if (held && standing.actor === 'agent') return { ...standing, next: WAITS_FOR_CHECK_AGAIN, actor: 'you' };
@@ -313,6 +320,7 @@ function setAsideStanding(facts: SetAsideJobFacts, following: Following): Standi
     ...(following.held ? { next: WAITS_FOR_CHECK_AGAIN, actor: 'you' as const, canCheckAgain: true } : following.open ? { next: `Harness looks again when ${facts.waitsFor?.label ?? 'the job it waits for'} finishes.`, actor: 'harness' as const } : { next: FOLLOW_UP_STOPPED, actor: 'you' as const }) };
   if (reason?.outcome === 'cannot-observe') return { status: repairs.length ? 'blocked' : 'held-up', reason: sentence(clip(reason.explanation)),
     next: `Harness can't see when this changes: ${sentence(clip(reason.changesWhen))} ${following.open ? 'Press Check again once it has.' : FOLLOW_UP_STOPPED}`, actor: 'you', canCheckAgain: following.open };
+  if (item.parkReason === 'needs-james' && !waitsOn(facts).length && facts.answers.some(({ typedAt }) => typedAt > (facts.lastMove?.at ?? item.updatedAt))) return { status: 'held-up', reason: 'You answered what this job needed.', ...attention };
   // Asked of James only once the agent has had its look: it may find the answer itself.
   if (item.parkReason === 'needs-james' && attention.actor === 'you' && !following.held && !waitsOn(facts).length) return { status: 'needs-you', reason: sentence(clip(item.detail ?? 'It needs an approval or a fact only you can give')),
     next: answerNext(facts, item), actor: 'you', canCheckAgain: false,

@@ -43,6 +43,23 @@ describe('InstanceDetailComponent compact then send', () => {
     expect(drafts.getPendingFiles(instance.id)).toEqual([]);
   });
 
+  it('marks a message typed into a running reply as typed by a person', () => {
+    const steerInput = vi.fn();
+    const detail = Object.assign(Object.create(InstanceDetailComponent.prototype) as object, {
+      instance: () => ({ id: 'session' }),
+      pendingFiles: () => [],
+      pendingFolders: () => [],
+      fileAttachment: { prependPendingFolders: (message: string) => message },
+      store: { steerInput },
+      featureUsage: { record: vi.fn() },
+      draftService: { clearPendingFiles: vi.fn(), clearPendingFolders: vi.fn() },
+    }) as unknown as InstanceDetailComponent;
+
+    detail.onSteerMessage('resume that job now');
+
+    expect(steerInput).toHaveBeenCalledExactlyOnceWith('session', 'resume that job now', [], { typedByPerson: true });
+  });
+
   it('asks for the typed mark on an edited resend (main keeps it only for a typed source message)', async () => {
     const forkSession = vi.fn().mockResolvedValue({ success: true, data: { id: 'fork' } });
     const detail = Object.assign(Object.create(InstanceDetailComponent.prototype) as object, {

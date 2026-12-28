@@ -55,20 +55,27 @@ export async function keepDiscardedWork(item: PlanQueueItem, run: PlanQueueRun, 
 
 type DiscardHost = Pick<PlanQueueFlowHost, 'getItem' | 'getRun' | 'save' | 'worktrees'>;
 
-/** Removes the worktree, keeps the work, then deletes the branch. Returns when the kept work expires. */
-async function clearAway(host: DiscardHost, parked: PlanQueueItem): Promise<number | null> {
+/**
+ * Removes the worktree, keeps the work, then deletes the branch. Returns when the kept work expires, or undefined when
+ * `allowed` turned false before the branch was deleted: the job then stays as it is.
+ */
+async function clearAway(host: DiscardHost, parked: PlanQueueItem, allowed: () => boolean): Promise<number | null | undefined> {
   let item = parked;
   const run = host.getRun(item.runId);
   if (item.worktreePath && await isOwnCheckout(item.worktreePath)) {
+    if (!allowed()) return undefined;
     await host.worktrees.retireForDiscard(item, run.workspaceCwd);
     item = host.getItem(item.id);
   }
   // Whatever is left there is a broken checkout, which is moved aside rather than removed.
-  if (item.worktreePath && await retainedQueuePathExists(item.worktreePath)) {
+  const broken = item.worktreePath !== null && await retainedQueuePathExists(item.worktreePath);
+  if (!allowed()) return undefined;
+  if (broken) {
     item = await quarantineOrphanCheckout(item, run.workspaceCwd, planQueueBranchName(item), (next) => { host.save(next); });
   }
   const cleared = item.worktreePath ? host.save({ ...item, worktreePath: null }) : item;
   const discardRefExpiresAt = await keepDiscardedWork(cleared, run, Date.now());
+  if (!allowed()) return undefined;
   if (cleared.branchName) await host.worktrees.deleteBranchWithProof(cleared, run.workspaceCwd, { discardRequested: true });
   return discardRefExpiresAt;
 }
@@ -76,14 +83,16 @@ async function clearAway(host: DiscardHost, parked: PlanQueueItem): Promise<numb
 /**
  * A discard always takes the job off the list. Nothing is deleted until its work is safe, so anything
  * git will not release stays on disk, and the job's detail says why. Call under the item's lock with
- * its sessions stopped.
+ * its sessions stopped. Does nothing more once `allowed`, asked again after each wait, turns false.
  */
-export async function discardParkedItem(host: DiscardHost, parked: PlanQueueItem, actor: string): Promise<void> {
+export async function discardParkedItem(host: DiscardHost, parked: PlanQueueItem, actor: string, allowed: () => boolean = () => true): Promise<void> {
   const discarded = { discardedAt: Date.now(), discardedBy: actor };
   try {
-    const discardRefExpiresAt = await clearAway(host, parked);
+    const discardRefExpiresAt = await clearAway(host, parked, allowed);
+    if (discardRefExpiresAt === undefined) return;
     host.save({ ...host.getItem(parked.id), ...discarded, discardRefExpiresAt });
   } catch (error) {
+    if (!allowed()) throw error;
     logger.warn('Discarded a job but could not clear everything away', { itemId: parked.id, error: String(error) });
     const item = host.getItem(parked.id);
     const detail = `${item.detail ?? ''}\nLeft in place when discarded: ${error instanceof Error ? error.message : String(error)}`.trim();
@@ -99,8 +108,8 @@ export async function restoreBeforeResume(host: Pick<PlanQueueFlowHost, 'getItem
   if (await refTip(discardedRef(item.id), repoRoot) || await refTip(`refs/heads/${planQueueBranchName(item)}`, repoRoot)) await restoreDiscardedWork(host, itemId);
 }
 
-/** Undo: put the branch back and return the job to Set aside. Call under the item's lock. */
-export async function restoreDiscardedWork(host: Pick<PlanQueueFlowHost, 'getItem' | 'getRun' | 'save'>, itemId: string): Promise<void> {
+/** Undo: put the branch back and return the job to Set aside, if `allowed` still says so. Call under the item's lock. */
+export async function restoreDiscardedWork(host: Pick<PlanQueueFlowHost, 'getItem' | 'getRun' | 'save'>, itemId: string, allowed: () => boolean = () => true): Promise<void> {
   const item = host.getItem(itemId);
   if (!item.discardedAt) throw new Error('Only a discarded job can be restored');
   const repoRoot = host.getRun(item.runId).workspaceCwd;
@@ -111,6 +120,7 @@ export async function restoreDiscardedWork(host: Pick<PlanQueueFlowHost, 'getIte
     const existing = await refTip(`refs/heads/${branchName}`, repoRoot);
     const kept = await refTip(ref, repoRoot);
     if (!existing && !kept) throw new Error('This job\'s work was not kept, so it cannot be restored');
+    if (!allowed()) return;
     if (!existing) await gitExec(['branch', branchName, kept], repoRoot);
     host.save({ ...host.getItem(itemId), branchName, discardedAt: null, discardedBy: null, discardRefExpiresAt: null });
     // A branch that moved on may not contain the kept commits, so that reference stays.

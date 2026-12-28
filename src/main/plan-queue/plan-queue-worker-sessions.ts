@@ -1,6 +1,7 @@
 /** Provider conversation recording and one fresh-start retry for a failed reopen. */
 import { getLogger } from '../logging/logger';
 import type { PlanQueueFlowHost, PlanQueueInstancePort } from './plan-queue-host';
+import { jamesAnswersNote } from './plan-queue-james-answer';
 import { hasCheckout } from './plan-queue-orphan-checkout';
 import { unresolvedMergeFiles } from './plan-queue-git';
 import { allocateLivetestPort } from './plan-queue-livetest-port';
@@ -93,15 +94,18 @@ export class PlanQueueWorkerSessions {
    */
   async firstPrompt(run: PlanQueueRun, item: PlanQueueItem): Promise<string> {
     if (run.config.scheduledWindow) await recordNightlyStart(this.deps.host.store.history, item);
-    return workSourceFor(item.sourceKind).workerPrompts.first(await this.promptBase(run, item));
+    return (await workSourceFor(item.sourceKind).workerPrompts.first(await this.promptBase(run, item))) + this.answersNote(item);
   }
 
+  /** What James answered while the job was set aside. Every prompt that starts or reopens its worker carries it. */
+  answersNote(item: PlanQueueItem): string { return jamesAnswersNote(this.deps.host.store.jamesAnswers.forItem(item.id)); }
+
   async resumePrompt(run: PlanQueueRun, item: PlanQueueItem, reason: string): Promise<string> {
-    return workSourceFor(item.sourceKind).workerPrompts.resume(await this.promptBase(run, item), reason);
+    return (await workSourceFor(item.sourceKind).workerPrompts.resume(await this.promptBase(run, item), reason)) + this.answersNote(item);
   }
 
   async stepUpPrompt(run: PlanQueueRun, item: PlanQueueItem, failedRounds: number, findings: readonly PlanQueueFinding[]): Promise<string> {
-    return workSourceFor(item.sourceKind).workerPrompts.stepUp(await this.promptBase(run, item), failedRounds, findings);
+    return (await workSourceFor(item.sourceKind).workerPrompts.stepUp(await this.promptBase(run, item), failedRounds, findings)) + this.answersNote(item);
   }
 
   /**

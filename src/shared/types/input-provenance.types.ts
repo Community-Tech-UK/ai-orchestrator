@@ -46,8 +46,8 @@ export interface InternalInputMetadata {
  * submission, for example a queued message being drained) and from
  * `InternalInputMetadata` (text Harness wrote). Text built by the app from an
  * agent's words (a review or diff packet, a question-card answer) never carries
- * it, even when the person clicks to send it, and neither does steering a
- * running turn. A stored message without it, including every older one, counts
+ * it, even when the person clicks to send it. A message typed into a running
+ * turn (a steer) carries it like any other. A stored message without it, including every older one, counts
  * as not typed by a person. It is the only thing that lets an `@session` chip
  * in a message grant read access to that session, and it is used to decide
  * whether a session may land Plan Queue work without a passing check

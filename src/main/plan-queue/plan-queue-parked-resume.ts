@@ -28,8 +28,12 @@ export function guardParkedResume(host: PlanQueueFlowHost, job: PlanQueueItem, c
       if (isHeldForJames(item) || item.question) throw new Error('This job needs an answer before it can resume.');
       for (const link of capabilityLinks(store, [item.id]).get(item.id) ?? []) {
         if (!link.open) continue;
-        if (link.human) throw new Error('This job needs a decision or information from James before it can resume.');
+        if (link.human && !link.answered) throw new Error('This job needs a decision or information from James before it can resume.');
         if (link.corrective && !link.corrective.done) throw new Error('The work this repair needs must finish and pass its checks first.');
+        // A technical repair holds the original check even before its job exists.
+        if (link.role === 'origin' && !link.human && link.job?.activity !== 'landed') {
+          throw new Error('This job is waiting for a repair to finish. If the repair is set aside, resume it first.');
+        }
       }
     }
     return true;

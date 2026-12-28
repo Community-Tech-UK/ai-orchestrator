@@ -66,11 +66,13 @@ export function handoverRunParent(run: PlanQueueRun, targetId: string, caller: s
 }
 
 /** Never wakes a sleeping session: it learns on its next control call, which is refused. */
-const UNREACHABLE_OWNER_STATUSES = new Set([...AUTOMATION_FAILURE_STATUSES, 'hibernating', 'hibernated', 'waking']);
+const UNREACHABLE_OWNER_STATUSES: ReadonlySet<string> = new Set([...AUTOMATION_FAILURE_STATUSES, 'hibernating', 'hibernated', 'waking']);
+/** Whether telling a session it lost some work is worth a turn: one that is asleep or has failed is left as it is. */
+export const canBeTold = (status: string): boolean => !UNREACHABLE_OWNER_STATUSES.has(status);
 
 function tellPreviousOwner(previous: PlanQueueRun, deps: HandoverDeps): void {
   const owner = deps.instances.getInstance(previous.parentInstanceId);
-  if (!owner || UNREACHABLE_OWNER_STATUSES.has(owner.status)) return;
+  if (!owner || !canBeTold(owner.status)) return;
   // Not awaited: delivery can wait for the owner's whole turn, which must not hold the run's control lock.
   void deps.instances.sendInput(owner.id, [
     `Plan Queue run ${previous.id} was moved to another session on James's behalf. You no longer own it.`,

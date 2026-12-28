@@ -290,6 +290,7 @@ export function registerInstanceHandlers(deps: {
           validatedPayload.instanceId,
           validatedPayload.message,
           toFileAttachments(validatedPayload.attachments),
+          validatedPayload.origin,
         );
 
         return { success: true };

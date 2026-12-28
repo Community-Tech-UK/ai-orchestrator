@@ -184,9 +184,7 @@ export function createQueuedMetadata(
     metadata.seededAlready = true;
   }
   const origin = options.origin ?? options.queuedMetadata?.origin;
-  if (origin && metadata.kind !== 'steer') {
-    metadata.origin = origin;
-  }
+  if (origin) metadata.origin = origin;
 
   if (options.queuedEntry?.userMessageId) metadata.userMessageId = options.queuedEntry.userMessageId;
   else if (options.queuedMetadata?.userMessageId) metadata.userMessageId = options.queuedMetadata.userMessageId;
@@ -210,9 +208,7 @@ export function pickQueuedMetadata(
   if (message.seededAlready === true) {
     metadata.seededAlready = true;
   }
-  if (message.origin && message.kind !== 'steer') {
-    metadata.origin = message.origin;
-  }
+  if (message.origin) metadata.origin = message.origin;
 
   return metadata;
 }
@@ -290,10 +286,10 @@ export function typedOrigin(typedByPerson: boolean | undefined): PersonInputOrig
 }
 
 /**
- * The entry a queued message becomes when it is promoted to a steer. A steer redirects an answer in progress, so it
- * is never marked as typed by a person. LT-652 (gate finding 3): an explicit promotion is an intentional immediate
+ * The entry a queued message becomes when it is promoted to a steer. It keeps the mark it was queued with: the words
+ * are the same, so who wrote them is too. LT-652 (gate finding 3): an explicit promotion is an intentional immediate
  * send, so it deliberately overrides a failure backoff; a rejection re-gates on the retry path.
  */
 export function toSteerEntry(message: QueuedMessage): QueuedMessage {
-  return { ...message, kind: 'steer', origin: undefined, retryAfterAt: undefined };
+  return { ...message, kind: 'steer', retryAfterAt: undefined };
 }

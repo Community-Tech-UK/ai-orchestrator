@@ -54,6 +54,7 @@
 .loop-timeline__recovery {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -64,13 +65,19 @@
   color: inherit;
   cursor: pointer;
   flex: none;
+  max-width: 100%;
+  white-space: normal;
   font-size: 11px;
   padding: 3px 10px;
 
   &:hover { background: var(--glass-strong, rgba(255, 255, 255, 0.06)); }
 }
 
-.loop-timeline__recovery-desc { opacity: 0.75; }
+.loop-timeline__recovery-desc {
+  flex: 1 1 14em;
+  overflow-wrap: anywhere;
+  opacity: 0.75;
+}
 
 /* Not a button: this recovery has no single automatic action, so it renders
    as a plain label rather than something that looks clickable. Italics is the

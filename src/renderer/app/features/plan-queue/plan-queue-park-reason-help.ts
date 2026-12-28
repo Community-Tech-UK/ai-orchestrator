@@ -205,7 +205,7 @@ const MERGED_SINCE_DISPLAY: PlanQueueParkReasonDisplay = {
 };
 
 export function planQueueDisplayParkReason(
-  item: Pick<PlanQueueItemDto, 'parkReason'> & Partial<Pick<PlanQueueItemDto, 'state' | 'detail' | 'round' | 'verdict'>>,
+  item: Pick<PlanQueueItemDto, 'parkReason'> & Partial<Pick<PlanQueueItemDto, 'state' | 'detail' | 'round' | 'verdict' | 'jamesAnswered'>>,
   options: { maxRounds?: number; mergedSince?: boolean } = {},
 ): PlanQueueParkReasonDisplay | null {
   if (options.mergedSince) return MERGED_SINCE_DISPLAY;
@@ -221,6 +221,9 @@ export function planQueueDisplayParkReason(
     actions: PARK_REASON_HELP[reason].actions,
     extra: null,
   };
+  if (item.jamesAnswered) {
+    return { ...fallback, label: 'You have answered', meaning: 'You gave the approval or fact this work was waiting for.', next: 'Resume tries again with your answer.' };
+  }
   if (reason === 'round-limit') {
     const lastFinding = item.verdict?.findings[0]?.summary ?? null;
     return { ...fallback, extra: lastFinding ? `Last finding: ${stripAbsolutePaths(lastFinding)}` : null };

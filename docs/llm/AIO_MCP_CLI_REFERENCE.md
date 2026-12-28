@@ -40,6 +40,8 @@ $AIO_MCP loop list [--all] [--limit <n>] [--json]
 $AIO_MCP loop resume <loop-run-id> [--json]
 $AIO_MCP loop close <loop-run-id> [--json]
 $AIO_MCP plan-queue list [--all] [--json]
+$AIO_MCP plan-queue resume <run-id> [--json]
+$AIO_MCP plan-queue resume-item <item-id> [--json]
 $AIO_MCP plan-queue move <run-id> [--to <session-id>] [--json]
 $AIO_MCP plan-queue jobs [--all] [--json]
 $AIO_MCP plan-queue discard <item-id> [<item-id>...] [--json]
@@ -76,6 +78,17 @@ unknown id; it never stops a running loop. One exact id per call, no "close
 all". It cannot be undone, nothing prompts James, and it has no Plan Queue or
 spawn-depth rule (it starts no work). Close only a run James named, and say
 which.
+
+`plan-queue resume <run-id>` continues a paused run. Use `plan-queue list` to find it.
+`plan-queue resume-item <item-id>` puts a parked job back in the queue. Find the job with
+`plan-queue jobs --all`. A finished run reopens. A paused run stays paused until resumed separately.
+
+Any ordinary Harness session can do either across projects and providers, even after a restart or
+when the original session is gone. The history records the session that resumed the work. Ownership,
+questions and summaries stay with the original owner. No move, adoption or handover is needed.
+Workers, checkers, triage sessions and live-test children cannot resume work. Spare-time runs
+remain under Harness control. Resume keeps the existing safety checks and grants no permission
+to answer questions, change routing, authorise new repairs or merge without checks.
 
 `plan-queue recheck-readiness <item-id>` sends an untouched unanswered readiness question back for fresh investigation. Use it when a supposed human blocker may be covered by current tools or repaired capabilities. Only the run's owner may call it. It supplies no answer or permission, starts no worker directly, and keeps a paused run paused. Started work, cancelled runs and choices about earlier retained branches are refused. The same action is available as `plan_queue_control` with `action: "recheck-readiness"` and `item_id`. Find the item with `plan_queue_status`. New live-test runs also investigate cached unanswered questions again; recorded human answers and skips are preserved.
 
@@ -156,17 +169,18 @@ target repository's own commands or `[]` for any other repository), `plan_queue_
 `plan_queue_answer` (`item_id`, `option_id`) and `plan_queue_control`
 (`action`, `run_id?`, `item_id?`, `provider?`, `routing?`, `move_in_progress?`). Use them when James asks to work through the
 plan or livetest documents; ask James any question the queue sends back and
-record his choice with `plan_queue_answer`. Answer and control are refused
-from anyone but the session that started the run, with two exceptions. Any session
+record his choice with `plan_queue_answer`. Answers still require the owner. Any ordinary session
+may use `resume` with `run_id` or `resume-item` with `item_id`, without a handover,
+including when the owner is gone. Spare-time runs are excluded. Any session
 the queue did not start may `discard-item` a parked item or `restore-discarded` it
 (do it only when James asked or you have checked its work is on the base branch; the
 item records who discarded it). Once the starting
-session no longer exists, another session may also `cancel` the stranded run. To take over a run whose owner is still there but
+session no longer exists, another ordinary session may also adopt the run or cancel it when James asks. To take over a run whose owner is still there but
 will not hand it over, use `$AIO_MCP plan-queue move <run_id>` (see Main Commands). `plan_queue_report_triage`,
 `plan_queue_report_verdict` and `plan_queue_report_ready` belong to the queue's own triage,
 verifier and worker sessions and are refused from anyone else (a worker may report
-only its own item). These are MCP tools, not `$AIO_MCP` CLI
-subcommands, though `plan-queue discard` does the same as `discard-item`.
+only its own item). The CLI commands `plan-queue resume`, `resume-item` and `discard`
+call the same controls as the MCP tools.
 
 Plan Queue action tools reply with what to do next: an accepted call ends with `Accepted. Do not send this again.`, a refused one with `Refused: <reason>. Do not retry unless the reason has changed.`, and a call that timed out says the action may still have been applied, so check the status before retrying. `plan_queue_set_aside_clear` and `plan_queue_report_triage` are the two exceptions, because their reply can mean "call again". `plan_queue_set_aside_report` names the jobs that still need an outcome instead.
 
@@ -212,7 +226,7 @@ for future sessions, including resumed parked work, triage and checkers, without
 changing the saved default. Invalid or unavailable providers/accounts are refused
 before saving. Per-run agent checker lists still cannot replace a protected work
 Copilot seat. Only the parent may change routing, even when the run is stranded;
-adopt first if authorized to continue its work.
+adopt first if authorised to change its routing. Resuming work needs no adoption.
 
 On a running run, optional `move_in_progress: true` stops and checkpoints current
 sessions and starts fresh ones using the changed choice; default false lets their

@@ -8,7 +8,7 @@
  *
  *   - the latest input of any kind is that message. Every send passes through
  *     `InstanceManager.sendInput`, which reports each one here, so an automation
- *     prompt, another agent's message, a steer or a Harness notice written after
+ *     prompt, another agent's message or a Harness notice written after
  *     the person's message replaces it as the latest input. The exception is
  *     anything the Plan Queue sends a session about a run it owns (the run summary,
  *     a question, a capability-repair handoff), which the sender announces with
@@ -61,9 +61,9 @@ export function describePersonTurnRefusal(reason: PersonTurnRefusal, elsewhere: 
     case 'no-input':
       return `Harness has no message from James in this session since it started (it doesn't remember across a restart). Ask James to send one now, ${orElsewhere}`;
     case 'latest-input-not-person':
-      return `The last thing this session received wasn't a message James typed or spoke: it was a Harness notice, an automation, another agent, or a steering message. Ask James to send it as a normal message, ${orElsewhere}`;
+      return `The last thing this session received wasn't a message James typed or spoke: it was a Harness notice, an automation or another agent. Ask James to send a message now, ${orElsewhere}`;
     case 'turn-not-started':
-      return `Harness hasn't seen a turn start from James's latest message. Ask James to send it again, ${orElsewhere}`;
+      return `Harness didn't see James's last message start this reply. Ask James to send it again, ${orElsewhere}`;
     case 'another-turn-started':
       return `Another turn has started since James's message (for example after background work finished), so this reply can't rely on it. Ask James to send a new message, ${orElsewhere}`;
   }

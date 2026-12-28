@@ -19,31 +19,34 @@ import { timelineRecoveryTarget } from './loop-control-timeline';
   selector: 'app-loop-causal-timeline',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.sr-only]': "compact() && timeline()?.recovery.id === 'none'" },
   template: `
     @if (timeline(); as t) {
       <section class="loop-timeline" aria-label="Loop progress">
-        <ol class="loop-timeline__steps">
-          @for (step of t.steps; track step.id) {
-            <li
-              class="loop-timeline__step"
-              [attr.data-state]="step.state"
-              [attr.data-step-id]="step.id"
-            >
-              <span class="loop-timeline__step-label">{{ step.label }}</span>
-              <!-- State in words as well as colour: four states styled only by
-                   tint would be unreadable to anyone who cannot see the tint. -->
-              <span class="loop-timeline__step-state">{{ stateLabel(step.state) }}</span>
-              @if (step.detail) {
-                <span class="loop-timeline__step-detail">{{ step.detail }}</span>
-              }
-            </li>
-          }
-        </ol>
+        @if (!compact()) {
+          <ol class="loop-timeline__steps">
+            @for (step of t.steps; track step.id) {
+              <li
+                class="loop-timeline__step"
+                [attr.data-state]="step.state"
+                [attr.data-step-id]="step.id"
+              >
+                <span class="loop-timeline__step-label">{{ step.label }}</span>
+                <!-- State in words as well as colour: four states styled only by
+                     tint would be unreadable to anyone who cannot see the tint. -->
+                <span class="loop-timeline__step-state">{{ stateLabel(step.state) }}</span>
+                @if (step.detail) {
+                  <span class="loop-timeline__step-detail">{{ step.detail }}</span>
+                }
+              </li>
+            }
+          </ol>
 
-        <p class="loop-timeline__next">
-          <span class="loop-timeline__next-label">Next without you:</span>
-          {{ t.nextAutomaticAction }}
-        </p>
+          <p class="loop-timeline__next">
+            <span class="loop-timeline__next-label">Next without you:</span>
+            {{ t.nextAutomaticAction }}
+          </p>
+        }
 
         @if (t.recovery.id !== 'none') {
           <div class="loop-timeline__recovery">
@@ -68,7 +71,7 @@ import { timelineRecoveryTarget } from './loop-control-timeline';
           </div>
         }
 
-        @if (showSpend()) {
+        @if (!compact() && showSpend()) {
           <p class="loop-timeline__spend">
             <span class="loop-timeline__spend-amount">{{ dollars(t.spend.spentCents) }}</span>
             @if (t.spend.maxCostCents !== null) {
@@ -93,6 +96,8 @@ export class LoopCausalTimelineComponent {
    * never reads "$0.00 estimated" in one place and "cost pending" in another.
    */
   readonly showSpend = input(true);
+  /** Keep the recovery action and live announcement when the goal is folded. */
+  readonly compact = input(false);
   readonly recoveryChosen = output<string>();
 
   protected stateLabel(state: LoopTimelineStepState): string {

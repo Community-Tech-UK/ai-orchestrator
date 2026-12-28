@@ -66,6 +66,8 @@ export class PlanQueueRunControl {
           await host.preflightResume(run);
           // Retry an interrupted checkpoint/revert before allowing the scheduler to run.
           await host.holdRun(run);
+          // The session may have lost its right to while the run was being checked.
+          host.authorize(host.getRun(run.id), payload.action, caller);
           host.resumeRun(host.getRun(run.id), actor);
           logger.info('Plan queue run resumed', { runId: run.id, actor });
           break;

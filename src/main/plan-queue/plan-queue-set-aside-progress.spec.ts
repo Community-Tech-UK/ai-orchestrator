@@ -409,7 +409,7 @@ describe('how the jobs of a press stand', () => {
 
   it('counts the same failing place as one cause however a reviewer writes its line', () => {
     const w = world();
-    const cause = (file: string) => failureCause({ item: { ...w.store.getItem(w.job('x', 'run'))!, verdict: { ...PASS_VERDICT, verdict: 'FAIL', findings: [{ kind: 'code', file }] } as never }, member: { record: {} } as never, links: [] });
+    const cause = (file: string) => failureCause({ item: { ...w.store.getItem(w.job('x', 'run'))!, verdict: { ...PASS_VERDICT, verdict: 'FAIL', findings: [{ kind: 'code', file }] } as never }, member: { record: {} } as never, links: [], answers: [] });
     const [first, ...rest] = ['src/a.ts', 'src/a.ts:12', 'src/a.ts:12-20', 'src/a.ts:12:5', 'src/a.ts:12, 30', 'src/a.ts#L12', 'src/a.ts#L12-L20'].map(cause);
     expect(new Set(rest)).toEqual(new Set([first]));
     expect(cause('src/b2.ts')).not.toBe(first);

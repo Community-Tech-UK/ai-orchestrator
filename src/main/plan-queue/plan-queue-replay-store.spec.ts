@@ -45,7 +45,7 @@ describe('replay set: migration', () => {
   it('still runs on a database that already has the higher-numbered migration 72', () => {
     db.exec(`DROP TABLE plan_queue_replay_results; DROP TABLE plan_queue_replay_runs; DROP TABLE plan_queue_replay_cases;
       DROP TABLE plan_queue_measure_state; DELETE FROM loop_migrations WHERE version = 71;`);
-    expect(db.prepare('SELECT MAX(version) AS v FROM loop_migrations').get<{ v: number }>()?.v).toBe(72);
+    expect(db.prepare('SELECT MAX(version) AS v FROM loop_migrations').get<{ v: number }>()?.v).toBe(73);
     runLoopMigrations(db);
     const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'
       AND (name LIKE 'plan_queue_replay_%' OR name = 'plan_queue_measure_state') ORDER BY name`).all<{ name: string }>();

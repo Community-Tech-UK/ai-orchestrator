@@ -70,7 +70,7 @@ describe('Mobile steering HTTP boundary', () => {
     const response = await post('steer', { message: 'change course', attachments: [attachment] });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(source.steerInput).toHaveBeenCalledExactlyOnceWith('a', 'change course', [attachment]);
+    expect(source.steerInput).toHaveBeenCalledExactlyOnceWith('a', 'change course', [attachment], { kind: 'person', typedAt: expect.any(Number) });
     expect(source.sendInput).not.toHaveBeenCalled();
     expect(source.interruptInstance).not.toHaveBeenCalled();
     const snapshot = await fetch(`${base}/api/snapshot`, { headers: { authorization: `Bearer ${token}` } }).then(r => r.json());
@@ -90,12 +90,12 @@ describe('Mobile steering HTTP boundary', () => {
       expect(queueInstanceUpdate).toHaveBeenCalledWith('a', {});
     },
   );
-  it('marks a normal Send from the phone as typed by a person, and never marks a steer', async () => {
+  it('marks both a normal Send and a steer from the phone as typed by a person', async () => {
     source.getInstance('a')!.status = 'idle';
     expect((await post('input', { message: 'land it anyway' })).status).toBe(200);
     expect(source.sendInput).toHaveBeenCalledExactlyOnceWith('a', 'land it anyway', undefined, { origin: { kind: 'person', typedAt: expect.any(Number) } });
     expect((await post('steer', { message: 'change course' })).status).toBe(200);
-    expect(source.steerInput).toHaveBeenLastCalledWith('a', 'change course', undefined);
+    expect(source.steerInput).toHaveBeenLastCalledWith('a', 'change course', undefined, { kind: 'person', typedAt: expect.any(Number) });
   });
   it('keeps normal Send queued during an active turn', async () => {
     expect(await (await post('input', { message: 'later' })).json()).toMatchObject({ ok: true, queued: true });
@@ -111,7 +111,7 @@ describe('Mobile steering HTTP boundary', () => {
   it('allows attachment-only steering at the declared size boundary', async () => {
     const attachments = [{ ...attachment, size: 50 * 1024 * 1024 }];
     expect((await post('steer', { message: '', attachments })).status).toBe(200);
-    expect(source.steerInput).toHaveBeenCalledWith('a', '', attachments);
+    expect(source.steerInput).toHaveBeenCalledWith('a', '', attachments, { kind: 'person', typedAt: expect.any(Number) });
   });
   for (const action of ['input', 'steer']) {
     it('retains the 8 MiB transfer cap on ' + action, async () => {

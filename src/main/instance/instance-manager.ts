@@ -168,6 +168,7 @@ import {
   type InstanceSendInputOptions,
 } from './instance-input-cancellation';
 import { summarizeCreateInstanceConfig } from './lifecycle/instance-create-logging';
+import type { PersonInputOrigin } from '../../shared/types/input-provenance.types';
 import { automatedResendInput, formatInternalInputForProvider, heldTurnResendInput, internalInputMetadata } from './internal-input-provenance';
 import { WATCHER_APPROVAL_METADATA_KEY } from '../session-watcher/watcher-brief';
 import { getInputTurnRegistry } from './input-turn-registry';
@@ -1393,6 +1394,7 @@ export class InstanceManager extends EventEmitter {
     instanceId: string,
     message: string,
     attachments?: FileAttachment[],
+    origin?: PersonInputOrigin,
   ): Promise<void> {
     return this.runSessionOperation(async () => {
       const instance = this.state.getInstance(instanceId);
@@ -1419,7 +1421,7 @@ export class InstanceManager extends EventEmitter {
         logger.info('Steer input queued behind provider compaction without interrupting', { instanceId });
       }
 
-      await this.sendInput(instanceId, message, attachments);
+      await this.sendInput(instanceId, message, attachments, { origin });
     });
   }
 
@@ -1752,7 +1754,7 @@ export class InstanceManager extends EventEmitter {
     }
     if (personOrigin) userMessage.metadata = { ...userMessage.metadata, inputOrigin: personOrigin };
     if (options?.watcherApproval) userMessage.metadata = { ...userMessage.metadata, [WATCHER_APPROVAL_METADATA_KEY]: { question: options.watcherApproval.question } };
-    // Every input becomes the session's latest input, so a later notice, automation prompt or steer displaces a person's message;
+    // Every input becomes the session's latest input, so a later notice or automation prompt displaces a person's message;
     // a Plan Queue report announced with expectNotice is the exception once that message's turn has begun (input-turn-registry.ts).
     getInputTurnRegistry().noteInput(instanceId, { messageId: userMessage.id, personTypedAt: personOrigin?.typedAt ?? null });
     recordedInputId = userMessage.id;

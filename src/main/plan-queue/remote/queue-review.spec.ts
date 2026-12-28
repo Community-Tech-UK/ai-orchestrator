@@ -63,7 +63,7 @@ describe('portable reviews', () => {
     const item = { ...request.batch[0], workerProvider: 'codex' };
     const verification = new PlanQueueVerification({
       history: { listVerdicts: () => [], listEvents: () => [], getPin: () => null },
-      store: { capabilities: { forRepairItem: () => null } },
+      store: { jamesAnswers: { forItem: () => [] }, capabilities: { forRepairItem: () => null } },
     } as never, {} as never, {} as never);
     const instances = { createInstance: vi.fn(async () => ({ id: 'local' })), getInstance: vi.fn() };
     let local = false;

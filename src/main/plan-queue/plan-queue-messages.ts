@@ -16,6 +16,7 @@ import type {
   PlanQueueQuestion,
   PlanQueueRunDto,
 } from '@contracts/schemas/plan-queue';
+import type { JobAnswers } from './plan-queue-james-answer';
 import { workSourceFor, workSourceForRun } from './plan-queue-work-sources';
 import { planQueueChecksLabel } from '../../shared/utils/plan-queue-item-display';
 import { isNotReachedItem } from '../../shared/utils/plan-queue-item-outcome';
@@ -31,7 +32,7 @@ function heldForOf(item: PlanQueueItem): Pick<PlanQueueItemDto, 'heldFor'> {
 }
 
 /** `stage` is sent only while it applies, so the many finished items cost nothing extra. */
-export function itemToDto(item: PlanQueueItem, stage: PlanQueueItemStage | undefined, totalRounds = 0, step?: PlanQueueItemDto['step']): PlanQueueItemDto {
+export function itemToDto(item: PlanQueueItem, stage: PlanQueueItemStage | undefined, totalRounds = 0, step?: PlanQueueItemDto['step'], answers?: JobAnswers): PlanQueueItemDto {
   const rowTitle = workSourceFor(item.sourceKind).rowTitle(item);
   return {
     ...(step ? { step } : {}),
@@ -60,6 +61,8 @@ export function itemToDto(item: PlanQueueItem, stage: PlanQueueItemStage | undef
     verifierInstanceId: item.verifierInstanceId,
     question: item.question,
     answer: item.answer,
+    ...(answers?.settled ? { jamesAnswered: true } : {}),
+    ...(answers ? { jamesAnswers: answers.given.slice(-50).map(({ question, words, typedAt }) => ({ question, words, at: typedAt })) } : {}),
     parkReason: item.parkReason,
     detail: item.detail,
     ...(item.planningNote ? { planningNote: item.planningNote } : {}),
@@ -84,7 +87,7 @@ function heldReasonFor(run: PlanQueueRun): string | null {
 }
 
 export function runToDto(run: PlanQueueRun, items: readonly PlanQueueItem[], checks: PlanQueueRunDto['checks'],
-  stages: ReadonlyMap<string, PlanQueueItemStage>, totalRounds: ReadonlyMap<string, number>): PlanQueueRunDto {
+  stages: ReadonlyMap<string, PlanQueueItemStage>, totalRounds: ReadonlyMap<string, number>, answers: ReadonlyMap<string, JobAnswers>): PlanQueueRunDto {
   const spends = [run.spend, ...items.map(item => item.spend)].filter(spend => spend !== undefined);
   const spend = spends.length ? spends.reduce((total, entry) => ({ tokens: total.tokens + entry.tokens, costUsd: total.costUsd + entry.costUsd, exactUsd: total.exactUsd + entry.exactUsd, unpricedTokens: (total.unpricedTokens ?? 0) + (entry.unpricedTokens ?? 0) }), { tokens: 0, costUsd: 0, exactUsd: 0, unpricedTokens: 0 }) : undefined;
   return {
@@ -102,7 +105,7 @@ export function runToDto(run: PlanQueueRun, items: readonly PlanQueueItem[], che
     relaxedSettings: relaxedSettingsFor(run),
     startedAt: run.startedAt,
     endedAt: run.endedAt,
-    items: items.map(item => itemToDto(item, stages.get(item.id), totalRounds.get(roundsKey(item.sourceRef, item.section)), stepLabelFor(items, item))),
+    items: items.map(item => itemToDto(item, stages.get(item.id), totalRounds.get(roundsKey(item.sourceRef, item.section)), stepLabelFor(items, item), answers.get(item.id))),
   };
 }
 

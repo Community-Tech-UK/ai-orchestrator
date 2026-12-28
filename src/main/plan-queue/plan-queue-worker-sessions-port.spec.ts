@@ -13,6 +13,7 @@ function setup(kind: 'plans' | 'livetests', itemPatch: Partial<PlanQueueItem> = 
     getItem: () => item,
     save: vi.fn((next: PlanQueueItem) => (item = next)),
     livetestPortsInUse: vi.fn(() => [] as number[]),
+    store: { jamesAnswers: { forItem: () => [] } },
   } as unknown as PlanQueueFlowHost;
   const sessions = new PlanQueueWorkerSessions({ host, lock: vi.fn(), stop: vi.fn(), spawn: vi.fn(), failed: vi.fn() });
   // No base branch, so no direct-change list: that has its own specs (plan-queue-direct-changes*.spec.ts).
@@ -85,6 +86,7 @@ describe('PlanQueueWorkerSessions nightly result line', () => {
         listEvents: (itemId: string) => events.filter(event => event.itemId === itemId),
       },
       listItems: () => [],
+      jamesAnswers: { forItem: () => [] },
     };
     const run = { ...base.run, workspaceCwd: '/repo', config: { baseBranch: null, ...(windowEndsAt === undefined ? {} : { scheduledWindow: { endsAt: windowEndsAt } }) } } as unknown as PlanQueueRun;
     return { ...base, run, file, events, dir };

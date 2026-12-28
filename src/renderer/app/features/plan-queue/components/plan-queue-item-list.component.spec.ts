@@ -206,6 +206,12 @@ describe('PlanQueueItemListComponent', () => {
     expect(documentName.hasAttribute('title')).toBe(false);
   });
 
+  it('keeps showing what James answered once the job is moving again', () => {
+    fixture.componentRef.setInput('items', [makeItem({ jamesAnswers: [{ question: 'Which colour should the badge be?', words: 'Make it blue.', at: 5 }] })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Your answer: “Make it blue.” You were asked: Which colour should the badge be?');
+  });
+
   it('shows an empty message when there are no items', () => {
     fixture.componentRef.setInput('items', []);
     fixture.detectChanges();

@@ -1339,7 +1339,24 @@ describe('InstanceManager', () => {
       expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'latest-input-not-person' });
     });
 
-    it('does not mark a steered message, because steering sends no origin', async () => {
+    it('counts a message a person typed into a running reply, whose late "finished" line arrives after it', async () => {
+      const { id, instance, adapter } = await reportingInstance();
+      await manager.sendInput(id, 'an automation prompt', undefined, { automatedInput: true });
+      adapter.emit('turn_started', harnessSend);
+      instance.status = 'busy';
+      const typedAt = Date.now() - 1_000;
+
+      await manager.steerInput(id, 'resume the parked jobs', undefined, { kind: 'person', typedAt });
+      expect(getInputTurnRegistry().checkPersonTurn(id)).toEqual({ ok: false, reason: 'turn-not-started' });
+      // The order a real Claude CLI writes them: the interrupted reply ends, then the new message's turn begins.
+      adapter.emit('status', 'idle');
+      adapter.emit('turn_started', harnessSend);
+
+      expect(userMessages(instance).at(-1)?.metadata?.['inputOrigin']).toEqual({ kind: 'person', typedAt });
+      expect(getInputTurnRegistry().checkPersonTurn(id)).toMatchObject({ ok: true, typedAt });
+    });
+
+    it('does not count a steer nobody typed, even after a message a person did type', async () => {
       const { id, instance, adapter } = await reportingInstance();
       await manager.sendInput(id, 'land it anyway', undefined, person());
       adapter.emit('turn_started', harnessSend);

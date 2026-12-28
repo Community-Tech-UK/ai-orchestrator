@@ -765,7 +765,7 @@ describe('InstanceMessagingStore', () => {
 
     expect(ipcMock.sendInput).not.toHaveBeenCalled();
     expect(ipcMock.steerInput).toHaveBeenCalledTimes(1);
-    expect(ipcMock.steerInput).toHaveBeenCalledWith('inst-1', 'stop and do this', undefined);
+    expect(ipcMock.steerInput).toHaveBeenCalledWith('inst-1', 'stop and do this', undefined, undefined);
     expect(listStoreMock.interruptInstance).not.toHaveBeenCalled();
     expect(currentStore.getMessageQueue('inst-1')).toEqual([
       { message: 'later', files: undefined, userMessageId: expect.any(String) },
@@ -869,22 +869,63 @@ describe('InstanceMessagingStore', () => {
       expect(currentStore.getMessageQueue('inst-1')[0].origin).toEqual(person);
     });
 
-    it('drops the mark when a queued message is promoted to a steer, and never marks a steer', async () => {
+    it.each([
+      ['a typed message', { typedByPerson: true }, person],
+      ['an app-built message', {}, undefined],
+    ])('keeps the mark of %s when it is promoted from the queue to a steer and sent', async (_label, options, expected) => {
       const currentStore = store!;
       stateService!.addInstance(createInstance({ status: 'busy' }));
-      await currentStore.sendInput('inst-1', 'typed while busy', undefined, { typedByPerson: true });
+      ipcMock.sendInput.mockResolvedValue({ success: true });
+      await currentStore.sendInput('inst-1', 'waiting message', undefined, options);
 
       await currentStore.steerQueuedMessage('inst-1', 0);
       expect(currentStore.getMessageQueue('inst-1')[0]).toMatchObject({ kind: 'steer' });
-      expect(currentStore.getMessageQueue('inst-1')[0].origin).toBeUndefined();
+      expect(currentStore.getMessageQueue('inst-1')[0].origin).toEqual(expected);
 
+      stateService!.updateInstance('inst-1', { status: 'idle' });
+      currentStore.processMessageQueue('inst-1');
+      await vi.advanceTimersByTimeAsync(150);
+      expect(ipcMock.sendInput.mock.calls[0][6]).toEqual(expected);
     });
 
-    it('never marks a steer sent to a running turn', async () => {
+    it('marks a message typed into a running reply, and not one the app built', async () => {
       const currentStore = store!;
       stateService!.addInstance(createInstance({ status: 'busy' }));
-      await currentStore.steerInput('inst-1', 'redirect now');
-      expect(ipcMock.steerInput).toHaveBeenCalledExactlyOnceWith('inst-1', 'redirect now', undefined);
+      await currentStore.steerInput('inst-1', 'redirect now', undefined, { typedByPerson: true });
+      expect(ipcMock.steerInput).toHaveBeenLastCalledWith('inst-1', 'redirect now', undefined, person);
+
+      stateService!.updateInstance('inst-1', { status: 'busy' });
+      (currentStore as unknown as { interruptRequests: Map<string, unknown> }).interruptRequests.clear();
+      await currentStore.steerInput('inst-1', 'review packet');
+      expect(ipcMock.steerInput).toHaveBeenLastCalledWith('inst-1', 'review packet', undefined, undefined);
+    });
+
+    it('sends a steer typed as the reply ends with the mark', async () => {
+      const currentStore = store!;
+      stateService!.addInstance(createInstance({ status: 'idle' }));
+      ipcMock.sendInput.mockResolvedValue({ success: true });
+      await currentStore.steerInput('inst-1', 'just finished', undefined, { typedByPerson: true });
+      expect(ipcMock.sendInput.mock.calls[0][6]).toEqual(person);
+    });
+
+    it('keeps the mark on a steer that has to wait: after Escape, while asleep, and when the running turn refuses it', async () => {
+      const currentStore = store!;
+      stateService!.addInstance(createInstance({ status: 'busy' }));
+      currentStore.noteInterruptRequested('inst-1');
+      await currentStore.steerInput('inst-1', 'after escape', undefined, { typedByPerson: true });
+      expect(currentStore.getMessageQueue('inst-1')[0]).toMatchObject({ kind: 'steer', origin: person });
+      currentStore.clearMessageQueue('inst-1');
+
+      stateService!.updateInstance('inst-1', { status: 'hibernated' });
+      await currentStore.steerInput('inst-1', 'wake up', undefined, { typedByPerson: true });
+      expect(currentStore.getMessageQueue('inst-1')[0]).toMatchObject({ kind: 'steer', origin: person });
+      currentStore.clearMessageQueue('inst-1');
+
+      stateService!.updateInstance('inst-1', { status: 'busy' });
+      (currentStore as unknown as { interruptRequests: Map<string, unknown> }).interruptRequests.clear();
+      ipcMock.steerInput.mockResolvedValueOnce({ success: false, error: { message: 'not steerable' } });
+      await currentStore.steerInput('inst-1', 'refused', undefined, { typedByPerson: true });
+      expect(currentStore.getMessageQueue('inst-1')[0]).toMatchObject({ message: 'refused', kind: 'steer', origin: person });
     });
   });
 

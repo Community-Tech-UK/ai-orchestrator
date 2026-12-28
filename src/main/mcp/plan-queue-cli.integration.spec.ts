@@ -31,7 +31,7 @@ function harness(queueSessions: string[] = [], setAsideSessions: string[] = []) 
   const getItem = vi.spyOn(coordinator, 'getItem').mockReturnValue({ branchName: null, worktreePath: null } as PlanQueueItem);
   vi.spyOn(coordinator, 'isQueueInstance').mockImplementation(id => queueSessions.includes(id));
   vi.spyOn(coordinator, 'setAside', 'get').mockReturnValue(
-    { agents: { folderOf: (id: string) => (setAsideSessions.includes(id) ? '/repo' : undefined) }, scope: { requestOf: () => null, assertRun: () => undefined } } as unknown as PlanQueueCoordinator['setAside']);
+    { agents: { folderOf: (id: string) => (setAsideSessions.includes(id) ? '/repo' : undefined) }, scope: { requestOf: () => null, watchRun: () => () => undefined, watchKept: () => () => undefined } } as unknown as PlanQueueCoordinator['setAside']);
   const server = new OrchestratorToolsRpcServer({ userDataPath: '/tmp', operatorDbPath: '/tmp/unused-plan-queue-cli-tests.db',
     isKnownLocalInstance: id => ['caller', 'worker', 'set-aside'].includes(id), registerCleanup: () => undefined,
     planQueueTools: createPlanQueueToolOperations(() => coordinator), toolFactory: context => createPlanQueueToolDefinitions(context) });
@@ -68,13 +68,13 @@ describe('aio-mcp plan-queue move through the parent dispatcher', () => {
   it('hands the run to the calling session with James\'s authority, as the Plan Queue page does', async () => {
     const { control, cli } = harness();
     await expect(cli(['move', 'run-1'])).resolves.toBe('Moved Plan Queue run run-1 to this session.\n');
-    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-1', targetInstanceId: 'caller' }, undefined);
+    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-1', targetInstanceId: 'caller' }, undefined, 'operator', expect.any(Function));
   });
 
   it('moves the run to another named session', async () => {
     const { control, cli } = harness();
     await cli(['move', 'run-1', '--to', 'elsewhere']);
-    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-1', targetInstanceId: 'elsewhere' }, undefined);
+    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-1', targetInstanceId: 'elsewhere' }, undefined, 'operator', expect.any(Function));
   });
 
   it('refuses a session the queue started, and an unknown run, before any change', async () => {
@@ -87,7 +87,7 @@ describe('aio-mcp plan-queue move through the parent dispatcher', () => {
   it('moves a run to a Set aside agent that asks for it', async () => {
     const { control, cli } = harness([], ['set-aside']);
     await cli(['move', 'run-1'], 'set-aside');
-    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-1', targetInstanceId: 'set-aside' }, undefined);
+    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-1', targetInstanceId: 'set-aside' }, undefined, 'operator', expect.any(Function));
   });
 
   it('refuses a finished or cancelled run with nothing set aside, but moves one that still holds set-aside work', async () => {
@@ -96,7 +96,7 @@ describe('aio-mcp plan-queue move through the parent dispatcher', () => {
     await expect(cli(['move', 'run-cancelled'])).rejects.toThrow('has finished and holds no set-aside work; there is nothing to move');
     expect(control).not.toHaveBeenCalled();
     await cli(['move', 'run-set-aside']);
-    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-set-aside', targetInstanceId: 'caller' }, undefined);
+    expect(control).toHaveBeenCalledWith({ action: 'handover', runId: 'run-set-aside', targetInstanceId: 'caller' }, undefined, 'operator', expect.any(Function));
   });
 
   it('refuses a caller Harness does not know', async () => {

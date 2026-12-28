@@ -147,6 +147,14 @@ const ReportBase = {
   evidence: reportText.optional(),
 };
 
+/** `plan_queue_set_aside_take_over` arguments: James told this session to sort out a project's Set aside list. */
+export const PlanQueueSetAsideTakeOverArgsSchema = z.object({ workspace: z.string().trim().min(1).max(4096).optional() }).strict();
+
+/** `plan_queue_set_aside_answer` arguments: what James said about a job that waits for him. */
+export const PlanQueueSetAsideAnswerArgsSchema = z.object({
+  item_id: IdSchema, answer: z.string().trim().min(1).max(2000), question: z.string().trim().min(1).max(8000),
+}).strict();
+
 /** `plan_queue_set_aside_report` arguments: why a job is still open, one entry per reason. */
 export const PlanQueueSetAsideReportArgsSchema = z.object({
   reports: z.array(z.discriminatedUnion('outcome', [
@@ -172,4 +180,6 @@ export type PlanQueueStartSetAsideAgentPayload = z.infer<typeof PlanQueueStartSe
 export type PlanQueueSetAsideFolderPayload = z.infer<typeof PlanQueueSetAsideFolderPayloadSchema>;
 export type PlanQueueSetAsideCheckAgainPayload = z.infer<typeof PlanQueueSetAsideCheckAgainPayloadSchema>;
 export type PlanQueueSetAsideArgs = z.infer<typeof PlanQueueSetAsideArgsSchema>;
+export type PlanQueueSetAsideTakeOverArgs = z.infer<typeof PlanQueueSetAsideTakeOverArgsSchema>;
+export type PlanQueueSetAsideAnswerArgs = z.infer<typeof PlanQueueSetAsideAnswerArgsSchema>;
 export type PlanQueueSetAsideReportArgs = z.infer<typeof PlanQueueSetAsideReportArgsSchema>;

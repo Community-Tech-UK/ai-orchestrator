@@ -27,7 +27,9 @@
  * with Linear, so a restarted job would run unreported and block the next approval. Approving again in Linear is the way on.
  *
  * Set aside agent: the session James starts from the Set aside tab may also skip,
- * resume, retry the merge of, or merge without checks any job, in any folder.
+ * resume, retry the merge of, or merge without checks any job, in any folder. A
+ * session he told to take the list over may do the same to the list's own jobs,
+ * except merge without checks, which keeps its own rule for it (plan-queue-land-anyway-authority.ts).
  * Otherwise it is an ordinary session: it may start runs, adopt a run whose parent
  * session is gone, ask for a handover, and control a run it owns as its owner. It
  * clears empty jobs through plan-queue-set-aside.ts.
@@ -78,8 +80,8 @@ const SET_ASIDE_AGENT_ACTIONS: ReadonlySet<PlanQueueControlAction> = new Set<Pla
 export interface PlanQueueCallerLookup {
   instanceExists(instanceId: string): boolean;
   isQueueInstance(instanceId: string): boolean;
-  /** The folder a Set aside agent was started for; undefined for every other session. */
-  setAsideFolder(instanceId: string): string | undefined;
+  /** The session is a Set aside agent, or took over the list that holds the job this action is about. */
+  sortsSetAside(instanceId: string, action: PlanQueueControlAction): boolean;
 }
 
 /** @param callerInstanceId set for MCP callers, who must be the run's parent session. */
@@ -119,10 +121,10 @@ export function authorizePlanQueueControl(
   if (callerInstanceId === undefined) return 'James';
   const resume = action === 'resume' || action === 'resume-item';
   if (resume && (!callerInstanceId || !lookup.instanceExists(callerInstanceId) || lookup.isQueueInstance(callerInstanceId))) {
-    throw new Error('Resume requires a live Harness session. Plan Queue workers, checkers and triage sessions cannot resume work.');
+    throw new Error('Resume requires a live Harness session. Plan Queue workers, checkers, triage sessions and live-test children cannot resume work.');
   }
   // Checked before ownership so the audit trail names the agent, not James, on runs it started or adopted too.
-  if (SET_ASIDE_AGENT_ACTIONS.has(action) && lookup.setAsideFolder(callerInstanceId) !== undefined) {
+  if (SET_ASIDE_AGENT_ACTIONS.has(action) && lookup.sortsSetAside(callerInstanceId, action)) {
     return `${SET_ASIDE_AGENT_ACTOR} (session ${callerInstanceId})`;
   }
   if (resume) {

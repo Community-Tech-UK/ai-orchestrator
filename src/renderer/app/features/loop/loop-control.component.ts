@@ -81,6 +81,8 @@ import { SettingsStore } from '../../core/state/settings.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { terminalSummaryRefreshKey } from './loop-terminal-summary-key';
 
+let nextDetailsId = 0;
+
 const HINT_COPY = {
   hint: {
     heading: 'Inject a hint', confirm: 'Inject hint',
@@ -116,6 +118,7 @@ const HINT_COPY = {
   standalone: true,
   imports: [LoopQuestionsChipComponent, InlineHintComponent, LoopBranchEpisodeCardComponent, LoopFreshEyesFindingsPanelComponent, LoopAdvisorySuggestionsComponent, LoopCausalTimelineComponent, AioTooltipDirective, SlicePipe, LoopInspectorProgressComponent, LoopIssueCardComponent, LoopSignOffCardComponent, LoopIterationEvidenceComponent, LoopPastRunsPanelComponent, PromptModalComponent, RlmStorageMaintenanceComponent, VerificationRunHistoryComponent, HelpLinkComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.has-content]': '!!active() || !!summary()' },
   templateUrl: './loop-control.component.html',
   styleUrl: './loop-control.component.scss',
 })
@@ -150,6 +153,10 @@ export class LoopControlComponent implements OnDestroy {
   protected promptExpanded = signal(false);
   protected copiedSummaryPart = signal<'initial' | 'iteration' | 'response' | null>(null);
   protected inspectorExpanded = signal(false);
+  /** The ended card opens as a one-line result, so it never crowds out the conversation. */
+  private summaryDetailsShown = signal(false);
+  /** An open trace opens the card too, because the trace's Hide button is inside it. */
+  protected summaryExpanded = computed(() => this.summaryDetailsShown() || this.inspectorExpanded());
   protected inspectorLoading = signal(false);
   protected hintModalOpen = signal(false);
   /** What the message modal does: a plain hint, a `follow-up` (Task 18), or more work for a run that has finished. */
@@ -239,6 +246,9 @@ export class LoopControlComponent implements OnDestroy {
 
   inspectableLoopId = computed(() => this.active()?.id ?? this.banner()?.loopRunId ?? this.summary()?.loopRunId ?? null);
   controlLoopId = computed(() => this.active()?.id ?? this.banner()?.loopRunId ?? null);
+
+  protected readonly detailsId = `loop-details-${nextDetailsId++}`;
+  protected readonly summaryDetailsId = `${this.detailsId}-ended`;
 
   /** Live ping-pong runtime state for the active loop (null unless armed). */
   pingPong = computed(() => this.active()?.pingPong ?? null);
@@ -615,6 +625,7 @@ export class LoopControlComponent implements OnDestroy {
       if (runId === this.lastSummaryRunId) return;
       untracked(() => {
         this.lastSummaryRunId = runId;
+        this.summaryDetailsShown.set(false);
         this.promptExpanded.set(false);
         this.copiedSummaryPart.set(null);
         if (this.copyClearHandle) {
@@ -811,7 +822,14 @@ export class LoopControlComponent implements OnDestroy {
     if (id) this.store.dismissSummary(id);
   }
 
+  onToggleSummary(): void {
+    this.summaryDetailsShown.set(!this.summaryExpanded());
+    this.inspectorExpanded.set(false);
+  }
+
   onToggleInspector(): void {
+    // Hiding the trace leaves an ended card open, so the button just pressed stays where it was.
+    if (!this.active()) this.summaryDetailsShown.set(true);
     this.inspectorExpanded.update((expanded) => !expanded);
   }
 

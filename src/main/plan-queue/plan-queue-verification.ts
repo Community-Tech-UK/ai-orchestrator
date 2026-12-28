@@ -9,6 +9,7 @@ import { changesDocumentsOnly, describeChangeScope } from './plan-queue-change-s
 import { ChecklistTurns } from './plan-queue-checklist-turns';
 import { blockingGateReceipts, NOT_RUN_RETRY_MS, notRunCause, notRunReasonOf, onlyTimedOut, type PlanQueueGateRunner, type PlanQueueGateReceipt } from './plan-queue-gate-receipts';
 import { CHECK_HUNG_DETAIL, recordCheckTimeout, recordComputerFault } from './plan-queue-check-timeouts';
+import { jamesAnswersNote } from './plan-queue-james-answer';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { buildGateFailurePrompt } from './plan-queue-prompts';
 import { decideNoProgress, progressFingerprint, recordRepeatedFindingObservation, repeatedFindingIds } from './plan-queue-progress';
@@ -297,10 +298,10 @@ export class PlanQueueVerification {
     const scope = run.kind === 'plans' ? await describeChangeScope(item.worktreePath!, item.verifiedMainCommit ?? baseBranch) : undefined;
     if (scope?.depth === 'thorough') this.thoroughReviews.add(item.id);
     else this.thoroughReviews.delete(item.id);
-    return source.checkerPrompt({ run, item, baseBranch, receipts,
+    return await source.checkerPrompt({ run, item, baseBranch, receipts,
       diffStat: await gitExec(['diff', '--stat', `${baseBranch}...HEAD`], item.worktreePath!),
       earlierRounds: rows.length ? buildEarlierRoundsBlock(earlier, diff) : undefined, pin: this.host.history.getPin(item.id) ?? undefined,
       directChanges: await directChangesForItem(run, item), ownsRepair: !!this.host.store.capabilities.forRepairItem(item.id),
-      ...(scope ? { changeScope: { ...scope, documentsOnly: scope.documentsOnly && this.checksLeftOut.has(item.id) } } : {}) });
+      ...(scope ? { changeScope: { ...scope, documentsOnly: scope.documentsOnly && this.checksLeftOut.has(item.id) } } : {}) }) + jamesAnswersNote(this.host.store.jamesAnswers.forItem(item.id));
   }
 }

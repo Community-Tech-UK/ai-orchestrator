@@ -416,7 +416,7 @@ describe('showing step jobs', () => {
   it('says which step of how many a job is, and which step it waits for', () => {
     const file = join(folder, 'big_plan.md');
     const items = [1, 2, 3].map(n => newPlanQueueItem(`s${n}`, 'run', file, n, { state: n === 1 ? 'working' : 'queued', section: n }));
-    const dto = runToDto(run, items, undefined, new Map(), new Map([[roundsKey(file, 2), 4], [roundsKey(file, null), 9]]));
+    const dto = runToDto(run, items, undefined, new Map(), new Map([[roundsKey(file, 2), 4], [roundsKey(file, null), 9]]), new Map());
     expect(dto.items.map(entry => entry.step)).toEqual([{ number: 1, position: 1, of: 3, waitingFor: null }, { number: 2, position: 2, of: 3, waitingFor: 1 }, { number: 3, position: 3, of: 3, waitingFor: 2 }]);
     // Rounds are each step's own, never the document's total across steps.
     expect(dto.items.map(entry => entry.totalRounds)).toEqual([undefined, 4, undefined]);
@@ -425,13 +425,13 @@ describe('showing step jobs', () => {
   it('gives a step its place among the run\'s jobs when earlier steps are ticked off', () => {
     const file = join(folder, 'big_plan.md');
     const items = [4, 8].map(n => newPlanQueueItem(`s${n}`, 'run', file, n, { state: 'queued', section: n }));
-    expect(runToDto(run, items, undefined, new Map(), new Map()).items.map(entry => entry.step)).toEqual([
+    expect(runToDto(run, items, undefined, new Map(), new Map(), new Map()).items.map(entry => entry.step)).toEqual([
       { number: 4, position: 1, of: 2, waitingFor: null }, { number: 8, position: 2, of: 2, waitingFor: 4 }]);
   });
 
   it('shows no step for a whole-document job', () => {
     const whole = newPlanQueueItem('w', 'run', join(folder, 'x_plan.md'), 1, { state: 'queued' });
-    expect(runToDto(run, [whole], undefined, new Map(), new Map()).items[0].step).toBeUndefined();
+    expect(runToDto(run, [whole], undefined, new Map(), new Map(), new Map()).items[0].step).toBeUndefined();
   });
 });
 

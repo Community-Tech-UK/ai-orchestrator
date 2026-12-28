@@ -175,7 +175,12 @@ describe('PlanQueueSetAsideAgents', () => {
       quietly,
       now: () => clock,
       defaultProvider,
-      followed: () => null,
+      folderFor: (id: string) => {
+        const folder = sessions.get(id)?.metadata?.[SET_ASIDE_FOLDER_METADATA];
+        if (typeof folder !== 'string') throw new Error('This session is not sorting out a Set aside list');
+        return folder;
+      },
+      followed: () => ({ facts: null, limited: false }), sortsOut: () => false,
       noteRead: () => undefined,
       noteCleared,
       assertActive: () => { if (!active) throw new Error('James stopped it'); },
@@ -258,8 +263,8 @@ describe('PlanQueueSetAsideAgents', () => {
   });
 
   it('refuses every tool to any other session', async () => {
-    await expect(agents.review('other', { offset: 0 })).rejects.toThrow('Only the agent started from the Set aside tab');
-    expect(() => agents.clear('other')).toThrow('Only the agent started from the Set aside tab');
+    await expect(agents.review('other', { offset: 0 })).rejects.toThrow('This session is not sorting out a Set aside list');
+    expect(() => agents.clear('other')).toThrow('This session is not sorting out a Set aside list');
     expect(discard).not.toHaveBeenCalled();
   });
 

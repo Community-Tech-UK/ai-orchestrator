@@ -66,6 +66,7 @@ import {
 import type { PlanQueueFlowHost, PlanQueueInstancePort, PlanQueueInterruptPort, PlanQueueRoleRecord, PlanQueueSessionTreePort } from './plan-queue-host';
 import { LIVETEST_CHILD_OWNER_KEY } from './plan-queue-livetest-child';
 import { guardParkedResume } from './plan-queue-parked-resume';
+import { answersForPage } from './plan-queue-james-answer';
 import { PlanQueueItemFlow } from './plan-queue-item-flow';
 import { UNDO_DIRECT_CHANGE_REFUSAL } from './plan-queue-direct-changes';
 import type { PlanQueueSetAsideDeps } from './plan-queue-set-aside';
@@ -217,10 +218,10 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.trackerInstance.attach();
     this.whenOrchestratorToolsListening = deps.whenOrchestratorToolsListening ?? (() => Promise.resolve());
     this.setAsideService = new PlanQueueSetAsideService({
-      host: this, instances: deps.instances, now: this.deps.now, quietly: (work) => this.quietly(work), wake: () => this.announcer.wake(),
+      host: this, announceRun: (id) => this.announceRun(id), instances: deps.instances, now: this.deps.now, quietly: (work) => this.quietly(work), wake: () => this.announcer.wake(),
       discard: (id, actor, allowed) => this.requireFlow().discard(id, actor, allowed), harnessSource: deps.harnessSource, lastCheckOfUnfinishedRepair: (id) => this.capabilities.lastCheckOfUnfinishedRepair(id),
       defaultProvider: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).defaultProvider(), adopt: (runId, agentId) => this.control({ action: 'adopt', runId }, agentId),
-      findRestoredSession: deps.findRestoredSession, checkPersonTurn: (id) => this.requireDeps().personTurns.checkPersonTurn(id),
+      findRestoredSession: deps.findRestoredSession, isQueueInstance: (id) => this.isQueueInstance(id), checkPersonTurn: (id) => this.requireDeps().personTurns.checkPersonTurn(id),
       hasBackgroundWork: (id) => getInstanceAsyncWorkRegistry().hasInhibitor(id), mayDispatch: () => !this.tracker.isShuttingDown() && !getPauseCoordinator().isPaused(),
       resumeRepair: async (id, allowed) => {
         const item = this.getItem(id), run = this.getRun(item.runId);
@@ -368,9 +369,9 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
   get store(): PlanQueueStore { return this.requireDeps().store; }
   get capabilities(): PlanQueueCapabilityService { return this.require(this.capabilityService); }
   async authorizeCapabilityRepairs(caller: string, runId: string, repository: string): Promise<void> {
-    this.authorizeControl(this.getRun(runId), 'authorize-repairs', caller);
-    const itemIds = this.setAside.scope.repairableIn(caller, this.getRun(runId));
-    await enableCapabilityRepairs(this, runId, repository, () => { this.authorizeControl(this.getRun(runId), 'authorize-repairs', caller); this.setAside.scope.repairableIn(caller, this.getRun(runId)); }, itemIds);
+    const since = this.requireDeps().now();
+    const allowed = (): string[] | undefined => { this.authorizeControl(this.getRun(runId), 'authorize-repairs', caller); return this.setAside.scope.repairableIn(caller, this.getRun(runId), since); };
+    await enableCapabilityRepairs(this, runId, repository, allowed, allowed());
     this.requestPump();
   }
   get history() { return this.store.history; }
@@ -479,12 +480,12 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     const run = this.requireDeps().store.getRun(runId);
     if (!run) return null;
     const items = this.requireDeps().store.listItems(run.id);
-    return runToDto(run, items, this.history.checksSummary(run.id), this.stagesOf(items), this.history.totalRoundsByDocument());
+    return runToDto(run, items, this.history.checksSummary(run.id), this.stagesOf(items), this.history.totalRoundsByDocument(), answersForPage(this.store, items));
   }
   listRunDtos(limit = 20): PlanQueueRunDto[] {
     const snapshots = this.requireDeps().store.listRunSnapshots(limit);
-    const stages = this.stagesOf(snapshots.flatMap(snapshot => snapshot.items)), rounds = this.history.totalRoundsByDocument();
-    return snapshots.map(({ run, items, checks }) => runToDto(run, items, checks, stages, rounds));
+    const all = snapshots.flatMap(snapshot => snapshot.items), stages = this.stagesOf(all), rounds = this.history.totalRoundsByDocument(), answers = answersForPage(this.store, all);
+    return snapshots.map(({ run, items, checks }) => runToDto(run, items, checks, stages, rounds, answers));
   }
   listRunEvents(runId: string, limit: number) { return this.history.listRunEvents(runId, limit); }
   listVerdictEvidence(runId: string) { return describeRunVerdicts(this.history, runId, this.store.listItems(runId)); }
@@ -534,13 +535,13 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     const run = this.require(this.parents).follow(this.getRun(item.runId));
     this.resolveRunParent(run);
     assertPlanQueueParent(run, callerInstanceId);
-    const byProjectAgent = this.setAside.scope.assertItem(callerInstanceId, item) !== null;
+    const right = this.setAside.scope.begin(callerInstanceId, 'answer', item), byProjectAgent = right?.limited === true;
     const { question, option } = answeredOption(item, choice);
     if (item.state === 'needs-answer') {
       if (option.id === 'resume-set-aside') {
         const previous = this.store.findLatestParkedItem(item.sourceRef, run.parentInstanceId);
         if (!previous) throw new Error('The earlier attempt is no longer set aside. Refresh this run before continuing.');
-        const by = this.authorizeControl(this.getRun(previous.runId), 'resume-item', callerInstanceId);
+        const by = this.authorizeControl(this.getRun(previous.runId), 'resume-item', callerInstanceId, previous);
         this.refuseIfNewerAttemptLanded(previous);
         const attempt = this.setAside.scope.begin(callerInstanceId, 'resume-item', previous);
         try { await this.requireFlow().resume(previous.id, attempt?.allowed, by); attempt?.assertMoved(); } finally { attempt?.end(); }
@@ -564,7 +565,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       return;
     }
     if (item.state === 'working' || item.state === 'fixing') {
-      await this.requireFlow().answerWorker(item.id, choice, byProjectAgent);
+      await this.requireFlow().answerWorker(item.id, choice, byProjectAgent, right?.allowed); right?.assertMoved();
       return;
     }
     throw new Error(`Item ${itemId} is ${item.state}; there is nothing to answer`);
@@ -574,8 +575,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     for (const runId of ids) await this.control({ action: 'pause', runId });
     return ids;
   }
-  async control(payload: PlanQueueControlPayload, callerInstanceId?: string, source: 'operator' | 'mobile' | 'capability' | 'spare-time' = 'operator'): Promise<void> {
-    const flow = this.requireFlow();
+  async control(payload: PlanQueueControlPayload, callerInstanceId?: string, source: 'operator' | 'mobile' | 'capability' | 'spare-time' = 'operator', assertAllowed?: () => void): Promise<void> {
+    const flow = this.requireFlow(), since = this.requireDeps().now();
     if (payload.action === 'pause-all' || payload.action === 'resume-all') {
       if (callerInstanceId) throw new Error('Only James in the Plan Queue page can control all runs');
       const status = payload.action === 'pause-all' ? 'running' : 'paused';
@@ -588,8 +589,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       await this.runControl.control(payload, callerInstanceId, {
         getRun: (id) => this.require(this.parents).follow(this.getRun(id)),
         hasParkedWork: (run) => this.store.listItems(run.id).some(item => item.state === 'parked'),
-        authorize: (run, action, caller) => { this.setAside.scope.assertRun(caller, run, action); const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action, null); return source === 'capability' ? HARNESS_ACTOR : actor; },
-        upsertRun: (run) => { this.saveRun(run); },
+        authorize: (run, action, caller) => { assertAllowed?.(); this.setAside.scope.assertRun(caller, run, action, since); const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action, null); return source === 'capability' ? HARNESS_ACTOR : actor; },
+        upsertRun: (run) => { this.setAside.scope.assertRun(callerInstanceId, run, payload.action, since); this.saveRun(run); },
         preflightRun: run => preflightRunRouting(run, input => this.selectVerifier(input)),
         resumeRun: (run, actor) => saveResumedRun(this, run, actor),
         preflightResume: run => preflightResumedRun(run, input => this.selectVerifier(input)),
@@ -640,7 +641,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     let landAnyway = payload.action === 'land-anyway' && !setAsideCaller
       ? this.authorizeLandAnyway(run, item, callerInstanceId)
       : null;
-    const actor = this.authorizeControl(run, payload.action, callerInstanceId);
+    const actor = this.authorizeControl(run, payload.action, callerInstanceId, item);
     if (payload.action === 'land-anyway' && setAsideCaller) {
       landAnyway = { by: `by ${actor}`, reference: { actor: 'set-aside', instanceId: callerInstanceId! } };
     }
@@ -649,7 +650,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     // Resuming a job reopens its finished run: the same checks as resuming a run (step 5.3). A merge needs no new folder or install.
     if (payload.action === 'resume-item' && (run.status === 'completed' || run.status === 'cancelled')) await preflightResumedRun(run, input => this.selectVerifier(input));
     this.setAside.agents.checkRestart(callerInstanceId, payload.action, item);
-    const attempt = this.setAside.scope.begin(callerInstanceId, payload.action, item);
+    const attempt = this.setAside.scope.begin(callerInstanceId, payload.action, item, since);
     try { switch (payload.action) {
       case 'recheck-readiness':
         recheckReadiness(this, item.id, actor, { answering: this.answering.has(item.id), controllingRun: this.runControl.isControlling(run.id), triage: this.triage });
@@ -660,7 +661,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         this.transition(item, 'skipped', { workerSession: undefined, question: null, detail: skippedDetail(actor) });
         break;
       case 'resume-item':
-        await this.resumeParked(item, actor, !setAsideCaller ? null : attempt ? this.store.setAside.includedAt(item.id) : Infinity, () => (attempt?.allowed() ?? true) && checkResume!());
+        await this.resumeParked(item, actor, !setAsideCaller && !this.setAside.scope.sortsOut(callerInstanceId, item) ? null : attempt?.limited ? this.store.setAside.includedAt(item.id) : Infinity, () => (attempt?.allowed() ?? true) && checkResume!());
         attempt?.assertMoved();
         break;
       case 'land-anyway':
@@ -677,7 +678,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         noteCapabilityControl(this, run.id, payload.action, item.id);
         break;
       case 'restore-discarded':
-        await flow.restoreDiscarded(item.id);
+        await flow.restoreDiscarded(item.id, attempt?.allowed); attempt?.assertMoved();
         break;
       case 'retry-landing':
         await flow.retryLanding(item.id, { allowed: attempt?.allowed });
@@ -865,18 +866,18 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     return this.saveRun({ ...run, relaxation: null });
   }
   // Helpers
-  private authorizeControl(run: PlanQueueRun, action: PlanQueueControlAction, caller: string | undefined): string {
+  private authorizeControl(run: PlanQueueRun, action: PlanQueueControlAction, caller: string | undefined, item?: PlanQueueItem): string {
     this.resolveRunParent(run);
-    return authorizePlanQueueControl(run, action, caller, this.callerLookup());
+    return authorizePlanQueueControl(run, action, caller, this.callerLookup(item));
   }
-  private callerLookup() {
+  private callerLookup(item?: PlanQueueItem) {
     return {
       instanceExists: (id: string) => {
         const instance = this.instances.getInstance(id);
         return instance !== undefined && instance.status !== 'superseded';
       },
       isQueueInstance: (id: string) => this.isQueueInstance(id),
-      setAsideFolder: (id: string) => this.setAside.agents.folderOf(id),
+      sortsSetAside: (id: string, action: PlanQueueControlAction) => this.setAside.agents.folderOf(id) !== undefined || (action !== 'land-anyway' && item !== undefined && this.setAside.scope.sortsOut(id, item)),
     };
   }
   private authorizeLandAnyway(run: PlanQueueRun, item: PlanQueueItem, caller: string | undefined) {

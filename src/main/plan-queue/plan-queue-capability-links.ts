@@ -5,6 +5,7 @@
  */
 import type { PlanQueueCapabilityGap } from '@contracts/schemas/plan-queue';
 import { heldForOwner, wasLiveAt, type CapabilityOrigin, type CapabilityRepair } from './plan-queue-capability-store';
+import { repairAsk } from './plan-queue-james-answers-store';
 import { runHoldOf } from './plan-queue-run-breaker';
 import { usageHoldOf } from './plan-queue-run-hold';
 import { NO_CHANGE_LANDED } from './plan-queue-history-store';
@@ -80,8 +81,14 @@ export interface CapabilityLink {
   origins: CapabilityOrigin[];
   /** A check here is still to be proved. */
   open: boolean;
+  /** Every job's checks, for a link of either role. */
+  allOrigins: CapabilityOrigin[];
   /** Only a person can give what is missing. Nothing closes such a check when they have given it: see `asksPerson`. */
   human: boolean;
+  /** What only a person can give and when that was last reported, whether or not James has answered since. */
+  need: { gap: PlanQueueCapabilityGap; askedAt: number } | null;
+  /** James has answered it, in words he typed after it was last reported. */
+  answered: boolean;
   /** `computer` is set while its work runs on another one. */
   job: { itemId: string; activity: JobActivity; computer: string | null; hold: JobHold | null } | null;
   corrective: CorrectiveWork | null;
@@ -91,7 +98,7 @@ export interface CapabilityLink {
   nextAction: 'wait' | 'authorise' | 'hand-over' | 'build-prerequisite' | 'resume-repair' | 'correct-repair' | 'recheck' | 'ask-james' | 'none';
 }
 
-const openOrigin = (origin: CapabilityOrigin): boolean => origin.state === 'waiting' || origin.state === 'retrying';
+export const openOrigin = (origin: CapabilityOrigin): boolean => origin.state === 'waiting' || origin.state === 'retrying';
 
 /** Of the corrective runs made for a repair, those that have not had their turn, oldest first, one shared with another repair last. */
 const unusedRuns = (repair: CapabilityRepair, made: readonly PlanQueueRun[], shared: PlanQueueRun | null | undefined): PlanQueueRun[] =>
@@ -122,14 +129,14 @@ function workOf(run: PlanQueueRun, items: readonly PlanQueueItem[], unchanged: R
   };
 }
 
-function nextActionOf(repair: CapabilityRepair, open: boolean, human: boolean, job: CapabilityLink['job'], corrective: CorrectiveWork | null): CapabilityLink['nextAction'] {
+function nextActionOf(repair: CapabilityRepair, open: boolean, human: boolean, answered: boolean, job: CapabilityLink['job'], corrective: CorrectiveWork | null): CapabilityLink['nextAction'] {
   if (!open || repair.state === 'cancelled' || repair.state === 'resolved') return 'none';
-  if (human) return 'ask-james';
+  if (human) return answered ? 'recheck' : 'ask-james';
   // A set-aside corrective job is followed itself, so the repair waits for that one.
   if (corrective?.open || corrective?.done || corrective?.jobs.some(({ activity }) => activity === 'set-aside')) return 'wait';
   if (heldForOwner(repair)) return 'correct-repair';
   if (repair.state === 'verifying-origin') return 'recheck';
-  if (job?.activity === 'set-aside') return repair.furtherPrerequisite ? 'build-prerequisite' : 'resume-repair';
+  if (job?.activity === 'set-aside') return repair.furtherPrerequisite && !answered ? 'build-prerequisite' : 'resume-repair';
   if (job && job.activity !== 'gone') return 'wait';
   if (repair.gap.repairRepository && repair.gap.repairRepository !== repair.repository) return 'hand-over';
   return repair.state === 'waiting' ? 'authorise' : 'wait';
@@ -138,6 +145,7 @@ function nextActionOf(repair: CapabilityRepair, open: boolean, human: boolean, j
 export type CapabilityLinkStore = CorrectiveWorkStore & Pick<PlanQueueStore, 'getItems' | 'getRuns' | 'listCorrectiveRuns'> & {
   history: Pick<PlanQueueStore['history'], 'lastMoves'>;
   capabilities: Pick<PlanQueueStore['capabilities'], 'linkedTo'>;
+  jamesAnswers: Pick<PlanQueueStore['jamesAnswers'], 'forItems'>;
 };
 
 /** Every link of each job, oldest repair first. Passed and withdrawn checks stay in, marked closed. */
@@ -154,6 +162,8 @@ export function capabilityLinks(store: CapabilityLinkStore, itemIds: readonly st
   const halted = [...jobs.values(), ...[...work.values()].flatMap((entry) => entry.halted)].filter((item) => item.state === 'parked' || item.state === 'skipped');
   const moves = store.history.lastMoves(halted.map((item) => item.id));
   const endedAt = new Map(halted.map((item) => [item.id, personEndedAt(item, moves.get(item.id))]));
+  const answers = [...store.jamesAnswers.forItems(found.flatMap(({ repair, origins }) => [...origins.map((origin) => origin.itemId), ...(repair.repairItemId ? [repair.repairItemId] : [])])).values()].flat();
+  const answeredAt = (repairId: string, itemId: string | null): number => Math.max(0, ...answers.filter((answer) => answer.itemId === itemId && answer.ask === repairAsk(repairId)).map((answer) => answer.typedAt));
   const wanted = new Set(itemIds), links = new Map<string, CapabilityLink[]>();
   const add = (itemId: string, link: CapabilityLink): void => { links.set(itemId, [...links.get(itemId) ?? [], link]); };
   for (const { repair, origins } of found) {
@@ -167,8 +177,14 @@ export function capabilityLinks(store: CapabilityLinkStore, itemIds: readonly st
     const cancelledAt = cancelled.length && repair.state !== 'resolved' ? Math.max(...cancelled) : null;
     const link = (role: CapabilityLink['role'], own: CapabilityOrigin[]): CapabilityLink => {
       const open = own.some(openOrigin) && repair.state !== 'cancelled' && repair.state !== 'resolved';
-      const human = isHumanGap(repair.gap) || (repair.prerequisite !== undefined && isHumanGap(repair.prerequisite.gap));
-      return { repair, role, origins: own, open, human, job, corrective, cancelledAt, nextAction: nextActionOf(repair, open, human, job, corrective) };
+      const { prerequisite } = repair, forRepair = prerequisite !== undefined && isHumanGap(prerequisite.gap);
+      const need = forRepair ? { gap: prerequisite.gap, askedAt: prerequisite.reportedAt }
+        : isHumanGap(repair.gap) ? { gap: own[0]?.gap ?? repair.gap, askedAt: Math.max(repair.createdAt, ...own.map((origin) => origin.reportedBy.at)) } : null;
+      // Jobs that share a repair can each have asked for something different, so each counts only the answers given for it.
+      const answered = need !== null && (forRepair ? [repair.repairItemId ?? null] : own.map((origin) => origin.itemId)).every((itemId) => answeredAt(repair.id, itemId) > need.askedAt);
+      // What a repair needed is given to the repair, which carries on with it. A job's own need is proved by its next check.
+      const human = need !== null && !(answered && forRepair);
+      return { repair, role, origins: own, allOrigins: origins, open, human, need, answered, job, corrective, cancelledAt, nextAction: nextActionOf(repair, open, human, answered, job, corrective) };
     };
     for (const itemId of new Set(origins.map((origin) => origin.itemId))) if (wanted.has(itemId)) add(itemId, link('origin', origins.filter((origin) => origin.itemId === itemId)));
     if (repair.repairItemId && wanted.has(repair.repairItemId)) add(repair.repairItemId, link('repair-job', origins));

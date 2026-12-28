@@ -36,7 +36,7 @@ export function loadSetAsideFacts(store: SetAsideFactsStore, requestId: string):
   const links = capabilityLinks(store, ids);
   const unchanged = store.history.landedWith(ids, NO_CHANGE_LANDED), unchecked = store.history.landedWith(ids, LAND_ANYWAY_AUTHORISED);
   const newer = store.newerAttempts(ids);
-  const resumed = store.history.lastResumed(ids);
+  const resumed = store.history.lastResumed(ids), answers = store.jamesAnswers.forItems(ids);
   const steps = [...items.values()].filter((item) => item.state === 'queued' && (item.section != null || item.sourceKind === 'linear'));
   const siblings = steps.length ? store.listItemsOfRuns([...new Set(steps.map((item) => item.runId))]) : [];
   const labelOf = (itemId: string, sourceRef: string): string => {
@@ -48,7 +48,7 @@ export function loadSetAsideFacts(store: SetAsideFactsStore, requestId: string):
     const run = item ? runs.get(item.runId) ?? null : null;
     return {
       member, item, run, lastMove: moves.get(member.itemId) ?? null, links: links.get(member.itemId) ?? [],
-      label: labelOf(member.itemId, member.sourceRef).slice(0, 500), landedLater: newer.get(member.itemId)?.landed ?? false, triedAgain: newer.get(member.itemId)?.active ?? false, landedUnchanged: unchanged.has(member.itemId), landedAnyway: unchecked.has(member.itemId), resumedAt: resumed.get(member.itemId) ?? null,
+      label: labelOf(member.itemId, member.sourceRef).slice(0, 500), landedLater: newer.get(member.itemId)?.landed ?? false, triedAgain: newer.get(member.itemId)?.active ?? false, landedUnchanged: unchanged.has(member.itemId), landedAnyway: unchecked.has(member.itemId), resumedAt: resumed.get(member.itemId) ?? null, answers: answers.get(member.itemId) ?? [],
       waitsForStep: item?.state === 'queued' ? stepHold(siblings.filter((other) => other.runId === item.runId), item)?.waitingFor ?? null : null,
       sourceHold: sourceHoldOf(item, run, siblings),
       waitsFor: waitId ? {

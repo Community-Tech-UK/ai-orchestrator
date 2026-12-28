@@ -286,6 +286,7 @@ export const InstanceSteerInputPayloadSchema = z.object({
   instanceId: InstanceIdSchema,
   message: z.string().max(500000),
   attachments: z.array(InstanceInputAttachmentSchema).max(10).optional(),
+  origin: PersonInputOriginSchema.optional(),
 }).refine(
   (data) => data.message.trim().length > 0 || (data.attachments && data.attachments.length > 0),
   { message: 'Either message must be non-empty or attachments must be provided' }

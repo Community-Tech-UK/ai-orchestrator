@@ -227,8 +227,10 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       const discarded: string[] = [];
       const leftInPlace: { itemId: string; what: string[] }[] = [];
       const failed: { itemId: string; error: string }[] = [];
+      const assertKept = coordinator().setAside.scope.watchKept(callerInstanceId);
       for (const itemId of itemIds) {
         try {
+          assertKept();
           await coordinator().control({ action: 'discard-item', itemId }, callerInstanceId);
           discarded.push(itemId);
           const { branchName, worktreePath } = coordinator().getItem(itemId);
@@ -242,6 +244,8 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
     }),
     setAside: (callerInstanceId, args) => coordinator().setAside.agents.review(callerInstanceId, args),
     clearSetAside: (callerInstanceId) => coordinator().setAside.agents.clear(callerInstanceId),
+    takeOverSetAside: (callerInstanceId, args) => coordinator().setAside.takeOver(callerInstanceId, args.workspace),
+    answerSetAside: (callerInstanceId, args) => coordinator().setAside.answer(callerInstanceId, args),
     reportSetAside: (callerInstanceId, args) => coordinator().setAside.report(callerInstanceId, args),
     reportVerdict: (callerInstanceId, args) => coordinator().reportVerdict(callerInstanceId, args),
     reportTriage: (callerInstanceId, args) => coordinator().reportTriage(callerInstanceId, args),
@@ -256,10 +260,10 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       if (queue.isQueueInstance(callerInstanceId)) throw new Error('Plan Queue workers, checkers and triage cannot move a run.');
       const run = queue.getRunDto(runId);
       if (!run) throw new Error(`Plan queue run not found: ${runId}`);
-      queue.setAside.scope.assertRun(callerInstanceId, queue.getRun(runId), 'handover');
+      const assertAllowed = queue.setAside.scope.watchRun(callerInstanceId, () => queue.getRun(runId), 'handover');
       if (!planQueueRunCanMove(run)) throw new Error(`Plan Queue run ${runId} has finished and holds no set-aside work; there is nothing to move.`);
       // No caller: the move carries James's authority, like the panel. The MCP handover stays owner-only.
-      await queue.control({ action: 'handover', runId, targetInstanceId }, undefined);
+      await queue.control({ action: 'handover', runId, targetInstanceId }, undefined, 'operator', assertAllowed);
       logger.info('Plan queue run moved through aio-mcp', { runId, requestedBy: callerInstanceId, ownerInstanceId: targetInstanceId });
       return { ownerInstanceId: targetInstanceId };
     },

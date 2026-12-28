@@ -15,11 +15,11 @@ import { PLAN_QUEUE_CLOSE_IT_MIGRATION } from '../plan-queue/plan-queue-close-it
 import { PLAN_QUEUE_USAGE_MOVE_MIGRATION } from '../plan-queue/plan-queue-usage-move-migration';
 import { PLAN_QUEUE_CHECKER_HEALTH_MIGRATION } from '../plan-queue/plan-queue-checker-health-migration';
 import { PLAN_QUEUE_LAND_ANYWAY_MIGRATION } from '../plan-queue/plan-queue-land-anyway-migration';
-import { PLAN_QUEUE_SET_ASIDE_FOLLOW_UP_MIGRATION } from '../plan-queue/plan-queue-set-aside-migration';
+import { PLAN_QUEUE_SET_ASIDE_MIGRATIONS } from '../plan-queue/plan-queue-set-aside-migration';
 import { SINCE_LAST_LOOKED_MIGRATION } from '../since-last-looked/since-last-looked-migration';
 import { PLAN_QUEUE_REPLAY_MIGRATION } from '../plan-queue/plan-queue-replay-migration';
 
-export const LOOP_SCHEMA_VERSION = 72;
+export const LOOP_SCHEMA_VERSION = 73;
 
 export interface LoopMigration {
   version: number;
@@ -646,7 +646,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   SINCE_LAST_LOOKED_MIGRATION,
   PLAN_QUEUE_AUTO_STATE_MIGRATION,
   PLAN_QUEUE_REPLAY_MIGRATION,
-  PLAN_QUEUE_SET_ASIDE_FOLLOW_UP_MIGRATION,
+  ...PLAN_QUEUE_SET_ASIDE_MIGRATIONS,
 ];
 
 export function createLoopMigrationsTable(db: SqliteDriver): void {

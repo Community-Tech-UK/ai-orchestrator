@@ -10,7 +10,7 @@ import { DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueSetAsideProjectSchema, type PlanQue
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { addSetAsideCounts, setAsideCountsTotal } from '../../shared/utils/plan-queue-set-aside-status';
 import type { PlanQueueToolOperations } from '../mcp/plan-queue-tools';
-import { coordinator, fake, git, implement, itemIdOf, repo, restart, store, type FakeInstance, type FakeInstances, type Script } from './plan-queue-coordinator.test-helpers';
+import { coordinator, fake, git, implement, itemIdOf, personTurns, repo, restart, store, type FakeInstance, type FakeInstances, type Script } from './plan-queue-coordinator.test-helpers';
 import { newPlanQueueItem } from './plan-queue-state';
 import { createPlanQueueToolOperations } from './plan-queue-tool-operations';
 import type { PlanQueueItem } from './plan-queue.types';
@@ -286,6 +286,28 @@ describe('one press, from start to finish', () => {
     expect(repairs.flatMap((id) => store.capabilities.origins(id).map((origin) => [origin.itemId, origin.verification?.evidence]))).toEqual([first, second].map((id) => [id, 'The check ran on this build and passed.']));
     expect([first, second].map((id) => progress(repo).jobs.find((job) => job.itemId === id)!.repairs.map((repair) => [repair.open, repair.text]))).toEqual([[[false, 'The repair is done.']], [[false, 'The repair is done.']]]);
     expect(progress(repo)).toMatchObject({ state: 'finished', counts: { finished: 2 }, questions: [] });
+  }, 90_000);
+
+  it('gives the next worker and reviewer what James answered, after their own instructions', async () => {
+    const [job] = setAside(repo, ['tablet'], { parkReason: 'needs-setup' });
+    await missing('tablet', [job!], { classification: 'human-authority', requiredAction: 'Approve using the shared test tablet' });
+    const mine = fake.addParent(), typedAt = Date.now() + 1;
+    personTurns.setReportsTurnStarts(mine.id, () => true);
+    mine.outputBuffer.push({ id: 'typed', type: 'user', content: 'Yes, use the shared test tablet.' } as never);
+    personTurns.noteInput(mine.id, { messageId: 'typed', personTypedAt: typedAt });
+    personTurns.noteTurnStarted(mine.id, 'harness-send');
+    await tools.takeOverSetAside(mine.id, { workspace: repo });
+    await tools.answerSetAside(mine.id, { item_id: job!, answer: 'use the shared test tablet', question: 'Approve using the shared test tablet' });
+    const seen: Partial<Record<'worker' | 'verifier', string>> = {}, { worker, verifier } = fake.scripts;
+    fake.scripts.worker = (instance, message, all) => { seen.worker ??= instance.config.initialPrompt; return worker!(instance, message, all); };
+    fake.scripts.verifier = (instance, message, all) => { seen.verifier ??= instance.config.initialPrompt; return verifier!(instance, message, all); };
+    await tools.control(mine.id, { action: 'resume-item', item_id: job! });
+    await until(() => expect(seen.verifier).toBeDefined());
+    for (const prompt of [seen.worker, seen.verifier]) {
+      expect(prompt).toContain('tablet_plan.md');
+      expect(prompt).toContain('James: Yes, use the shared test tablet.');
+      expect(prompt).toContain('They approve no sign-in, payment, purchase');
+    }
   }, 90_000);
 
   it('builds what a job of a nightly run needs although that run\'s end time has passed', async () => {

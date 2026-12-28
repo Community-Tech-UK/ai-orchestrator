@@ -190,8 +190,8 @@ describe('rounds across attempts', () => {
       store.history.recordVerdict({ itemId, runId, round, verdict: 'FAIL', findings: [], gatesRun: [], notChecked: [], worktreeHead: null, documentSha256: null });
     }
     const item = { ...store.getItem('second')!, round: 1 };
-    const dto = runToDto(store.getRun('old')!, [item], undefined, new Map(), store.history.totalRoundsByDocument());
+    const dto = runToDto(store.getRun('old')!, [item], undefined, new Map(), store.history.totalRoundsByDocument(), new Map());
     expect(dto.items[0].totalRounds).toBe(3);
-    expect(runToDto(store.getRun('old')!, [{ ...item, round: 3 }], undefined, new Map(), store.history.totalRoundsByDocument()).items[0]).not.toHaveProperty('totalRounds');
+    expect(runToDto(store.getRun('old')!, [{ ...item, round: 3 }], undefined, new Map(), store.history.totalRoundsByDocument(), new Map()).items[0]).not.toHaveProperty('totalRounds');
   });
 });

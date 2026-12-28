@@ -20,7 +20,7 @@ import type { PlanQueueRoutingDeps } from './plan-queue-routing';
 export interface PlanQueueInstanceRecord {
   id: string;
   status: InstanceStatus;
-  outputBuffer: readonly { type: string; content: string; metadata?: Record<string, unknown> }[];
+  outputBuffer: readonly { id?: string; type: string; content: string; metadata?: Record<string, unknown> }[];
   provider?: string;
   currentModel?: string;
   providerSessionId?: string;

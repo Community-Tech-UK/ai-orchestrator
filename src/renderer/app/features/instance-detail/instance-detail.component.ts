@@ -822,7 +822,7 @@ export class InstanceDetailComponent {
     const folders = this.pendingFolders();
     const finalMessage = this.fileAttachment.prependPendingFolders(message, folders);
 
-    this.store.steerInput(inst.id, finalMessage, this.pendingFiles());
+    this.store.steerInput(inst.id, finalMessage, this.pendingFiles(), { typedByPerson: true });
     this.featureUsage.record('steer');
     this.draftService.clearPendingFiles(inst.id);
     this.draftService.clearPendingFolders(inst.id);

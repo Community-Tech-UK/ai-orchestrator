@@ -930,6 +930,32 @@ describe('CodexCliAdapter turn starts (Plan Queue "Land anyway")', () => {
     await h.adapter.terminate(false);
   });
 
+  // As when James types while Codex is still replying: Harness interrupts the reply, then sends his message.
+  it('reports one start for a message that interrupts a reply, and none for the reply it cut off', async () => {
+    let starts = 0;
+    const h = createHarness((method) => {
+      if (method === 'turn/start') {
+        starts += 1;
+        return { turn: { id: `turn-${starts}`, status: starts === 1 ? 'inProgress' : 'completed' } };
+      }
+      if (method === 'turn/interrupt') setTimeout(() => h.emit(...turnCompleted('turn-1', 'interrupted')), 0);
+      return {};
+    });
+    const started = vi.fn();
+    h.adapter.on('turn_started', started);
+
+    const first = h.adapter.sendInput('Read the entry.').catch(() => undefined);
+    await vi.waitFor(() => expect(h.hasActiveTurn()).toBe(true));
+    h.adapter.interrupt();
+    await first;
+    started.mockClear();
+    await h.adapter.sendInput('Resume the set-aside job.').catch(() => undefined);
+
+    expect(h.requests.map(([method]) => method).filter((method) => method.startsWith('turn/'))).toEqual(['turn/start', 'turn/interrupt', 'turn/start']);
+    expect(started.mock.calls).toEqual([[{ source: 'harness-send' }]]);
+    await h.adapter.terminate(false);
+  });
+
   it('reports turn starts only in app-server mode, where it can see every turn', () => {
     const resident = new CodexCliAdapter();
     Object.assign(resident, { useAppServer: true });

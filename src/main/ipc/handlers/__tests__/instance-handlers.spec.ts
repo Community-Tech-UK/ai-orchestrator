@@ -899,7 +899,15 @@ describe('instance-handlers', () => {
         'inst-7',
         'Stop and inspect the failing spec instead',
         undefined,
+        undefined,
       );
+    });
+
+    it('passes on that a person typed it', async () => {
+      const origin = { kind: 'person' as const, typedAt: 42 };
+      const result = await invoke(IPC_CHANNELS.INSTANCE_STEER_INPUT, { instanceId: 'inst-7', message: 'resume', origin });
+      expect(result.success).toBe(true);
+      expect(mockInstanceManager.steerInput).toHaveBeenCalledWith('inst-7', 'resume', undefined, origin);
     });
 
     it('passes attachments through to steerInput', async () => {
@@ -920,6 +928,7 @@ describe('instance-handlers', () => {
         'inst-7',
         'Use this image as the new direction',
         attachments,
+        undefined,
       );
     });
 

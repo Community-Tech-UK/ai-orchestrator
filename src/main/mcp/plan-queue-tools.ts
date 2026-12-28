@@ -9,8 +9,9 @@
  * `plan_queue_report_ready` are for the instances the queue spawns, and are
  * accepted only from the instance the coordinator registered for that role — a
  * worker can never report its own verdict, and only an item's current worker can
- * report it ready. The three `plan_queue_set_aside*` tools answer only
- * the agent James starts from the Set aside tab. The coordinator is reached through injected operations (wired in
+ * report it ready. The `plan_queue_set_aside*` tools answer the session sorting out
+ * the project's Set aside list: the agent James starts from the Set aside tab, or a session
+ * he told to take over (`plan_queue_set_aside_take_over`). The coordinator is reached through injected operations (wired in
  * orchestrator-tools-step.ts), so this module stays free of main-process
  * singletons and is safe to load in the aio-mcp forwarder.
  */
@@ -26,6 +27,8 @@ import {
   PlanQueueReportVerdictArgsSchema,
   PlanQueueSetAsideArgsSchema,
   PlanQueueSetAsideReportArgsSchema,
+  PlanQueueSetAsideAnswerArgsSchema,
+  PlanQueueSetAsideTakeOverArgsSchema,
   PlanQueueStartArgsSchema,
   PlanQueueStatusArgsSchema,
   type PlanQueueControlArgs,
@@ -34,6 +37,8 @@ import {
   type PlanQueueReportVerdictArgs,
   type PlanQueueSetAsideArgs,
   type PlanQueueSetAsideReportArgs,
+  type PlanQueueSetAsideAnswerArgs,
+  type PlanQueueSetAsideTakeOverArgs,
   type PlanQueueStartArgs,
 } from '@contracts/schemas/plan-queue';
 import type { McpServerToolDefinition } from './mcp-server-tools';
@@ -67,6 +72,8 @@ export interface PlanQueueToolOperations {
   reportReady(callerInstanceId: string, args: PlanQueueReportReadyArgs): unknown;
   setAside(callerInstanceId: string, args: PlanQueueSetAsideArgs): Promise<unknown>;
   clearSetAside(callerInstanceId: string): Promise<unknown>;
+  takeOverSetAside(callerInstanceId: string, args: PlanQueueSetAsideTakeOverArgs): Promise<unknown>;
+  answerSetAside(callerInstanceId: string, args: PlanQueueSetAsideAnswerArgs): unknown;
   reportSetAside(callerInstanceId: string, args: PlanQueueSetAsideReportArgs): Promise<unknown>;
   /** `aio-mcp plan-queue move`: hands the run to the target with James's authority, as the panel does. */
   moveRun(callerInstanceId: string, runId: string, targetInstanceId: string): Promise<{ ownerInstanceId: string }>;
@@ -406,7 +413,9 @@ const HANDLERS: Record<PlanQueueToolName, Handler> = {
   },
   plan_queue_control: (caller, ops, args) => ops.control(caller, PlanQueueControlArgsSchema.parse(args)),
   plan_queue_set_aside: (caller, ops, args) => ops.setAside(caller, PlanQueueSetAsideArgsSchema.parse(args ?? {})),
+  plan_queue_set_aside_take_over: (caller, ops, args) => ops.takeOverSetAside(caller, PlanQueueSetAsideTakeOverArgsSchema.parse(args ?? {})),
   plan_queue_set_aside_clear: (caller, ops) => ops.clearSetAside(caller),
+  plan_queue_set_aside_answer: (caller, ops, args) => ops.answerSetAside(caller, PlanQueueSetAsideAnswerArgsSchema.parse(args)),
   plan_queue_set_aside_report: (caller, ops, args) => ops.reportSetAside(caller, PlanQueueSetAsideReportArgsSchema.parse(args)),
   plan_queue_report_triage: (caller, ops, args) => ops.reportTriage(caller, PlanQueueReportTriageArgsSchema.parse(args)),
   plan_queue_report_ready: (caller, ops, args) => ops.reportReady(caller, PlanQueueReportReadyArgsSchema.parse(args)),
@@ -414,7 +423,7 @@ const HANDLERS: Record<PlanQueueToolName, Handler> = {
 };
 
 /** Tools a queue-spawned instance must not see: no queue inside a queue. */
-const PARENT_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(['plan_queue_start', 'plan_queue_set_aside', 'plan_queue_set_aside_clear', 'plan_queue_set_aside_report', 'plan_queue_authorize_capability_repairs']);
+const PARENT_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(['plan_queue_start', 'plan_queue_set_aside', 'plan_queue_set_aside_take_over', 'plan_queue_set_aside_clear', 'plan_queue_set_aside_answer', 'plan_queue_set_aside_report', 'plan_queue_authorize_capability_repairs']);
 
 /** Tools only a queue-spawned instance is offered: the service refuses anyone who is not a live-test worker or checker. */
 const QUEUE_SPAWNED_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(Object.keys(LIVETEST_CHILD_TOOL_SPECS) as PlanQueueToolName[]);

@@ -10,7 +10,7 @@
  * Everything else is refused with a plain reason: queue workers and checkers,
  * the stranded-run rescuer (landing is not a rescue action, see
  * STRANDED_RESCUE_ACTIONS), any other session, and a parent whose latest input
- * is a Harness notice, an automation prompt, another agent's message or a steer.
+ * is a Harness notice, an automation prompt or another agent's message.
  * What the queue itself sends the parent about the run (its end summary, a
  * question, a capability-repair handoff) does not count as a later input once
  * James's message has started its turn (input-turn-registry.ts): refusing on it
@@ -23,7 +23,10 @@
  */
 
 import { describePersonTurnRefusal, type PersonTurnCheck } from '../instance/input-turn-registry';
+import { getLogger } from '../logging/logger';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
+
+const logger = getLogger('PlanQueueLandAnyway');
 
 export interface LandAnywayPort {
   isQueueInstance(instanceId: string): boolean;
@@ -74,6 +77,7 @@ export function authorizeLandAnyway(
   }
 
   const turn = port.checkPersonTurn(callerInstanceId);
+  if (!turn.ok) logger.info('Refused to land without a passing check', { itemId: item.id, caller: callerInstanceId, reason: turn.reason });
   if (!turn.ok) throw new Error(describePersonTurnRefusal(turn.reason, PAGE_HINT));
   const parkedAt = port.lastParkedAt(item.id);
   if (parkedAt === null) {

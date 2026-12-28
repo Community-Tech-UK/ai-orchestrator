@@ -61,7 +61,14 @@ export interface SetAsideRequestRecord {
   problem?: { stage: 'start' | 'repairs' | 'resume' | 'message' | 'agent' | 'interrupted'; message: string; at: number };
   /** The agent went away at this time; Harness waits for its session to come back before starting another. */
   ownerGoneAt?: number;
+  /** The owner is an ordinary session James told to take the list over, at this time, so it carries no folder marker. */
+  takenOver?: number;
+  /** Sessions that had the list before its owner, and when each lost it: what they still had under way changes nothing. */
+  former?: { instanceId: string; threadId: string | null; at: number }[];
 }
+
+/** Earlier owners kept per request; a list changes hands a few times at most. */
+const MAX_FORMER = 20;
 
 export interface SetAsideRequest {
   id: string;
@@ -119,14 +126,17 @@ export class PlanQueueSetAsideStore {
 
   /**
    * A new request for a folder with none open. Older ended ones go once a newer one replaces them, except the last, whose
-   * report stays readable. The revision carries on from it.
+   * report stays readable. The revision carries on from it. So do the sessions that had a list James stopped: his Stop
+   * still holds for them on the next one.
    */
   open(folder: string, pressId: string, now: number): SetAsideRequest {
-    const previous = this.latest(folder);
+    const previous = this.latest(folder), stopped = previous?.state === 'stopped' ? previous : null;
+    const former = stopped?.record.former ?? [];
+    const left = stopped?.ownerInstanceId ? [...former, { instanceId: stopped.ownerInstanceId, threadId: stopped.ownerThreadId, at: stopped.endedAt ?? now }].slice(-MAX_FORMER) : former;
     const id = randomUUID();
     this.db.prepare(`INSERT INTO plan_queue_set_aside_requests
-      (id, press_id, folder, generation, state, started_at, revision, record_json) VALUES (?, ?, ?, ?, 'open', ?, ?, '{}')`)
-      .run(id, pressId, folder, (previous?.generation ?? 0) + 1, now, (previous?.revision ?? 0) + 1);
+      (id, press_id, folder, generation, state, started_at, revision, record_json) VALUES (?, ?, ?, ?, 'open', ?, ?, ?)`)
+      .run(id, pressId, folder, (previous?.generation ?? 0) + 1, now, (previous?.revision ?? 0) + 1, JSON.stringify(left.length ? { former: left } : {}));
     if (previous) {
       const older = this.requests("WHERE folder = ? AND state != 'open' AND id != ?", folder, previous.id);
       for (const request of older) {
@@ -196,9 +206,23 @@ export class PlanQueueSetAsideStore {
     })();
   }
 
-  setOwner(requestId: string, instanceId: string, threadId: string | null): void {
+  /** The owner's own session came back under a new id. */
+  followOwner(requestId: string, instanceId: string, threadId: string | null): void {
     this.db.prepare('UPDATE plan_queue_set_aside_requests SET owner_instance_id = ?, owner_thread_id = COALESCE(?, owner_thread_id) WHERE id = ?')
       .run(instanceId, threadId, requestId);
+  }
+
+  /** Another session has the list from now on; the one before it is remembered as a former owner. */
+  setOwner(requestId: string, instanceId: string, threadId: string | null, takenOver: boolean, now: number): void {
+    this.db.transaction(() => {
+      const request = this.get(requestId);
+      if (!request) return;
+      const { takenOver: _before, former = [], ...record } = request.record, previous = request.ownerInstanceId;
+      const kept = former.filter((entry) => entry.instanceId !== instanceId && (threadId === null || entry.threadId !== threadId));
+      const left = previous && previous !== instanceId ? [...kept, { instanceId: previous, threadId: request.ownerThreadId, at: now }].slice(-MAX_FORMER) : kept;
+      this.db.prepare('UPDATE plan_queue_set_aside_requests SET owner_instance_id = ?, owner_thread_id = ?, record_json = ? WHERE id = ?')
+        .run(instanceId, threadId, JSON.stringify({ ...record, ...(takenOver ? { takenOver: now } : {}), ...(left.length ? { former: left } : {}) }), requestId);
+    })();
   }
 
   /** Ends an open request; false when it had already ended. */

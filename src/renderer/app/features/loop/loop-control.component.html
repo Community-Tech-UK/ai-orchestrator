@@ -84,6 +84,7 @@
   />
 
   @if (active(); as a) {
+    @let detailsExpanded = store.detailsExpanded(a.id);
     <section
       class="loop-card"
       [class.paused]="a.status === 'paused' || (a.status === 'provider-limit' && a.endedAt === null)"
@@ -116,6 +117,12 @@
           @if (reviewerSpendCents() > 0) { · second opinion {{ cost(reviewerSpendCents()) }} }
         </span>
         <span class="ls-actions">
+          <button
+            type="button"
+            [attr.aria-expanded]="detailsExpanded"
+            [attr.aria-controls]="detailsId"
+            (click)="store.setDetailsExpanded(a.id, !detailsExpanded)"
+          >{{ detailsExpanded ? 'Hide details' : 'Show details' }}</button>
           @if (a.status === 'running') {
             <button type="button" (click)="onPause()" [appTooltip]="copy('loop.pause')" aria-label="Pause loop">Pause</button>
           } @else if (!finishedAwaitingSignOff() && (a.status === 'paused' || (a.status === 'provider-limit' && a.endedAt === null))) {
@@ -135,26 +142,6 @@
       </div>
 
       <app-loop-questions-chip [loopRunId]="a.id" [chatId]="a.chatId" />
-      @for (nudge of a.nudgeReceipts ?? []; track nudge.id) {
-        <details class="loop-runcfg">
-          <summary>Harness nudge, {{ time(nudge.at) }}: not done, {{ nudge.openItems }} {{ nudge.openItems === 1 ? 'item' : 'items' }} open</summary>
-          <p>{{ nudge.message }}</p>
-        </details>
-      }
-
-      @if (showToolLoopHint()) {
-        <!-- UX5: behaviour-gated, so it appears only for the configuration that
-             actually leaves this run stuck. -->
-        <app-inline-hint hintId="tool-loop-auto-interrupt-off" [condition]="showToolLoopHint()" />
-      }
-      <!-- B5: the pill says WHAT; this says WHY and WHAT NEXT. The spend meter is
-           off here because the metric strip above already carries cost, with
-           honest "pending" wording while an iteration is unsettled. -->
-      <app-loop-causal-timeline
-        [timeline]="causalTimeline()"
-        [showSpend]="false"
-        (recoveryChosen)="onTimelineRecovery($event)"
-      />
 
       @if (showIssueCard(); as issue) {
         <app-loop-issue-card
@@ -185,126 +172,155 @@
         </div>
       }
 
-      @if (honestyChips().length > 0) {
-        <div class="loop-honesty">
-          @for (chip of honestyChips(); track chip) {
-            <span class="lp-badge" [appTooltip]="chipTooltip(chip)">{{ chip }}</span>
-          }
-        </div>
+      @if (!detailsExpanded && reactionsArmed() && autoMergeAllowed()) {
+        <span class="lr-hint-warn" role="status">
+          Auto-merge armed. Approved changes will merge automatically once checks pass and there are no conflicts.
+        </span>
       }
+      @if (showToolLoopHint()) {
+        <!-- UX5: behaviour-gated, so it appears only for the configuration that
+             actually leaves this run stuck. -->
+        <app-inline-hint hintId="tool-loop-auto-interrupt-off" [condition]="showToolLoopHint()" />
+      }
+      <!-- B5: the pill says WHAT; this says WHY and WHAT NEXT. The spend meter is
+           off here because the metric strip above already carries cost, with
+           honest "pending" wording while an iteration is unsettled. -->
+      <app-loop-causal-timeline
+        [timeline]="causalTimeline()"
+        [showSpend]="false"
+        [compact]="!detailsExpanded"
+        (recoveryChosen)="onTimelineRecovery($event)"
+      />
 
-      @if (showGate()) {
-        <div class="loop-gate" appTooltip="What the loop must clear before it is allowed to stop.">
-          @for (step of gateSteps(); track step.key) {
-            @if (step.state !== 'skipped') {
-              <span class="lg-step" [attr.data-state]="step.state">{{ step.text }}</span>
+      <div class="loop-details" [id]="detailsId" [hidden]="!detailsExpanded">
+        @for (nudge of a.nudgeReceipts ?? []; track nudge.id) {
+          <details class="loop-runcfg">
+            <summary>Harness nudge, {{ time(nudge.at) }}: not done, {{ nudge.openItems }} {{ nudge.openItems === 1 ? 'item' : 'items' }} open</summary>
+            <p>{{ nudge.message }}</p>
+          </details>
+        }
+
+        @if (honestyChips().length > 0) {
+          <div class="loop-honesty">
+            @for (chip of honestyChips(); track chip) {
+              <span class="lp-badge" [appTooltip]="chipTooltip(chip)">{{ chip }}</span>
             }
-          }
-        </div>
-      }
+          </div>
+        }
 
-      @if (auditStatus() || reactionsArmed() !== null) {
-        <div class="loop-meta">
-          @if (auditStatus(); as audit) {
-            <div class="loop-audit">
-              <!-- tabindex: tooltip carries the "does not block the run" correction (house rule 4). -->
-              <span
-                class="lau-chip"
-                tabindex="0"
-                [attr.data-state]="audit.preflightState"
-                [appTooltip]="audit.preflightTitle"
-              >{{ audit.preflightLabel }}</span>
-              <span
-                class="lau-chip"
-                tabindex="0"
-                [attr.data-state]="audit.finalAuditState"
-                [appTooltip]="audit.finalAuditTitle"
-              >{{ audit.finalAuditLabel }}</span>
-              @if (audit.reportFile) {
-                <code>{{ audit.reportFile }}</code>
+        @if (showGate()) {
+          <div class="loop-gate" appTooltip="What the loop must clear before it is allowed to stop.">
+            @for (step of gateSteps(); track step.key) {
+              @if (step.state !== 'skipped') {
+                <span class="lg-step" [attr.data-state]="step.state">{{ step.text }}</span>
               }
-            </div>
-          }
+            }
+          </div>
+        }
 
-          @if (reactionsArmed() !== null) {
-            <div class="loop-reactions">
-              <label class="lr-toggle">
-                <input
-                  type="checkbox"
-                  [checked]="reactionsArmed() === true"
-                  (change)="onToggleReactionsArmed()"
-                />
-                Auto-react to CI &amp; review events
-              </label>
-              @if (reactionsArmed()) {
-                <span class="lr-hint">Armed — CI failures and review requests will trigger a fix prompt.</span>
+        @if (auditStatus() || reactionsArmed() !== null) {
+          <div class="loop-meta">
+            @if (auditStatus(); as audit) {
+              <div class="loop-audit">
+                <!-- tabindex: tooltip carries the "does not block the run" correction (house rule 4). -->
+                <span
+                  class="lau-chip"
+                  tabindex="0"
+                  [attr.data-state]="audit.preflightState"
+                  [appTooltip]="audit.preflightTitle"
+                >{{ audit.preflightLabel }}</span>
+                <span
+                  class="lau-chip"
+                  tabindex="0"
+                  [attr.data-state]="audit.finalAuditState"
+                  [appTooltip]="audit.finalAuditTitle"
+                >{{ audit.finalAuditLabel }}</span>
+                @if (audit.reportFile) {
+                  <code>{{ audit.reportFile }}</code>
+                }
+              </div>
+            }
+
+            @if (reactionsArmed() !== null) {
+              <div class="loop-reactions">
                 <label class="lr-toggle">
                   <input
                     type="checkbox"
-                    [checked]="autoMergeAllowed()"
-                    (change)="onToggleAutoMerge()"
+                    [checked]="reactionsArmed() === true"
+                    (change)="onToggleReactionsArmed()"
                   />
-                  Allow auto-merge when approved &amp; green
+                  Auto-react to CI &amp; review events
                 </label>
-                @if (autoMergeAllowed()) {
-                  <span class="lr-hint lr-hint-warn">
-                    Auto-merge armed — an approved PR with passing CI and no conflicts will be squash-merged automatically (re-checked live before merging).
-                  </span>
-                }
-              }
-            </div>
-          }
-        </div>
-      }
-
-      <details class="loop-runcfg">
-        <summary>Run configuration</summary>
-        <div class="loop-runcfg-rows">
-          @for (row of runConfigSummary(); track row.label) {
-            <div class="lrc-row">
-              <span class="lrc-label">{{ row.label }}</span>
-              <span class="lrc-value">{{ row.value }}</span>
-            </div>
-          }
-        </div>
-      </details>
-
-      <app-loop-advisory-suggestions [loopRunId]="a.id" />
-      <div class="loop-activity">
-        <div class="la-title">
-          <span class="la-heading">Live activity</span>
-          <!-- dir=rtl keeps the worktree name (the END of the path) visible when it
-               is truncated; the bdi restores normal left-to-right reading order.
-             tabindex: once truncated, the tooltip is the only carrier of the full
-             path, so it must open on keyboard focus too (house rule 4). -->
-          <code class="la-path" dir="rtl" tabindex="0" [appTooltip]="executionPath(a.config)"><bdi>{{ executionPath(a.config) }}</bdi></code>
-        </div>
-        @if (activity().length > 0) {
-          <div class="la-list">
-            @for (event of recentActivity(); track event.timestamp + event.kind + event.message) {
-              <div class="la-row" [class.error]="event.kind === 'error'" [class.warn]="event.kind === 'stream-idle' || event.kind === 'input_required'">
-                <span class="la-time">{{ time(event.timestamp) }}</span>
-                <span class="la-kind">{{ kindLabel(event.kind) }}</span>
-                <span class="la-message">
-                  {{ event.message }}
-                  @if (event.kind === 'tool_use' && toolDetail(event.detail); as d) {
-                    <span class="la-tool-arg">{{ d }}</span>
-                  }
-                  <!-- N4: the plain line above stays as the chronological record;
-                       this makes the same findings inspectable and actionable. -->
-                  @if (findingsDetail(event.detail); as findings) {
-                    <app-loop-fresh-eyes-findings-panel
-                      [detail]="findings"
-                      (fixRequested)="onFixFindings($event)"
+                @if (reactionsArmed()) {
+                  <span class="lr-hint">Armed — CI failures and review requests will trigger a fix prompt.</span>
+                  <label class="lr-toggle">
+                    <input
+                      type="checkbox"
+                      [checked]="autoMergeAllowed()"
+                      (change)="onToggleAutoMerge()"
                     />
+                    Allow auto-merge when approved &amp; green
+                  </label>
+                  @if (autoMergeAllowed()) {
+                    <span class="lr-hint lr-hint-warn">
+                      Auto-merge armed — an approved PR with passing CI and no conflicts will be squash-merged automatically (re-checked live before merging).
+                    </span>
                   }
-                </span>
+                }
               </div>
             }
           </div>
-        } @else {
-          <div class="la-empty">Waiting for child CLI output. If this stays empty, the child has not emitted any stream events yet.</div>
         }
+
+        <details class="loop-runcfg">
+          <summary>Run configuration</summary>
+          <div class="loop-runcfg-rows">
+            @for (row of runConfigSummary(); track row.label) {
+              <div class="lrc-row">
+                <span class="lrc-label">{{ row.label }}</span>
+                <span class="lrc-value">{{ row.value }}</span>
+              </div>
+            }
+          </div>
+        </details>
+
+        <app-loop-advisory-suggestions [loopRunId]="a.id" />
+        <div class="loop-activity">
+          <div class="la-title">
+            <span class="la-heading">Live activity</span>
+            <!-- dir=rtl keeps the worktree name (the END of the path) visible when it
+                 is truncated; the bdi restores normal left-to-right reading order.
+               tabindex: once truncated, the tooltip is the only carrier of the full
+               path, so it must open on keyboard focus too (house rule 4). -->
+            <code class="la-path" dir="rtl" tabindex="0" [appTooltip]="executionPath(a.config)"><bdi>{{ executionPath(a.config) }}</bdi></code>
+          </div>
+          @if (activity().length > 0) {
+            <div class="la-list">
+              @for (event of recentActivity(); track event.timestamp + event.kind + event.message) {
+                <div class="la-row" [class.error]="event.kind === 'error'" [class.warn]="event.kind === 'stream-idle' || event.kind === 'input_required'">
+                  <span class="la-time">{{ time(event.timestamp) }}</span>
+                  <span class="la-kind">{{ kindLabel(event.kind) }}</span>
+                  <span class="la-message">
+                    {{ event.message }}
+                    @if (event.kind === 'tool_use' && toolDetail(event.detail); as d) {
+                      <span class="la-tool-arg">{{ d }}</span>
+                    }
+                    <!-- N4: the plain line above stays as the chronological record;
+                         this makes the same findings inspectable and actionable. -->
+                    @if (findingsDetail(event.detail); as findings) {
+                      <app-loop-fresh-eyes-findings-panel
+                        [detail]="findings"
+                        (fixRequested)="onFixFindings($event)"
+                      />
+                    }
+                  </span>
+                </div>
+              }
+            </div>
+          } @else {
+            <div class="la-empty">Waiting for child CLI output. If this stays empty, the child has not emitted any stream events yet.</div>
+          }
+        </div>
       </div>
     </section>
   }
@@ -420,32 +436,35 @@
     [terminalSummaryKey]="lastTerminalSummaryKey()"
   />
 
-  @if (summary(); as s) {
+  @if (!active() && summary(); as s) {
     <div class="loop-summary" [attr.data-status]="s.status">
       <div class="lsum-title">
         <span class="lsum-title-text">
           Loop ended — <span class="lsum-status-pill" tabindex="0" [attr.data-status]="s.status" [appTooltip]="copy(s.status === 'attempt-failed' ? 'loop.statusPill.stepFailed' : s.status === 'completed-needs-review' && s.endEvidence?.['acceptedUnchecked'] !== true ? 'loop.statusPill.ended' : 'loop.statusPill')">{{ endWording()?.headline }}</span>
           · {{ finishTime(s.endedAt) }}
         </span>
-        <button type="button" class="lsum-close" (click)="onDismissSummary()" appTooltip="Hides this summary. The run and its record are kept." aria-label="Dismiss">×</button>
+        <span class="lsum-title-actions">
+          <button
+            type="button"
+            class="lsum-prompt-btn"
+            [attr.aria-expanded]="summaryExpanded()"
+            [attr.aria-controls]="summaryDetailsId"
+            (click)="onToggleSummary()"
+          >{{ summaryExpanded() ? 'Hide details' : 'Show details' }}</button>
+          <button type="button" class="lsum-close" (click)="onDismissSummary()" appTooltip="Hides this summary. The run and its record are kept." aria-label="Dismiss">×</button>
+        </span>
       </div>
-      <div class="lsum-line">
-        Rounds finished: {{ s.iterations }} · {{ duration(s.activeMs) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ tokens(s.tokens) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ runCost(s.costCents, s.spendByPurpose) }}
-      </div>
-      @if (s.failedAttemptUsageUnavailable) {
-        <div class="lsum-reason">Failed attempt usage is unavailable. Zero recorded usage does not mean no work occurred.</div>
-      }
       <div class="lsum-reason">{{ endWording()?.sentence }}</div>
-      <details class="lsum-details"><summary>Details</summary>{{ s.reason }}</details>
-      <app-loop-advisory-suggestions [loopRunId]="s.loopRunId" />
       <app-loop-causal-timeline
         [timeline]="causalTimeline()"
         [showSpend]="false"
+        [compact]="!summaryExpanded()"
         (recoveryChosen)="onTimelineRecovery($event)"
       />
       @if (managedStatus(s.worktreeLifecycle, s.status); as managed) {
         <div
           class="lsum-managed"
+          [hidden]="managed.tone === 'success' && !summaryExpanded()"
           [attr.data-tone]="managed.tone"
           [attr.role]="managed.tone === 'blocked' ? 'alert' : 'status'"
           [attr.aria-live]="managed.tone === 'blocked' ? 'assertive' : 'polite'"
@@ -455,105 +474,114 @@
           <span>{{ managed.detail }}</span>
         </div>
       }
+      <div [id]="summaryDetailsId" [hidden]="!summaryExpanded()">
+        <div class="lsum-line">
+          Rounds finished: {{ s.iterations }} · {{ duration(s.activeMs) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ tokens(s.tokens) }} · {{ s.failedAttemptUsageUnavailable ? 'recorded ' : '' }}{{ runCost(s.costCents, s.spendByPurpose) }}
+        </div>
+        @if (s.failedAttemptUsageUnavailable) {
+          <div class="lsum-reason">Failed attempt usage is unavailable. Zero recorded usage does not mean no work occurred.</div>
+        }
+        <details class="lsum-details"><summary>Details</summary>{{ s.reason }}</details>
+        <app-loop-advisory-suggestions [loopRunId]="s.loopRunId" />
+        @if (s.lastIteration; as li) {
+          <div class="lsum-recap">
+            <div class="lsum-recap-stats">
+              <span class="lsum-stat">
+                <span class="lsum-stat-label">Files changed</span>
+                <span class="lsum-stat-value">{{ li.filesChanged.length }}</span>
+              </span>
+              @if (li.testPassCount !== null || li.testFailCount !== null) {
+                <span class="lsum-stat">
+                  <span class="lsum-stat-label">Tests</span>
+                  <span class="lsum-stat-value" [class.bad]="(li.testFailCount ?? 0) > 0">
+                    {{ li.testPassCount ?? 0 }} passed{{ (li.testFailCount ?? 0) > 0 ? ', ' + li.testFailCount + ' failed' : '' }}
+                  </span>
+                </span>
+              }
+              @if (li.verifyStatus !== 'not-run') {
+                <span class="lsum-stat">
+                  <span class="lsum-stat-label">Verify</span>
+                  <span class="lsum-stat-value" [class.bad]="li.verifyStatus === 'failed'" [class.ok]="li.verifyStatus === 'passed'">
+                    {{ li.verifyStatus }}{{ li.verifyFailureKind ? ' (' + li.verifyFailureKind + ')' : '' }}
+                  </span>
+                </span>
+              }
+            </div>
 
-      @if (s.lastIteration; as li) {
-        <div class="lsum-recap">
-          <div class="lsum-recap-stats">
-            <span class="lsum-stat">
-              <span class="lsum-stat-label">Files changed</span>
-              <span class="lsum-stat-value">{{ li.filesChanged.length }}</span>
-            </span>
-            @if (li.testPassCount !== null || li.testFailCount !== null) {
-              <span class="lsum-stat">
-                <span class="lsum-stat-label">Tests</span>
-                <span class="lsum-stat-value" [class.bad]="(li.testFailCount ?? 0) > 0">
-                  {{ li.testPassCount ?? 0 }} passed{{ (li.testFailCount ?? 0) > 0 ? ', ' + li.testFailCount + ' failed' : '' }}
-                </span>
-              </span>
+            @if (li.filesChanged.length > 0) {
+              <ul class="lsum-files">
+                @for (file of li.filesChanged | slice:0:8; track file.path) {
+                  <li class="lsum-file">
+                    <code>{{ file.path }}</code>
+                    <span class="lsum-file-diff">
+                      <span class="lsum-file-add">+{{ file.additions }}</span>
+                      <span class="lsum-file-del">-{{ file.deletions }}</span>
+                    </span>
+                  </li>
+                }
+                @if (li.filesChanged.length > 8) {
+                  <li class="lsum-file lsum-file-more">+{{ li.filesChanged.length - 8 }} more</li>
+                }
+              </ul>
             }
-            @if (li.verifyStatus !== 'not-run') {
-              <span class="lsum-stat">
-                <span class="lsum-stat-label">Verify</span>
-                <span class="lsum-stat-value" [class.bad]="li.verifyStatus === 'failed'" [class.ok]="li.verifyStatus === 'passed'">
-                  {{ li.verifyStatus }}{{ li.verifyFailureKind ? ' (' + li.verifyFailureKind + ')' : '' }}
-                </span>
-              </span>
+
+            @if (li.outputFull || li.outputExcerpt) {
+              <div class="lsum-recap-output">
+                <div class="lsum-recap-output-head">
+                  <div class="lsum-recap-label">Last round's reply (round {{ iterationNumber(li.seq) }})</div>
+                  <button
+                    type="button"
+                    class="lsum-recap-copy"
+                    (click)="onCopyFinalResponse(li.outputFull || li.outputExcerpt)"
+                    [appTooltip]="copiedSummaryPart() === 'response' ? 'Copied!' : 'Copy the full final response'"
+                  >{{ copiedSummaryPart() === 'response' ? 'Copied ✓' : 'Copy' }}</button>
+                </div>
+                <pre class="lsum-recap-pre">{{ li.outputFull || li.outputExcerpt }}</pre>
+              </div>
             }
           </div>
+        }
 
-          @if (li.filesChanged.length > 0) {
-            <ul class="lsum-files">
-              @for (file of li.filesChanged | slice:0:8; track file.path) {
-                <li class="lsum-file">
-                  <code>{{ file.path }}</code>
-                  <span class="lsum-file-diff">
-                    <span class="lsum-file-add">+{{ file.additions }}</span>
-                    <span class="lsum-file-del">-{{ file.deletions }}</span>
-                  </span>
-                </li>
-              }
-              @if (li.filesChanged.length > 8) {
-                <li class="lsum-file lsum-file-more">+{{ li.filesChanged.length - 8 }} more</li>
-              }
-            </ul>
-          }
-
-          @if (li.outputFull || li.outputExcerpt) {
-            <div class="lsum-recap-output">
-              <div class="lsum-recap-output-head">
-                <div class="lsum-recap-label">Last round's reply (round {{ iterationNumber(li.seq) }})</div>
-                <button
-                  type="button"
-                  class="lsum-recap-copy"
-                  (click)="onCopyFinalResponse(li.outputFull || li.outputExcerpt)"
-                  [appTooltip]="copiedSummaryPart() === 'response' ? 'Copied!' : 'Copy the full final response'"
-                >{{ copiedSummaryPart() === 'response' ? 'Copied ✓' : 'Copy' }}</button>
-              </div>
-              <pre class="lsum-recap-pre">{{ li.outputFull || li.outputExcerpt }}</pre>
-            </div>
-          }
-        </div>
-      }
-
-      <div class="lsum-prompt-actions">
-        <button
-          type="button"
-          class="lsum-prompt-btn"
-          (click)="onToggleInspector()"
-          [attr.aria-expanded]="inspectorExpanded()"
-        >{{ inspectorExpanded() ? 'Hide trace' : 'Inspect trace' }}</button>
-        <button
-          type="button"
-          class="lsum-prompt-btn"
-          (click)="promptExpanded.set(!promptExpanded())"
-          [attr.aria-expanded]="promptExpanded()"
-        >{{ promptExpanded() ? 'Hide prompt' : 'Show prompt' }}</button>
-        <button
-          type="button"
-          class="lsum-prompt-btn"
-          (click)="onCopyInitialPrompt(s.initialPrompt)"
-          [appTooltipDisabledReason]="!s.initialPrompt ? 'No initial prompt was recorded for this run' : null"
-          [appTooltip]="copiedSummaryPart() === 'initial' ? 'Copied!' : 'Copy the first-iteration prompt'"
-        >{{ copiedSummaryPart() === 'initial' ? 'Copied ✓' : 'Copy prompt' }}</button>
-        @if (summaryHasDistinctIterationPrompt(s)) {
+        <div class="lsum-prompt-actions">
           <button
             type="button"
             class="lsum-prompt-btn"
-            (click)="onCopyIterationPrompt(s.iterationPrompt!)"
-            [appTooltip]="copiedSummaryPart() === 'iteration' ? 'Copied!' : 'Copy the later-iteration continuation directive'"
-          >{{ copiedSummaryPart() === 'iteration' ? 'Copied ✓' : 'Copy continuation' }}</button>
-        }
-      </div>
-      @if (promptExpanded()) {
-        <div class="lsum-prompt-block">
-          <div class="lsum-prompt-label">First iteration prompt</div>
-          <pre class="lsum-prompt-pre">{{ s.initialPrompt }}</pre>
+            (click)="onToggleInspector()"
+            [attr.aria-expanded]="inspectorExpanded()"
+          >{{ inspectorExpanded() ? 'Hide trace' : 'Inspect trace' }}</button>
+          <button
+            type="button"
+            class="lsum-prompt-btn"
+            (click)="promptExpanded.set(!promptExpanded())"
+            [attr.aria-expanded]="promptExpanded()"
+          >{{ promptExpanded() ? 'Hide prompt' : 'Show prompt' }}</button>
+          <button
+            type="button"
+            class="lsum-prompt-btn"
+            (click)="onCopyInitialPrompt(s.initialPrompt)"
+            [appTooltipDisabledReason]="!s.initialPrompt ? 'No initial prompt was recorded for this run' : null"
+            [appTooltip]="copiedSummaryPart() === 'initial' ? 'Copied!' : 'Copy the first-iteration prompt'"
+          >{{ copiedSummaryPart() === 'initial' ? 'Copied ✓' : 'Copy prompt' }}</button>
           @if (summaryHasDistinctIterationPrompt(s)) {
-            <div class="lsum-prompt-label">Later-iteration continuation</div>
-            <pre class="lsum-prompt-pre">{{ s.iterationPrompt }}</pre>
+            <button
+              type="button"
+              class="lsum-prompt-btn"
+              (click)="onCopyIterationPrompt(s.iterationPrompt!)"
+              [appTooltip]="copiedSummaryPart() === 'iteration' ? 'Copied!' : 'Copy the later-iteration continuation directive'"
+            >{{ copiedSummaryPart() === 'iteration' ? 'Copied ✓' : 'Copy continuation' }}</button>
           }
         </div>
-      }
+        @if (promptExpanded()) {
+          <div class="lsum-prompt-block">
+            <div class="lsum-prompt-label">First iteration prompt</div>
+            <pre class="lsum-prompt-pre">{{ s.initialPrompt }}</pre>
+            @if (summaryHasDistinctIterationPrompt(s)) {
+              <div class="lsum-prompt-label">Later-iteration continuation</div>
+              <pre class="lsum-prompt-pre">{{ s.iterationPrompt }}</pre>
+            }
+          </div>
+        }
+      </div>
     </div>
   }
 

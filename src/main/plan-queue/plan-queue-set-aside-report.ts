@@ -20,7 +20,7 @@ const MAX_FIXES = 3;
 
 export interface SetAsideReportDeps {
   store: PlanQueueStore;
-  scope: Pick<PlanQueueSetAsideScope, 'requestOf' | 'followed' | 'hasRead' | 'noteRead'>;
+  scope: Pick<PlanQueueSetAsideScope, 'sorting' | 'hasRead' | 'noteRead'>;
   followUp: Pick<PlanQueueSetAsideFollowUp, 'touch'>;
   now(): number;
 }
@@ -29,8 +29,7 @@ export interface SetAsideReportResult { recorded: string[]; refused: { itemId: s
 type Report = PlanQueueSetAsideReportArgs['reports'][number];
 
 export async function recordSetAsideReport(deps: SetAsideReportDeps, caller: string, args: PlanQueueSetAsideReportArgs): Promise<SetAsideReportResult> {
-  const request = deps.scope.requestOf(caller);
-  if (!request) throw new Error('Only the agent Harness started or messaged about James\'s press may report on its jobs. James can see your answer here instead');
+  const { request } = deps.scope.sorting(caller);
   if (JSON.stringify(redactValue(args.reports, { homeDir: '' })) !== JSON.stringify(args.reports)) {
     throw new Error('A report must not hold a password, key or token. Describe it without the value');
   }
@@ -45,7 +44,7 @@ export async function recordSetAsideReport(deps: SetAsideReportDeps, caller: str
       } catch (error) { refused.push({ itemId, error: error instanceof Error ? error.message : String(error) }); }
     }
   }
-  const facts = deps.scope.followed(caller) ?? [];
+  const { facts } = deps.scope.sorting(caller);
   if (recorded.length) deps.followUp.touch(request.id);
   const unhandled = facts.filter(needsAgent).map(({ member }) => member.itemId);
   return { recorded, refused, unhandled: unhandled.slice(0, 200), message: unhandled.length ? 'The jobs under unhandled still need an outcome.' : 'Every job has an outcome or is moving. You can end your turn; Harness messages you if one comes back.' };
@@ -84,7 +83,7 @@ async function record(deps: SetAsideReportDeps, caller: string, requestId: strin
 
 /** The job as it stands now, if the caller may still give a reason for it. */
 function readable(deps: SetAsideReportDeps, caller: string, itemId: string): { facts: SetAsideJobFacts; run: PlanQueueRun } {
-  const facts = deps.scope.followed(caller)?.find(({ member }) => member.itemId === itemId);
+  const facts = deps.scope.sorting(caller).facts.find(({ member }) => member.itemId === itemId);
   if (!facts?.item || !facts.run) throw new Error('This is not one of the jobs you were given');
   if (facts.item.state !== 'parked' || facts.item.discardedAt) throw new Error('This job is no longer set aside, so it needs no reason');
   if (!deps.scope.hasRead(caller, facts)) throw new Error('This job has changed since you read it, or you have not read it. Read it with plan_queue_set_aside, passing its id in item_ids');

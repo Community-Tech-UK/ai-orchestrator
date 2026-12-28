@@ -208,7 +208,7 @@ describe('where a hold shows on the run', () => {
   const run = (patch: Partial<PlanQueueRun> = {}): PlanQueueRun => ({ id: 'held', parentInstanceId: 'chat', parentHistoryThreadId: null, kind: 'plans',
     workspaceCwd: '/repo', status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null, workerProvider: null, workerModel: null,
     startedAt: 1, endedAt: null, ...patch });
-  const dto = (value: PlanQueueRun) => runToDto(value, [], undefined, new Map(), new Map());
+  const dto = (value: PlanQueueRun) => runToDto(value, [], undefined, new Map(), new Map(), new Map());
 
   it("shows the source's reason where the run's own hold shows, for the page, the MCP status tool and the phone alike", () => {
     sourceReasons.set('held', REASON);
