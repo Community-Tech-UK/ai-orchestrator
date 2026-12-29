@@ -23,6 +23,11 @@ vi.mock('os', async (importOriginal) => {
   const loadavg = () => [machine.load, machine.load, machine.load];
   return { ...actual, default: { ...actual, loadavg }, loadavg };
 });
+// Folders whose whole checklist can only go to a test Mac, as Lantern HQ's does.
+const { macProjects } = vi.hoisted(() => ({ macProjects: new Set<string>() }));
+vi.mock('./plan-queue-gate-receipts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./plan-queue-gate-receipts')>(), hasProjectChecklist: (root: string) => macProjects.has(root),
+}));
 // Reasons a work source gives, by run or job id. None unless a test sets one.
 const { sourceReasons, itemHolds } = vi.hoisted(() => ({ sourceReasons: new Map<string, string>(), itemHolds: new Set<string>() }));
 vi.mock('./plan-queue-work-sources', async (importOriginal) => {
@@ -140,6 +145,31 @@ describe('Plan Queue admission wiring', () => {
         items.find(item => item.id === id)!.state = 'landed';
         turns.end(id, turns.start(id));
       }
+    });
+
+    it('starts a checklist that can only use a test Mac before a repair and a longer wait, which can use the PC', async () => {
+      const harness = runIn('harness', ['check'], 1);
+      const repair = runIn('repair', ['check'], 2);
+      repair.run.config.capabilityRepairId = 'repair-1';
+      const lantern = runIn('lantern', ['check'], 3);
+      macProjects.add(lantern.run.workspaceCwd);
+      const items = [newPlanQueueItem('patient', 'harness', harness.document, 1, { state: 'awaiting-slot', updatedAt: 100 }),
+        newPlanQueueItem('repair', 'repair', repair.document, 2, { state: 'awaiting-slot', updatedAt: 200 }),
+        newPlanQueueItem('needs a Mac', 'lantern', lantern.document, 3, { state: 'awaiting-slot', updatedAt: 900 })];
+      const { host, starts } = pumpOf([harness.run, repair.run, lantern.run], items);
+      const free = { mac: 1, pc: 1 };
+      const sent: string[] = [];
+      // The Mac is first in the saved order, so Harness's would take it.
+      Object.assign(host, { remote: { places: () => undefined, strictPlacement: () => false, learnProject: async () => undefined,
+        checkPlacement: (item: { id: string }, _run: unknown, _commands: unknown, turns?: unknown) => {
+          const nodeName = (item.id === 'needs a Mac' ? ['mac'] as const : ['mac', 'pc'] as const).find(name => free[name]);
+          if (!nodeName) return { kind: 'wait', reason: 'Waiting for other checks to finish.', full: true };
+          if (turns) { free[nodeName] -= 1; sent.push(`${item.id} on ${nodeName}`); }
+          return { kind: 'there', nodeName };
+        } } });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(['needs a Mac', 'repair']);
+      expect(sent).toEqual(['needs a Mac on mac', 'repair on pc']);
     });
 
     it('goes by how long a job has really waited, because routine saves move its last-updated time', async () => {
