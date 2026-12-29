@@ -16,6 +16,10 @@ Run the unsharded full suite once at the final gate:
 npm run test:quiet
 ```
 
+A full run that stays on this computer compiles `dist/main` first when it is missing, or when `dist/sync-unfinished` shows that another build is still copying into `dist` or stopped part way, because some specs start the built program. `npm run build:main` and this step compile and bundle the preload in a `dist-compiling.<process id>.*` folder of their own first, then copy into `dist` one build at a time (`dist-compiling.lock`), so builds that overlap in one folder never mix their files. A named-file run doesn't, so run `npm run build:main` before one that needs it.
+
+On macOS, sessions under the signal fence can run `ps` (and no other setuid program), which some specs' scripts need. Hardened sessions cannot. A session started by an older Harness build or worker keeps the older fence until that app or worker is rebuilt and restarted.
+
 The default suite excludes `*.e2e.spec.ts` and `**/soak.spec.ts`. Run those with `npm run test:slow`. Load and benchmark suites use `npm run test:load` and `npm run bench`.
 
 ### Packaged archive regression on macOS

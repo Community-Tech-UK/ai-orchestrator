@@ -143,6 +143,27 @@ function runPreflight() {
 }
 
 /**
+ * Some specs start the built program from dist/main, which a fresh checkout or queue job folder doesn't have. A full run
+ * here compiles it, also when dist is only part laid out. `npm run build:main` would also rewrite a tracked file.
+ */
+function compileMainIfMissing(root = ROOT, run = execFileSync) {
+  const dist = path.join(root, 'dist');
+  // Looked at again after each compile: another build in this folder can start its own layout straight after ours.
+  for (let compiles = 0; ; compiles++) {
+    const built = fs.existsSync(path.join(dist, 'main'));
+    if (built && !fs.existsSync(path.join(dist, 'sync-unfinished'))) return;
+    const state = built ? 'unfinished' : 'missing';
+    if (compiles === 3) throw new Error(`dist/main is still ${state} after 3 compiles; is another build running in this folder?`);
+    log(`dist/main is ${state}, so it is compiled first: some tests start the built program.`);
+    try {
+      run(process.execPath, ['scripts/compile-main.js'], { cwd: root, stdio: 'pipe' });
+    } catch (err) {
+      throw new Error(`could not compile dist/main:\n${`${err.stdout || ''}${err.stderr || ''}`.trim() || err.message}`);
+    }
+  }
+}
+
+/**
  * One progress line from the log so far. The log keeps Vitest's colour codes, so
  * they come off first: a pattern matching the raw text never fires. Worker count
  * comes from the line `vitest.pool.ts` writes when it sizes the run.
@@ -294,6 +315,7 @@ async function runFullSuiteOnMac(route, reason) {
   const waitedMs = waitStarted.tookMs();
   // The count is chosen once, so a run started at a busy moment could otherwise sit on one worker for an hour.
   process.env.AIO_TEST_MAX_FORKS ||= '8';
+  if (!isTargetedRun) compileMainIfMissing();
   const started = startClock();
   const exitCode = await runVitest();
   turn.release();
@@ -325,6 +347,7 @@ async function runSuite() {
     return { exitCode: 1, where: message };
   }
   if (route.kind === 'local') {
+    if (!isTargetedRun) compileMainIfMissing();
     const started = startClock();
     const exitCode = await runVitest();
     // Runs that never try the far machine are logged too, so the record shows what still happens here.

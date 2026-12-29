@@ -17,6 +17,17 @@ _setSettingsReaderForTesting((key: string) => getSettingMock(key));
 const detection = vi.hoisted(() => ({ peekCachedResult: vi.fn((): unknown => null) }));
 vi.mock('../cli-detection', () => ({ getCliDetectionService: () => detection }));
 
+// A session Harness itself started (a queue or loop job running this suite) carries these.
+// Each test says what Harness's own environment holds.
+beforeEach(() => {
+  for (const key of [
+    'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_FORK_SUBAGENT', 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS',
+    'CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION', 'CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH',
+    'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE',
+  ]) vi.stubEnv(key, undefined);
+});
+afterEach(() => vi.unstubAllEnvs());
+
 describe('applyClaudeHygieneEnv', () => {
   beforeEach(() => {
     getSettingMock.mockReset();
@@ -191,13 +202,10 @@ describe('CLAUDE_CODE_SUBAGENT_MODEL wiring (Step 2 item 2)', () => {
     getSettingMock.mockReset();
     getSettingMock.mockReturnValue(undefined);
     detection.peekCachedResult.mockReset().mockReturnValue(null);
-    vi.stubEnv('CLAUDE_CODE_SUBAGENT_MODEL', '');
-    vi.stubEnv('CLAUDE_CODE_SUBAGENT_MODEL_FORCE', '');
     withSetting('trial');
     detectedVersion('2.1.296');
   });
   afterEach(() => {
-    vi.unstubAllEnvs();
     detection.peekCachedResult.mockReset().mockReturnValue(null);
   });
 

@@ -1,19 +1,21 @@
 import * as esbuild from 'esbuild';
 
+/** Where the bundle goes: compile-main.js names a place in its own compile folder. */
+const outfile = process.argv[2];
+
 async function build(): Promise<void> {
+  if (!outfile) throw new Error('name the output file');
   await esbuild.build({
     entryPoints: ['src/preload/preload.ts'],
     bundle: true,
     platform: 'node',
     target: 'node20',
-    outfile: 'dist/preload/preload.js',
+    outfile,
     format: 'cjs',
     external: ['electron'],
     tsconfig: 'tsconfig.electron.json',
     logLevel: 'info',
   });
-
-  console.log('Preload bundled -> dist/preload/preload.js');
 }
 
 build().catch((err) => {

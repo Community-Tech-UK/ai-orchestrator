@@ -21,7 +21,7 @@
     "build": "npm run build:renderer && npm run build:main && npm run build:desktop-helper && npm run build:worker-dist && npm run build:loop-control-dist && npm run build:aio-mcp-dist",
     "build:renderer": "ng build --configuration production",
     "prebuild:main": "node scripts/refresh-codex-protocol.js",
-    "build:main": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json && node scripts/sync-dist.js && tsx build-preload.ts",
+    "build:main": "node scripts/compile-main.js",
     "watch:main": "node node_modules/typescript/bin/tsc -p tsconfig.electron.json --watch",
     "preelectron:dev": "npm run build:desktop-helper",
     "electron:dev": "electron .",

@@ -61,7 +61,9 @@ beforeAll(() => {
   writeFileSync(join(project, 'scripts/verify-package-exports.js'), '');
   writeFileSync(join(project, 'node_modules/vitest/package.json'), JSON.stringify({ name: 'vitest', bin: { vitest: 'vitest.mjs' } }));
   writeFileSync(join(project, 'node_modules/vitest/vitest.mjs'), FAKE_VITEST);
-  writeFileSync(join(project, '.gitignore'), 'node_modules\n_scratch\n');
+  // A built project: a full run that stays here compiles dist/main first when it is missing.
+  mkdirSync(join(project, 'dist/main'), { recursive: true });
+  writeFileSync(join(project, '.gitignore'), 'dist\nnode_modules\n_scratch\n');
   writeFileSync(join(project, '.nvmrc'), 'v24.0.0\n');
   writeFileSync(join(project, 'package-lock.json'), '{}\n');
   // The spec files the tests name, so a named list is a list of files that exist.

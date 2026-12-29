@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -8,13 +9,14 @@ import { describe, expect, it } from 'vitest';
 interface QuietRunnerExports {
   candidateBaseUrls?: () => string[];
   describeProgress?: (logText: string) => string;
+  compileMainIfMissing?: (root: string, run: (file: string, args: string[], options: { cwd: string }) => void) => void;
 }
 
 function loadQuietRunner(appData: string): QuietRunnerExports {
   const scriptPath = join(__dirname, 'run-tests-quiet.js');
   const source = readFileSync(scriptPath, 'utf8').replace(
     /\nmain\(\)\.catch\([\s\S]*$/,
-    '\nmodule.exports = { candidateBaseUrls, describeProgress };\n',
+    '\nmodule.exports = { candidateBaseUrls, describeProgress, compileMainIfMissing };\n',
   );
   const module = { exports: {} as QuietRunnerExports };
   const processForTest = {
@@ -43,6 +45,87 @@ function loadCandidateBaseUrls(appData: string): () => string[] {
   if (!candidateBaseUrls) throw new Error('candidateBaseUrls was not loaded from run-tests-quiet.js');
   return candidateBaseUrls;
 }
+
+describe('run-tests-quiet compiled build before a full run', () => {
+  const load = () => {
+    const { compileMainIfMissing } = loadQuietRunner(mkdtempSync(join(tmpdir(), 'quiet-compile-')));
+    if (!compileMainIfMissing) throw new Error('compileMainIfMissing was not loaded from run-tests-quiet.js');
+    return compileMainIfMissing;
+  };
+
+  it('compiles when a fresh folder has no dist/main', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-fresh-'));
+    const steps: string[] = [];
+    load()(root, (_file, args, options) => {
+      steps.push(`${args.join(' ')} in ${options.cwd}`);
+      mkdirSync(join(root, 'dist', 'main'), { recursive: true });
+    });
+    expect(steps).toEqual([`scripts/compile-main.js in ${root}`]);
+  });
+
+  it('leaves an existing dist/main alone', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-built-'));
+    mkdirSync(join(root, 'dist', 'main'), { recursive: true });
+    const steps: string[][] = [];
+    load()(root, (_file, args) => steps.push(args));
+    expect(steps).toEqual([]);
+  });
+
+  it('compiles again when another build was stopped while copying straight after this one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-overlap-'));
+    const mark = join(root, 'dist', 'sync-unfinished');
+    let compiles = 0;
+    load()(root, () => {
+      mkdirSync(join(root, 'dist', 'main'), { recursive: true });
+      if (++compiles === 1) writeFileSync(mark, '');
+      else rmSync(mark);
+    });
+    expect(compiles).toBe(2);
+  });
+
+  it('stops rather than testing a build that never finishes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-never-'));
+    mkdirSync(join(root, 'dist', 'main'), { recursive: true });
+    writeFileSync(join(root, 'dist', 'sync-unfinished'), '');
+    expect(() => load()(root, () => undefined)).toThrow(/still unfinished after 3 compiles/);
+  });
+
+  it('stops with the compiler output when the compile fails', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-broken-'));
+    expect(() => load()(root, () => {
+      throw Object.assign(new Error('Command failed'), { stdout: 'src/a.ts(1,1): error TS1005', stderr: '' });
+    })).toThrow(/could not compile dist\/main:\nsrc\/a\.ts\(1,1\): error TS1005/);
+  });
+
+  it('compiles again after a layout that failed part way, although dist/main is there', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-half-built-'));
+    const assets = join(root, 'src', 'main', 'doc-review', 'assets');
+    for (const dir of [assets, join(root, 'scripts'), join(root, 'node_modules', 'typescript', 'bin'), join(root, 'node_modules', 'tsx', 'dist')]) {
+      mkdirSync(dir, { recursive: true });
+    }
+    for (const script of ['compile-main.js', 'sync-dist.js']) copyFileSync(join(__dirname, script), join(root, 'scripts', script));
+    writeFileSync(join(root, 'node_modules', 'typescript', 'bin', 'tsc'), `
+      const main = process.argv[process.argv.indexOf('--outDir') + 1] + '/src/main';
+      require('node:fs').mkdirSync(main, { recursive: true });
+      require('node:fs').writeFileSync(main + '/index.js', '');
+    `);
+    writeFileSync(join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), '');
+    const compile = load();
+
+    // An empty asset folder makes the real layout step fail its last check, after it has made dist/main.
+    expect(() => compile(root, execFileSync)).toThrow(/doc-review assets missing or empty/);
+    expect(existsSync(join(root, 'dist', 'main'))).toBe(true);
+
+    writeFileSync(join(assets, 'template.html'), 'template');
+    compile(root, execFileSync);
+    expect(readFileSync(join(root, 'dist', 'main', 'doc-review', 'assets', 'template.html'), 'utf8')).toBe('template');
+
+    // The finished build is then left alone.
+    const steps: string[][] = [];
+    compile(root, (_file, args) => steps.push(args));
+    expect(steps).toEqual([]);
+  });
+});
 
 describe('run-tests-quiet progress line', () => {
   const describeProgress = (text: string): string => {
