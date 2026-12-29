@@ -51,7 +51,7 @@ export interface NavigationHub {
 
 /**
  * The hubs with at least one page in the Control Center menu. Observations only count once memory is on, and pages
- * in `moved` (moved under More after 60 days unopened) are left out until they are opened again.
+ * in `moved` (moved under More after four weeks unopened) are left out until they are opened again.
  */
 export function navigationHubs(
   observationMemoryEnabled = false, moved: ReadonlySet<string> = new Set(),

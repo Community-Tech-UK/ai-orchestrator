@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SettingsStore } from '../../core/state/settings.store';
 import { navigationHubs } from './navigation-hubs';
-import { PageVisitsService } from './page-visits.service';
+import { PageVisitsService, SESSIONS_SCREEN_VISIT_ID } from './page-visits.service';
 
 const DAY = 24 * 60 * 60 * 1000;
 const START = new Date('2026-12-09T10:00:00.000Z');
@@ -68,6 +68,48 @@ describe('PageVisitsService', () => {
     expect(service.moved()).toEqual([]);
   });
 
+  it('counts a visit to the sessions screen, with or without a query or fragment', () => {
+    start();
+    const visit = (url: string) => events.next(new NavigationEnd(1, url, url));
+    visit('/');
+    visit('/?x=1');
+    visit('/#top');
+    visit('');
+
+    const stored = JSON.parse(localStorage.getItem('page-visits:v1') ?? '{}') as { value: { pages: Record<string, { count: number }> } };
+    expect(SESSIONS_SCREEN_VISIT_ID).toBe('sessions');
+    expect(Object.keys(stored.value.pages)).toEqual(['sessions']);
+    expect(stored.value.pages['sessions'].count).toBe(4);
+  });
+
+  it('never offers or moves the sessions screen', () => {
+    const service = start();
+    openEverythingExcept(service, ['logs']);
+    vi.setSystemTime(new Date(START.getTime() + 28 * DAY));
+    expect(service.unusedList()).toEqual(['logs']);
+
+    service.moveUnused();
+
+    expect(service.moved()).toEqual(['logs']);
+  });
+
+  it('offers the list on the first start to a count stored 29 days ago, before the wait was four weeks', () => {
+    localStorage.setItem('page-visits:v1', JSON.stringify({
+      __v: 1,
+      value: {
+        since: new Date(START.getTime() - 29 * DAY).toISOString(),
+        pages: { cost: { count: 3, last: START.toISOString() } },
+        moved: [],
+        listAnswered: false,
+      },
+    }));
+
+    const list = start().unusedList();
+
+    expect(list).toContain('logs');
+    expect(list).not.toContain('cost');
+  });
+
   it('keeps the counts across a restart', () => {
     start().record('cost');
     start().record('cost');
@@ -76,18 +118,18 @@ describe('PageVisitsService', () => {
     expect(stored.value.pages['cost'].count).toBe(2);
   });
 
-  it('offers no list before 60 days', () => {
+  it('offers no list before four weeks, at 27 days', () => {
     const service = start();
-    vi.setSystemTime(new Date(START.getTime() + 59 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 27 * DAY));
 
     expect(service.unusedList()).toBeNull();
   });
 
-  it('after 60 days lists only unopened menu pages, never Settings or Work', () => {
+  it('after 28 days lists only unopened menu pages, never Settings or Work', () => {
     const service = start();
     service.record('cost');
     service.record('campaigns');
-    vi.setSystemTime(new Date(START.getTime() + 60 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 28 * DAY));
 
     const list = service.unusedList();
     expect(list).not.toBeNull();
@@ -106,29 +148,29 @@ describe('PageVisitsService', () => {
     observationMemoryEnabled.set(true);
     const service = start();
     openEverythingExcept(service, ['observations']);
-    vi.setSystemTime(new Date(START.getTime() + 60 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 28 * DAY));
 
     expect(service.unusedList()).toEqual(['observations']);
     observationMemoryEnabled.set(false);
     expect(service.unusedList()).toBeNull();
   });
 
-  it('shows the list to an app left open across the 60th day, with no visit in between', () => {
+  it('shows the list to an app left open across the 28th day, with no visit in between', () => {
     const service = start();
     openEverythingExcept(service, ['logs']);
     const list = TestBed.runInInjectionContext(() => computed(() => service.unusedList()));
     expect(list()).toBeNull();
 
-    vi.advanceTimersByTime(61 * DAY);
+    vi.advanceTimersByTime(29 * DAY);
 
     expect(list()).toEqual(['logs']);
   });
 
-  it('settles an empty list by itself when the app stays open past 60 days', () => {
+  it('settles an empty list by itself when the app stays open past 28 days', () => {
     const service = start();
     openEverythingExcept(service, []);
 
-    vi.advanceTimersByTime(61 * DAY);
+    vi.advanceTimersByTime(29 * DAY);
 
     const stored = JSON.parse(localStorage.getItem('page-visits:v1') ?? '{}') as { value: { listAnswered: boolean } };
     expect(stored.value.listAnswered).toBe(true);
@@ -138,7 +180,7 @@ describe('PageVisitsService', () => {
   it('settles at start, without a list, when every menu page has been opened', () => {
     const service = start();
     openEverythingExcept(service, []);
-    vi.setSystemTime(new Date(START.getTime() + 61 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 29 * DAY));
 
     expect(service.unusedList()).toBeNull();
     const restarted = start();
@@ -147,10 +189,10 @@ describe('PageVisitsService', () => {
     expect(stored.value.listAnswered).toBe(true);
   });
 
-  it('settles an empty list on the next visit when the app stays open past 60 days', () => {
+  it('settles an empty list on the next visit when the app stays open past 28 days', () => {
     const service = start();
     openEverythingExcept(service, []);
-    vi.setSystemTime(new Date(START.getTime() + 61 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 29 * DAY));
     service.record('cost');
 
     const stored = JSON.parse(localStorage.getItem('page-visits:v1') ?? '{}') as { value: { listAnswered: boolean } };
@@ -160,7 +202,7 @@ describe('PageVisitsService', () => {
   it('moveUnused moves the listed pages and settles the list for good', () => {
     const service = start();
     openEverythingExcept(service, ['logs', 'replay']);
-    vi.setSystemTime(new Date(START.getTime() + 60 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 28 * DAY));
     expect(service.unusedList()).toEqual(['logs', 'replay']);
 
     service.moveUnused();
@@ -174,7 +216,7 @@ describe('PageVisitsService', () => {
   it('leaveUnused moves nothing and settles the list for good', () => {
     const service = start();
     openEverythingExcept(service, ['logs']);
-    vi.setSystemTime(new Date(START.getTime() + 60 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 28 * DAY));
 
     service.leaveUnused();
 
@@ -187,7 +229,7 @@ describe('PageVisitsService', () => {
   it('puts a moved page back the first time it is opened', () => {
     const service = start();
     openEverythingExcept(service, ['logs', 'replay']);
-    vi.setSystemTime(new Date(START.getTime() + 60 * DAY));
+    vi.setSystemTime(new Date(START.getTime() + 28 * DAY));
     service.moveUnused();
 
     events.next(new NavigationEnd(1, '/logs', '/logs'));

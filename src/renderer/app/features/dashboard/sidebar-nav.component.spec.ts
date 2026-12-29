@@ -159,7 +159,7 @@ describe('SidebarNavComponent page visits', () => {
     fixture.detectChanges();
   });
 
-  it('shows the 60-day list only when there is one, with the agreed wording', () => {
+  it('shows the four-weeks list only when there is one, with the agreed wording', () => {
     expect(text()).not.toContain('Pages you have not opened');
 
     unused.set(['logs', 'replay']);
@@ -168,7 +168,7 @@ describe('SidebarNavComponent page visits', () => {
 
     expect(fixture.nativeElement.querySelector('h3')?.textContent?.trim()).toBe('Pages you have not opened');
     expect(fixture.nativeElement.querySelector('.unused-text')?.textContent?.trim())
-      .toBe('You have not opened these pages in 60 days: Logs, Replay. Move them under More?');
+      .toBe('You have not opened these pages in four weeks: Logs, Replay. Move them under More?');
   });
 
   it('moves or leaves the listed pages with its two buttons', () => {

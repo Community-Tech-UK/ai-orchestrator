@@ -35,7 +35,7 @@ import { PageVisitsService } from '../../shared/control-surface/page-visits.serv
       @if (unusedPageNames(); as names) {
         <section class="unused-block" aria-labelledby="unused-heading">
           <h3 id="unused-heading" class="unused-heading">Pages you have not opened</h3>
-          <p class="unused-text">You have not opened these pages in 60 days: {{ names }}. Move them under More?</p>
+          <p class="unused-text">You have not opened these pages in four weeks: {{ names }}. Move them under More?</p>
           <div class="unused-actions">
             <button type="button" class="unused-button primary" (click)="pageVisits.moveUnused()">Move under More</button>
             <button type="button" class="unused-button" (click)="pageVisits.leaveUnused()">Leave them</button>
@@ -110,7 +110,7 @@ export class SidebarNavComponent {
   }));
   /** The pages moved under More, which a visit puts back. */
   readonly movedPages = computed(() => this.pageVisits.moved().flatMap(id => tryGetControlSurface(id) ?? []));
-  /** The names for the one-off list offered after 60 days, or null when there is nothing to offer. */
+  /** The names for the one-off list offered after four weeks, or null when there is nothing to offer. */
   readonly unusedPageNames = computed(() => this.pageVisits.unusedList()
     ?.flatMap(id => tryGetControlSurface(id)?.label ?? []).join(', ') ?? null);
   readonly unreadAutomations = this.automationStore.unreadCount;
