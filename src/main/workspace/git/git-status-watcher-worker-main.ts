@@ -58,7 +58,8 @@ watcher.on('status-changed', event => {
   transport.postMessage({ type: 'status-changed', event });
 });
 
-getFileWatchRevival().onRevived(() => watcher.announceAll());
+getFileWatchRevival().onQuiet(() => transport.postMessage({ type: 'watches-quiet', quiet: true }));
+getFileWatchRevival().onRevived(() => transport.postMessage({ type: 'watches-quiet', quiet: false }));
 getFileWatchRevival().start();
 
 transport.onMessage(message => {

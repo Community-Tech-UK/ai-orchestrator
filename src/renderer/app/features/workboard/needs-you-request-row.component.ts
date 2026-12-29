@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, Injector, computed, inject, input, 
 import { Router } from '@angular/router';
 import type { LoopAnswerOutstandingPayload } from '@contracts/schemas/loop';
 import type { NeedsYouEntry } from '../../../../shared/attention/needs-you';
+import type { Automation } from '../../../../shared/types/automation.types';
 import { sideChatParentKey } from '../../../../shared/types/side-chat.types';
 import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { SessionNavigator } from '../../core/services/session-navigator.service';
@@ -130,7 +131,8 @@ export class NeedsYouRequestRowComponent {
       const target = this.sidechats.attentionList().find((item) => `sidechat:${sideChatParentKey(item.parent)}` === entry.key);
       if (target) this.sidechats.requestOpen(target.parent, target.targetChatId);
       void this.router.navigateByUrl('/');
-    } else if (entry.instanceId) this.navigator.openSession(entry.instanceId);
+    } else if (entry.source === 'automation-note') this.openNoteSession();
+    else if (entry.instanceId) this.navigator.openSession(entry.instanceId);
     else if (entry.route) void this.router.navigateByUrl(entry.route);
   }
   /** Same as Stop in the session; the entry leaves the list once the alert is cleared. */
@@ -158,16 +160,26 @@ export class NeedsYouRequestRowComponent {
   }
   /** A note about something Harness changed in the job (its model, or its instructions) can be undone as well as dismissed. */
   protected readonly canPutBackNote = computed(() => ['model-moved', 'instructions-changed'].includes(this.entry().noteKind ?? ''));
+  /** The scheduled job this note is on. */
+  private noteJob(noteId: string): Automation | undefined {
+    return this.injector.get(AutomationStore).automations().find(item => item.notes?.some(note => note.id === noteId));
+  }
+  /** A session in the job's own project, with the note quoted in the message box, so the user can ask about it or say what to do. */
+  private openNoteSession(): void {
+    const job = this.noteJob(this.entry().key.slice('automation-note:'.length));
+    if (!job) return;
+    this.navigator.openNewSessionAbout(`About the scheduled job "${job.name}". Harness left me this note:\n\n> ${this.entry().title}`,
+      job.action.workingDirectory, job.action.forceNodeId ?? null);
+  }
   /** Dismisses the job's note, undoing the change it describes when `putBack`; the entry leaves the list once the refreshed job has no open note. */
   async dismissNote(putBack = false): Promise<void> {
     const noteId = this.entry().key.slice('automation-note:'.length);
-    const automations = this.injector.get(AutomationStore);
-    const automation = automations.automations().find(item => item.notes?.some(note => note.id === noteId));
+    const automation = this.noteJob(noteId);
     if (!automation || this.busy()) return;
     const failure = putBack ? 'Could not put this back.' : 'Could not dismiss this note.';
     this.busy.set(true); this.error.set(null);
     try {
-      if (!await automations.update(automation.id, { resolveNote: putBack ? { id: noteId, putBack: true } : { id: noteId } })) this.error.set(failure);
+      if (!await this.injector.get(AutomationStore).update(automation.id, { resolveNote: putBack ? { id: noteId, putBack: true } : { id: noteId } })) this.error.set(failure);
     } catch { this.error.set(failure); }
     finally { this.busy.set(false); }
   }

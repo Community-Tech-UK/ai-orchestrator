@@ -105,7 +105,9 @@ export function handleItemStarted(
       timestamp: Date.now(),
       type: 'tool_use',
       content: `Running command: ${shorten(item.command, 96)}`,
-      metadata: toolMetadata(item, 'Bash', { command: item.command }, { streaming: true, phase }),
+      metadata: toolMetadata(item, 'Bash', { command: item.command }, {
+        streaming: true, phase, ...(typeof item['cwd'] === 'string' ? { cwd: item['cwd'] } : {}),
+      }),
     });
   } else if (item.type === 'file_change' || item.type === 'fileChange') {
     const path = getFileChangePath(item);

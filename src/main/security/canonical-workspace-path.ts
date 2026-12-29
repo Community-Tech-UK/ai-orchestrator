@@ -14,8 +14,8 @@
  * And the separator-boundary comparison, so `/a/bc` is not "inside" `/a/b`.
  */
 
-import { realpathSync } from 'fs';
-import { resolve, sep } from 'path';
+import { existsSync, realpathSync } from 'fs';
+import { dirname, join, relative, resolve, sep } from 'path';
 
 export interface CanonicalizeOptions {
   /** Injected for tests. Defaults to `process.platform`. */
@@ -26,6 +26,14 @@ export interface CanonicalizeOptions {
 
 function shouldFoldCase(platform: NodeJS.Platform): boolean {
   return platform === 'darwin' || platform === 'win32';
+}
+
+/** `path` with every link followed. What no longer exists keeps its name under the nearest folder that does. */
+export function realPathOf(path: string): string {
+  const wanted = resolve(path);
+  let existing = wanted;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  return existsSync(existing) ? join(realpathSync.native(existing), relative(existing, wanted)) : wanted;
 }
 
 /**

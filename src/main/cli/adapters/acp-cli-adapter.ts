@@ -137,7 +137,7 @@ import type { AcpPendingRequest } from './acp-pending-request.types';
 import { forkAcpSession } from './acp-session-fork';
 import { AcpSessionReplay, acpResumeCursor, openCodeNativeCursor, withOpenCodeNativeCursor } from './acp-session-replay';
 import {
-  acpToolOutcomeMetadata, buildAcpMinableInput, buildAcpToolCallArguments, buildAcpToolOutcomeFallback, buildAcpToolResultMessage,
+  AcpNamedPaths, acpToolOutcomeMetadata, buildAcpMinableInput, buildAcpToolCallArguments, buildAcpToolOutcomeFallback, buildAcpToolResultMessage,
   isAcpTerminalToolStatus, renderAcpRawOutput,
 } from './acp-tool-call-material';
 import type { ProviderContextCapabilities } from '@contracts/types/context-evidence';
@@ -227,6 +227,7 @@ interface AcpObservedToolCall {
   status: AcpToolCallStatus;
   delegatedTask?: boolean;
   rawInput?: Record<string, unknown>;
+  paths: AcpNamedPaths;
   /** Latest output snapshot of an unsettled call, emitted once it settles. */
   pendingOutput?: string;
   /** Position of this call's output in the turn's `toolActivityChunks`. */
@@ -1691,12 +1692,14 @@ export class AcpCliAdapter extends BaseCliAdapter {
       });
     }
 
+    const paths = new AcpNamedPaths().add(update);
     const observed: AcpObservedToolCall = {
       id: toolCallId,
       title,
       kind,
       status,
       rawInput: update.rawInput,
+      paths,
       delegatedTask: isDelegatedAcpTask({ kind, title, rawInput: update.rawInput }),
     };
     this.toolCalls.set(toolCallId, observed);
@@ -1732,6 +1735,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
         status: observed.status,
         transport: 'acp',
         ...buildAcpMinableInput(update.rawInput),
+        ...paths.takeNew(),
       },
     } satisfies OutputMessage);
   }
@@ -1766,12 +1770,14 @@ export class AcpCliAdapter extends BaseCliAdapter {
     const output = renderedOutput || observed?.pendingOutput || '';
     const terminal = isAcpTerminalToolStatus(status);
     const rawInput = update.rawInput ?? observed?.rawInput;
+    const paths = (observed?.paths ?? new AcpNamedPaths()).add(update);
     this.toolCalls.set(toolCallId, {
       id: toolCallId,
       title,
       kind,
       status,
       rawInput,
+      paths,
       delegatedTask: !isBackgroundAcpTask(rawInput) && (observed?.delegatedTask === true || isDelegatedAcpTask({ kind, title, rawInput })),
       ...(!terminal && output ? { pendingOutput: output } : {}),
       ...(outputChunkIndex !== undefined ? { outputChunkIndex } : {}),
@@ -1781,7 +1787,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
 
     if (output) {
       this.emit('output', buildAcpToolResultMessage(
-        { toolCallId, title, status, sessionUpdate: update.sessionUpdate, output, rawOutput: update.rawOutput, kind, rawInput },
+        { toolCallId, title, status, sessionUpdate: update.sessionUpdate, output, rawOutput: update.rawOutput, kind, rawInput, where: paths.takeNew() },
         generateId(), Date.now(),
       ));
     }
@@ -1796,7 +1802,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
     this.emit('tool_result', toolCall);
     // LT-196: covers a terminal call that rendered no output (see helper).
     const fallback = buildAcpToolOutcomeFallback(
-      { toolCallId, status, title, hasRenderedOutput: Boolean(output), rawOutput: update.rawOutput, kind, rawInput },
+      { toolCallId, status, title, hasRenderedOutput: Boolean(output), rawOutput: update.rawOutput, kind, rawInput, where: paths.takeNew() },
       generateId(), Date.now(),
     );
     if (fallback) this.emit('output', fallback);
@@ -1813,7 +1819,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
       if (!output) continue;
       call.pendingOutput = undefined;
       this.emit('output', buildAcpToolResultMessage(
-        { toolCallId: call.id, title: call.title, status: call.status, sessionUpdate: 'tool_call_update', output },
+        { toolCallId: call.id, title: call.title, status: call.status, sessionUpdate: 'tool_call_update', output, where: call.paths.takeNew() },
         generateId(), Date.now(),
       ));
     }

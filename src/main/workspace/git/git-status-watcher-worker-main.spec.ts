@@ -49,6 +49,29 @@ describe('git-status-watcher-worker-main', () => {
     return parentPort;
   }
 
+  it('keeps its watches alive, and reports when they go quiet and when they work again', async () => {
+    const { getFileWatchRevival } = await import('../../util/file-watch-revival');
+    const revival = getFileWatchRevival();
+    const start = vi.spyOn(revival, 'start').mockReturnValue(undefined);
+    const stop = vi.spyOn(revival, 'stop').mockReturnValue(undefined);
+    const onQuiet = vi.spyOn(revival, 'onQuiet');
+    const onRevived = vi.spyOn(revival, 'onRevived');
+    const parentPort = installParentPort();
+    await import('./git-status-watcher-worker-main');
+
+    expect(start).toHaveBeenCalledOnce();
+    onQuiet.mock.calls[0][0]();
+    onRevived.mock.calls[0][0]();
+    expect(parentPort.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      { type: 'watches-quiet', quiet: true },
+      { type: 'watches-quiet', quiet: false },
+    ]);
+
+    parentPort.emit('message', { data: { type: 'shutdown', id: 1 } satisfies GitStatusWatcherWorkerInboundMsg });
+    await waitForPostMessages(parentPort, 3);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
   it('receives set-repos and shutdown over Electron utilityProcess parentPort', async () => {
     const parentPort = installParentPort();
     await import('./git-status-watcher-worker-main');

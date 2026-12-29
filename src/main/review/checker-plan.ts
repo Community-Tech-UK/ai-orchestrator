@@ -13,7 +13,10 @@
  * 2. LICENCE CONTAINMENT — work inside a *protected enterprise* Copilot scope is
  *    checked on that same seat. Employer code does not go to the Claude CLI, the
  *    Codex CLI, Cursor, or a personal Copilot seat. The cross-check comes from
- *    switching model family within the seat instead.
+ *    switching model family within the seat instead. Work that also touched a
+ *    protected project it does not live in is checked by nobody: no one checker
+ *    may see both, and leaving that project's files out is not enough, because
+ *    the reply under review talks about them.
  *
  * Nothing is ever barred. A checker whose model would collide with the
  * implementer's family is RE-MODELLED, not dropped — losing a checker is a worse
@@ -25,6 +28,8 @@
  * cannot establish where the code may go does not run.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { getLogger } from '../logging/logger';
 import { modelFamily, sameFamily, type ModelFamily } from '../../shared/models/model-family';
 import {
@@ -36,6 +41,7 @@ import {
   getCopilotAccountRoutingService,
   type WorkspaceCopilotScope,
 } from '../providers/copilot/copilot-account-routing-service';
+import { realPathOf } from '../security/canonical-workspace-path';
 import { isModelKnownUnavailable } from './copilot-model-entitlements';
 import { resolveReviewerModelOverride } from './reviewer-model-override';
 
@@ -82,6 +88,8 @@ export interface CheckerContext {
   implementerModel?: string;
   /** Workspace the work lives in. Drives licence containment. */
   workingDirectory?: string;
+  /** Absolute paths of what the work read or changed. Each is held to the licence scope of the folder it is really in. */
+  touchedPaths?: readonly string[];
   /** Call-site name, for logs. */
   context: string;
   /**
@@ -130,6 +138,29 @@ export interface CheckerPlanDeps {
 export function classifyCheckerScope(cwd: string | undefined, deps: CheckerPlanDeps = {}): WorkspaceCopilotScope {
   if (deps.classifyScope) return deps.classifyScope(cwd);
   return getCopilotAccountRoutingService().classifyWorkspaceScope(cwd);
+}
+
+/** The folder `target` is really in. One that is gone, or can't be looked at, is judged by its own path. */
+function realFolderOf(target: string): string {
+  let real = target;
+  try {
+    real = realPathOf(target);
+    return fs.statSync(real, { throwIfNoEntry: false })?.isDirectory() === false ? path.dirname(real) : real;
+  } catch {
+    return real;
+  }
+}
+
+/** Why the touched paths rule out every checker, when one is in a scope the checkers for `scope` may not see. */
+function touchedPathsBlock(touchedPaths: readonly string[], scope: WorkspaceCopilotScope, deps: CheckerPlanDeps): string | undefined {
+  for (const folder of new Set(touchedPaths.map(realFolderOf))) {
+    const other = classifyCheckerScope(folder, deps);
+    if (other.kind === 'none') continue;
+    if (other.kind !== 'protected') return `the work touched ${folder}, whose licence boundary is unclear`;
+    if (other.accountKind !== 'enterprise' || (scope.kind === 'protected' && scope.profileId === other.profileId)) continue;
+    return `the work touched ${folder}, and code there may only be checked on the "${other.profileLabel}" Copilot seat`;
+  }
+  return undefined;
 }
 
 /**
@@ -252,6 +283,15 @@ export function resolveCheckerPlan(
       blockedReason,
     });
     return { candidates: [], blockedReason, scopeKind: scope.kind };
+  }
+
+  const touchedBlock = touchedPathsBlock(ctx.touchedPaths ?? [], scope, deps);
+  if (touchedBlock) {
+    logger.warn('Checker plan blocked — the work touched a protected project it does not live in', {
+      context: ctx.context,
+      blockedReason: touchedBlock,
+    });
+    return { candidates: [], blockedReason: touchedBlock, scopeKind: scope.kind };
   }
 
   if (scope.kind === 'protected' && scope.accountKind === 'enterprise') {

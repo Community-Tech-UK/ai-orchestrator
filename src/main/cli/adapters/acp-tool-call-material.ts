@@ -31,6 +31,7 @@ import { buildToolOutcomeMessage } from '../../../shared/types/tool-outcome';
 import { classifyCommandOutcome, readExecutionEvidence, type CommandOutcome } from '../../../shared/tool-outcome';
 import type { OutputMessage } from '../../../shared/types/instance.types';
 import type { AcpToolKind } from '../../../shared/types/cli.types';
+import { commandsIn, pathsNamedIn, workingFoldersNamedIn } from './tool-call-paths';
 
 /** Longest `rawOutput` rendering kept as a tool_result; the rest is dropped with a marker. */
 export const ACP_RAW_OUTPUT_MAX_CHARS = 20_000;
@@ -71,8 +72,59 @@ export function buildAcpMinableInput(
   return typeof command === 'string' && command.trim() ? { input: { command } } : {};
 }
 
+/**
+ * Everything an ACP call has said so far about where it works (see `tool-call-paths.ts`), since its messages leave out
+ * the arguments. OpenCode names it only in a later update, so each message carries what the ones before it did not.
+ */
+export class AcpNamedPaths {
+  private readonly named = new Set<string>();
+  private readonly moves = new Set<string>();
+  private takenNames = 0;
+  private takenMoves = 0;
+  private cwd?: string;
+  /** The command its `tool_use` message carries as its `input`. */
+  private announced?: unknown;
+
+  add(update: object): this {
+    const { sessionUpdate, rawInput, rawOutput, locations, content } = update as Record<string, unknown>;
+    const command = isRecord(rawInput) ? rawInput['command'] : undefined;
+    if (sessionUpdate === 'tool_call') this.announced = command;
+    // Copilot sends a patch as plain text, not as named arguments.
+    const input = isRecord(rawInput) && typeof command === 'string' && command === this.announced ? { ...rawInput, command: undefined } : rawInput;
+    // Grok says afterwards which folder its shell was in.
+    const ranIn = isRecord(rawOutput) ? rawOutput['current_dir'] : undefined;
+    // A `diff` item carries its path beside the old and new text.
+    const shown = Array.isArray(content) ? content.map(item => isRecord(item) ? item['path'] : undefined) : [];
+    for (const name of pathsNamedIn({ input, locations, paths: shown, cwd: ranIn })) this.named.add(name);
+    for (const later of commandsIn({ input })) if (/\b(cd|pushd)\b/.test(later)) this.moves.add(later);
+    this.cwd = workingFoldersNamedIn({ input, cwd: ranIn }).at(-1) ?? this.cwd;
+    return this;
+  }
+
+  /** What the call's next message has to carry. */
+  takeNew(): AcpNewPaths {
+    const paths = [...this.named].slice(this.takenNames);
+    const shellCommand = [...this.moves].slice(this.takenMoves);
+    this.takenNames = this.named.size;
+    this.takenMoves = this.moves.size;
+    if (!paths.length && !shellCommand.length) return {};
+    return { ...(paths.length ? { paths } : {}), ...(shellCommand.length ? { shellCommand } : {}), ...(this.cwd ? { cwd: this.cwd } : {}) };
+  }
+}
+
+/** Kept in message metadata, for `pathsNamedByTools` to read back. */
+export interface AcpNewPaths {
+  paths?: string[];
+  /** The folder that relative paths start at. */
+  cwd?: string;
+  /** Commands that move to another folder, beyond the one in `input`. */
+  shellCommand?: string[];
+}
+
 /** What the adapter knows about an ACP tool call when its final update arrives. */
 export interface AcpToolOutcomeSource {
+  /** From `AcpNamedPaths.takeNew`. */
+  where?: AcpNewPaths;
   status: string;
   kind?: AcpToolKind;
   rawInput?: Record<string, unknown>;
@@ -112,7 +164,7 @@ export function buildAcpToolOutcomeFallback(
     id,
     timestamp,
   );
-  return { ...message, metadata: { ...message.metadata, ...acpToolOutcomeMetadata(params) } };
+  return { ...message, metadata: { ...message.metadata, ...acpToolOutcomeMetadata(params), ...params.where } };
 }
 
 /** A status after which an ACP tool call sends no further updates. */
@@ -231,6 +283,7 @@ export function buildAcpToolResultMessage(
       status,
       transport: 'acp',
       ...acpToolOutcomeMetadata(params),
+      ...params.where,
     },
   };
 }

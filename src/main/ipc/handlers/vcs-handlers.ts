@@ -331,11 +331,7 @@ export function registerVcsHandlers(deps?: {
         await watcher.setRepos(validated.repoPaths);
         return {
           success: true,
-          data: {
-            watchedCount: watcher.watchedRepos().length,
-            gitAvailable: true,
-            watching: watcher.isWatching(),
-          },
+          data: { watchedCount: watcher.watchedRepos().length, gitAvailable: true, watching: watcher.isWatching() },
         };
       } catch (error) {
         return {

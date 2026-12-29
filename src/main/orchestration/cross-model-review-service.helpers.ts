@@ -7,6 +7,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { getLogger } from '../logging/logger';
+import type { OutputMessage } from '../../shared/types/instance.types';
+import { commandsIn, isOnAnotherMachine, pathsNamedIn, shellFoldersAfter, workingFoldersNamedIn } from '../cli/adapters/tool-call-paths';
 import { directoryExists } from '../cli/adapters/base-cli-adapter-utils';
 
 const logger = getLogger('CrossModelReviewService');
@@ -28,6 +30,36 @@ export function resolveReviewWorkingDirectory(candidate: string | undefined): st
     });
   }
   return process.cwd();
+}
+
+/**
+ * Every path the session's tools named from the prompt behind reply `replyId` onwards, read or changed, whichever
+ * provider or shell command did it. The record of changed files misses shell edits, most providers' edits outside the
+ * working directory, and all of it once the session has slept; the reply still talks about them.
+ */
+export function pathsNamedByTools(messages: readonly OutputMessage[], replyId: string, workingDirectory: string): string[] {
+  let start = Math.max(messages.findIndex(message => message.id === replyId), 0);
+  while (start > 0 && messages[start]?.type !== 'user') start -= 1;
+  // A shell can still be where an earlier turn left it.
+  let shell: string[] = [];
+  const paths = new Set<string>();
+  messages.forEach(({ type, metadata }, index) => {
+    if (type !== 'tool_use' && type !== 'tool_result') return;
+    // Some tools name their files, or their command, only once they are under way, so those arrive with the result.
+    const said = type === 'tool_use' ? metadata : { paths: metadata?.['paths'], cwd: metadata?.['cwd'], shellCommand: metadata?.['shellCommand'] };
+    const commands = commandsIn(said);
+    const given = workingFoldersNamedIn(said).map(folder => path.resolve(workingDirectory, folder));
+    const before = shell;
+    const after = shellFoldersAfter(commands, before, [workingDirectory, ...given]);
+    // A call that says where it works starts there afresh, and leaves no shell behind.
+    if (!given.length) shell = after;
+    if (index < start) return;
+    const from = new Set([workingDirectory, ...given, ...(commands.length ? [...before, ...after] : [])]);
+    from.forEach(folder => paths.add(folder));
+    const named = new Set(pathsNamedIn(said));
+    for (const folder of from) for (const name of named) paths.add(path.resolve(folder, name));
+  });
+  return [...paths].filter(named => !isOnAnotherMachine(named));
 }
 
 /**

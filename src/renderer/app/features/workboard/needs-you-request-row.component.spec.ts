@@ -21,13 +21,13 @@ await resolveComponentResources((url) => Promise.resolve(url.endsWith('.html') |
 
 describe('NeedsYouRequestRowComponent', () => {
   const answerOutstanding = vi.fn().mockResolvedValue({ success: true, data: { ok: true, delivery: 'recorded' } });
-  const refreshOutstanding = vi.fn(), openSession = vi.fn();
+  const refreshOutstanding = vi.fn(), openSession = vi.fn(), openNewSessionAbout = vi.fn();
   const stopTurn = vi.fn<(id: string) => Promise<boolean>>(), letContinue = vi.fn();
   const stopping = signal(new Set<string>());
   const updateAutomation = vi.fn<(id: string, updates: { resolveNote?: { id: string; putBack?: true } }) => Promise<boolean>>();
   const noteText = 'Research worker reached its token limit in 3 runs in a row. The limit is 30 million and those runs used about 31 million each.';
-  const automations = signal([{ id: 'job-1', notes: [{ id: 'note-1', kind: 'limit-hit', text: noteText, createdAt: 5 }] },
-    { id: 'job-2', notes: [{ id: 'note-2', kind: 'model-moved', text: 'Leads check was moved to Sonnet.', createdAt: 6 }] },
+  const automations = signal([{ id: 'job-1', name: 'Research worker', action: { workingDirectory: '/work/research' }, notes: [{ id: 'note-1', kind: 'limit-hit', text: noteText, createdAt: 5 }] },
+    { id: 'job-2', name: 'Leads check', action: { workingDirectory: 'C:\\leads', forceNodeId: 'pc' }, notes: [{ id: 'note-2', kind: 'model-moved', text: 'Leads check was moved to Sonnet.', createdAt: 6 }] },
     { id: 'job-3', notes: [{ id: 'note-3', kind: 'instructions-changed', text: 'Harness changed the instructions of Backups.', createdAt: 7 }] }]);
   const item = { id: 'd', kind: 'decision-applied', status: 'open', text: 'Use the existing helper', recommendedAnswer: 'Use helper', firstSeenRound: 1 };
   beforeEach(() => {
@@ -35,7 +35,7 @@ describe('NeedsYouRequestRowComponent', () => {
     TestBed.configureTestingModule({ imports: [NeedsYouRequestRowComponent], providers: [
       { provide: NeedsYouStore, useValue: { outstanding: signal([item]), refreshOutstanding, markSeen: vi.fn() } },
       { provide: LoopIpcService, useValue: { answerOutstanding } },
-      { provide: SessionNavigator, useValue: { openSession } },
+      { provide: SessionNavigator, useValue: { openSession, openNewSessionAbout } },
       { provide: SideChatStore, useValue: { attentionList: () => [] } },
       { provide: PermissionApprovalsStore, useValue: { now: signal(1000) } },
       { provide: Router, useValue: { navigateByUrl: vi.fn() } },
@@ -119,7 +119,7 @@ describe('NeedsYouRequestRowComponent', () => {
   });
 
   describe('a note on a scheduled job', () => {
-    const noteEntry = { key: 'automation-note:note-1', source: 'automation-note', kind: 'applied', title: noteText, route: '/automations', since: 5, version: 'note-1' } as const;
+    const noteEntry = { key: 'automation-note:note-1', source: 'automation-note', kind: 'applied', title: noteText, since: 5, version: 'note-1' } as const;
     const noteRow = (entry: NeedsYouEntry = noteEntry) => {
       const fixture = TestBed.createComponent(NeedsYouRequestRowComponent);
       fixture.componentRef.setInput('entry', entry);
@@ -129,7 +129,7 @@ describe('NeedsYouRequestRowComponent', () => {
       return { fixture, element, gotIt: () => button('Got it'), putItBack: () => button('Put it back') };
     };
     const changeEntry = (id: string, noteKind: 'model-moved' | 'instructions-changed', title: string): NeedsYouEntry =>
-      ({ key: `automation-note:${id}`, source: 'automation-note', kind: 'applied', noteKind, title, route: '/automations', since: 5, version: id });
+      ({ key: `automation-note:${id}`, source: 'automation-note', kind: 'applied', noteKind, title, since: 5, version: id });
     const movedEntry = changeEntry('note-2', 'model-moved', 'Leads check was moved to Sonnet.');
     const changedEntry = changeEntry('note-3', 'instructions-changed', 'Harness changed the instructions of Backups.');
 
@@ -167,6 +167,18 @@ describe('NeedsYouRequestRowComponent', () => {
       expect(element.querySelector('.request-title')?.textContent).toBe(noteText);
       expect([...element.querySelectorAll('.request-actions button')].map(b => b.textContent?.trim())).toEqual(['Open', 'Got it']);
       expect(gotIt()?.getAttribute('aria-label')).toBe(`Got it: ${noteText}`);
+    });
+
+    it.each([
+      [noteEntry, 'Research worker', '/work/research', null],
+      [movedEntry, 'Leads check', 'C:\\leads', 'pc'],
+    ] as const)('Open starts a session about the note in its job\'s project and leaves the note open (%#)', (entry, name, folder, nodeId) => {
+      const { element } = noteRow(entry);
+      [...element.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Open')?.click();
+      expect(openNewSessionAbout).toHaveBeenCalledExactlyOnceWith(
+        `About the scheduled job "${name}". Harness left me this note:\n\n> ${entry.title}`, folder, nodeId);
+      expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+      expect(updateAutomation).not.toHaveBeenCalled();
     });
 
     it('Got it resolves that note on its own job', async () => {

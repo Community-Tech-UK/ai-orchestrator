@@ -175,8 +175,18 @@ indexManager.on('code-index:ignore-rules-failed', (event: { workspacePath: strin
   transport.postMessage({ type: 'ignore-rules-failed', ...event } satisfies IndexWorkerOutboundMsg);
 });
 
-// Changes made while watches were quiet were missed, so the next warm reconciles each workspace again.
-getFileWatchRevival().onRevived(() => reconciledWorkspaces.clear());
+// Changes made while watches were quiet were missed, so reconcile every watched workspace now. One the watcher cap has
+// dropped waits for its next warm, which gives it a new watcher first.
+getFileWatchRevival().onRevived(() => {
+  reconciledWorkspaces.clear();
+  for (const workspacePath of watchedWorkspacePaths.values()) {
+    heavyWorkQueue = heavyWorkQueue.then(async () => {
+      const workspaceHash = workspaceHashForPath(workspacePath);
+      if (shuttingDown || !indexManager.isWatching(workspaceHash)) return;
+      await reconcileOnce(workspacePath, workspaceHash);
+    });
+  }
+});
 getFileWatchRevival().start();
 
 // ── IPC ───────────────────────────────────────────────────────────────────────
@@ -370,15 +380,22 @@ async function warmWorkspace(msg: WarmWorkspaceMsg): Promise<void> {
     primaryLanguage: workspaceRoot.primaryLanguage ?? 'typescript',
   } satisfies WarmWorkspaceResult);
 
-  const needsReconcile = hadExistingIndex && !reconciledWorkspaces.has(workspaceHash);
-  reconciledWorkspaces.add(workspaceHash);
-  if (!needsReconcile) {
-    return;
-  }
-
-  try {
+  if (hadExistingIndex) {
     // An existing index may predate this worker: no watcher was running while
     // the app was closed, so diff the manifest against the filesystem once.
+    await reconcileOnce(normalizedPath, workspaceHash);
+  } else {
+    reconciledWorkspaces.add(workspaceHash);
+  }
+}
+
+/** Diffs the index against the filesystem, unless that has been done since changes could last have been missed. */
+async function reconcileOnce(normalizedPath: string, workspaceHash: WorkspaceHash): Promise<void> {
+  if (reconciledWorkspaces.has(workspaceHash)) {
+    return;
+  }
+  reconciledWorkspaces.add(workspaceHash);
+  try {
     store.clearCancel(workspaceHash);
     const result = await indexManager.reconcileIndex(normalizedPath);
     // A reconcile cancelled part-way, for example by a warm timeout during a busy start, has not
@@ -390,7 +407,7 @@ async function warmWorkspace(msg: WarmWorkspaceMsg): Promise<void> {
     // A failed reconcile has not repaired the index either (for example git could not list ignored
     // paths, LT-1253), so the next warm tries again.
     reconciledWorkspaces.delete(workspaceHash);
-    logger.warn('Codemem warm reconcile failed', {
+    logger.warn('Codemem reconcile failed', {
       error: error instanceof Error ? error.message : String(error),
     });
   }

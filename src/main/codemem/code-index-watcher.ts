@@ -98,6 +98,11 @@ export class CodeIndexWatcher {
     return true;
   }
 
+  /** Like `keepWatching`, without marking the folder as just used. */
+  isWatching(workspaceHash: WorkspaceHash): boolean {
+    return this.watchers.has(workspaceHash);
+  }
+
   getWatcherForTesting(workspaceHash: WorkspaceHash): unknown {
     return this.watchers.get(workspaceHash);
   }

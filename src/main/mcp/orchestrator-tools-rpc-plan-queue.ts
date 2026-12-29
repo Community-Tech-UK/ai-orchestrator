@@ -1,6 +1,6 @@
 import {
   PLAN_QUEUE_CLI_METHODS, PlanQueueCliDiscardPayloadSchema, PlanQueueCliDiscardResultSchema, PlanQueueCliMovePayloadSchema, PlanQueueCliMoveResultSchema,
-  PlanQueueCliStartTicketsPayloadSchema, PlanQueueCliStartTicketsResultSchema,
+  PlanQueueCliStartTicketsPayloadSchema, PlanQueueCliStartTicketsResultSchema, PlanQueueCliStatusPayloadSchema, PlanQueueCliStatusViews,
 } from './plan-queue-cli-contracts';
 import type { PlanQueueToolOperations } from './plan-queue-tools';
 
@@ -13,6 +13,26 @@ const defaultTicketStarter: TicketCommandStarter = async (callerInstanceId, iden
 
 export function isPlanQueueCliRpcMethod(method: string): boolean {
   return Object.values(PLAN_QUEUE_CLI_METHODS).some(value => value === method);
+}
+
+/**
+ * The provider may get only a preview. Keep this request's snapshot until the normal
+ * status tool finishes its caller checks and evidence capture, then select the CLI
+ * fields from that same read. Never parse a preview or fetch a second, newer queue.
+ */
+export async function readPlanQueueCliStatus(payload: Record<string, unknown>, operations: PlanQueueToolOperations | null,
+  invokeStatus: (queue: PlanQueueToolOperations) => Promise<unknown>): Promise<unknown> {
+  if (!operations) throw new Error('Plan Queue is unavailable');
+  const { view } = PlanQueueCliStatusPayloadSchema.parse(payload);
+  let snapshot: unknown;
+  await invokeStatus({
+    ...operations,
+    async status(caller) {
+      snapshot = await operations.status(caller);
+      return snapshot;
+    },
+  });
+  return PlanQueueCliStatusViews[view].parse(snapshot);
 }
 
 /** `callerInstanceId` is the RPC-authenticated session, never a payload field. */

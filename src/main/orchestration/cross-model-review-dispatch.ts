@@ -1,7 +1,8 @@
+import * as path from 'node:path';
 import type { Instance } from '../../shared/types/instance.types';
 import type { OutputClassification } from './output-classifier';
 import type { ReviewDispatchRequest } from './cross-model-review.types';
-import { resolveReviewWorkingDirectory } from './cross-model-review-service.helpers';
+import { pathsNamedByTools, resolveReviewWorkingDirectory } from './cross-model-review-service.helpers';
 import { normalizeReviewerCli } from './cross-model-review-service.constants';
 import { resolveCheckerPlan, type CheckerCandidate } from '../review/checker-plan';
 import { redactForEgress } from '../security/content-egress-gate';
@@ -12,16 +13,22 @@ export function buildCrossModelReviewDispatch(input: {
   classification: OutputClassification; reviewDepth: 'structured' | 'tiered';
   preferredReviewers: string[]; maxReviewers: number;
   selectReviewers: (primary: string, max: number, excluded: string[], preferred: string[]) => string[];
-  /** Only the first 50 are kept. */
-  changedFiles: string[]; turnSeq?: number; trigger: 'automatic' | 'manual';
+  /** All of them decide who may review; only the first 50 are kept. */
+  changedFiles: string[];
+  /** The earliest reply in `content`. */
+  firstReplyId: string; turnSeq?: number; trigger: 'automatic' | 'manual';
   /** When the reply under review was read. The agent can reply again while the review waits to start. */
   capturedAt: number;
 }): { request: ReviewDispatchRequest; reviewers: CheckerCandidate[]; blockedReason?: string } {
   const { instance } = input;
   const workingDirectory = resolveReviewWorkingDirectory(instance.workingDirectory);
+  // Against the session's own folder even if that has gone and the review runs elsewhere: it says whose code this is.
+  const ownFolder = instance.workingDirectory || workingDirectory;
   const pooled = input.selectReviewers(normalizeReviewerCli(input.primaryProvider), input.maxReviewers, [], input.preferredReviewers);
   const plan = resolveCheckerPlan(pooled, { implementerProvider: input.primaryProvider,
     ...(instance.currentModel ? { implementerModel: instance.currentModel } : {}), workingDirectory,
+    touchedPaths: [ownFolder, ...input.changedFiles.map(changed => path.resolve(ownFolder, changed)),
+      ...pathsNamedByTools(instance.outputBuffer, input.firstReplyId, ownFolder)],
     context: 'crossModelReview.inSession', minCheckers: 1 });
   const licencePinned = plan.candidates.some(checker => checker.rationale === 'licence-pinned');
   const copilotProfileId = plan.candidates.find(checker => checker.copilotProfileId)?.copilotProfileId;

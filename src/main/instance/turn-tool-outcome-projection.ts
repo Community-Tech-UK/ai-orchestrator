@@ -23,7 +23,9 @@ export function projectToolOutcome(messages: readonly OutputMessage[], outcome: 
   const safe = safeToolOutcome(outcome);
   return { ...start, metadata: { ...start.metadata, streaming: false,
     is_error: metadata['is_error'], output: safe.content,
-    ...Object.fromEntries(['exitCode', 'isCheck', 'checkFailed'].filter(key => metadata[key] !== undefined).map(key => [key, metadata[key]])),
+    ...Object.fromEntries(['exitCode', 'isCheck', 'checkFailed', 'cwd'].filter(key => metadata[key] !== undefined).map(key => [key, metadata[key]])),
+    ...Object.fromEntries(['paths', 'shellCommand'].filter(key => Array.isArray(metadata[key]))
+      .map(key => [key, [...new Set([...listIn(start, key), ...listIn(outcome, key)])]])),
   } };
 }
 
@@ -39,6 +41,11 @@ export function projectArchivedToolOutcomes(messages: readonly OutputMessage[]):
     }
   }
   return projected;
+}
+
+function listIn(message: OutputMessage, key: string): unknown[] {
+  const list = message.metadata?.[key];
+  return Array.isArray(list) ? list : [];
 }
 
 function lastMatchingIndex<T>(items: readonly T[], matches: (item: T) => boolean): number {

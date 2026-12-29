@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { pathsNamedByTools } from '../../orchestration/cross-model-review-service.helpers';
 import { AntigravityStreamReader, antigravityUsageToCliUsage } from './antigravity-stream-json';
 
 const line = (event: Record<string, unknown>): string => JSON.stringify(event);
@@ -26,6 +27,12 @@ describe('AntigravityStreamReader', () => {
     const finished = line({ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'list_dir', tool_info: { output: 'a\nb' } } });
     expect(reader.readLine(finished)?.map(message => message.type)).toEqual(['tool_use', 'tool_result']);
     expect(reader.readLine(finished)).toEqual([]);
+  });
+
+  it('keeps the command it ran, so a reviewer who may not see the folder it moved to is not chosen', () => {
+    const messages = new AntigravityStreamReader().readLine(line({ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command',
+      tool_info: { parameters: { CommandLine: 'cd .. && cat employer/b.ts' }, output: 'ok' } } }))!;
+    expect(pathsNamedByTools(messages, 'reply', '/work/mine')).toContain('/work/employer/b.ts');
   });
 
   it('knows when a tool is running', () => {

@@ -1,19 +1,17 @@
 import { app } from 'electron';
-import { existsSync, watch } from 'node:fs';
-import { join } from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { InstanceManager } from '../instance/instance-manager';
 import { getRLMDatabase } from '../persistence/rlm-database';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { isRunningHelperAgent } from '../work-admission/helper-admission';
 import { registerCleanup } from '../util/cleanup-registry';
-import { getFileWatchRevival } from '../util/file-watch-revival';
 import { getGracefulShutdownManager, ShutdownPriority } from '../process/graceful-shutdown';
 import { getAutomationEvents } from '../automations/automation-events';
 import { getLoopCoordinator } from '../orchestration/loop-coordinator';
 import { getCampaignCoordinator } from '../orchestration/campaign-coordinator';
 import { getPlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
 import { GlobalPauseStore } from './global-pause-store';
+import { watchHoldSentinel } from './hold-sentinel';
 import { GlobalPauseService } from './global-pause-service';
 import { createGlobalPauseRuntime } from './global-pause-runtime';
 import { getSessionAdmissionService } from '../session/session-admission-service';
@@ -29,12 +27,7 @@ export function initializeGlobalPauseRuntime(manager: InstanceManager): GlobalPa
   const refresh = (): void => service.refreshState();
   admission.on('admission-changed', refresh);
   const unregisterCounter = admission.registerCounter('helper-agent', () => manager.getAllInstances().filter(isRunningHelperAgent).length);
-  const sentinel = join(app.getPath('userData'), 'hold-new-work');
-  const engageSentinel = (): void => { if (existsSync(sentinel)) service.hold('Held by a file in the data folder'); };
-  engageSentinel();
-  const watcher = watch(app.getPath('userData'), (_event, filename) => { if (filename?.toString() === 'hold-new-work') engageSentinel(); });
-  watcher.unref();
-  const stopRevivalCheck = getFileWatchRevival().onRevived(engageSentinel);
+  const stopSentinel = watchHoldSentinel(app.getPath('userData'), () => { service.hold('Held by a file in the data folder'); });
   const listeners: (() => void)[] = [];
   const wire = <T>(emitter: EventEmitter, event: string, callback: (payload: T) => void): void => {
     emitter.on(event, callback); listeners.push(() => emitter.off(event, callback));
@@ -60,6 +53,6 @@ export function initializeGlobalPauseRuntime(manager: InstanceManager): GlobalPa
   // Before the sessions are taken down, so a Resume that is still running reads the quit as a quit (LT-1332).
   getGracefulShutdownManager().register({ name: 'global-pause-stop-resume', priority: ShutdownPriority.SESSION_SYNC, budgetMs: 500,
     handler: () => service.beginShutdown() });
-  registerCleanup(() => { watcher.close(); stopRevivalCheck(); service.shutdown(); service.off('state-changed', refire); unregisterCounter(); unregisterLoopCounter(); for (const cleanup of listeners) cleanup(); admission.off('admission-changed', refresh); admission.dispose(); });
+  registerCleanup(() => { stopSentinel(); service.shutdown(); service.off('state-changed', refire); unregisterCounter(); unregisterLoopCounter(); for (const cleanup of listeners) cleanup(); admission.off('admission-changed', refresh); admission.dispose(); });
   return service;
 }

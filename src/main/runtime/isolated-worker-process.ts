@@ -164,6 +164,8 @@ class UtilityProcessWorkerHandle<TInbound extends Serializable, TOutbound>
       return this.exitCode ?? 0;
     }
     this.child.kill();
+    // A worker that has not started yet has nothing to kill, so ask again as soon as it has.
+    this.child.once('spawn', () => this.child.kill());
     return new Promise<number>((resolve) => {
       // Don't let shutdown paths hang if the worker refuses to die, and don't leave it running either.
       const timer = setTimeout(() => {

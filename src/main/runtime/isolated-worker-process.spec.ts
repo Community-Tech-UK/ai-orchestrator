@@ -149,6 +149,18 @@ describe('createIsolatedWorkerProcess', () => {
     await expect(termination).resolves.toBe(5);
   });
 
+  it('stops a utilityProcess that only starts after it was told to stop', async () => {
+    const child = Object.assign(new EventEmitter(), { postMessage: vi.fn(), kill: vi.fn(() => false) });
+    const { createIsolatedWorkerProcess } = await import('./isolated-worker-process');
+    const handle = createIsolatedWorkerProcess(
+      { name: 'w', entrypoint: '/tmp/w.js' }, { utilityProcessFork: () => child });
+    const termination = handle.terminate();
+    child.emit('spawn');
+    expect(child.kill).toHaveBeenCalledTimes(2);
+    child.emit('exit', 0);
+    await termination;
+  });
+
   it('kills a utilityProcess that ignores the stop request, and only then', async () => {
     vi.useFakeTimers();
     const kill = vi.spyOn(process, 'kill').mockReturnValue(true);

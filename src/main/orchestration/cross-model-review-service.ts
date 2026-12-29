@@ -270,13 +270,13 @@ export class CrossModelReviewService extends EventEmitter {
     const turn = this.instanceManager?.getTurnFileChanges(instanceId);
     if (!turn || turn.seq <= (this.lastReviewedTurn.get(instanceId) ?? 0)) return;
     this.lastReviewedTurn.set(instanceId, turn.seq);
-    const changedFiles = [...new Set([...turn.changedPaths, ...turn.editedPaths])].slice(0, 50);
+    const changedFiles = [...new Set([...turn.changedPaths, ...turn.editedPaths])];
     const buffer = this.buffers.get(instanceId);
     this.buffers.delete(instanceId);
     if (!changedFiles.length || !buffer?.messages.length || !instance) return;
     if (Date.now() - (this.lastReviewTime.get(instanceId) ?? 0) < MIN_COOLDOWN_MS) return;
     await this.dispatchReview(instance, buffer.messages.map(message => message.content).join('\n\n'),
-      buffer.primaryProvider, buffer.firstUserPrompt, [...turn.outsideCodePaths, ...changedFiles], turn.seq, 'automatic');
+      buffer.primaryProvider, buffer.firstUserPrompt, [...turn.outsideCodePaths, ...changedFiles], buffer.messages[0].id, turn.seq, 'automatic');
   }
 
   async requestReview(instanceId: string): Promise<{ status: 'started' | 'no-output' | 'no-reviewers'; reviewId?: string }> {
@@ -285,11 +285,11 @@ export class CrossModelReviewService extends EventEmitter {
     if (!instance || !reply) return { status: 'no-output' };
     const turn = this.instanceManager?.getTurnFileChanges(instanceId);
     return this.dispatchReview(instance, reply.content, instance.provider, '',
-      [...(turn?.outsideCodePaths ?? []), ...Object.keys(instance.diffStats?.files ?? {})], turn?.seq, 'manual');
+      [...(turn?.outsideCodePaths ?? []), ...(turn?.editedPaths ?? []), ...Object.keys(instance.diffStats?.files ?? {})], reply.id, turn?.seq, 'manual');
   }
 
   private async dispatchReview(instance: Instance, content: string, primaryProvider: string, firstUserPrompt: string,
-    changedFiles: string[], turnSeq: number | undefined, trigger: 'automatic' | 'manual') {
+    changedFiles: string[], firstReplyId: string, turnSeq: number | undefined, trigger: 'automatic' | 'manual') {
     const capturedAt = Date.now();
     const source = captureReviewSource(instance.id, instance, this.userTurnEpoch.get(instance.id) ?? 0);
     const generation = this.reviewGeneration;
@@ -310,7 +310,7 @@ export class CrossModelReviewService extends EventEmitter {
       classification, reviewDepth: settings.crossModelReviewDepth === 'structured' && classification.isComplex ? 'tiered' : settings.crossModelReviewDepth as 'structured' | 'tiered',
       preferredReviewers: normalizeReviewerCliList(settings.crossModelReviewProviders as string[]),
       maxReviewers: settings.crossModelReviewMaxReviewers, selectReviewers: (...args) => this.reviewerPool.selectReviewers(...args),
-      changedFiles, turnSeq, trigger, capturedAt });
+      changedFiles, firstReplyId, turnSeq, trigger, capturedAt });
     if (!dispatch.reviewers.length && dispatch.blockedReason) return { status: 'no-reviewers' as const };
     const { request } = dispatch;
     Object.assign(request, source);
@@ -938,6 +938,7 @@ export class CrossModelReviewService extends EventEmitter {
   abortSupersededReviews(instanceId: string, userTurnStarted = false): void {
     if (this.stopped) return;
     if (userTurnStarted) this.userTurnEpoch.set(instanceId, (this.userTurnEpoch.get(instanceId) ?? 0) + 1);
+    if (userTurnStarted) this.buffers.delete(instanceId); // Unreviewed replies must not go out with the next turn's files.
     for (const [reviewId, owner] of this.pendingReviewInstances) {
       const context = this.reviewContexts.get(reviewId);
       if (owner !== instanceId || !context || (!userTurnStarted && this.isReviewRequestCurrent(context))) continue;

@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CopilotAccountBindingStatus,
   CopilotAccountProfile,
@@ -457,6 +461,58 @@ describe('CopilotAccountRoutingService.classifyWorkspaceScope', () => {
 
   it('reports none without a working directory', () => {
     expect(makeService().classifyWorkspaceScope(undefined).kind).toBe('none');
+  });
+
+  describe('with real repositories and a rule for the employer\'s GitHub account', () => {
+    let root: string;
+    let service: CopilotAccountRoutingService;
+    const kindOf = (folder: string) => service.classifyWorkspaceScope(join(root, folder)).kind;
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'copilot-scope-'));
+      for (const name of ['mine', 'employer']) {
+        mkdirSync(join(root, name, 'src'), { recursive: true });
+        execFileSync('git', ['init', '-q', join(root, name)]);
+      }
+      execFileSync('git', ['-C', join(root, 'employer'), 'remote', 'add', 'origin', 'https://github.com/employer/app.git']);
+      symlinkSync(join(root, 'employer', 'src'), join(root, 'mine', 'linked'));
+      service = new CopilotAccountRoutingService({
+        readSettings: () => ({ copilotAccountProfiles: [profile('work', { accountKind: 'enterprise' })], copilotAccountRoutingRules: [{ id: 'r', profileId: 'work',
+          matcher: { type: 'owner', host: 'github.com', owner: 'employer' }, isProtected: true, createdAt: 1, updatedAt: 1 }] }),
+        isProviderExcluded: () => false, bindingService: bindingService({}),
+      });
+    });
+    afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+    it('protects a folder inside .git, and the rest of the repository asked about after it', () => {
+      expect(['employer/.git/hooks', 'employer/src', 'employer/src/deleted'].map(kindOf)).toEqual(['protected', 'protected', 'protected']);
+    });
+
+    it('judges a linked folder by the repository it is really in, whichever is asked about first', () => {
+      expect(['mine', 'mine/linked', 'mine/src'].map(kindOf)).toEqual(['none', 'protected', 'none']);
+      service.invalidate();
+      expect(['mine/linked', 'mine'].map(kindOf)).toEqual(['protected', 'none']);
+    });
+  });
+
+  it('reads the remotes of one repository once, however many of its folders are asked about', () => {
+    const root = mkdtempSync(join(tmpdir(), 'copilot-scope-'));
+    try {
+      for (const folder of ['mine/.git', 'mine/src/deep', 'theirs/.git', 'loose']) mkdirSync(join(root, folder), { recursive: true });
+      const collect = vi.fn((cwd: string): GitHubRemoteIdentity[] => cwd.includes('theirs')
+        ? [{ host: 'github.com', owner: 'employer', repo: 'app', remoteName: 'origin', displayPath: 'employer/app' }] : []);
+      let now = 1;
+      const service = new CopilotAccountRoutingService({
+        readSettings: () => ({ copilotAccountProfiles: [profile('work', { accountKind: 'enterprise' })], copilotAccountRoutingRules: [{ id: 'r', profileId: 'work',
+          matcher: { type: 'owner', host: 'github.com', owner: 'employer' }, isProtected: true, createdAt: 1, updatedAt: 1 }] }),
+        collectRemotes: collect, canonicalize: (path) => path, isProviderExcluded: () => false, bindingService: bindingService({}), now: () => now,
+      });
+      const kinds = () => ['mine', 'mine/src', 'mine/src/deep', 'theirs', 'loose'].map(folder => service.classifyWorkspaceScope(join(root, folder)).kind);
+      expect(kinds()).toEqual(['none', 'none', 'none', 'protected', 'none']);
+      expect(collect.mock.calls.map(([cwd]) => basename(cwd))).toEqual(['mine', 'theirs']);
+      now += 60_000;
+      kinds();
+      expect(collect).toHaveBeenCalledTimes(4);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
 

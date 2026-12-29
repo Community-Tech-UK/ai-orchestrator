@@ -724,6 +724,44 @@ describe('WorkerBackedGitStatusWatcher', () => {
       await watcher.stop();
     });
 
+    it('says it is not watching while a running worker hears no changes', async () => {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      void watcher.setRepos([repoPath]);
+      workers[0].acknowledge();
+      await seconds(0);
+      expect(watcher.isWatching()).toBe(true);
+
+      workers[0].reply({ type: 'watches-quiet', quiet: true });
+      expect(watcher.isWatching()).toBe(false);
+      void watcher.setRepos([repoPath, workPath('B')]);
+      workers[0].acknowledge();
+      await seconds(0);
+      expect(watcher.isWatching()).toBe(false);
+
+      workers[0].reply({ type: 'watches-quiet', quiet: false });
+      expect(watcher.isWatching()).toBe(true);
+      expect(workers).toHaveLength(1);
+      await watcher.stop();
+    });
+
+    it('does not count time spent hearing no changes as a healthy spell', async () => {
+      const { watcher, workers } = await withTimedOutWorker();
+      workers[0].emit('exit', 0, null);
+      await seconds(5);
+      workers[1].acknowledge();
+      await seconds(60);
+      workers[1].reply({ type: 'watches-quiet', quiet: true });
+      void watcher.setRepos([repoPath, workPath('B')]);
+      workers[1].acknowledge();
+      await seconds(600);
+      workers[1].emit('exit', 5, null);
+      await seconds(5);
+      expect(workers).toHaveLength(2);
+      await seconds(10);
+      expect(workers).toHaveLength(3);
+      await watcher.stop();
+    });
+
     it('is not failing when nothing needs watching, and does not retry', async () => {
       const { watcher, workers } = await withTimedOutWorker();
       workers[0].emit('exit', 0, null);

@@ -47,7 +47,7 @@ describe('aio-mcp plan-queue', () => {
   it('lists running and paused runs with their owners, never printing this session\'s own id', async () => {
     const { client, output, done } = run(['list'], STATUS);
     await done;
-    expect(client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_status', {});
+    expect(client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_cli.status', { view: 'list' });
     const text = output.join('');
     expect(text).toContain('run-mine | running | plans | 2 document(s) | owner: this session');
     expect(text).toContain('run-theirs | paused | livetests | 1 document(s) | owner: session other-session');
@@ -113,7 +113,7 @@ describe('aio-mcp plan-queue', () => {
     ] };
     const here = run(['jobs'], status);
     await here.done;
-    expect(here.client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_status', {});
+    expect(here.client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_cli.status', { view: 'jobs' });
     expect(here.output.join('')).toBe('job-1 | round-limit | /repo/docs/a_plan.md\n');
 
     const all = run(['jobs', '--all', '--json'], status);
@@ -194,7 +194,7 @@ describe('aio-mcp plan-queue', () => {
     it('prints the page\'s heading and lines in order, with no notice while the test machine is reachable', async () => {
       const { client, output, done } = run(['health'], health());
       await done;
-      expect(client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_status', {});
+      expect(client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_cli.status', { view: 'health' });
       expect(output.join('')).toBe([
         'Queue health, last 7 days',
         'Attempts that land: 40% (4 of 10 finished attempts)',

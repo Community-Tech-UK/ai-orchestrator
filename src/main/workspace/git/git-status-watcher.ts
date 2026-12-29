@@ -86,7 +86,11 @@ type WorkTreeWatchFactory = (
  * user.
  */
 const DEFAULT_DEBOUNCE_MS = 250;
-const DEFAULT_WORKER_RPC_TIMEOUT_MS = 5_000;
+/**
+ * Covers starting the worker and opening its watches. A busy Mac alone can take more than 5 seconds over that, and
+ * replacing a worker that is only slow throws its progress away.
+ */
+const DEFAULT_WORKER_RPC_TIMEOUT_MS = 30_000;
 
 /** Waits between tries after a worker fails: 5 s, 15 s, 45 s, 2 min 15 s, 5 min. */
 const RESTART_BACKOFF = { baseMs: 5_000, factor: 3, maxMs: 300_000, jitterRatio: 0 };
@@ -112,7 +116,7 @@ export interface GitStatusWatcherPort extends EventEmitter {
   setRepos(repoPaths: string[]): Promise<void>;
   stop(): Promise<void>;
   watchedRepos(): string[];
-  /** False while the requested repos are not being watched because the worker failed. Changes emit `watching-changed`. */
+  /** False while changes to the requested repos are not being noticed. Changes emit `watching-changed`. */
   isWatching(): boolean;
 }
 
@@ -223,13 +227,6 @@ export class GitStatusWatcher extends EventEmitter {
   /** Currently-watched repo paths (test introspection). */
   watchedRepos(): string[] {
     return Array.from(this.repoWatches.keys());
-  }
-
-  /** Report every repo as changed, after a spell in which changes could have been missed. */
-  announceAll(): void {
-    for (const repoPath of this.repoWatches.keys()) {
-      this.emitDebounced(repoPath, 'worktree');
-    }
   }
 
   // ---------------------------------------------------------------------
@@ -407,6 +404,8 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
   private currentRepos: string[] = [];
   private stopping = false;
   private watching = true;
+  /** The worker is running, but its watches have stopped reporting changes. */
+  private watchesQuiet = false;
   private healthySince: number | null = null;
   private failures = 0;
   private nextStartAt = 0;
@@ -471,14 +470,15 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
       }
       return;
     }
-    this.healthySince ??= Date.now();
-    this.setWatching(true);
+    if (!this.watchesQuiet) this.healthySince ??= Date.now();
+    this.setWatching(!this.watchesQuiet || this.desiredRepos.size === 0);
   }
 
   private startWorker(): GitStatusWatcherWorkerProcess {
     this.clearStartTimer();
     const worker = this.workerFactory();
     this.worker = worker;
+    this.watchesQuiet = false;
     worker.on('message', message => this.handleWorkerMessage(worker, message));
     worker.on('error', error => {
       if (this.worker === worker) this.handleWorkerFailure(errorMessage(error));
@@ -497,10 +497,7 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
 
   private handleWorkerFailure(reason: string): void {
     const now = Date.now();
-    if (this.healthySince !== null && now - this.healthySince >= HEALTHY_RESET_MS) {
-      this.failures = 0;
-    }
-    this.healthySince = null;
+    this.endHealthySpell(now);
     this.failures += 1;
     const waitMs = computeBackoff(Math.min(this.failures, MAX_AUTOMATIC_RESTARTS) - 1, RESTART_BACKOFF);
     this.nextStartAt = now + waitMs;
@@ -519,6 +516,14 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
     }
     this.setWatching(this.desiredRepos.size === 0);
     this.scheduleStart();
+  }
+
+  /** A long enough healthy spell clears earlier failures. Time spent hearing no changes is not part of one. */
+  private endHealthySpell(now: number): void {
+    if (this.healthySince !== null && now - this.healthySince >= HEALTHY_RESET_MS) {
+      this.failures = 0;
+    }
+    this.healthySince = null;
   }
 
   private async retire(worker: GitStatusWatcherWorkerProcess): Promise<void> {
@@ -564,6 +569,15 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
 
     if (message.type === 'status-changed') {
       this.emit('status-changed', message.event);
+      return;
+    }
+
+    if (message.type === 'watches-quiet') {
+      logger.warn(message.quiet ? 'git status watches went quiet' : 'git status watches are working again');
+      this.watchesQuiet = message.quiet;
+      if (message.quiet) this.endHealthySpell(Date.now());
+      else this.healthySince ??= Date.now();
+      this.setWatching(!message.quiet || this.desiredRepos.size === 0);
       return;
     }
 

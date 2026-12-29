@@ -31,3 +31,33 @@ export const PlanQueueCliStartTicketsResultSchema = z.object({
 }).strict();
 export type PlanQueueCliMovePayload = z.infer<typeof PlanQueueCliMovePayloadSchema>;
 export type PlanQueueCliMoveResult = z.infer<typeof PlanQueueCliMoveResultSchema>;
+
+/** Read the same status as the MCP tool, with just the fields needed for one command. */
+export const PLAN_QUEUE_CLI_STATUS_METHOD = 'orchestrator_tools.plan_queue_cli.status';
+export const PlanQueueCliStatusPayloadSchema = z.object({ view: z.enum(['list', 'jobs', 'health']) }).strict();
+
+const StatusSchema = z.object({
+  runs: z.array(z.object({
+    runId: z.string(),
+    parentInstanceId: z.string(),
+    kind: z.string(),
+    status: z.enum(['running', 'paused', 'completed', 'cancelled']),
+    workspace: z.string(),
+    items: z.array(z.object({ state: z.string(), discardedAt: z.number().optional() })),
+  })),
+});
+
+/** Queue health as `plan_queue_status` gives it: the page's heading, its notice when there is one, then one key per line. */
+const HealthSchema = z.object({
+  queueHealth: z.object({ heading: z.string(), notice: z.string().optional() }).catchall(z.string()),
+});
+
+const JobsSchema = z.object({
+  runs: z.array(z.object({
+    runId: z.string(),
+    workspace: z.string(),
+    items: z.array(z.object({ itemId: z.string(), document: z.string(), state: z.string(), parkReason: z.string().optional(), discardedAt: z.number().optional() })),
+  })),
+});
+
+export const PlanQueueCliStatusViews = { list: StatusSchema, jobs: JobsSchema, health: HealthSchema };

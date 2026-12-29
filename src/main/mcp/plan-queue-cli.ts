@@ -14,12 +14,11 @@ import path from 'node:path';
 import { planQueueIsDiscarded } from '../../shared/utils/plan-queue-discarded';
 import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
 import {
+  PLAN_QUEUE_CLI_STATUS_METHOD, PlanQueueCliStatusViews,
   PLAN_QUEUE_CLI_DISCARD_BATCH, PLAN_QUEUE_CLI_METHODS, PlanQueueCliDiscardPayloadSchema, PlanQueueCliDiscardResultSchema,
   PlanQueueCliMovePayloadSchema, PlanQueueCliMoveResultSchema, PlanQueueCliStartTicketsPayloadSchema, PlanQueueCliStartTicketsResultSchema,
 } from './plan-queue-cli-contracts';
 
-/** `list` reads the existing status tool rather than a second listing of the same runs. */
-const STATUS_METHOD = 'orchestrator_tools.plan_queue_status';
 /** A batch waits its turn behind other git work, so it can outlast the usual 30 seconds. */
 const DISCARD_TIMEOUT_MS = 120_000;
 /**
@@ -27,30 +26,6 @@ const DISCARD_TIMEOUT_MS = 120_000;
  * start keeps going in Harness if the command stops waiting, so a timeout says the run may have started.
  */
 const START_TICKETS_TIMEOUT_MS = 300_000;
-
-const StatusSchema = z.object({
-  runs: z.array(z.object({
-    runId: z.string(),
-    parentInstanceId: z.string(),
-    kind: z.string(),
-    status: z.enum(['running', 'paused', 'completed', 'cancelled']),
-    workspace: z.string(),
-    items: z.array(z.object({ state: z.string(), discardedAt: z.number().optional() })),
-  })),
-});
-
-/** Queue health as `plan_queue_status` gives it: the page's heading, its notice when there is one, then one key per line. */
-const HealthSchema = z.object({
-  queueHealth: z.object({ heading: z.string(), notice: z.string().optional() }).catchall(z.string()),
-});
-
-const JobsSchema = z.object({
-  runs: z.array(z.object({
-    runId: z.string(),
-    workspace: z.string(),
-    items: z.array(z.object({ itemId: z.string(), document: z.string(), state: z.string(), parkReason: z.string().optional(), discardedAt: z.number().optional() })),
-  })),
-});
 
 export async function runPlanQueueCli(argv: readonly string[], deps: {
   client?: OrchestratorToolsRpcClientLike; stdout?: (text: string) => void; env?: Record<string, string | undefined>; cwd?: string;
@@ -67,7 +42,7 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
   if (command === 'list') {
     if (args.some(arg => arg !== '--all')) throw new Error('The list options are --all and --json.');
     const self = (deps.env ?? process.env)['AI_ORCHESTRATOR_INSTANCE_ID'];
-    const movable = StatusSchema.parse(await client().call(STATUS_METHOD, {})).runs.flatMap(run => {
+    const movable = PlanQueueCliStatusViews.list.parse(await client().call(PLAN_QUEUE_CLI_STATUS_METHOD, { view: command })).runs.flatMap(run => {
       const { items } = run;
       if (!planQueueRunCanMove({ status: run.status, items })) return [];
       return [{ runId: run.runId, kind: run.kind, status: run.status, workspace: run.workspace, documents: run.items.length,
@@ -128,7 +103,7 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
   if (command === 'jobs') {
     if (args.some(arg => arg !== '--all')) throw new Error('The jobs options are --all and --json.');
     const cwd = deps.cwd ?? process.cwd();
-    const jobs = JobsSchema.parse(await client().call(STATUS_METHOD, {})).runs
+    const jobs = PlanQueueCliStatusViews.jobs.parse(await client().call(PLAN_QUEUE_CLI_STATUS_METHOD, { view: command })).runs
       .filter(run => args.includes('--all') || sameFolderTree(run.workspace, cwd))
       .flatMap(run => run.items.filter(item => item.state === 'parked' && !planQueueIsDiscarded(item))
         .map(item => ({ itemId: item.itemId, runId: run.runId, document: item.document, reason: item.parkReason ?? null })));
@@ -139,7 +114,7 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
   }
   if (command === 'health') {
     if (args.length > 0) throw new Error('The health option is --json.');
-    const { heading, notice, ...lines } = HealthSchema.parse(await client().call(STATUS_METHOD, {})).queueHealth;
+    const { heading, notice, ...lines } = PlanQueueCliStatusViews.health.parse(await client().call(PLAN_QUEUE_CLI_STATUS_METHOD, { view: command })).queueHealth;
     stdout(json ? `${JSON.stringify({ heading, notice: notice ?? null, lines }, null, 2)}\n`
       : [heading, ...(notice ? [notice] : []), ...Object.entries(lines).map(([label, value]) => `${label}: ${value}`)].join('\n') + '\n');
     return;

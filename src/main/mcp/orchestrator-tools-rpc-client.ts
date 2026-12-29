@@ -99,6 +99,8 @@ export class OrchestratorToolsRpcClient implements OrchestratorToolsRpcClientLik
         return;
       }
       const socket = net.connect(socketPath);
+      // Large queue listings can split a multibyte file name across packets.
+      socket.setEncoding('utf8');
       let buffer = '';
       let settled = false;
       const finish = (error: Error | null, result?: unknown) => {
@@ -123,7 +125,7 @@ export class OrchestratorToolsRpcClient implements OrchestratorToolsRpcClientLik
       socket.once('connect', () => socket.write(`${JSON.stringify(request)}\n`));
       socket.on('data', (chunk) => {
         if (settled) return;
-        buffer += chunk.toString('utf-8');
+        buffer += chunk;
         const newline = buffer.indexOf('\n');
         if (newline === -1) return;
         let response: { result?: unknown; error?: { message?: string } };

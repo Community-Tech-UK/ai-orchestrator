@@ -119,6 +119,6 @@ export function requestEntries(sources: NeedsYouSources, now: number): NeedsYouE
     { instanceId: item.instanceId, detail: sessionQuestionLine(item), version: String(item.requestCount) });
   // Tells the user something Harness did or noticed; it leaves when the note is dismissed, not when a source clears.
   for (const item of sources.automationNotes) add('automation-note', item.id, item.text, item.createdAt,
-    { kind: 'applied', route: '/automations', version: item.id, noteKind: item.kind });
+    { kind: 'applied', version: item.id, noteKind: item.kind });
   return entries;
 }

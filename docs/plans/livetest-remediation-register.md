@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### Finding Plan Queue work to resume, 28 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1558 | **FIXED + LIVE VERIFIED on 28 December 2026.** The command line lists runs, parked jobs and queue health even when Harness shortens a large report. [Live check and evidence](#lt-1558). |
+
 ### Finished goals and blocked loops, 27 December 2026
 
 | ID | Current status |
@@ -22579,3 +22585,54 @@ Live on the test Mac, 28 December 2026: the message box was fully visible at 1,1
 sign-off, with or without a 420-pixel card added to the question panel, and at 900 pixels with the finished card. At 600 pixels
 the loop's buttons and the text box stayed visible; with the added card as well, the text box did not fit. The finished card took
 63 pixels folded, and scrolled when open. The chats page has the same rules, and was not tried live.
+
+## LT-1558
+
+### Observed behaviour and live check
+
+On 28 December 2026, checking [how to find runs and jobs to resume](../AIO_MCP_CLI.md#plan-queue) in an ordinary session
+on the installed Mac build of 10:30 UTC, each of these read-only commands exited with status 1.
+
+```sh
+"$AIO_MCP" plan-queue list --all --json
+"$AIO_MCP" plan-queue jobs --all --json
+"$AIO_MCP" plan-queue health --json
+```
+
+The first two expected an array at `runs` and received `undefined`. The third expected an object at `queueHealth`
+and received `undefined`. The same session's `plan_queue_status` returned a preview of a complete 2,732,555-byte
+report with `truncated: true`. The preview began with the runs and an authorised read of the saved report's last
+bytes confirmed the queue health section was present. No live work was resumed.
+
+### Root cause
+
+`orchestrator-tool-evidence-wrapper.ts` can return a preview and a reference to the full result after capture.
+`plan-queue-cli.ts` reads the three commands' fields directly from that reply as if it always contained the full
+report. With a known run or job ID, `resume` and `resume-item` call `plan_queue_control` directly and skip this lookup.
+
+### Required behaviour
+
+Return the requested information even when the full report exceeds the preview limit. Keep session access checks,
+evidence capture, folder filters and the existing rules about which runs and jobs to show. Never treat a preview as
+an empty queue or a complete list.
+
+### Acceptance
+
+- In a disposable queue, put a paused run and a parked job from another folder beyond the preview. Confirm the
+  status tool returns a preview. Run the three commands above in a second session, then repeat without `--json`.
+  Check both IDs appear in the appropriate lists and the health lines agree with the full report.
+- Check the default folder filters and a small queue. Confirm listing changes neither ownership nor job state.
+- Use the returned IDs to resume the disposable job and run from the second session. Check the original owner
+  stays the same and history names the second session.
+
+### Evidence
+
+On 28 December 2026, two separate sessions in different folders used a disposable queue on the test Mac.
+The second session received a preview from `plan_queue_status`. In text and JSON it could list the paused run
+and parked job beyond the preview and read queue health. The default jobs list hid the other folder's job.
+Using the returned IDs, it resumed both. Both reached verification. The original owner remained on both runs
+and each saved event named the second session. The test fixtures and sessions were removed.
+
+The command now selects fields from the same status read after the usual access and evidence checks succeed.
+The integration tests compare health output with the full result, check folder filters and verify that failed
+evidence capture or a restricted caller cannot receive the data.

@@ -51,7 +51,8 @@ import {
 import type { AutomationToolContext } from './orchestrator-automation-tools';
 import type { GetDocReviewResultFn, RequestDocReviewFn } from './doc-review-tools';
 import { isPlanQueueRpcMethod, PLAN_QUEUE_TOOL_NAMES, type PlanQueueToolOperations } from './plan-queue-tools';
-import { dispatchPlanQueueCliRpc, isPlanQueueCliRpcMethod } from './orchestrator-tools-rpc-plan-queue';
+import { dispatchPlanQueueCliRpc, isPlanQueueCliRpcMethod, readPlanQueueCliStatus } from './orchestrator-tools-rpc-plan-queue';
+import { PLAN_QUEUE_CLI_STATUS_METHOD } from './plan-queue-cli-contracts';
 import {
   InstallTestBrowserExtensionArgsSchema,
   type ProbeTestBrowserUnsharedTabFn,
@@ -405,7 +406,8 @@ export class OrchestratorToolsRpcServer {
       throw new Error('unknown orchestrator-tools instance');
     }
     if (invocation && request.method !== 'orchestrator_tools.automation_result') throw new Error('This scheduled invocation is scoped to automation_result');
-    assertToolAllowed(this.restrictedTools(params.instanceId), request.method);
+    const cliStatus = request.method === PLAN_QUEUE_CLI_STATUS_METHOD;
+    assertToolAllowed(this.restrictedTools(params.instanceId), cliStatus ? 'orchestrator_tools.plan_queue_status' : request.method);
     if (!isConnectorSetupLookup(request.method, params.payload)) this.enforceRateLimit(params.instanceId);
     this.enforcePayloadSize(params.payload);
     if (request.method.startsWith('connectors.')) {
@@ -442,6 +444,8 @@ export class OrchestratorToolsRpcServer {
       return dispatchLoopCliRpc(request.method, params.payload, this.loopOperations);
     }
     if (isSessionCliRpcMethod(request.method)) return dispatchSessionCliRpc(request.method, params.instanceId, params.payload, this.sessionOperations);
+    if (cliStatus) return readPlanQueueCliStatus(params.payload, this.planQueueTools, queue =>
+      this.dispatchSameNameTool('orchestrator_tools.plan_queue_status', { ...params, payload: {} }, abortSignal, queue));
     // Each plan_queue_* handler validates its own payload (plan-queue-tools.ts).
     if (isPlanQueueRpcMethod(request.method)) return this.dispatchSameNameTool(request.method, params, abortSignal);
     if (isPlanQueueCliRpcMethod(request.method)) return dispatchPlanQueueCliRpc(request.method, params.instanceId, params.payload, this.planQueueTools);
@@ -692,9 +696,10 @@ export class OrchestratorToolsRpcServer {
     method: string,
     params: OrchestratorToolsRpcParams,
     abortSignal?: AbortSignal,
+    planQueueTools = this.planQueueTools,
   ): Promise<unknown> {
     const toolName = method.slice('orchestrator_tools.'.length);
-    const tool = this.getToolsForInstance(params.instanceId, abortSignal).find((candidate) => candidate.name === toolName);
+    const tool = this.getToolsForInstance(params.instanceId, abortSignal, planQueueTools).find((candidate) => candidate.name === toolName);
     if (!tool) {
       throw new Error(`${toolName} tool unavailable`);
     }
@@ -784,7 +789,7 @@ export class OrchestratorToolsRpcServer {
     this.ledger = getConversationLedgerService();
   }
 
-  private getToolsForInstance(instanceId: string, abortSignal?: AbortSignal): McpServerToolDefinition[] {
+  private getToolsForInstance(instanceId: string, abortSignal?: AbortSignal, planQueueTools = this.planQueueTools): McpServerToolDefinition[] {
     if (this.toolFactoryInjected) {
       // Tests inject a factory that ignores its `db`/`ledger` args; opening
       // the real operator DB here would defeat the point of injection.
@@ -819,7 +824,7 @@ export class OrchestratorToolsRpcServer {
         postponeAutomation: this.postponeAutomation,
         requestDocReview: this.requestDocReview,
         getDocReviewResult: this.getDocReviewResult,
-        planQueueTools: this.planQueueTools,
+        planQueueTools,
         contextEvidence: this.resolveContextEvidence(instanceId),
         resolveEvidenceConversation: () => this.resolveContextEvidence(instanceId)?.conversationId ?? null,
         prepareEvidenceSource: this.prepareEvidenceSource,
@@ -862,7 +867,7 @@ export class OrchestratorToolsRpcServer {
       postponeAutomation: this.postponeAutomation,
       requestDocReview: this.requestDocReview,
       getDocReviewResult: this.getDocReviewResult,
-      planQueueTools: this.planQueueTools,
+      planQueueTools,
       contextEvidence: this.resolveContextEvidence(instanceId),
       resolveEvidenceConversation: () => this.resolveContextEvidence(instanceId)?.conversationId ?? null,
       prepareEvidenceSource: this.prepareEvidenceSource,

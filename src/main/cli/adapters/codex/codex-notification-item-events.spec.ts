@@ -7,6 +7,7 @@ import {
   type CodexItemNotificationHost,
 } from './codex-notification-item-events';
 import type { TurnCaptureState } from './app-server-types';
+import { pathsNamedByTools } from '../../../orchestration/cross-model-review-service.helpers';
 import { extractTodoToolItems } from '../../../instance/todo-tool-parser';
 import type { OutputMessage } from '../../../../shared/types/instance.types';
 
@@ -70,6 +71,16 @@ describe('codex-notification-item-events', () => {
       content: expect.stringContaining('npm test'),
       metadata: expect.objectContaining({ phase: 'verifying' }),
     }));
+  });
+
+  it('keeps the folder a command ran in, so a reviewer who may not see it is not chosen', () => {
+    const ops = host();
+    handleItemStarted(ops, state(), {
+      item: { type: 'commandExecution', command: 'sed -i s/a/b/ src/b.ts ../notes/c.md', cwd: '/work/employer/app', id: 'item-1' },
+    });
+    const kept = { ...ops.emitOutput.mock.calls[0][0], type: 'tool_use' } as OutputMessage;
+    expect(pathsNamedByTools([kept], 'reply', '/work/mine')).toEqual(expect.arrayContaining([
+      '/work/employer/app', '/work/employer/app/src/b.ts', '/work/employer/notes/c.md']));
   });
 
   it('records a completed agent message on the root thread', () => {

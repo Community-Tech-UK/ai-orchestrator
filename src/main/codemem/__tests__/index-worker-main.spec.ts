@@ -59,6 +59,7 @@ describe('codemem index worker main', () => {
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
     keepWatching: ReturnType<typeof vi.fn>;
+    isWatching: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -95,6 +96,7 @@ describe('codemem index worker main', () => {
       stop: vi.fn().mockResolvedValue(undefined),
       // Watched once started: these tests never reach the watcher cap.
       keepWatching: vi.fn((hash: string) => indexManager.start.mock.calls.some(([, started]) => started === hash)),
+      isWatching: vi.fn(() => true),
     });
 
     workerThreads = {
@@ -240,6 +242,32 @@ describe('codemem index worker main', () => {
 
     // Failed, then completed; the third warm finds it already reconciled.
     expect(indexManager.reconcileIndex).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconciles watched workspaces as soon as folder watches come back, but not one the watcher cap dropped', async () => {
+    const { getFileWatchRevival } = await import('../../util/file-watch-revival');
+    const start = vi.spyOn(getFileWatchRevival(), 'start').mockReturnValue(undefined);
+    const onRevived = vi.spyOn(getFileWatchRevival(), 'onRevived');
+    store.getWorkspaceRootByPath.mockImplementation((absPath: string) => ({ absPath, primaryLanguage: 'typescript' }));
+
+    await importWorker();
+    expect(start).toHaveBeenCalledOnce();
+    parentPort.emit('message', { type: 'warm-workspace', id: 1, workspacePath: '/repo' });
+    parentPort.emit('message', { type: 'warm-workspace', id: 2, workspacePath: '/dropped' });
+    await flushMicrotasks(40);
+    expect(indexManager.reconcileIndex).toHaveBeenCalledTimes(2);
+
+    const watchedHash = indexManager.start.mock.calls[0][1];
+    indexManager.isWatching.mockImplementation((hash: string) => hash === watchedHash);
+    indexManager.reconcileIndex.mockClear();
+    onRevived.mock.calls[0][0]();
+    await flushMicrotasks(40);
+    expect(indexManager.reconcileIndex.mock.calls).toEqual([[path.resolve('/repo')]]);
+
+    parentPort.emit('message', { type: 'warm-workspace', id: 3, workspacePath: '/repo' });
+    parentPort.emit('message', { type: 'warm-workspace', id: 4, workspacePath: '/dropped' });
+    await flushMicrotasks(40);
+    expect(indexManager.reconcileIndex.mock.calls).toEqual([[path.resolve('/repo')], [path.resolve('/dropped')]]);
   });
 
   it('tells the main process when ignore rules fail, and reconciles on the next warm', async () => {

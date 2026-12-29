@@ -37,6 +37,11 @@ export type GitStatusWatcherWorkerOutboundMsg =
       error: string;
     }
   | {
+      /** The worker's folder watches stopped reporting changes, or started again. */
+      type: 'watches-quiet';
+      quiet: boolean;
+    }
+  | {
       type: 'status-changed';
       event: GitStatusChangedEvent;
     };

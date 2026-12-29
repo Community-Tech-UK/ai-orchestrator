@@ -6,6 +6,9 @@ import { InstanceStore } from '../state/instance.store';
 import { SideChatStore } from '../state/side-chat.store';
 import { ChatStore } from '../state/chat.store';
 import { ChatIpcService } from './ipc/chat-ipc.service';
+import { HistoryStore } from '../state/history.store';
+import { ComposerFocusService } from './composer-focus.service';
+import { NewSessionDraftService } from './new-session-draft.service';
 import { ToastService } from './toast.service';
 import type { ChatRecord } from '../../../../shared/types/chat.types';
 import { SessionNavigator } from './session-navigator.service';
@@ -75,4 +78,38 @@ describe('SessionNavigator', () => {
     expect(TestBed.inject(ToastService).toasts()[0]?.text).toContain('Could not open this sidechat');
   });
 
+  describe('openNewSessionAbout', () => {
+    const setup = (waiting: string) => {
+      const prompt = signal(waiting);
+      const open = vi.fn(), deselect = vi.fn(), clearSelection = vi.fn(), setSelectedInstance = vi.fn();
+      const navigate = vi.fn().mockResolvedValue(true);
+      TestBed.configureTestingModule({ providers: [
+        { provide: NewSessionDraftService, useValue: { open, prompt, setPrompt: (text: string) => prompt.set(text) } },
+        { provide: ChatStore, useValue: { deselect } }, { provide: HistoryStore, useValue: { clearSelection } },
+        { provide: InstanceStore, useValue: { setSelectedInstance } }, { provide: Router, useValue: { navigate } },
+      ] });
+      return { prompt, open, deselect, clearSelection, setSelectedInstance, navigate, navigator: TestBed.inject(SessionNavigator) };
+    };
+
+    it('shows the new-session screen for that project with the text ready to add to', () => {
+      const s = setup('');
+      s.navigator.openNewSessionAbout('About this note', '/work/a', 'pc');
+      expect(s.open).toHaveBeenCalledWith('/work/a', 'pc');
+      expect(s.prompt()).toBe('About this note\n\n');
+      expect(s.deselect).toHaveBeenCalled();
+      expect(s.clearSelection).toHaveBeenCalled();
+      expect(s.setSelectedInstance).toHaveBeenCalledWith(null);
+      expect(TestBed.inject(ComposerFocusService).pending()).toEqual({ target: 'new' });
+      expect(s.navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('keeps text already waiting there, and adds nothing when opened again', () => {
+      const s = setup('Half a thought\n');
+      s.navigator.openNewSessionAbout('About this note', '/work/a', null);
+      expect(s.prompt()).toBe('Half a thought\n\nAbout this note\n\n');
+      s.prompt.update((text) => `${text}Why so many?`);
+      s.navigator.openNewSessionAbout('About this note', '/work/a', null);
+      expect(s.prompt()).toBe('Half a thought\n\nAbout this note\n\nWhy so many?');
+    });
+  });
 });

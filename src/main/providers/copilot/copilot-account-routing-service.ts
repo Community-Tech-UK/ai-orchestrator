@@ -17,6 +17,8 @@
  * No failure path ever returns a different profile.
  */
 
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type {
   CopilotAccountKind,
   CopilotAutomationPolicy,
@@ -33,7 +35,7 @@ import {
 import type { AppSettings } from '../../../shared/types/settings.types';
 import { getSettingsManager } from '../../core/config/settings-manager';
 import { getLogger } from '../../logging/logger';
-import { canonicalizeWorkspacePath } from '../../security/canonical-workspace-path';
+import { canonicalizeWorkspacePath, realPathOf } from '../../security/canonical-workspace-path';
 import {
   collectFetchRemoteIdentities,
   type GitHubRemoteIdentity,
@@ -145,6 +147,8 @@ export function refuseAvoidedCopilotRoute(
 export class CopilotAccountRoutingService {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly scopeCache = new Map<string, { scope: WorkspaceCopilotScope; cachedAt: number }>();
+  /** Per repository, so classifying many folders of one runs git once. */
+  private readonly remotesCache = new Map<string, { remotes: GitHubRemoteIdentity[]; cachedAt: number }>();
   /** Last authoritative scope per workspace; survives a later read failure. */
   private readonly lastKnownScope = new Map<string, WorkspaceCopilotScope>();
   /** Has this install EVER had a protected rule pointing at an enterprise seat? */
@@ -252,6 +256,7 @@ export class CopilotAccountRoutingService {
   invalidate(): void {
     this.cache.clear();
     this.scopeCache.clear();
+    this.remotesCache.clear();
   }
 
   /** True once the operator has any Copilot account profile configured. */
@@ -307,6 +312,7 @@ export class CopilotAccountRoutingService {
     // Never memoize a non-authoritative answer: an unreadable settings file must
     // not pin a degraded verdict for the whole TTL.
     if (scope.kind !== 'indeterminate') {
+      if (this.lastKnownScope.size >= 5000) { this.scopeCache.clear(); this.lastKnownScope.clear(); }
       this.scopeCache.set(workingDirectory, { scope, cachedAt: this.now() });
       this.lastKnownScope.set(workingDirectory, scope);
     }
@@ -414,9 +420,7 @@ export class CopilotAccountRoutingService {
     // path-prefix enterprise rules the remotes are irrelevant to the answer.
     let remotes: GitHubRemoteIdentity[] = [];
     try {
-      const knownHosts = [...new Set(settings.profiles.map((profile) => profile.host))];
-      const collect = this.deps.collectRemotes ?? collectFetchRemoteIdentities;
-      remotes = collect(workingDirectory, knownHosts);
+      remotes = this.remotesForScope(workingDirectory, settings);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       if (this.hasRemoteScopedEnterpriseRule(settings)) {
@@ -455,6 +459,21 @@ export class CopilotAccountRoutingService {
       accountKind: profile.accountKind,
       automationPolicy: profile.automationPolicy,
     };
+  }
+
+  private remotesForScope(workingDirectory: string, settings: RoutingSettings): GitHubRemoteIdentity[] {
+    if (settings.rules.every(rule => rule.matcher.type === 'path-prefix')) return [];
+    let repository = realPathOf(workingDirectory);
+    while (!existsSync(join(repository, '.git')) && dirname(repository) !== repository) repository = dirname(repository);
+    if (!existsSync(join(repository, '.git'))) return [];
+    const key = `${settings.version}|${repository}`;
+    const cached = this.remotesCache.get(key);
+    if (cached && this.now() - cached.cachedAt < ROUTE_CACHE_TTL_MS) return cached.remotes;
+    const knownHosts = [...new Set(settings.profiles.map((profile) => profile.host))];
+    // From its top folder: inside `.git` or a deleted folder, git would report no remotes for the whole repository.
+    const remotes = (this.deps.collectRemotes ?? collectFetchRemoteIdentities)(repository, knownHosts);
+    this.remotesCache.set(key, { remotes, cachedAt: this.now() });
+    return remotes;
   }
 
   async resolveRouteForSpawn(request: CopilotRouteRequest): Promise<CopilotRouteOutcome> {

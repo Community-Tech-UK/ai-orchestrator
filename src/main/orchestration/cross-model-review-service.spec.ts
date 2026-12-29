@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi, type MockInstance } from 'vitest';
 import { EventEmitter } from 'events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -11,6 +11,7 @@ import {
   type ProviderRuntimeStartInput,
 } from '../providers/provider-runtime-service';
 import type { CheckerCandidate } from '../review/checker-plan';
+import { getCopilotAccountRoutingService } from '../providers/copilot/copilot-account-routing-service';
 import type { ReviewDispatchRequest } from './cross-model-review.types';
 import type { AggregatedReview, ReviewResult } from '../../shared/types/cross-model-review.types';
 import type { ReviewerPool } from './reviewer-pool';
@@ -1626,6 +1627,66 @@ describe('CrossModelReviewService', () => {
       turn.changedPaths = [];
       await service.onInstanceIdle('main');
       expect(execute).toHaveBeenCalledOnce();
+    });
+    describe('with a protected work folder on this computer', () => {
+      let protectedFolder: string;
+      let classify: MockInstance;
+      beforeEach(() => {
+        protectedFolder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'review-employer-')));
+        classify = vi.spyOn(getCopilotAccountRoutingService(), 'classifyWorkspaceScope').mockImplementation(folder => folder?.startsWith(protectedFolder)
+          ? { kind: 'protected', profileId: 'work', profileLabel: 'Work', accountKind: 'enterprise', automationPolicy: 'allow-routed' } : { kind: 'none' });
+      });
+      afterEach(() => { classify.mockRestore(); fs.rmSync(protectedFolder, { recursive: true, force: true }); });
+
+      it('starts no automatic review of a turn that changed it, even as the last of sixty files, and uses no allowance', async () => {
+        const { service, execute, turn } = setup();
+        turn.editedPaths = [...Array.from({ length: 60 }, (_, i) => `src/${i}.ts`), path.join(protectedFolder, 'plan.md')];
+        service.bufferMessage('main', 'assistant', 'Saved the requested change.');
+        await service.onInstanceIdle('main');
+        expect(execute).not.toHaveBeenCalled();
+        expect(service.getStatus().dailyUsage?.used ?? 0).toBe(0);
+      });
+
+      const user = (id: string) => ({ id, type: 'user', content: 'Do it', timestamp: 1 });
+      const reply = (id: string) => ({ id, type: 'assistant', content: 'Employer code changed.', timestamp: 2 });
+      const tool = (input: unknown) => ({ id: 'tool', type: 'tool_use', content: 'Using tool', metadata: { name: 'Bash', input } });
+
+      it.each([
+        ['a shell command', () => ({ command: `sed -i '' s/a/b/ ${protectedFolder}/src/b.ts` })],
+        ['a shell command that moves there first', () => ({ command: `cd "${protectedFolder}" && sed -i s/a/b/ b.ts` })],
+        ['an edit by a provider whose outside edits are not recorded', () => ({ target_file: path.join(protectedFolder, 'b.ts') })],
+        ['a many-file edit', () => ({ changes: [{ path: 'src/a.ts' }, { path: path.join(protectedFolder, 'b.ts') }] })],
+        ['a relative path', () => ({ command: `cat ${path.relative(process.cwd(), protectedFolder)}/b.ts` })],
+      ])('starts no review, automatic or asked for, of a reply whose turn reached it through %s', async (_label, input) => {
+        const { service, execute } = setup({ outputBuffer: [user('u1'), tool(input()), reply('r1')] });
+        service.bufferMessage('main', 'assistant', 'Employer code changed.', 'claude', '', 'r1');
+        await service.onInstanceIdle('main');
+        await expect(service.requestReview('main')).resolves.toEqual({ status: 'no-reviewers' });
+        expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('starts no second opinion on an earlier turn\'s reply, after a later turn that wrote nothing', async () => {
+        const { service, execute } = setup({ outputBuffer: [user('u1'), tool({ file_path: path.join(protectedFolder, 'b.ts') }), reply('r1'), user('u2'), tool({ file_path: 'src/a.ts' })] });
+        await expect(service.requestReview('main')).resolves.toEqual({ status: 'no-reviewers' });
+        expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('reviews a later turn as usual', async () => {
+        const { service, execute } = setup({ outputBuffer: [user('u1'), tool({ file_path: path.join(protectedFolder, 'b.ts') }), reply('r1'),
+          user('u2'), tool({ command: 'npm test && cat src/main/index.ts ../ /tmp https://example.com/a/b' }), reply('r2')] });
+        await expect(service.requestReview('main')).resolves.toMatchObject({ status: 'started' });
+        expect(execute).toHaveBeenCalledOnce();
+      });
+
+      it('never sends a reply left unreviewed from an earlier turn along with the next turn\'s', async () => {
+        const { service, execute } = setup();
+        service.bufferMessage('main', 'assistant', 'Employer code changed.', 'claude', '', 'r1');
+        service.abortSupersededReviews('main', true);
+        service.bufferMessage('main', 'assistant', 'My own code changed.', 'claude', '', 'r2');
+        await service.onInstanceIdle('main');
+        expect(execute).toHaveBeenCalledOnce();
+        expect(execute.mock.calls[0][0].content).toBe('My own code changed.');
+      });
     });
     // The notes say "an earlier reply" when the agent has replied since this time, and it can reply while the review waits to start.
     it.each(['automatic', 'manual'] as const)('dates a review (%s) from when its reply was read, not from when the reviewers start', async trigger => {
