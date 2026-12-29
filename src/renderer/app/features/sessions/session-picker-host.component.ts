@@ -21,6 +21,10 @@ export class SessionPickerHostComponent {
   protected readonly controller = inject(SessionPickerController);
   closeRequested = output<void>();
 
+  constructor() {
+    this.controller.setQuery('');
+  }
+
   async onSelect(item: OverlayItem): Promise<void> {
     const handled = await this.controller.run(item as OverlayItem<SessionPickerItem>);
     if (handled) {

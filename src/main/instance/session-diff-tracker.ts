@@ -367,6 +367,11 @@ export class SessionDiffTracker {
     };
   }
 
+  /** Number this tracker's turns after those an earlier tracker of the same chat counted. */
+  continueTurnsFrom(seq: number): void {
+    this.lastTurnChanges.seq = seq;
+  }
+
   getLastTurnChanges(): TurnFileChanges {
     const { seq, changedPaths, editedPaths, outsideCodePaths } = this.lastTurnChanges;
     return { seq, changedPaths: [...changedPaths], editedPaths: [...editedPaths], outsideCodePaths: [...outsideCodePaths] };

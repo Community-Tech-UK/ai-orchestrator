@@ -30,6 +30,7 @@ import { HistoryIpcService } from '../../core/services/ipc/history-ipc.service';
 import { InstanceRowComponent } from './instance-row.component';
 import { HistorySideChatBadgeComponent } from '../history/history-side-chat-badge.component';
 import { InstanceListLoadFailureComponent } from './instance-list-load-failure.component';
+import { HiddenSessionMatchesComponent } from './hidden-session-matches.component';
 import { PlanQueueStageRowsComponent } from './plan-queue-stage-rows.component';
 import { SessionAttentionTabsComponent } from './session-attention-tabs.component';
 import { CopilotProjectRoutingMenuComponent } from './copilot-project-routing-menu.component';
@@ -48,7 +49,7 @@ import {
 } from './history-rail-filtering';
 import { VisibleInstanceResolver } from '../../core/services/visible-instance-resolver.service';
 import { CLIPBOARD_SERVICE } from '../../core/services/clipboard.service';
-import { ProjectRailBuilderService } from './project-rail-builder.service';
+import { ProjectRailBuilderService, type ProjectRailBuildInput } from './project-rail-builder.service';
 import { ProjectRailPathService } from './project-rail-path.service';
 import { CrossSessionMessagingStore } from '../../core/state/instance/cross-session-messaging.store';
 import { UndoService } from '../../core/services/undo.service';
@@ -93,7 +94,7 @@ import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive'
 @Component({
   selector: 'app-instance-list',
   standalone: true,
-  imports: [NgTemplateOutlet, ScrollingModule, InstanceRowComponent, HistorySideChatBadgeComponent, InstanceListLoadFailureComponent, PlanQueueStageRowsComponent, SessionAttentionTabsComponent, DragDropModule, ContextMenuComponent, PromptModalComponent, CopilotProjectRoutingMenuComponent, AioTooltipDirective],
+  imports: [NgTemplateOutlet, ScrollingModule, InstanceRowComponent, HistorySideChatBadgeComponent, InstanceListLoadFailureComponent, HiddenSessionMatchesComponent, PlanQueueStageRowsComponent, SessionAttentionTabsComponent, DragDropModule, ContextMenuComponent, PromptModalComponent, CopilotProjectRoutingMenuComponent, AioTooltipDirective],
   templateUrl: './instance-list.component.html',
   styleUrl: './instance-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -139,9 +140,12 @@ export class InstanceListComponent implements OnDestroy {
   historyTimeWindow = signal<HistoryTimeWindow>(loadHistoryTimeWindow());
   showEmptyProjects = signal<boolean>(loadShowEmptyProjects());
   showHiddenAutomations = signal<boolean>(loadShowHiddenAutomations());
+  /** "Show them" beside a search: hidden sessions show until the search is cleared, and the saved choice stays as it was. */
+  protected revealHiddenMatches = signal(false);
+  protected hiddenSessionsShown = computed(() => this.showHiddenAutomations() || this.revealHiddenMatches());
   /** Projects with an open session can't be removed: the session, then its history, puts them back. */
   private readonly projectKeysWithOpenSessions = computed(() => getProjectKeysWithOpenSessions(
-    this.store.instances(), this.showHiddenAutomations(),
+    this.store.instances(), this.hiddenSessionsShown(),
     (instance) => this.projectRailPaths.getProjectKey(this.projectRailPaths.getInstanceProjectPath(instance))));
   openProjectMenuKey = signal<string | null>(null);
   preferredEditorLabel = signal('Editor');
@@ -203,9 +207,9 @@ export class InstanceListComponent implements OnDestroy {
       this.openProjectMenuKey() !== null
   );
 
-  projectGroups = computed(() => {
+  protected railInput = computed<ProjectRailBuildInput>(() => {
     this.newSessionDraft.revision();
-    return this.projectRailBuilder.buildProjectGroups({
+    return {
       instances: this.store.instances(),
       historyEntries: this.historyStore.entries(),
       recentDirectories: this.recentDirectories(),
@@ -222,9 +226,10 @@ export class InstanceListComponent implements OnDestroy {
       historySortMode: this.historySortMode(),
       rootInstanceOrder: this.rootInstanceOrder(),
       showEmptyProjects: this.showEmptyProjects(),
-      showHiddenAutomations: this.showHiddenAutomations(),
-    });
+      showHiddenAutomations: this.hiddenSessionsShown(),
+    };
   });
+  projectGroups = computed(() => this.projectRailBuilder.buildProjectGroups(this.railInput()));
 
   constructor() {
     this.visibleInstanceResolver.setProjectGroupsSource(this.projectGroups);
@@ -356,6 +361,7 @@ export class InstanceListComponent implements OnDestroy {
     this.filterDebounceTimer = setTimeout(() => {
       this.filterDebounceTimer = null;
       this.filterText.set(value);
+      if (!value.trim()) this.revealHiddenMatches.set(false);
     }, InstanceListComponent.FILTER_DEBOUNCE_MS);
   }
 
@@ -412,6 +418,7 @@ export class InstanceListComponent implements OnDestroy {
   onShowHiddenAutomationsChange(event: Event): void {
     const value = (event.target as HTMLInputElement).checked;
     this.showHiddenAutomations.set(value);
+    this.revealHiddenMatches.set(false);
     saveShowHiddenAutomations(value);
   }
 

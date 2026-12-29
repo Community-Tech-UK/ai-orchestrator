@@ -245,7 +245,7 @@ export const TOOLTIP_COPY = {
   newSessionOptions: { label: 'New session options', meaning: 'Start a Quick chat without a project folder.' },
   mcpServerCost: { label: 'Tool cost', meaning: 'Providers that send every tool with each message add up to this many tokens. Claude normally loads tools only when needed, so it adds just the tool names,' },
   readSession: { label: 'Session reference', meaning: 'Read on request only. The agent opens it with read_session if it needs to.' },
-  findSession: { label: 'Search', meaning: 'Find a session by name, prompt or folder.' },
+  findSession: { label: 'Search', meaning: 'Find a session by name, prompt or folder, or paste its ID.' },
   workingQuietly: {
     label: 'Working quietly',
     meaning: 'This provider shares its thinking only when a step finishes. Harness shows how long it has been working.',

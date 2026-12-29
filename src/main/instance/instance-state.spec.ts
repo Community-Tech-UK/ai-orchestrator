@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContextUsage, Instance, SessionDiffStats } from '../../shared/types/instance.types';
 import type { BatchUpdatePayload } from '../../shared/types/ipc.types';
 import { InstanceStateManager } from './instance-state';
+import { SessionDiffTracker } from './session-diff-tracker';
 
 function makeInstance(overrides: Partial<Instance> = {}): Instance {
   return {
@@ -351,6 +352,53 @@ describe('detached child state broadcasts', () => {
       state.queueUpdate('child', 'busy');
       vi.advanceTimersByTime(1000);
       expect(batches[0].updates[0]).toMatchObject({ instanceId: 'child', parentId: null });
+    } finally { state.destroy(); }
+  });
+});
+
+describe('turn numbers across a chat\'s restarts', () => {
+  const turnsOf = (state: InstanceStateManager) => state.getDiffTracker('chat')!.getLastTurnChanges().seq;
+  const finishTurns = (state: InstanceStateManager, count: number) => {
+    for (let turn = 0; turn < count; turn++) state.getDiffTracker('chat')!.computeDiff();
+  };
+
+  it.each(['asleep', 'replaced'] as const)('carries on counting when the tracker is %s', how => {
+    const state = new InstanceStateManager();
+    try {
+      state.setDiffTracker('chat', new SessionDiffTracker('/tmp'));
+      finishTurns(state, 3);
+      if (how === 'asleep') state.deleteDiffTracker('chat');
+      state.setDiffTracker('chat', new SessionDiffTracker('/tmp'));
+      expect(turnsOf(state)).toBe(3);
+      finishTurns(state, 1);
+      expect(turnsOf(state)).toBe(4);
+    } finally { state.destroy(); }
+  });
+
+  it('keeps the count through two restarts with no turn between them', () => {
+    const state = new InstanceStateManager();
+    try {
+      state.setDiffTracker('chat', new SessionDiffTracker('/tmp'));
+      finishTurns(state, 2);
+      for (let restart = 0; restart < 2; restart++) {
+        state.deleteDiffTracker('chat');
+        state.deleteDiffTracker('chat');
+        state.setDiffTracker('chat', new SessionDiffTracker('/tmp'));
+      }
+      expect(turnsOf(state)).toBe(2);
+    } finally { state.destroy(); }
+  });
+
+  it.each(['deleteInstance', 'deleteRuntimeInstance'] as const)('starts again after %s removes the chat', remove => {
+    const state = new InstanceStateManager();
+    try {
+      state.setInstance(makeInstance({ id: 'chat' }));
+      state.setDiffTracker('chat', new SessionDiffTracker('/tmp'));
+      finishTurns(state, 2);
+      state.deleteDiffTracker('chat');
+      state[remove]('chat');
+      state.setDiffTracker('chat', new SessionDiffTracker('/tmp'));
+      expect(turnsOf(state)).toBe(0);
     } finally { state.destroy(); }
   });
 });

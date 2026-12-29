@@ -23,6 +23,11 @@ function formatAge(timestamp?: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+/** Lower case, like the query. Only a whole ID matches: part of a word is often in one by chance. */
+function sessionIds(...ids: (string | undefined)[]): string[] {
+  return ids.filter((id): id is string => !!id).map((id) => id.toLowerCase());
+}
+
 @Injectable({ providedIn: 'root' })
 export class SessionPickerController implements OverlayController<SessionPickerItem> {
   private readonly instanceStore = inject(InstanceStore);
@@ -30,13 +35,14 @@ export class SessionPickerController implements OverlayController<SessionPickerI
   private readonly usageStore = inject(UsageStore);
 
   readonly title = 'Find session';
-  readonly placeholder = 'Find a session by name, prompt or folder…';
+  readonly placeholder = 'Find a session by name, prompt, folder or ID…';
   readonly emptyLabel = 'No sessions match';
   readonly query = signal('');
 
   private readonly items = computed<SessionPickerItem[]>(() => {
     const live = this.instanceStore.instances().filter(instance => !isProjectRailHiddenSession(instance.metadata)).map((instance): SessionPickerItem => ({
       id: instance.id,
+      ids: sessionIds(instance.id, instance.sessionId, instance.providerSessionId, instance.historyThreadId),
       title: instance.displayName || instance.sessionId || instance.id,
       subtitle: [
         instance.provider,
@@ -57,6 +63,7 @@ export class SessionPickerController implements OverlayController<SessionPickerI
 
     const history = this.historyStore.entries().filter(entry => !entry.hideFromProjectRail).map((entry): SessionPickerItem => ({
       id: entry.id,
+      ids: sessionIds(entry.id, entry.originalInstanceId, entry.sessionId, entry.historyThreadId),
       title: entry.displayName || entry.firstUserMessage || entry.sessionId,
       subtitle: [
         entry.provider,
@@ -76,8 +83,10 @@ export class SessionPickerController implements OverlayController<SessionPickerI
 
   readonly groups = computed<OverlayGroup<SessionPickerItem>[]>(() => {
     const query = this.query().trim().toLowerCase();
-    const items = this.items()
-      .filter((item) => this.matches(item, query))
+    const matching = this.items().filter((item) => this.matches(item, query));
+    // A pasted ID means that session, not one whose prompt mentions it.
+    const withId = matching.filter((item) => item.ids?.includes(query));
+    const items = (withId.length > 0 ? withId : matching)
       .sort((left, right) => this.score(right) - this.score(left) || left.title.localeCompare(right.title))
       .map((item) => this.toOverlayItem(item));
 
@@ -142,7 +151,7 @@ export class SessionPickerController implements OverlayController<SessionPickerI
   }
 
   private matches(item: SessionPickerItem, query: string): boolean {
-    if (!query) return true;
+    if (!query || item.ids?.includes(query)) return true;
     return [
       item.title,
       item.subtitle ?? '',

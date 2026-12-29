@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CrossModelReviewService } from './cross-model-review-service';
 import { changedReposOutside } from './cross-model-review-service.helpers';
 import { InstanceToolResultProcessor } from '../instance/instance-tool-result-processor';
+import { InstanceStateManager } from '../instance/instance-state';
 import { SessionDiffTracker } from '../instance/session-diff-tracker';
 import { buildInstanceRecord } from '../instance/lifecycle/instance-create-builder';
 import { getDefaultAgent } from '../../shared/types/agent.types';
@@ -165,5 +166,31 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     await h.idle();
     expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
     expect(h.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('reviews the first edit after a chat wakes from sleep (LT-1564)', async () => {
+    const h = harness();
+    const state = new InstanceStateManager();
+    const service = CrossModelReviewService.getInstance();
+    service.setInstanceManager({ getInstance: () => h.instance,
+      getTurnFileChanges: () => state.getDiffTracker(h.instance.id)?.getLastTurnChanges() } as unknown as InstanceManager);
+    const finishTurn = async (edited: boolean) => {
+      const tracker = state.getDiffTracker(h.instance.id)!;
+      if (edited) tracker.captureBaseline('file.ts', { editIntent: true });
+      tracker.computeDiff();
+      service.bufferMessage(h.instance.id, 'assistant', 'Here is the coding result.', 'claude');
+      await service.onInstanceIdle(h.instance.id);
+    };
+    try {
+      state.setDiffTracker(h.instance.id, new SessionDiffTracker(directory));
+      await finishTurn(false);
+      expect(h.dispatch).not.toHaveBeenCalled();
+      state.deleteDiffTracker(h.instance.id); // asleep
+      state.setDiffTracker(h.instance.id, new SessionDiffTracker(directory)); // awake
+      await finishTurn(true);
+      expect(h.dispatch).toHaveBeenCalledOnce();
+      await finishTurn(false);
+      expect(h.dispatch).toHaveBeenCalledOnce();
+    } finally { state.destroy(); }
   });
 });

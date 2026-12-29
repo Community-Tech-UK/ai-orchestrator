@@ -12,6 +12,7 @@ describe('SessionPickerController', () => {
       id: 'inst-1',
       displayName: 'Live session',
       sessionId: 'session-1',
+      providerSessionId: 'codex-own-id' as string | undefined,
       provider: 'claude',
       currentModel: 'sonnet',
       workingDirectory: '/repo',
@@ -25,6 +26,7 @@ describe('SessionPickerController', () => {
       displayName: 'History session',
       firstUserMessage: 'first',
       sessionId: 'session-old',
+      originalInstanceId: 'closed-inst',
       provider: 'codex',
       workingDirectory: '/repo',
       endedAt: 5,
@@ -104,12 +106,47 @@ describe('SessionPickerController', () => {
     expect(controller.groups()[2].items).toHaveLength(1);
   });
 
+  describe('pasting an ID', () => {
+    const found = (query: string) => {
+      const controller = TestBed.inject(SessionPickerController);
+      controller.setQuery(query);
+      return controller.groups().flatMap((group) => group.items.map((item) => item.value.id));
+    };
+
+    it.each(['inst-1', ' INST-1 ', 'session-1', 'codex-own-id'])('finds an open session by %s', (id) => {
+      expect(found(id)).toEqual(['inst-1']);
+    });
+
+    it.each(['hist-1', 'session-old', 'closed-inst'])('finds a closed session by %s', (id) => {
+      expect(found(id)).toEqual(['hist-1']);
+    });
+
+    it('lists only that session, not a newer one whose prompt mentions the ID', () => {
+      const original = historyEntries();
+      historyEntries.set([...original, { ...original[0], id: 'hist-2', originalInstanceId: 'other', sessionId: 'other-session',
+        endedAt: 9_000_000, firstUserMessage: 'What did closed-inst do?' }]);
+      try {
+        expect(found('closed-inst')).toEqual(['hist-1']);
+      } finally { historyEntries.set(original); }
+    });
+
+    it('needs the whole ID, so ordinary words do not match random letters inside one', () => {
+      expect(found('inst')).toEqual([]);
+    });
+
+    it('shows the folder, not an empty prompt excerpt, for a session found by its ID', () => {
+      const controller = TestBed.inject(SessionPickerController);
+      controller.setQuery('hist-1');
+      expect(controller.groups()[2].items[0]).toMatchObject({ label: 'History session', detail: '/repo' });
+    });
+  });
+
   describe('WS-C2 Needs You grouping (shared attention scale)', () => {
     it('moves a blocked/failed live session into its own Needs You group, ordered most-urgent first', () => {
       instances.set([
-        { id: 'a', displayName: 'Working', sessionId: 's-a', provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'busy' },
-        { id: 'b', displayName: 'Failed', sessionId: 's-b', provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'error' },
-        { id: 'c', displayName: 'Blocked', sessionId: 's-c', provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'waiting_for_permission' },
+        { id: 'a', displayName: 'Working', sessionId: 's-a', providerSessionId: undefined, provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'busy' },
+        { id: 'b', displayName: 'Failed', sessionId: 's-b', providerSessionId: undefined, provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'error' },
+        { id: 'c', displayName: 'Blocked', sessionId: 's-c', providerSessionId: undefined, provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'waiting_for_permission' },
       ]);
       const controller = TestBed.inject(SessionPickerController);
 
@@ -122,8 +159,8 @@ describe('SessionPickerController', () => {
 
     it('does not move a merely working or waiting session into Needs You', () => {
       instances.set([
-        { id: 'a', displayName: 'Working', sessionId: 's-a', provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'busy' },
-        { id: 'b', displayName: 'Hibernating', sessionId: 's-b', provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'hibernating' },
+        { id: 'a', displayName: 'Working', sessionId: 's-a', providerSessionId: undefined, provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'busy' },
+        { id: 'b', displayName: 'Hibernating', sessionId: 's-b', providerSessionId: undefined, provider: 'claude', currentModel: 'sonnet', workingDirectory: '/repo', lastActivity: 10, status: 'hibernating' },
       ]);
       const controller = TestBed.inject(SessionPickerController);
 

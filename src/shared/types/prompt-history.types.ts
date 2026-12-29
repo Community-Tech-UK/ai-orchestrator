@@ -60,6 +60,8 @@ export interface VisibleInstanceOrder {
 
 export interface SessionPickerItem {
   id: string;
+  /** Every ID the session is known by, for finding it by a pasted one. */
+  ids?: string[];
   title: string;
   subtitle?: string;
   searchText?: string;

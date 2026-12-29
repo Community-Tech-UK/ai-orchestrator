@@ -57,6 +57,8 @@ export class InstanceStateManager extends EventEmitter {
   private adapters = new Map<string, CliAdapter>();
   private pendingAdapters = new Map<string, CliAdapter>();
   private diffTrackers = new Map<string, SessionDiffTracker>();
+  /** Turns counted so far by chats whose tracker has gone, until the chat gets its next one. */
+  private countedTurns = new Map<string, number>();
   private stateMachines = new Map<string, InstanceStateMachine>();
   private pendingUpdates = new Map<string, InstanceStateUpdatePayload>();
   private pendingInstanceUpdates = new Map<string, InstanceStateUpdatePayload>();
@@ -168,11 +170,13 @@ export class InstanceStateManager extends EventEmitter {
    */
   deleteInstance(id: string): boolean {
     this.clearNativeHelperListener(id);
+    this.countedTurns.delete(id);
     return this.instances.delete(id);
   }
 
   deleteRuntimeInstance(id: string): boolean {
     this.clearNativeHelperListener(id);
+    this.countedTurns.delete(id);
     this.clearPendingInstanceState(id);
     this.pendingAdapters.delete(id);
     return this.instances.delete(id) || this.pendingInstances.delete(id);
@@ -286,9 +290,13 @@ export class InstanceStateManager extends EventEmitter {
   }
 
   /**
-   * Store a SessionDiffTracker for an instance
+   * Store a SessionDiffTracker for an instance. A chat gets a new one each time it wakes or restarts, and its turn
+   * numbers carry on: the review service skips any turn numbered no higher than the last one it looked at (LT-1564).
    */
   setDiffTracker(instanceId: string, tracker: SessionDiffTracker): void {
+    this.deleteDiffTracker(instanceId);
+    tracker.continueTurnsFrom(this.countedTurns.get(instanceId) ?? 0);
+    this.countedTurns.delete(instanceId);
     this.diffTrackers.set(instanceId, tracker);
   }
 
@@ -296,6 +304,8 @@ export class InstanceStateManager extends EventEmitter {
    * Remove the SessionDiffTracker for an instance
    */
   deleteDiffTracker(instanceId: string): void {
+    const tracker = this.diffTrackers.get(instanceId);
+    if (tracker) this.countedTurns.set(instanceId, tracker.getLastTurnChanges().seq);
     this.diffTrackers.delete(instanceId);
   }
 

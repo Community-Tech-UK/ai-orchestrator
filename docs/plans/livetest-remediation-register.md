@@ -57,6 +57,18 @@ evidence records.
 | --- | --- |
 | LT-1562 | **FIXED in the code on 29 December 2026; needs a rebuild and a live check. Priority P2.** When a Claude plugin's clean-up step was cancelled after a one-off run had finished, Harness treated its message as a failed run and threw away the answer. [Detail](#lt-1562). |
 
+### New edits after a chat sleeps get no second opinion, 29 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1564 | **FIXED in the code on 29 December 2026; needs a rebuild and a live check. Priority P2.** After a chat slept or restarted, its next turns got no second opinion, one for each turn it had finished before, because Harness took them for turns it had already looked at. [Detail](#lt-1564). |
+
+### Edits followed at once by a queued message get no second opinion, 29 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1565 | **OPEN, not started. Priority P3.** When a message is already waiting as a turn ends, that turn's edits get no automatic second opinion: not then, and not with the next turn. [Detail](#lt-1565). |
+
 ### Finding Plan Queue work to resume, 28 December 2026
 
 | ID | Current status |
@@ -22713,3 +22725,63 @@ background work ends, and failure text during that turn still fails the run, as 
 - [x] A failed result, failure text with no result, and failure text during a later turn still fail the run (same file).
 - [ ] Live, in a build with the fix: with a slow SessionEnd hook in place, a Claude second opinion completes, and
   `app.log` has no `Review failed` line naming the hook.
+
+---
+
+## LT-1564
+
+### LT-1564 — The first edits after a chat wakes or restarts get no second opinion
+
+**Status: fixed in the code, not yet checked live.** Found while running
+[the file-access live checks](2026-12-28-second-opinion-file-access_livetest.md).
+
+**Observed** on 29 December 2026 in the installed app, by reading the code after a chat that had slept got no second
+opinion on its edits. It had finished one turn before it slept, and the edits were in its first turn after it woke, so
+both were turn 1 and this fault would have skipped them. [LT-1565](#lt-1565) most likely lost that review first.
+
+**Cause (reproduced by a test):** the review service skips a turn numbered no higher than the last one it looked at.
+The number comes from the chat's `SessionDiffTracker`, and a chat gets a new tracker, counting from zero, when it wakes
+or its session restarts (`instance-lifecycle.ts`, `restart-policy-helpers.ts`, `deferred-permission-handler.ts`). A
+chat that had finished ten turns before it slept got no second opinion on its next ten.
+
+**Fix:** `InstanceStateManager` carries the count over from a chat's old tracker to its new one, and forgets it when the
+chat is removed.
+
+### Acceptance
+
+- [x] The first edit after a chat wakes starts a second opinion, once (`cross-model-review-edit-outcomes.spec.ts`; it
+  failed before the fix).
+- [x] The count carries on through sleep, replacement and two restarts in a row, and starts again for a removed chat
+  (`instance-state.spec.ts`).
+- [ ] Live, in a build with the fix: a chat that has finished at least one turn sleeps, wakes and edits a code file, and
+  a `review-dispatch` row for it appears in that day's cost records.
+
+---
+
+## LT-1565
+
+### LT-1565 — A turn's edits get no automatic second opinion when a queued message follows at once
+
+**Status: open, not started.** Found while running
+[the file-access live checks](2026-12-28-second-opinion-file-access_livetest.md).
+
+**Observed** on 29 December 2026 in the installed app (times are UTC-3). Auto-approve was turned on in a sleeping Codex chat and a message
+sent straight away. The chat edited two files at 15:51:55 in a turn that ended at 15:52:04.465, and `lifecycle.ndjson`
+shows the queued message starting the next turn at 15:52:04.472. The cost records have no second-opinion row for the chat.
+
+**Cause (from the code and these times; not reproduced end to end):** two things each lose the review.
+
+- Status updates go out in 50 ms batches and a later status replaces an earlier one (`InstanceStateManager.queueUpdate`),
+  so `idle` was very likely replaced by `busy` and `onInstanceIdle` never ran for that turn.
+- Had it run, the review would still have been dropped: a new user message cancels the review of the turn before
+  (`abortSupersededReviews`, `isReviewRequestCurrent`). That is deliberate.
+
+The next automatic review covers only the next turn's files, so the earlier edits are missed. A second opinion asked for by
+hand covers those inside the project, as long as the chat has not slept or restarted since; code files in another
+repository are covered only for the last turn.
+
+**Suggested fix, not agreed:** carry the files of an unreviewed turn over to the chat's next review.
+
+### Acceptance
+
+- [ ] Edits in a turn that is followed at once by a queued message are named in the chat's next second opinion.

@@ -118,10 +118,11 @@
             </div>
           }
         </div>
-        <app-session-attention-tabs [value]="statusFilter()" [showHiddenAutomations]="showHiddenAutomations()" [selectedId]="selectedId()" (changed)="setStatusFilter($event)" />
+        <app-session-attention-tabs [value]="statusFilter()" [showHiddenAutomations]="hiddenSessionsShown()" [selectedId]="selectedId()" (changed)="setStatusFilter($event)" />
       </div>
 
       <app-instance-list-load-failure (recovered)="railFilter.focus()" />
+      <app-hidden-session-matches [railInput]="railInput()" [shownGroups]="projectGroups()" [(revealed)]="revealHiddenMatches" />
 
       <div
         class="instance-viewport"
