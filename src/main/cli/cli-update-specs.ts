@@ -13,6 +13,13 @@ export interface CliUpdateSpec {
   selfUpdateFailsForWindowsPackageInstall?: boolean;
 }
 
+/**
+ * The npm registry CliLatestVersionService reads a CLI's latest version from. A live-test copy's update of a test-owned
+ * CLI, and the fixture script's install and lookup of one, are pinned to it too (LIVE_TEST_NPM_REGISTRY_ENV in
+ * src/main/cli/live-test-cli-updater.ts), so the update pill and the update it starts never ask different registries.
+ */
+export const NPM_REGISTRY_URL = 'https://registry.npmjs.org/';
+
 export const CLI_UPDATE_SPECS: Partial<Record<CliType, CliUpdateSpec>> = {
   claude: {
     npmPackage: '@anthropic-ai/claude-code',

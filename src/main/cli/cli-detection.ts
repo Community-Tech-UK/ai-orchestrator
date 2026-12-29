@@ -12,6 +12,7 @@ import { buildCliSpawnOptions, getCliAdditionalPaths } from './cli-environment';
 import { resolveOpenCodeLaunch } from './adapters/opencode-cli-launch';
 import { resolveCopilotCliLaunch } from './copilot-cli-launch';
 import { resolveCommandOnPath } from './cli-path-resolver';
+import { probeLiveTestOwnedInstall, probeLiveTestOwnedInstalls } from './live-test-cli-updater';
 import {
   CLI_REGISTRY,
   SUPPORTED_CLIS,
@@ -251,6 +252,8 @@ export class CliDetectionService {
       };
     }
 
+    const owned = probeLiveTestOwnedInstall(type, (command, env) => this.checkCommand(command, config, undefined, undefined, env),
+      error => ({ name: config.name, command: config.command, displayName: config.displayName, installed: false, capabilities: config.capabilities, error })); if (owned) return owned;
     if (type === 'opencode') {
       try {
         const launch = await resolveOpenCodeLaunch();
@@ -378,14 +381,13 @@ export class CliDetectionService {
     return result;
   }
 
-  /**
-   * Check if a specific command is available
-   */
+  /** Check if a specific command is available; `env` in place of the app's own (a live test's owned install, live-test-cli-updater.ts). */
   private checkCommand(
     command: string,
     config: CliRegistryEntry,
     argsOverride?: string[],
     reportedCommand?: string,
+    env: NodeJS.ProcessEnv = process.env,
   ): Promise<CliInfo> {
     return new Promise((resolve) => {
       const result: CliInfo = {
@@ -416,7 +418,7 @@ export class CliDetectionService {
 
         // Extend PATH to include common CLI installation directories
         // This is needed for packaged Electron apps where PATH may be limited
-        const spawnOptions = buildCliSpawnOptions(process.env);
+        const spawnOptions = buildCliSpawnOptions(env);
         const commandForSpawn = process.platform === 'win32' && isAbsolutePath && spawnOptions.shell
           ? quoteWindowsShellCommand(command)
           : command;
@@ -561,6 +563,7 @@ export class CliDetectionService {
       return [];
     }
 
+    const owned = probeLiveTestOwnedInstalls(type, (command, env) => this.checkCommand(command, config, undefined, undefined, env)); if (owned) return owned;
     const cmd = config.command;
     const searchDirs = [
       ...getCliAdditionalPaths(process.env, process.platform),

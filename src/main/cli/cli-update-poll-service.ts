@@ -7,6 +7,7 @@ import {
 } from './cli-detection';
 import { getCliUpdateService } from './cli-update-service';
 import { getCliLatestVersionService } from './cli-latest-version';
+import { liveTestCliUpdaterMode } from './live-test-cli-updater';
 import { isUpdateAvailable } from './semver';
 import type {
   CliUpdatePillEntry,
@@ -123,6 +124,11 @@ export class CliUpdatePollService {
         });
       }
 
+      // A live-test copy updating only test-owned installs looks the latest up
+      // afresh on every refresh, not from the hour-long cache: a check there
+      // waits for a release to be published, and cli-updater-fixture.js's
+      // `status` (a fresh lookup) must agree with what this refresh decides.
+      const fresh = liveTestCliUpdaterMode();
       const entries: CliUpdatePillEntry[] = await Promise.all(
         supported.map(async ({ cli, plan, currentVersion }) => {
           // null when the provider has no npm package (Cursor/Ollama) or the
@@ -130,7 +136,7 @@ export class CliUpdatePollService {
           const latestVersion =
             (await (cli === 'opencode'
               ? getCliLatestVersionService().resolveLatestVersion(cli, false, currentVersion)
-              : getCliLatestVersionService().resolveLatestVersion(cli))) ?? undefined;
+              : getCliLatestVersionService().resolveLatestVersion(cli, fresh))) ?? undefined;
           const updateAvailable = isUpdateAvailable(currentVersion, latestVersion);
 
           return {

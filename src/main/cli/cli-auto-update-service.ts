@@ -10,6 +10,7 @@ import {
   type CliUpdateService,
 } from './cli-update-service';
 import type { CliType } from './cli-detection';
+import { liveTestAutoUpdateBlock } from './live-test-cli-updater';
 import type { CliUpdatePillEntry, CliUpdatePillState } from '../../shared/types/diagnostics.types';
 import type { CliUpdatePolicy } from '../../shared/types/settings.types';
 
@@ -38,6 +39,8 @@ export interface CliAutoUpdateServiceDeps {
   updateService?: Pick<CliUpdateService, 'updateOne'>;
   /** Subscribe to policy changes (so flipping to 'auto' evaluates immediately). */
   subscribePolicyChanges?: (cb: () => void) => () => void;
+  /** Why no automatic update may run in this app at all, or null. Defaults to {@link liveTestAutoUpdateBlock}. */
+  getAutoUpdateBlock?: () => string | null;
   now?: () => number;
   targetCooldownMs?: number;
 }
@@ -61,7 +64,8 @@ export interface CliAutoUpdateStartOptions {
  *
  * Guardrails (deliberately conservative — an unattended package install can
  * break a working setup):
- *  - Only runs when policy is exactly `'auto'`.
+ *  - Only runs when policy is exactly `'auto'`, and never in a live-test copy
+ *    without test-owned installs (it would update the computer's own CLIs).
  *  - Only applies strategies classified safe by {@link isAutoApplySafe}
  *    (npm/bun/pnpm global installs + a CLI's own self-update). Never an
  *    unattended `brew`/`sudo`.
@@ -78,6 +82,9 @@ export class CliAutoUpdateService {
   private readonly pollService: NonNullable<CliAutoUpdateServiceDeps['pollService']>;
   private readonly updateService: NonNullable<CliAutoUpdateServiceDeps['updateService']>;
   private readonly subscribePolicyChanges: NonNullable<CliAutoUpdateServiceDeps['subscribePolicyChanges']>;
+  private readonly getAutoUpdateBlock: NonNullable<CliAutoUpdateServiceDeps['getAutoUpdateBlock']>;
+  /** The block last logged, so a refused pass is logged once per reason rather than on every poll delta. */
+  private loggedBlock: string | null = null;
   private readonly now: () => number;
   private readonly targetCooldownMs: number;
 
@@ -95,6 +102,7 @@ export class CliAutoUpdateService {
     this.pollService = deps.pollService ?? getCliUpdatePollService();
     this.updateService = deps.updateService ?? getCliUpdateService();
     this.subscribePolicyChanges = deps.subscribePolicyChanges ?? defaultSubscribePolicyChanges;
+    this.getAutoUpdateBlock = deps.getAutoUpdateBlock ?? liveTestAutoUpdateBlock;
     this.now = deps.now ?? Date.now;
     this.targetCooldownMs = deps.targetCooldownMs ?? DEFAULT_TARGET_COOLDOWN_MS;
   }
@@ -149,6 +157,14 @@ export class CliAutoUpdateService {
       this.pollService.setWaitingSessionCount(0);
       return;
     }
+    const block = this.getAutoUpdateBlock();
+    if (block) {
+      this.pollService.setWaitingSessionCount(0);
+      if (block !== this.loggedBlock) logger.warn('CLI auto-update is not run', { reason: block });
+      this.loggedBlock = block;
+      return;
+    }
+    this.loggedBlock = null;
     if (this.applying) {
       return;
     }

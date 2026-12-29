@@ -4,8 +4,10 @@
  * whether an installed CLI is behind the latest published version.
  *
  * Tolerant by design: handles a leading `v`, two-segment versions (`1.2` →
- * `1.2.0`), and prerelease ordering. When either side cannot be parsed as
- * semver it falls back to `localeCompare` so callers always get a total order.
+ * `1.2.0`), prerelease ordering, and build metadata (`1.2.3+build`), which,
+ * as in the semver spec and npm, plays no part in the order. When either side
+ * cannot be parsed as semver it falls back to `localeCompare` so callers always
+ * get a total order.
  */
 
 interface ParsedSemver {
@@ -17,9 +19,28 @@ interface ParsedSemver {
 
 const SEMVER_NUMBER_SEGMENT = /^\d+$/;
 
+/**
+ * Splits a version at its first hyphen only: a prerelease may itself hold hyphens (`1.2.3-beta-x` has the one identifier
+ * `beta-x`), so a split that stops at the second would drop part of it and misorder the version.
+ */
+function splitPrerelease(version: string): [main: string, prerelease: string | undefined] {
+  const hyphen = version.indexOf('-');
+  return hyphen === -1 ? [version, undefined] : [version.slice(0, hyphen), version.slice(hyphen + 1)];
+}
+
+/**
+ * Splits off a version's build metadata, everything after its first `+` (no other part of a version may hold one), before the
+ * prerelease is split: the metadata may itself hold hyphens (`1.2.3+build-1`).
+ */
+function splitBuild(version: string): [core: string, build: string | undefined] {
+  const plus = version.indexOf('+');
+  return plus === -1 ? [version, undefined] : [version.slice(0, plus), version.slice(plus + 1)];
+}
+
 export function normalizeSemverVersion(version: string): string {
-  const [main, prerelease] = version.trim().split('-', 2);
-  const segments = (main ?? '')
+  const [core, build] = splitBuild(version.trim());
+  const [main, prerelease] = splitPrerelease(core);
+  const segments = main
     .split('.')
     .map((segment) => segment.trim())
     .filter((segment) => segment.length > 0);
@@ -28,12 +49,14 @@ export function normalizeSemverVersion(version: string): string {
     segments.push('0');
   }
 
-  return prerelease ? `${segments.join('.')}-${prerelease}` : segments.join('.');
+  const normalized = prerelease ? `${segments.join('.')}-${prerelease}` : segments.join('.');
+  return build === undefined ? normalized : `${normalized}+${build}`;
 }
 
 export function parseSemver(value: string): ParsedSemver | null {
-  const normalized = normalizeSemverVersion(value).replace(/^v/, '');
-  const [main = '', prerelease] = normalized.split('-', 2);
+  // Build metadata is left out: it never changes the order (1.2.10+build is 1.2.10, newer than 1.2.9).
+  const [normalized] = splitBuild(normalizeSemverVersion(value).replace(/^v/, ''));
+  const [main, prerelease] = splitPrerelease(normalized);
   const segments = main.split('.');
   if (segments.length !== 3) {
     return null;
@@ -83,7 +106,8 @@ function comparePrereleaseIdentifier(left: string, right: string): number {
   if (rightNumeric) {
     return 1;
   }
-  return left.localeCompare(right);
+  // Text identifiers compare in ASCII order, as the semver spec and npm do (not by locale, which puts `alpha` before `Beta`).
+  return left === right ? 0 : left < right ? -1 : 1;
 }
 
 /**

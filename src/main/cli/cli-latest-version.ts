@@ -1,6 +1,6 @@
 import { request as httpsRequest } from 'https';
 import { getLogger } from '../logging/logger';
-import { CLI_UPDATE_SPECS } from './cli-update-service';
+import { CLI_UPDATE_SPECS, NPM_REGISTRY_URL } from './cli-update-specs';
 import type { CliType } from './cli-detection';
 
 const logger = getLogger('CliLatestVersionService');
@@ -22,7 +22,7 @@ const logger = getLogger('CliLatestVersionService');
 
 const DEFAULT_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_TIMEOUT_MS = 4000;
-const NPM_REGISTRY_HOST = 'registry.npmjs.org';
+const NPM_REGISTRY_HOST = new URL(NPM_REGISTRY_URL).hostname;
 
 interface CacheEntry {
   expiresAt: number;

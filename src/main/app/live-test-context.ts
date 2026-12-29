@@ -210,6 +210,33 @@ function resolveStandIn(fileName: string, label: string): string | null {
   return real;
 }
 
+/**
+ * A folder a live test made inside its own profile's overrides folder (for example the test-owned CLI installs), or null when
+ * there is none or this is not an owned live-test run. Present but unsafe throws: the caller would otherwise fall back to the
+ * computer's own install, which is the thing the folder exists to keep out of reach.
+ */
+export function resolveLiveTestOverrideFolder(relativePath: string, label: string): string | null {
+  if (!context) return null;
+  const overridesDir = join(context.dataPath, LIVE_TEST_OVERRIDES_DIR);
+  const folder = join(overridesDir, relativePath);
+  if (!lstatOrNull(folder)) return null;
+  const marker = JSON.parse(readFileSync(join(context.dataPath, '.aio-livetest-profile.json'), 'utf8')) as Partial<HarnessLiveTestContext>;
+  if (marker.schemaVersion !== 1 || marker.mode !== context.mode || marker.dataPath !== context.dataPath) {
+    throw new Error(`Live-test profile no longer matches its ownership marker; refusing its ${label} folder`);
+  }
+  const stat = lstatSync(folder);
+  if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o022) !== 0) {
+    throw new Error(`Live-test ${label} folder must be a plain folder owned by this user and not writable by others`);
+  }
+  const real = realpathSync(folder);
+  // Against the expected path under the owned profile, never the overrides folder's own real path: a linked overrides folder
+  // (or a linked folder inside it) would otherwise make its external target the allowed root.
+  if (!contains(overridesDir, real) || real === overridesDir) {
+    throw new Error(`Live-test ${label} folder must live inside its profile's ${LIVE_TEST_OVERRIDES_DIR} folder`);
+  }
+  return real;
+}
+
 function lstatOrNull(file: string): ReturnType<typeof lstatSync> | null {
   try { return lstatSync(file); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const detectAll = vi.fn();
 const getUpdatePlan = vi.fn();
 const resolveLatestVersion = vi.fn();
+const liveTestCliUpdaterMode = vi.fn();
 
 vi.mock('../cli-detection', () => ({
   SUPPORTED_CLIS: ['claude', 'codex'],
@@ -27,6 +28,10 @@ vi.mock('../cli-latest-version', () => ({
   }),
 }));
 
+vi.mock('../live-test-cli-updater', () => ({
+  liveTestCliUpdaterMode: () => liveTestCliUpdaterMode(),
+}));
+
 import { CliUpdatePollService } from '../cli-update-poll-service';
 
 describe('CliUpdatePollService', () => {
@@ -47,6 +52,7 @@ describe('CliUpdatePollService', () => {
     });
     // Default: latest version unknown (registry unreachable / no package).
     resolveLatestVersion.mockResolvedValue(null);
+    liveTestCliUpdaterMode.mockReturnValue(false);
   });
 
   it('lists installed supported updaters but does not flag updates when latest is unknown', async () => {
@@ -67,7 +73,24 @@ describe('CliUpdatePollService', () => {
     expect(state.count).toBe(0);
     expect(getUpdatePlan).toHaveBeenCalledWith('claude');
     expect(getUpdatePlan).not.toHaveBeenCalledWith('codex');
-    expect(resolveLatestVersion).toHaveBeenCalledWith('claude');
+    // Outside a live-test copy with test-owned installs, the hour-long cache serves.
+    expect(resolveLatestVersion).toHaveBeenCalledWith('claude', false);
+  });
+
+  it('looks the latest up afresh on every refresh in a live-test copy that updates only test-owned installs', async () => {
+    // cli-updater-fixture.js `status` looks the latest up afresh; a cached answer here would keep the pill
+    // saying "no update" for up to an hour after the release it reports was published.
+    liveTestCliUpdaterMode.mockReturnValue(true);
+    resolveLatestVersion.mockResolvedValueOnce('1.0.0').mockResolvedValueOnce('1.1.0');
+    const service = new CliUpdatePollService();
+
+    expect((await service.refresh()).entries[0]?.updateAvailable).toBe(false);
+    const state = await service.refresh();
+
+    expect(resolveLatestVersion).toHaveBeenNthCalledWith(1, 'claude', true);
+    expect(resolveLatestVersion).toHaveBeenNthCalledWith(2, 'claude', true);
+    expect(state.entries[0]).toMatchObject({ latestVersion: '1.1.0', updateAvailable: true });
+    expect(state.count).toBe(1);
   });
 
   it('flags updateAvailable when the registry reports a newer version', async () => {

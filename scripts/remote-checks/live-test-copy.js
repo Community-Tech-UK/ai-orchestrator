@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,6 +9,31 @@ const { getElectronBuilderArgs } = require('../localbuild');
 
 const PROFILE_MARKER = '.aio-livetest-profile.json';
 const PROFILE_MODES = ['dev', 'packaged'];
+/**
+ * The file prepareOwner publishes in a reused profile, `<prefix><pid>.<12 hex>`, before it checks whether anything there is
+ * still in use and then clears `live-test-overrides`, and deletes once it has. cli-updater-fixture.js's `install` publishes
+ * its half-made install first and only then looks for a live one (overridesBeingCleared), so whichever of the two looks
+ * second sees the other: an install never starts in a folder a copy's start is about to delete. One whose process has
+ * ended, or older than `staleMs`, is ignored.
+ */
+const CLEARING_OVERRIDES = { prefix: '.clearing-live-test-overrides.', staleMs: 10 * 60_000 };
+const CLEARING_NAME = /^\.clearing-live-test-overrides\.(\d+)\.[0-9a-f]{12}$/;
+
+function processAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+}
+
+/** The process of a live CLEARING_OVERRIDES file in the profile `dataPath`, or null when there is none. */
+function overridesBeingCleared(dataPath, alive = processAlive) {
+  for (const entry of fs.readdirSync(dataPath)) {
+    const pid = Number(CLEARING_NAME.exec(entry)?.[1]);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    let stat = null;
+    try { stat = fs.lstatSync(path.join(dataPath, entry)); } catch { /* deleted meanwhile */ }
+    if (stat?.isFile() && Date.now() - stat.mtimeMs <= CLEARING_OVERRIDES.staleMs && alive(pid)) return pid;
+  }
+  return null;
+}
 
 /**
  * Whether a profile marker read back from a copy's data folder (canonical `dataPath`) is the one prepareOwner wrote for that
@@ -80,8 +106,29 @@ function prepareOwner({ root, data, executablePath, mode, tree, port }) {
   }
   executablePath = fs.realpathSync(executablePath);
   if (mode === 'packaged' && !executablePath.startsWith(`${root}${path.sep}`)) throw new Error('Package must be inside its owned copy');
-  // A stand-in provider from an earlier run must not outlive that run in a reused profile.
-  fs.rmSync(path.join(dataPath, 'live-test-overrides'), { recursive: true, force: true });
+  // A stand-in provider from an earlier run must not outlive that run in a reused profile. But a test-owned CLI install
+  // (cli-updater-fixture.js) the last copy was still updating, or that an `install` or `remove` is still working on, is
+  // left for that to finish: deleting it would pull the folder from under npm, and an install's receipts with it.
+  // Announced first (CLEARING_OVERRIDES), so an `install` that starts after the check below refuses rather than run in a
+  // folder deleted from under it.
+  const overrides = path.join(dataPath, 'live-test-overrides');
+  const updater = path.join(overrides, 'cli-updater');
+  const clearing = path.join(dataPath, `${CLEARING_OVERRIDES.prefix}${process.pid}.${crypto.randomBytes(6).toString('hex')}`);
+  fs.writeFileSync(clearing, '', { flag: 'wx', mode: 0o600 });
+  try {
+    let updaterStat = null;
+    try { updaterStat = fs.lstatSync(updater); } catch { /* none (or `live-test-overrides` is not a folder) */ }
+    if (updaterStat?.isDirectory()) {
+      // Required here, not at the top: cli-updater-fixture.js requires this file.
+      const inUse = require('./cli-updater-fixture').installsInUse(updater);
+      if (inUse.length) {
+        throw new Error(`Live-test profile is still in use: ${inUse[0].reason} (${inUse[0].folder}). Start the copy again once that has ended`);
+      }
+    }
+    fs.rmSync(overrides, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(clearing, { force: true });
+  }
   const owner = { schemaVersion: 1, mode, tree, dataPath, executablePath, port };
   fs.writeFileSync(path.join(root, 'livetest-owner.json'), JSON.stringify(owner), { mode: 0o600 });
   fs.writeFileSync(path.join(root, 'executable'), executablePath);
@@ -144,6 +191,9 @@ function buildPackage(root) {
   fs.writeFileSync(path.join(root, 'bundle'), bundle);
 }
 
+// Before the command below runs: prepareOwner requires cli-updater-fixture.js, which requires this file.
+module.exports = { PROFILE_MARKER, CLEARING_OVERRIDES, overridesBeingCleared, isOwnProfileMarker, isOwnedProfilePath, canonical, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };
+
 if (require.main === module) {
   const [command, root, data, executablePath, mode, tree, port] = process.argv.slice(2);
   try {
@@ -156,5 +206,3 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-
-module.exports = { PROFILE_MARKER, isOwnProfileMarker, isOwnedProfilePath, canonical, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };

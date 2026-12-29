@@ -55,6 +55,7 @@ function makeHarness(opts: {
   active?: number;
   updateResult?: 'updated' | 'failed' | 'skipped';
   now?: () => number;
+  block?: string;
 } = {}): Harness {
   let policy: CliUpdatePolicy = opts.policy ?? 'auto';
   let active = opts.active ?? 0;
@@ -98,6 +99,7 @@ function makeHarness(opts: {
       };
     },
     now: opts.now ?? (() => 1_000),
+    getAutoUpdateBlock: () => opts.block ?? null,
   };
 
   const service = new CliAutoUpdateService(deps);
@@ -194,6 +196,14 @@ describe('CliAutoUpdateService (provider-model Phase 2)', () => {
     expect(h.waitingCount()).toBe(1);
     h.setPolicy('notify');
     h.firePolicyChange();
+    expect(h.waitingCount()).toBe(0);
+  });
+
+  it('applies nothing and shows no wait where automatic updates are blocked (a live-test copy without test-owned installs)', async () => {
+    const h = makeHarness({ policy: 'auto', active: 1, block: 'no test-owned installs' });
+    h.emit(state([entry('codex', 'npm')]));
+    await h.service.handleState(state([entry('codex', 'npm')]));
+    expect(h.updateOne).not.toHaveBeenCalled();
     expect(h.waitingCount()).toBe(0);
   });
 

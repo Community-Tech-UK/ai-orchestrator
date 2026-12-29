@@ -624,7 +624,15 @@ describe('LocalReviewToolRunner', () => {
   });
 
   it('uses fixed Git status and working-tree diff operations', async () => {
-    await writeFile(path.join(workspacePath, 'src', 'a.ts'), 'export const value = 2;\n');
+    // Same size as the committed `value = 1`. Written straight after the
+    // baseline commit it can share that commit's whole second (and on Windows
+    // a lagging file clock can even stamp it earlier), which is the racy-clean
+    // window the next test pins on purpose. Stamp it clearly later so this
+    // test checks plain change detection and cannot flake under load.
+    const aPath = path.join(workspacePath, 'src', 'a.ts');
+    await writeFile(aPath, 'export const value = 2;\n');
+    const later = new Date(Date.now() + 5_000);
+    await utimes(aPath, later, later);
     await writeFile(path.join(workspacePath, '.env'), 'API_KEY=changed-but-still-denied\n');
     await writeFile(path.join(workspacePath, 'credentials.json'), '{"token":"changed-but-still-denied"}\n');
 

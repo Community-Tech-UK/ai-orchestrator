@@ -1,5 +1,5 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const { isOwnedProfilePath, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies } = require('./live-test-copy.js');
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })));
+const longAgo = () => new Date(Date.now() - 60 * 60_000);
 function fixture() {
   const root = realpathSync(mkdtempSync('/tmp/aio-lt-runner-'));
   dirs.push(root);
@@ -50,6 +51,60 @@ describe('isolated live-test copy', () => {
     prepareOwner(f);
     expect(existsSync(join(f.data, 'live-test-overrides'))).toBe(false);
     expect(readFileSync(join(f.data, 'kept'), 'utf8')).toBe('saved pause');
+  });
+  it('refuses to start again while a test-owned CLI install there is being updated, leaving the install and its receipts', () => {
+    const f = fixture();
+    prepareOwner(f);
+    const install = join(f.data, 'live-test-overrides/cli-updater/claude');
+    mkdirSync(install, { recursive: true, mode: 0o700 });
+    writeFileSync(join(install, 'receipts.jsonl'), '{"event":"started"}\n', { mode: 0o600 });
+    // The last copy has stopped, but the update it started (a process group of its own) still runs.
+    const stopped = spawnSync('true').pid;
+    const update = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+    const lock = join(install, `update.lock.${stopped}.0123456789ab`);
+    writeFileSync(lock, JSON.stringify({ pid: stopped, holder: 'app', group: update.pid, at: '2026-12-18T10:00:00.000Z' }), { mode: 0o600 });
+    // Taken longer ago than any update the copy runs itself: once the copy has gone, nothing bounds what it started.
+    utimesSync(lock, longAgo(), longAgo());
+    try {
+      expect(() => prepareOwner(f)).toThrow(/still in use: an update whose processes .* still run after process \d+ stopped holds its update lock/);
+      expect(readFileSync(join(install, 'receipts.jsonl'), 'utf8')).toContain('started');
+    } finally {
+      process.kill(-update.pid!, 'SIGKILL');
+    }
+    // Once that update has ended (its lock released), the copy starts and clears the overrides as before.
+    rmSync(lock);
+    prepareOwner(f);
+    expect(existsSync(join(f.data, 'live-test-overrides'))).toBe(false);
+  });
+  it('refuses to start again while the npm of a killed install still works in its half-made install', () => {
+    const f = fixture();
+    prepareOwner(f);
+    // The `install` that made the folder was killed outright; the npm it started (a process group of its own) still runs.
+    const killed = spawnSync('true').pid;
+    const npm = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+    const building = join(f.data, `live-test-overrides/cli-updater/.building-claude-${killed}-0123456789ab`);
+    mkdirSync(join(building, 'install'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(building, `group.${npm.pid}`), '', { mode: 0o600 });
+    // Started longer ago than any install runs itself: once the install has gone, nothing bounds its npm.
+    utimesSync(building, longAgo(), longAgo());
+    try {
+      expect(() => prepareOwner(f)).toThrow(/still in use: the npm install that process \d+ started \(process group \d+\) still runs/);
+      expect(existsSync(join(building, 'install'))).toBe(true);
+    } finally {
+      process.kill(-npm.pid!, 'SIGKILL');
+    }
+  });
+  it('refuses the same way when remote-run.sh runs it as a command, without loading half of either script', () => {
+    const f = fixture();
+    prepareOwner(f);
+    const install = join(f.data, 'live-test-overrides/cli-updater/claude');
+    mkdirSync(install, { recursive: true, mode: 0o700 });
+    writeFileSync(join(install, `update.lock.${process.pid}.0123456789ab`), JSON.stringify({ pid: process.pid, holder: 'app' }), { mode: 0o600 });
+    const result = spawnSync(process.execPath, [join(__dirname, 'live-test-copy.js'), 'prepare', f.root, f.data, f.executablePath, f.mode, f.tree, String(f.port)], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(new RegExp(`^Live-test profile is still in use: process ${process.pid} holds its update lock`));
+    expect(result.stderr).not.toMatch(/circular/);
+    expect(existsSync(install)).toBe(true);
   });
   it('creates its own profile and can relaunch that profile without replacing its data', () => {
     const f = fixture();

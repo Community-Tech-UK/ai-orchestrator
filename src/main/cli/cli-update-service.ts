@@ -21,6 +21,7 @@ import { validateOpenCodeUpdateExecution } from './opencode-update-execution';
 import { withOpenCodeProcessGate } from './adapters/opencode-process-gate';
 import type { CliUpdateStrategy } from '../../shared/types/diagnostics.types';
 import { CLI_UPDATE_SPECS } from './cli-update-specs';
+import { endLiveTestUpdate, LIVE_TEST_NPM, liveTestUpdateArgs, liveTestUpdateTarget, LiveTestUpdateSkipped, runLiveTestUpdateProcess, startLiveTestUpdate, type LiveTestUpdate } from './live-test-cli-updater';
 
 export { CLI_UPDATE_SPECS, type CliUpdateSpec } from './cli-update-specs';
 
@@ -62,6 +63,8 @@ export interface CliUpdatePlan {
    * and per-CLI for self-update/gh-extension. Present only on a supported plan.
    */
   lockKey?: string;
+  /** A live-test copy's update of a test-owned install: the install it was planned for (see live-test-cli-updater.ts). */
+  liveTestInstallId?: string;
 }
 
 /**
@@ -107,6 +110,8 @@ export interface CliUpdateServiceDeps {
     timeoutMs: number,
     env: NodeJS.ProcessEnv,
     platform: NodeJS.Platform,
+    /** `liveTestUpdate`: the update of a test-owned install, run by runLiveTestUpdateProcess (see there). */
+    options?: { liveTestUpdate?: LiveTestUpdate },
   ) => Promise<{ stdout: string; stderr: string }>;
   exists?: (path: string) => boolean;
   /** Resolve symlinks for an absolute path (injectable for tests). Defaults to
@@ -166,7 +171,9 @@ function defaultExecFileAsync(
   timeoutMs: number,
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
+  options: { liveTestUpdate?: LiveTestUpdate } = {},
 ): Promise<{ stdout: string; stderr: string }> {
+  if (options.liveTestUpdate) return runLiveTestUpdateProcess(options.liveTestUpdate, file, args, timeoutMs, platform);
   return new Promise((resolve, reject) => {
     const spawnOptions = buildCliSpawnOptions(env, platform);
     const fileForExec = platform === 'win32' && spawnOptions.shell && pathWin32.isAbsolute(file)
@@ -264,10 +271,14 @@ export class CliUpdateService {
     const command = plan.command;
     const args = plan.args;
     return this.runExclusive(plan.lockKey ?? `cli:${type}`, async () => {
+      let live: LiveTestUpdate | null = null;
       try {
+        // Live-test copy: the confined update of a test-owned install, locked until endLiveTestUpdate, or LiveTestUpdateSkipped.
+        live = await startLiveTestUpdate(plan, args, this.env);
         const execute = async () => {
           if (type === 'opencode') await validateOpenCodeUpdateExecution({ plan, exists: this.exists, realpath: this.realpath,
             version: async selected => (await this.execFileAsync(selected, ['--version'], 5_000, this.env, this.platform)).stdout });
+          if (live) return this.execFileAsync(live.command, live.args, DEFAULT_UPDATE_TIMEOUT_MS, live.env, this.platform, { liveTestUpdate: live });
           return this.execFileAsync(command, args, DEFAULT_UPDATE_TIMEOUT_MS, this.env, this.platform);
         };
         const output = await (type === 'opencode' ? withOpenCodeProcessGate(execute) : execute());
@@ -283,25 +294,32 @@ export class CliUpdateService {
           resetCopilotCliLaunchCache();
         }
         const afterInfo = await this.detection.detectOne(type).catch(() => null);
-        const afterVersion = afterInfo?.version;
-
+        // A test-owned install's versions come from its package record; it failed unless that holds the target (endLiveTestUpdate).
+        const { afterVersion, failure } = live ? endLiveTestUpdate(live, { event: 'finished', executableVersion: afterInfo?.version }) : { afterVersion: afterInfo?.version };
+        const beforeVersion = live ? live.beforeVersion : plan.currentVersion;
+        const executableNote = live && afterInfo?.version !== afterVersion ? ` Its executable reports ${afterInfo?.version ?? 'no version'}.` : '';
         return {
           cli: type,
           displayName: plan.displayName,
-          status: 'updated',
-          command: plan.displayCommand,
-          beforeVersion: plan.currentVersion,
+          status: failure ? 'failed' : 'updated',
+          command: live ? formatDisplayCommand(live.command, live.args) : plan.displayCommand,
+          beforeVersion,
           afterVersion,
-          message: afterVersion && afterVersion !== plan.currentVersion
-            ? `Updated from ${plan.currentVersion ?? '?'} to ${afterVersion}.`
-            : 'Update command completed.',
+          message: failure ? `${failure}.` : (afterVersion && afterVersion !== beforeVersion
+            ? `Updated from ${beforeVersion ?? '?'} to ${afterVersion}.`
+            : 'Update command completed.') + executableNote,
           stdout: trimOutput(output.stdout),
           stderr: trimOutput(output.stderr),
           durationMs: Date.now() - startedAt,
         };
       } catch (error) {
+        if (error instanceof LiveTestUpdateSkipped) {
+          logger.info('CLI update skipped', { cli: type, reason: error.message });
+          return { cli: type, displayName: plan.displayName, status: 'skipped', command: plan.displayCommand, beforeVersion: error.beforeVersion, message: error.message, durationMs: Date.now() - startedAt };
+        }
         if (type === 'opencode') this.detection.clearCache();
         const err = error as Error & { stdout?: string; stderr?: string };
+        const receiptFailure = live ? endLiveTestUpdate(live, { event: 'failed', message: err.message }).failure : undefined; // its receipt not written
         logger.warn('CLI update failed', {
           cli: type,
           command,
@@ -312,9 +330,9 @@ export class CliUpdateService {
           cli: type,
           displayName: plan.displayName,
           status: 'failed',
-          command: plan.displayCommand,
-          beforeVersion: plan.currentVersion,
-          message: err.message,
+          command: live ? formatDisplayCommand(live.command, live.args) : plan.displayCommand,
+          beforeVersion: live ? live.beforeVersion : plan.currentVersion,
+          message: receiptFailure ? `${err.message} Also, ${receiptFailure}.` : err.message,
           stdout: trimOutput(err.stdout ?? ''),
           stderr: trimOutput(err.stderr ?? ''),
           durationMs: Date.now() - startedAt,
@@ -351,7 +369,10 @@ export class CliUpdateService {
 
   private async buildPlan(type: CliType, info: CliInfo): Promise<CliUpdatePlan> {
     const displayName = CLI_REGISTRY[type]?.displayName ?? type;
-    const installs = await this.detection.scanAllCliInstalls(type).catch(() => []);
+    // A live-test copy with test-owned installs updates only those: the owned one is the CLI's only install (`info`), no PATH scan.
+    const { ownedOnly, owned, unusable } = liveTestUpdateTarget(type);
+    if (unusable) return { cli: type, displayName, supported: false, currentVersion: info.version, reason: `${displayName} is not updated: ${unusable}` };
+    const installs = ownedOnly ? [] : await this.detection.scanAllCliInstalls(type).catch(() => []);
     // OpenCode sessions prefer a supported v2 over PATH order. Detection uses
     // that same resolver; do not update an unrelated v1 from the scan instead.
     const activeInstall = type === 'opencode'
@@ -369,11 +390,17 @@ export class CliUpdateService {
       currentVersion,
     };
 
+    if (ownedOnly && !owned) return { ...base, reason: `${displayName} has no test-owned install in this live-test copy, so it is not updated.` };
+
     if (!info.installed) {
       return {
         ...base,
         reason: `${displayName} is not installed.`,
       };
+    }
+
+    if (owned) {
+      return { ...this.withCommand(base, LIVE_TEST_NPM, liveTestUpdateArgs(owned), 'npm'), liveTestInstallId: owned.installId };
     }
 
     if (type === 'opencode') {
