@@ -49,6 +49,7 @@ $AIO_MCP plan-queue health [--json]
 $AIO_MCP plan-queue recheck-readiness <item-id> [--json]
 $AIO_MCP plan-queue start-tickets <ticket> [<ticket>...] [--json]
 $AIO_MCP session set-provider <session-id> <provider> [--model <model>] [--json]
+$AIO_MCP session set-account <session-id> <account> [--json]
 $AIO_MCP remote-nodes [--json]
 $AIO_MCP remote-nodes pair [--label <name>] [--ttl-minutes <n>] [--json]
 $AIO_MCP local-ai --help
@@ -96,6 +97,8 @@ to answer questions, change routing, authorise new repairs or merge without chec
 
 `session set-provider <session-id> <provider> [--model <model>]` moves a session this session started to another provider, as the provider picker in that session's message box does (James, 7 December 2026). It goes through the picker's own step, so every refusal the picker gets comes back in the same words, including "This session works on a Linear ticket, so its provider can't be changed while it runs." A session this one did not start is refused. A Plan Queue worker, checker or triage session is refused too, because its run chose its provider: change the run's providers with `plan_queue_control` `set-routing` instead (one working on a Linear ticket gets the Linear refusal above). A busy session moves when its turn ends, and the command says so. Use it only for work James has asked for.
 
+`session set-account <session-id> <account>` moves a session to another account of the provider it is on, as the account picker in its message box does (James, 29 December 2026). `<account>` is the account's name in Settings → Accounts, or its id; a wrong name is answered with the names that can be used. It works on a session this one started, or on any session James named by its id in a message he typed here (the rule `read_session` uses), including one that has stopped with an error. An account that is switched off, or whose automatic use is set to Never, is refused, and one set to manual use only is accepted only for a session James named. Plan Queue sessions are refused: use `plan_queue_control` `set-routing`. A session on a local model, an OpenCode session not on a MiMo model, one limited to other accounts, and one that is starting, already moving or has ended are refused too, with the reason. A waiting model change is kept. A busy session moves once it is free and a sleeping one after it next wakes, and the command says so (`waits: true` with `--json`). A sleeping session starts on its current account first: if it can't, for example because that account is signed out, the session fails and the move is dropped. Quitting Harness drops a waiting move too. Use it only when James has asked for the move.
+
 `plan-queue health` shows Queue health in the Plan Queue page's words, including where full test runs happened and,
 only while tests have moved to this Mac because a test machine can't be reached, the page's notice. Use it rather than
 asking James to read the page.
@@ -137,6 +140,7 @@ When the user explicitly asks for local chats they can continue, use the
 its invocation instructions. Use one call per chat. Put plans that change
 the same website in one prompt in order. Write a standalone prompt for the
 target folder. Leave out credentials, permissions and the current conversation.
+A chat in a temporary folder stays out of the project list while it works normally.
 
 ```json
 {"workingDirectory":"/tmp/example/site","title":"Website offers","prompt":"Read docs/offers.md first, then docs/prices.md.\nReport shared files. Make no changes.","requestId":"site-review-1"}
