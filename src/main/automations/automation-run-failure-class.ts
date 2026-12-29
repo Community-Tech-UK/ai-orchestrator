@@ -1,3 +1,5 @@
+import { AI_SERVICE_FAILED } from '../../shared/copy/automation-failure-copy';
+
 /**
  * A15 / 8a — classify automation run failures so retries only retry what a
  * retry can fix.
@@ -9,7 +11,8 @@
  *   window, flagged content, a workspace routing discovery failure. These set
  *   `retryable = false`.
  * - `wait`: a transient environmental refusal that says nothing about the job
- *   itself — the resource governor paused instance creation, or the target
+ *   itself — the AI service failed or could not be reached, the resource
+ *   governor paused instance creation, or the target
  *   conversation already has an active turn. These keep today's retry
  *   behaviour (the retry costs no tokens when no instance was created) but
  *   record the failure without growing the auto-disable streak, exactly like
@@ -40,7 +43,8 @@ export function classifyAutomationRunFailure(
     return 'never';
   }
   if (
-    text.startsWith('Instance creation is paused by the resource governor')
+    text === AI_SERVICE_FAILED
+    || text.startsWith('Instance creation is paused by the resource governor')
     || (text.startsWith('Thread wakeup send failed:') && text.includes(BUSY_TURN_MARKER))
   ) {
     return 'wait';

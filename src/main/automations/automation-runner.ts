@@ -3,7 +3,7 @@ import { AutomationEarlyEvents, authorizeCompletion, isReceiptCurrent } from './
 import { automationInvocations } from './automation-invocation-context';
 import { markAutomationDelivery } from './automation-delivery-audit';
 import { AutomationDispatchDeadline } from './automation-dispatch-deadline';
-import { completedAutomationTurnError, failedInstanceReason, reconcileAutomationInstance, settleTurnEndedOnLimit } from './automation-runner-reconcile';
+import { completedAutomationTurnError, failedInstanceReason, mayRestartEndedTurn, noteAssistantReply, reconcileAutomationInstance, settleTurnEndedOnLimit } from './automation-runner-reconcile';
 import { providerLimitParkedRunError } from './automation-run-provider-limit';
 import { mayBeUsageLimitError } from '../cli/final-output-provider-limit';
 import { ACCOUNT_RESEND_FAILED, PROVIDER_LIMIT_ERROR_PREFIX, isProviderLimitRunError } from '../../shared/copy/automation-failure-copy';
@@ -588,8 +588,7 @@ export class AutomationRunner {
           timestamp: Date.now(),
         });
         if (envelope.event.messageType === 'assistant' && envelope.event.content.trim().length > 0) {
-          tracking.seenAssistantOutput = true;
-          tracking.lastAssistantOutput = envelope.event.content;
+          noteAssistantReply(tracking, envelope.event.content, envelope.event.metadata);
         }
         break;
       case 'complete':
@@ -836,10 +835,11 @@ export class AutomationRunner {
     if (this.limits?.check(instanceId)) return;
     if (!isReceiptCurrent(tracking.completionReceipt, this.instanceManager?.getInstance(instanceId))) return;
     if (this.limits?.hasActiveDescendants(instanceId)) return;
-    const error = completedAutomationTurnError(tracking, this.store.getRunFacts(tracking.runId).result, this.instanceManager?.getInstance(instanceId));
+    const instance = this.instanceManager?.getInstance(instanceId);
+    const error = completedAutomationTurnError(tracking, this.store.getRunFacts(tracking.runId).result, instance);
     if (error && isProviderLimitRunError(error)) return this.settleOnLimit(instanceId, error);
     if (error) {
-      this.failTrackedInstance(instanceId, error, { retryable: false });
+      this.failTrackedInstance(instanceId, error, { retryable: mayRestartEndedTurn(error, instance) });
       return;
     }
     this.completeTrackedInstance(instanceId, 'succeeded');

@@ -20,6 +20,8 @@ export interface RunTracking {
   seenAssistantOutput: boolean;
   completionReceipt?: CompletionReceipt;
   lastAssistantOutput?: string;
+  /** The last reply is Claude Code's own report of a failed call to the AI service, not an answer. */
+  serviceErrorReply?: boolean;
   /** Set while the run waits for the session's usage-limit handling; a completion then is not the run's end. */
   limitHandlingPending?: boolean;
   outputChunks: {

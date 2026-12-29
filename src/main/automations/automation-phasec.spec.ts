@@ -1,17 +1,19 @@
 import { EventEmitter } from 'events';
 import { mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { defaultDriverFactory } from '../db/better-sqlite3-driver';
 import { createTables, createMigrationsTable, runMigrations } from '../persistence/rlm/rlm-schema';
 import { AutomationStore } from './automation-store';
 import { CatchUpCoordinator } from './catch-up-coordinator';
-import { AutomationRunner } from './automation-runner';
+import { AutomationRunner, type RetrySchedulerCallback } from './automation-runner';
 import { createAutomationToolDefinitions } from '../mcp/orchestrator-automation-tools';
 import type { InstanceManager } from '../instance/instance-manager';
 import type { AutomationAttachmentService } from './automation-attachment-service';
 import type { InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { AutomationAction } from '../../shared/types/automation.types';
+import { AI_SERVICE_FAILED } from '../../shared/copy/automation-failure-copy';
+import { CLAUDE_API_ERROR_REPLY } from '../cli/adapters/claude-api-error-reply';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
 
 const output = vi.hoisted(() => ({ dir: '' }));
@@ -32,7 +34,7 @@ describe('scheduled job execution contract', () => {
   let db: ReturnType<typeof defaultDriverFactory>;
   let store: AutomationStore;
   let clock: number;
-  interface TestInstance { id: string; parentId: string | null; childrenIds: string[]; status?: string; outputBuffer?: { type: string; content: string; timestamp: number }[]; metadata?: Record<string, unknown> }
+  interface TestInstance { id: string; parentId: string | null; childrenIds: string[]; status?: string; outputBuffer?: { type: string; content: string; timestamp: number; metadata?: Record<string, unknown> }[]; metadata?: Record<string, unknown> }
   let manager: EventEmitter & { createInstance: ReturnType<typeof vi.fn>; getInstance: (id: string) => TestInstance | undefined; getAllInstances: () => TestInstance[]; terminateInstance: ReturnType<typeof vi.fn>; queueInstanceUpdate: ReturnType<typeof vi.fn> };
   let runner: AutomationRunner;
   let runs: Map<string, TestInstance>;
@@ -103,6 +105,44 @@ describe('scheduled job execution contract', () => {
     expect(store.listRuns({ automationId: a.id })[0]).toMatchObject({ status: 'failed', error: 'No result or assistant text was returned' });
     const b = await fire(); event('output', { messageType: 'assistant', content: 'The earlier failure has been resolved.' }); event('complete');
     expect(store.listRuns({ automationId: b.id })[0].status).toBe('succeeded');
+  });
+  describe('a run whose last reply is Claude Code reporting a failed call', () => {
+    const FAILED = "API Error: Can't reach the API server \u2014 check your internet or DNS (ENOTFOUND)";
+    const label = { [CLAUDE_API_ERROR_REPLY]: true };
+    const say = (content: string, metadata?: Record<string, unknown>) => {
+      runs.get('root')!.outputBuffer!.push({ type: 'assistant', content, timestamp: clock, metadata });
+      event('output', { messageType: 'assistant', content, metadata });
+    };
+    let retry: Mock<RetrySchedulerCallback>;
+    beforeEach(() => { retry = vi.fn<RetrySchedulerCallback>(); runner.setRetryScheduler(retry); });
+    const last = (id: string) => store.listRuns({ automationId: id })[0];
+
+    it('fails and starts again when nothing had been done, without counting toward switching the job off', async () => {
+      const a = await fire(); say(FAILED, label); event('complete');
+      expect(last(a.id)).toMatchObject({ status: 'failed', error: AI_SERVICE_FAILED, outputSummary: FAILED });
+      expect(retry).toHaveBeenCalledTimes(1);
+      runner.setRetryScheduler(null as never);
+      const b = await fire(); say(FAILED, label); event('complete');
+      expect(last(b.id).status).toBe('failed');
+      expect((await store.get(b.id))?.consecutiveFailures).toBe(0);
+    });
+    it('fails without starting again once the run had done something', async () => {
+      const a = await fire();
+      runs.get('root')!.outputBuffer!.push({ type: 'tool_use', content: 'Send email', timestamp: clock });
+      say(FAILED, label); event('complete');
+      expect(last(a.id)).toMatchObject({ status: 'failed', error: AI_SERVICE_FAILED });
+      const b = await fire(); say('I am starting now.'); say(FAILED, label); event('complete');
+      expect(last(b.id)).toMatchObject({ status: 'failed', error: AI_SERVICE_FAILED });
+      expect(retry).not.toHaveBeenCalled();
+    });
+    it('succeeds when the run recovered, reported its result, or only wrote the same words itself', async () => {
+      const a = await fire(); say(FAILED, label); say('Back online: all healthy.'); event('complete');
+      expect(last(a.id).status).toBe('succeeded');
+      const b = await fire(); runner.recordResult('root', { outcome: 'done', notify: false }); say(FAILED, label); event('complete');
+      expect(last(b.id).status).toBe('succeeded');
+      const c = await fire(); say(FAILED); event('complete');
+      expect(last(c.id).status).toBe('succeeded');
+    });
   });
   it('accepts a semantic quiet result through the production tool before any output', async () => {
     const a = await fire();

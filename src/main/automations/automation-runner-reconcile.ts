@@ -4,7 +4,8 @@ import { isVisibleOutputMessage } from '../../shared/types/tool-outcome';
 import { FAILURE_STATUSES, WAIT_STATUSES } from './automation-runner-snapshots';
 import type { RunTracking } from './automation-runner-helpers';
 import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
-import { ACCOUNT_RULES_REFUSED_PREFIX } from '../../shared/copy/automation-failure-copy';
+import { CLAUDE_API_ERROR_REPLY } from '../cli/adapters/claude-api-error-reply';
+import { ACCOUNT_RULES_REFUSED_PREFIX, AI_SERVICE_FAILED } from '../../shared/copy/automation-failure-copy';
 import { getInstanceProviderLimitHandler } from '../instance/instance-provider-limit-handler';
 
 /** Stored run error for a job whose automation_result call failed and that recorded no result. */
@@ -26,7 +27,25 @@ function resultReportFailed(instance: Instance | undefined): boolean {
 export function completedAutomationTurnError(tracking: RunTracking, result: AutomationResult | null, instance: Instance | undefined): string | null {
   return classifyFinalOutputProviderLimit(tracking.lastAssistantOutput)
     ?? (!result && resultReportFailed(instance) ? RESULT_REPORT_FAILED : null)
+    ?? (!result && tracking.serviceErrorReply ? AI_SERVICE_FAILED : null)
     ?? (!result && !tracking.seenAssistantOutput ? 'No result or assistant text was returned' : null);
+}
+
+/** Notes the run's newest reply, and whether Claude Code wrote it to report a failed call. */
+export function noteAssistantReply(tracking: RunTracking, content: string, metadata: Record<string, unknown> | undefined): void {
+  tracking.seenAssistantOutput = true;
+  tracking.lastAssistantOutput = content;
+  tracking.serviceErrorReply = metadata?.[CLAUDE_API_ERROR_REPLY] === true;
+}
+
+/**
+ * Whether a run that ended on `error` may start again by itself. Only one the AI service failed before it did anything:
+ * no tool call and no reply of its own. A run that had started work might do it twice.
+ */
+export function mayRestartEndedTurn(error: string, instance: Instance | undefined): boolean {
+  return error === AI_SERVICE_FAILED && instance !== undefined && !instance.outputBuffer.some((message) =>
+    message.type === 'tool_use' || message.type === 'tool_result'
+    || (message.type === 'assistant' && message.content.trim().length > 0 && message.metadata?.[CLAUDE_API_ERROR_REPLY] !== true));
 }
 
 /**
@@ -49,6 +68,7 @@ export function settleTurnEndedOnLimit(instanceId: string, tracking: RunTracking
     tracking.limitHandlingPending = false;
     tracking.lastAssistantOutput = undefined;
     tracking.seenAssistantOutput = false;
+    tracking.serviceErrorReply = false;
   };
   const settle = (end: () => void) => {
     if (!stillTracked()) return;
@@ -84,10 +104,7 @@ export function reconcileAutomationInstance(instance: Instance, tracking: RunTra
   const assistant = [...instance.outputBuffer].reverse().find((message) =>
     message.type === 'assistant' && message.content.trim().length > 0
   );
-  if (assistant) {
-    tracking.seenAssistantOutput = true;
-    tracking.lastAssistantOutput = assistant.content;
-  }
+  if (assistant) noteAssistantReply(tracking, assistant.content, assistant.metadata);
   // LT-196: miner-only records are not automation output.
   tracking.outputChunks.push(...instance.outputBuffer
     .filter(isVisibleOutputMessage)
