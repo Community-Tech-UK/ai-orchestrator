@@ -141,6 +141,8 @@ export interface BrowserExtensionCommandResult {
   ok: boolean;
   result?: unknown;
   error?: string;
+  /** Whether the extension's claim step gave the tab to the command's session; absent when unknown (an older extension or relay). */
+  sessionClaimed?: boolean;
 }
 
 export interface PendingCommand {

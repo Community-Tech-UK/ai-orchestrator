@@ -49,6 +49,8 @@ describe('Harness secret protection recovery (shipped extension)', () => {
     const reviewed = await review(h);
     expect(reviewed).toEqual({
       state: 'protected',
+      // The tab's own address origin only: never its path, query or title.
+      pageOrigin: PUBLIC_ORIGIN,
       origins: [PROTECTED_ORIGIN],
       affectedTabCount: 1,
       writeGeneration: expect.any(String),
@@ -283,7 +285,7 @@ describe('Harness secret protection recovery (shipped extension)', () => {
       await expect(h.assertSecretObservationAllowed(command('evaluate'))).resolves.toBeUndefined();
       expect(h.storage['browserGatewaySecretAutoReleasedOrigins']).not.toContain(PROTECTED_ORIGIN);
       // The check afterwards sees nothing left to release.
-      expect(await review(h)).toEqual({ state: 'not_protected' });
+      expect(await review(h)).toEqual({ state: 'not_protected', pageOrigin: PROTECTED_ORIGIN });
     });
 
     it('keeps a Harness review of another site when one site is released automatically', async () => {
@@ -304,17 +306,163 @@ describe('Harness secret protection recovery (shipped extension)', () => {
 
   it('reports a tab it cannot inspect as unavailable and an unprotected tab as not protected', async () => {
     const h = await ready({ version: 2, origins: [PROTECTED_ORIGIN], tabs: {} });
+    h.tabs.get(42)!.url = PUBLIC_ORIGIN + '/?value=' + MARKER;
     h.chrome.scripting.executeScript.mockRejectedValue(new Error(MARKER));
     const unavailable = await review(h);
-    expect(unavailable).toEqual({ state: 'inspection_unavailable' });
+    // Each answer names the tab's address origin (never its path or query), so a caller can bound it to the page.
+    expect(unavailable).toEqual({ state: 'inspection_unavailable', pageOrigin: PUBLIC_ORIGIN });
     h.chrome.scripting.executeScript.mockResolvedValue([{ frameId: 0, result: { origin: PUBLIC_ORIGIN } }]);
+    expect(await review(h)).toEqual({ state: 'not_protected', pageOrigin: PUBLIC_ORIGIN });
+    // A page that is not an http(s) site has no origin to name.
+    h.tabs.get(42)!.url = 'chrome://settings/';
     expect(await review(h)).toEqual({ state: 'not_protected' });
+    // Nor does a tab that is gone.
+    h.tabs.delete(42);
+    expect(await review(h)).toEqual({ state: 'inspection_unavailable' });
+  });
+
+  it('says in every command result whether the tab was claimed for the session, a refused command included', async () => {
+    const h = await ready();
+    const deepRead = (owner?: string) => h.run({
+      ...command('console_messages'), ...(owner ? { sessionOwner: owner } : {}),
+    }, { sessionScoped: true });
+    // The claim step gives the tab to the session; the protection then refuses the read. Chrome now holds the tab for
+    // that session, so the failed result must say so.
+    const refusedAfterClaim = await deepRead('SESSION_B_PLACEHOLDER');
+    expect(refusedAfterClaim).toMatchObject({ ok: false, sessionClaimed: true });
+    expect(String(refusedAfterClaim['error'])).toContain('browser_secret_observation_blocked');
+    expect(JSON.stringify(h.sessionStorage['browserGatewaySessionClaims'])).toContain('SESSION_B_PLACEHOLDER');
+    // Another session is turned away by the claim step itself: nothing was claimed for it.
+    expect(await deepRead('SESSION_C_PLACEHOLDER')).toMatchObject({
+      ok: false, sessionClaimed: false, error: 'browser_tab_held_by_another_session',
+    });
+    // A command that names no session claims nothing.
+    expect(await h.run(command('snapshot', {}, 77), { sessionScoped: true })).toMatchObject({ sessionClaimed: false });
+  });
+
+  it('names no page origin when the tab moved to another page while it was being reviewed', async () => {
+    const h = await ready();
+    const inspect = h.chrome.scripting.executeScript.getMockImplementation()!;
+    // The tab leaves for another site while the review inspects its frames: the start page must not be named.
+    h.chrome.scripting.executeScript.mockImplementation(async (input) => {
+      h.tabs.get(42)!.url = OTHER_ORIGIN + '/';
+      return inspect(input);
+    });
+    const moved = await review(h);
+    // Its origins mix the two pages: only the missing page origin tells a caller the page moved.
+    expect(moved).toMatchObject({ state: 'protected', origins: expect.arrayContaining([PROTECTED_ORIGIN]) });
+    expect(moved).not.toHaveProperty('pageOrigin');
+  });
+
+  it('names no page origin when a new document on the same site replaced the reviewed one', async () => {
+    const h = await ready({ version: 2, origins: [PROTECTED_ORIGIN], tabs: {} });
+    h.chrome.scripting.executeScript.mockResolvedValue([{ frameId: 0, result: { origin: PUBLIC_ORIGIN } }]);
+    let documents = 0;
+    h.chrome.webNavigation.getFrame.mockImplementation(async () => {
+      documents += 1;
+      return { documentId: `doc-${documents}`, documentLifecycle: 'active', url: PUBLIC_ORIGIN + '/' };
+    });
+    expect(await review(h)).toEqual({ state: 'not_protected' });
+    // A top document Chrome cannot name (still loading, say) is not confirmed either.
+    h.chrome.webNavigation.getFrame.mockResolvedValue({ documentId: 'doc-x', documentLifecycle: 'pending_deletion', url: PUBLIC_ORIGIN + '/' });
+    expect(await review(h)).toEqual({ state: 'not_protected' });
+  });
+
+  describe('pinned to one origin (the live-test recovery control)', () => {
+    const TOP = `doc-42:${PUBLIC_ORIGIN}/`;
+    interface Probe { func: { name: string }; target: { tabId: number; allFrames?: boolean; documentIds?: string[] } }
+    // Chrome's frame list: the tab's top document, a frame inside it, and a frame of a document the tab has left.
+    async function pinnedSetup() {
+      const h = await ready();
+      h.chrome.webNavigation.getAllFrames.mockImplementation(async () => [
+        { frameId: 0, documentId: TOP, documentLifecycle: 'active', url: PUBLIC_ORIGIN + '/' },
+        { frameId: 3, documentId: 'doc-inner', parentDocumentId: TOP, documentLifecycle: 'active', url: OTHER_ORIGIN + '/' },
+        { frameId: 5, documentId: 'doc-cached', parentDocumentId: 'doc-left', documentLifecycle: 'cached', url: 'https://test-only-cached.example/' },
+      ]);
+      const probes: Probe[] = [];
+      h.chrome.scripting.executeScript.mockImplementation((async (input: Probe) => {
+        probes.push(input);
+        const originOf: Record<string, string> = { [TOP]: PUBLIC_ORIGIN, 'doc-inner': OTHER_ORIGIN };
+        return (input.target.documentIds ?? []).map((documentId) => ({ frameId: 0, documentId, result: { origin: originOf[documentId] } }));
+      }) as never);
+      return { h, probes };
+    }
+
+    it('probes only the top document on that origin and the frames inside it', async () => {
+      const { h, probes } = await pinnedSetup();
+      const reviewed = await review(h, { expectedOrigin: PUBLIC_ORIGIN });
+      expect(reviewed).toMatchObject({ state: 'protected', pageOrigin: PUBLIC_ORIGIN, origins: [OTHER_ORIGIN, PROTECTED_ORIGIN] });
+      expect(probes.map((probe) => probe.target)).toEqual([{ tabId: 42, documentIds: [TOP, 'doc-inner'] }]);
+    });
+
+    it('probes nothing on a tab that is not on that origin and names no page', async () => {
+      const { h, probes } = await pinnedSetup();
+      h.tabs.get(42)!.url = 'https://portal.example.com/';
+      expect(await review(h, { expectedOrigin: PUBLIC_ORIGIN })).toEqual({ state: 'inspection_unavailable' });
+      expect(await review(h, { expectedOrigin: PUBLIC_ORIGIN + '/path' })).toEqual({ state: 'inspection_unavailable' });
+      expect(probes).toHaveLength(0);
+    });
+
+    it('probes nothing once the checked document has gone (the tab moved on after the check)', async () => {
+      const { h, probes } = await pinnedSetup();
+      h.chrome.webNavigation.getAllFrames.mockResolvedValue([
+        { frameId: 0, documentId: 'doc-next', documentLifecycle: 'active', url: 'https://portal.example.com/' },
+      ]);
+      expect(await review(h, { expectedOrigin: PUBLIC_ORIGIN })).toMatchObject({ state: 'inspection_unavailable' });
+      expect(probes).toHaveLength(0);
+    });
+
+    it('on a tab with no protection mark of its own, probes nothing outside the pinned page, before or during the review', async () => {
+      // Only another tab's site is protected, so the command's own protection check would look inside this tab.
+      const { h, probes } = await pinnedSetup();
+      await h.clearSecretTaint(42);
+      probes.length = 0;
+      expect(await review(h, { expectedOrigin: PUBLIC_ORIGIN })).toMatchObject({ pageOrigin: PUBLIC_ORIGIN });
+      expect(probes.length).toBeGreaterThan(0);
+      for (const probe of probes) expect(probe.target).toEqual({ tabId: 42, documentIds: [TOP, 'doc-inner'] });
+
+      // That review marked the tab for the protected frame inside the fixture; start the moved tab clean again.
+      await h.clearSecretTaint(42);
+      probes.length = 0;
+      h.tabs.get(42)!.url = 'https://portal.example.com/';
+      expect(await review(h, { expectedOrigin: PUBLIC_ORIGIN })).toEqual({ state: 'inspection_unavailable' });
+      expect(probes).toHaveLength(0);
+      expect(h.secretTaintedTabs.has('42')).toBe(false);
+    });
+
+    it('runs only for a session that already holds the tab, never claiming it afresh (a reload clears every claim)', async () => {
+      const { h, probes } = await pinnedSetup();
+      probes.length = 0;
+      const pinned = (owner?: string) => h.run({
+        ...command('secret_protection_review', { expectedOrigin: PUBLIC_ORIGIN, claimMustBeHeld: true }),
+        ...(owner ? { sessionOwner: owner } : {}),
+      }, { sessionScoped: true });
+      // An empty claim store, as after an extension reload: refused before anything is probed, nothing claimed.
+      expect(await pinned('SESSION_A_PLACEHOLDER')).toMatchObject({
+        ok: false, sessionClaimed: false, error: 'browser_session_claim_not_held',
+      });
+      expect(await pinned()).toMatchObject({ ok: false, error: 'browser_session_claim_not_held' });
+      expect(JSON.stringify(h.sessionStorage['browserGatewaySessionClaims'] ?? {})).not.toContain('SESSION_A_PLACEHOLDER');
+      expect(probes).toHaveLength(0);
+      // Once the session itself holds the tab, the same review runs for it.
+      expect(await h.run({ ...command('claim_tab'), sessionOwner: 'SESSION_A_PLACEHOLDER' }, { sessionScoped: true }))
+        .toMatchObject({ ok: true });
+      expect(await pinned('SESSION_A_PLACEHOLDER')).toMatchObject({
+        ok: true, sessionClaimed: true, result: { pageOrigin: PUBLIC_ORIGIN },
+      });
+    });
+
+    it('fails closed when Chrome answers for other documents than the ones it was asked to probe', async () => {
+      const { h } = await pinnedSetup();
+      h.chrome.scripting.executeScript.mockResolvedValue([{ frameId: 0, documentId: 'doc-next', result: { origin: PUBLIC_ORIGIN } }]);
+      expect(await review(h, { expectedOrigin: PUBLIC_ORIGIN })).toMatchObject({ state: 'inspection_unavailable' });
+    });
   });
 
   it('reports protection switched off without issuing a review', async () => {
     const h = await ready();
     await h.applySecretObservationProtectionEnabled(false);
-    expect(await review(h)).toEqual({ state: 'protection_off' });
+    expect(await review(h)).toEqual({ state: 'protection_off', pageOrigin: PUBLIC_ORIGIN });
   });
 
   it('rejects malformed release payloads with a fixed code', async () => {

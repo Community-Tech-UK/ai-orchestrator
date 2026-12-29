@@ -474,6 +474,8 @@ export const BrowserExtCommandResultParamsSchema = z.object({
   ok: z.boolean(),
   result: z.unknown().optional(),
   error: z.string().min(1).max(2000).optional(),
+  /** Whether the extension's claim step gave the tab to the command's session (absent: unknown, an older extension). */
+  sessionClaimed: z.boolean().optional(),
 });
 
 export const BrowserExtCommandReceivedParamsSchema = z.object({

@@ -304,7 +304,11 @@ export class BrowserExtensionCommandStore {
       pending.resolve(result.result); // secretObservation recorded above.
       return;
     }
-    pending.reject(new Error(result.error || 'browser_extension_command_failed'));
+    // The extension's answer on its tab claim travels with the failure (sessionClaimOfFailedCommand).
+    pending.reject(Object.assign(
+      new Error(result.error || 'browser_extension_command_failed'),
+      result.sessionClaimed !== undefined ? { sessionClaimed: result.sessionClaimed } : {},
+    ));
   }
 
   /** Last protection state the extension on this queue reported, if any. */

@@ -307,7 +307,7 @@ export interface BrowserGatewayServiceOptions {
   reliabilityEvents?: Pick<BrowserReliabilityEvents, 'record'>;
   auditStore?: Pick<BrowserAuditStore, 'record' | 'list' | 'countChromeProfileUse'>;
   grantStore?: Pick<BrowserGrantStore, 'listGrants' | 'consumeGrant' | 'createGrant' | 'revokeGrant'>;
-  approvalStore?: Pick<BrowserApprovalStore, 'createRequest' | 'getRequest' | 'listRequests' | 'resolveRequest' | 'resolveDeviceLoginRequest' | 'expireDeviceLoginRequest' | 'findReusableSecretRecoveryRequest' | 'resolveSecretRecoveryRequest' | 'setSecretRecoveryProgress'>;
+  approvalStore?: Pick<BrowserApprovalStore, 'createRequest' | 'getRequest' | 'listRequests' | 'resolveRequest' | 'resolveDeviceLoginRequest' | 'expireDeviceLoginRequest' | 'findReusableSecretRecoveryRequest' | 'resolveSecretRecoveryRequest' | 'setSecretRecoveryProgress' | 'watchSecretRecoveryStops'>;
   healthService?: Pick<BrowserHealthService, 'diagnose'>;
   workerNodeRegistry?: Pick<WorkerNodeRegistry, 'getHealthyNodes'>;
   sendServiceRpc?: (

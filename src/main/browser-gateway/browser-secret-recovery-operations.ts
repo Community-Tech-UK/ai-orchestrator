@@ -52,7 +52,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const FIXED_CODE = /^[a-z][a-z0-9_]{2,120}/;
 
 export type SecretRecoveryApprovalStore = Pick<BrowserApprovalStore,
-  'createRequest' | 'getRequest' | 'findReusableSecretRecoveryRequest' | 'setSecretRecoveryProgress'>;
+  'createRequest' | 'getRequest' | 'findReusableSecretRecoveryRequest' | 'setSecretRecoveryProgress' | 'watchSecretRecoveryStops'>;
 
 export interface BrowserSecretRecoveryDeps {
   approvalStore: SecretRecoveryApprovalStore;
@@ -77,14 +77,39 @@ export interface BrowserSecretRecoveryDeps {
   now?: () => number;
 }
 
+/** Not part of the tool's input: set only by Harness code that must bound which sites a new request may cover. */
+export interface BrowserSecretRecoveryOptions {
+  /**
+   * Called with every review the extension answers, before any answer or request depends on it; throw to refuse.
+   * `origins` are the protected sites a request would cover (none unless `state` is `protected`); `pageOrigin` is the
+   * tab's own address origin in that same review (absent for a page that is not an http(s) site, a tab that is gone,
+   * a tab whose top document changed during the review (0.2.73 and newer), a tab not on the page `reviewPinnedTo`
+   * names, and from an extension older than 0.2.72).
+   */
+  assertReview?: (review: { state: Review['state']; origins: string[]; pageOrigin?: string }) => void;
+  /**
+   * Review only the tab's top document on this origin and the frames inside it (extension 0.2.77 and newer; the caller
+   * checks the version): a tab on any other page is probed nowhere and answered unavailable with no page origin. Set by
+   * a caller acting on a session's behalf, so the review also runs only while that session already holds the tab: the
+   * extension refuses it (`browser_session_claim_not_held`) rather than claim the tab afresh.
+   */
+  reviewPinnedTo?: string;
+  /**
+   * Report an existing request's state as it stands: never start or retry its approved release here. The person's
+   * approval still starts it (start()). Set by a caller that has not checked the page the tab is on now.
+   */
+  reportOnly?: true;
+}
+
 type Review =
-  | { state: 'protection_off' | 'not_protected' | 'inspection_unavailable' }
+  | { state: 'protection_off' | 'not_protected' | 'inspection_unavailable'; pageOrigin?: string }
   | {
     state: 'protected';
     origins: string[];
     affectedTabCount: number;
     writeGeneration: string;
     reviewToken: string;
+    pageOrigin?: string;
   };
 
 class RecoveryStop extends Error {
@@ -100,13 +125,14 @@ export class BrowserSecretRecoveryOperations {
 
   async recover(
     request: BrowserGatewayContext & BrowserRecoverSecretObservationRequest,
+    options?: BrowserSecretRecoveryOptions,
   ): Promise<BrowserGatewayResult<BrowserSecretRecoveryOutcome | null>> {
     if (!request.instanceId) {
       return this.refused(request, 'secret_recovery_requires_agent_session',
         'Only an agent session can ask to recover browser access');
     }
     if (request.requestId) {
-      return this.resume(request, request.instanceId, request.requestId);
+      return this.resume(request, request.instanceId, request.requestId, options);
     }
     const attachment = this.deps.getExistingTab(request.profileId, request.targetId);
     if (!attachment) {
@@ -116,18 +142,33 @@ export class BrowserSecretRecoveryOperations {
     if (!this.deps.supportsRecovery(attachment, request.profileId)) {
       return this.answer(request, outcome('unsupported_extension', 'extension_older_than_0_2_55'));
     }
+    const stopWatch = this.deps.approvalStore.watchSecretRecoveryStops(request.instanceId);
     let review: Review;
+    let stoppedDuringReview: boolean;
     try {
-      review = await this.review(attachment);
+      review = await this.review(attachment, options?.reviewPinnedTo);
     } catch (error) {
       // No request exists yet, so the usual "call again with this requestId" does not apply.
       return this.answer(request, { ...outcome('failed', fixedCode(error, 'secret_protection_review_failed')),
         nextAction: 'Harness could not check this tab, and nothing changed. Retry the read once; if it is still refused, call this tool again.' });
+    } finally {
+      // Nothing is awaited from here until a request is created or reused, so a later Stop cannot slip in between.
+      stoppedDuringReview = stopWatch.end();
     }
+    options?.assertReview?.({
+      state: review.state,
+      origins: review.state === 'protected' ? review.origins : [],
+      ...(review.pageOrigin !== undefined ? { pageOrigin: review.pageOrigin } : {}),
+    });
     if (review.state !== 'protected') {
       return this.answer(request, review.state === 'inspection_unavailable'
         ? outcome('manual_security_review_required', 'tab_isolation_unavailable')
         : outcome('not_protected', review.state));
+    }
+    // The review took time. A Stop or removal meanwhile already expired this session's requests, so a request made
+    // now would wait for an approval after Stop.
+    if (stoppedDuringReview) {
+      return this.answer(request, outcome('stale_review', 'session_stopped_during_review'));
     }
     const nodeId = attachment.nodeId ?? 'local';
     const binding = {
@@ -140,7 +181,7 @@ export class BrowserSecretRecoveryOperations {
     const reusable = this.deps.approvalStore.findReusableSecretRecoveryRequest(binding);
     if (reusable && reusable.profileId === request.profileId
       && reusable.secretRecovery?.affectedTabCount === review.affectedTabCount) {
-      return this.resume(request, request.instanceId, reusable.requestId);
+      return this.resume(request, request.instanceId, reusable.requestId, options);
     }
     const expiresAt = this.now() + APPROVAL_TTL_MS;
     const metadata: BrowserSecretRecoveryMetadata = {
@@ -218,6 +259,7 @@ export class BrowserSecretRecoveryOperations {
     request: BrowserGatewayContext & BrowserRecoverSecretObservationRequest,
     instanceId: string,
     requestId: string,
+    options: BrowserSecretRecoveryOptions | undefined,
   ): Promise<BrowserGatewayResult<BrowserSecretRecoveryOutcome | null>> {
     let approval = this.deps.approvalStore.getRequest(requestId, instanceId);
     if (!approval?.secretRecovery || approval.profileId !== request.profileId || approval.targetId !== request.targetId) {
@@ -229,7 +271,7 @@ export class BrowserSecretRecoveryOperations {
     // A receipt means the release happened: report it, never run the recovery again.
     const retryable = !progress?.receiptId
       && (!terminal || terminal === 'failed' || terminal === 'indeterminate' || terminal === 'running');
-    if (approval.status === 'approved' && retryable && approval.expiresAt > this.now()) {
+    if (!options?.reportOnly && approval.status === 'approved' && retryable && approval.expiresAt > this.now()) {
       approval = await this.start(approval) ?? this.deps.approvalStore.getRequest(requestId, instanceId) ?? approval;
     }
     return this.answer(request, outcomeForApproval(approval, this.inFlight.has(requestId), this.now()));
@@ -387,8 +429,9 @@ export class BrowserSecretRecoveryOperations {
     }
   }
 
-  private async review(attachment: BrowserExistingTabAttachment): Promise<Review> {
-    return parseReview(await this.deps.sendCommand(attachment, 'secret_protection_review', {}, COMMAND_TIMEOUT_MS));
+  private async review(attachment: BrowserExistingTabAttachment, pinnedOrigin?: string): Promise<Review> {
+    return parseReview(await this.deps.sendCommand(attachment, 'secret_protection_review',
+      pinnedOrigin === undefined ? {} : { expectedOrigin: pinnedOrigin, claimMustBeHeld: true }, COMMAND_TIMEOUT_MS));
   }
 
   private assertSameReview(review: Extract<Review, { state: 'protected' }>, meta: BrowserSecretRecoveryMetadata): void {
@@ -476,8 +519,10 @@ export class BrowserSecretRecoveryOperations {
 function parseReview(raw: unknown): Review {
   const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const state = record['state'];
+  const pageOrigin = record['pageOrigin'];
+  const page = typeof pageOrigin === 'string' ? { pageOrigin } : {};
   if (state === 'protection_off' || state === 'not_protected' || state === 'inspection_unavailable') {
-    return { state };
+    return { state, ...page };
   }
   const origins = record['origins'];
   const count = record['affectedTabCount'];
@@ -497,6 +542,7 @@ function parseReview(raw: unknown): Review {
     affectedTabCount: count,
     writeGeneration: generation,
     reviewToken: token,
+    ...page,
   };
 }
 

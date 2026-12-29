@@ -115,6 +115,129 @@ describe('browser.recover_secret_observation (main process with the shipped exte
     return answer.data!;
   }
 
+  it('lets Harness code refuse the extension\'s review before any request is created or reused', async () => {
+    const t = await setup();
+    const assertReview = vi.fn(() => { throw new Error('origins_not_allowed'); });
+    const ask = () => withBrowserSession(USER_DATA, SESSION, () => t.recovery.recover({
+      instanceId: SESSION, provider: 'claude', profileId: PROFILE, targetId: TARGET,
+    }, { assertReview }));
+    await expect(ask()).rejects.toThrow('origins_not_allowed');
+    // The shipped extension reports the page the tab is on beside the protected site it still remembers for it.
+    expect(assertReview).toHaveBeenCalledWith({ state: 'protected', origins: [PROTECTED_ORIGIN], pageOrigin: PUBLIC_ORIGIN });
+    expect(t.store.listRequests({ instanceId: SESSION })).toHaveLength(0);
+
+    // A request that already exists is not reused or joined either.
+    const pending = data(await t.ask());
+    await expect(ask()).rejects.toThrow('origins_not_allowed');
+    expect(data(await t.ask()).requestId).toBe(pending.requestId);
+  });
+
+  it('lets Harness code refuse a "not protected" or "protection off" review too, before it is answered', async () => {
+    const t = await setup({ stored: { version: 2, origins: [], tabs: {} } });
+    const assertReview = vi.fn(() => { throw new Error('page_not_allowed'); });
+    const ask = () => withBrowserSession(USER_DATA, SESSION, () => t.recovery.recover({
+      instanceId: SESSION, provider: 'claude', profileId: PROFILE, targetId: TARGET,
+    }, { assertReview }));
+    await expect(ask()).rejects.toThrow('page_not_allowed');
+    expect(assertReview).toHaveBeenLastCalledWith({ state: 'not_protected', origins: [], pageOrigin: PUBLIC_ORIGIN });
+    await t.h.applySecretObservationProtectionEnabled(false);
+    await expect(ask()).rejects.toThrow('page_not_allowed');
+    expect(assertReview).toHaveBeenLastCalledWith({ state: 'protection_off', origins: [], pageOrigin: PUBLIC_ORIGIN });
+    // A caller that accepts the page gets the usual answer.
+    expect(data(await t.ask())).toMatchObject({ state: 'not_protected', reasonCode: 'protection_off' });
+  });
+
+  it('sends a review pinned to one origin only when Harness code asks, and the extension then probes no other page', async () => {
+    const t = await setup();
+    const pinned = (origin: string) => withBrowserSession(USER_DATA, SESSION, () => t.recovery.recover({
+      instanceId: SESSION, provider: 'claude', profileId: PROFILE, targetId: TARGET,
+    }, { reviewPinnedTo: origin, assertReview: () => undefined }));
+    // The tab is on PUBLIC_ORIGIN: a review pinned elsewhere is answered unprobed, so no request is made.
+    t.h.chrome.scripting.executeScript.mockClear();
+    expect(data(await pinned(OTHER_ORIGIN))).toMatchObject({ state: 'manual_security_review_required', reasonCode: 'tab_isolation_unavailable' });
+    expect(t.sent.at(-1)).toEqual({ command: 'secret_protection_review', payload: { expectedOrigin: OTHER_ORIGIN, claimMustBeHeld: true } });
+    expect(t.h.chrome.scripting.executeScript).not.toHaveBeenCalled();
+    expect(t.store.listRequests({ instanceId: SESSION })).toHaveLength(0);
+    // The agent's own call sends no pin.
+    await t.ask();
+    expect(t.sent.at(-1)).toEqual({ command: 'secret_protection_review', payload: {} });
+  });
+
+  it('makes no request through a pinned review when the extension holds no claim for the session (cleared by a reload)', async () => {
+    const t = await setup({ claims: 'in_session' });
+    const pinned = () => withBrowserSession(USER_DATA, SESSION, () => t.recovery.recover({
+      instanceId: SESSION, provider: 'claude', profileId: PROFILE, targetId: TARGET,
+    }, { reviewPinnedTo: PUBLIC_ORIGIN, assertReview: () => undefined }));
+    // An empty claim store: the review is refused before anything is probed, and the tab is not claimed for the session.
+    t.h.chrome.scripting.executeScript.mockClear();
+    expect(data(await pinned())).toMatchObject({ state: 'failed', reasonCode: 'browser_session_claim_not_held' });
+    expect(t.h.chrome.scripting.executeScript).not.toHaveBeenCalled();
+    expect(JSON.stringify(t.h.sessionStorage['browserGatewaySessionClaims'] ?? {})).not.toContain(SESSION);
+    expect(t.store.listRequests({ instanceId: SESSION })).toHaveLength(0);
+    // The session's own call claims the tab, and the pinned review then runs for it (this harness's Chrome has no
+    // frame record, so the pinned page cannot be confirmed; the extension-level spec covers a full pinned review).
+    expect(data(await t.ask())).toMatchObject({ state: 'approval_pending' });
+    t.sent.length = 0;
+    expect(data(await pinned())).toMatchObject({ state: 'manual_security_review_required', reasonCode: 'tab_isolation_unavailable' });
+    expect(t.sent).toEqual([{ command: 'secret_protection_review', payload: { expectedOrigin: PUBLIC_ORIGIN, claimMustBeHeld: true } }]);
+  });
+
+  it('creates no request when the session is stopped while the extension is still reviewing the tab', async () => {
+    const t = await setup({
+      beforeCommand: async (command) => {
+        if (command === 'secret_protection_review') t.store.expireSecretRecoveriesForInstance(SESSION);
+      },
+    });
+    const stopped = data(await t.ask());
+    expect(stopped).toMatchObject({ state: 'stale_review', reasonCode: 'session_stopped_during_review' });
+    expect(stopped.requestId).toBeUndefined();
+    expect(t.store.listRequests({ instanceId: SESSION })).toHaveLength(0);
+  });
+
+  // A private field read on purpose: what must not grow is internal bookkeeping with no other observable effect.
+  const stopWatchesKept = (approvalStore: BrowserApprovalStore) => approvalStore['recoveryReviewWatches'].size;
+
+  it('keeps nothing for a session once no review of it is running, whatever ended the review', async () => {
+    // Stop and session removal with no review in flight (both call the same expiry).
+    for (let i = 0; i < 50; i++) store.expireSecretRecoveriesForInstance(`stopped-session-${i}`);
+    expect(stopWatchesKept(store)).toBe(0);
+
+    // Stopped while the extension was reviewing the tab.
+    const stoppedMidReview = await setup({
+      beforeCommand: async (command) => {
+        if (command === 'secret_protection_review') stoppedMidReview.store.expireSecretRecoveriesForInstance(SESSION);
+      },
+    });
+    expect(data(await stoppedMidReview.ask())).toMatchObject({ reasonCode: 'session_stopped_during_review' });
+    expect(stopWatchesKept(store)).toBe(0);
+
+    // A review the extension never answered.
+    const failed = await setup({ failCommand: (command) => command === 'secret_protection_review' });
+    expect(data(await failed.ask())).toMatchObject({ state: 'failed' });
+    expect(stopWatchesKept(store)).toBe(0);
+
+    // A review Harness code refused.
+    const answered = await setup();
+    await expect(withBrowserSession(USER_DATA, SESSION, () => answered.recovery.recover({
+      instanceId: SESSION, provider: 'claude', profileId: PROFILE, targetId: TARGET,
+    }, { assertReview: () => { throw new Error('origins_not_allowed'); } }))).rejects.toThrow('origins_not_allowed');
+    expect(stopWatchesKept(store)).toBe(0);
+
+    // A Stop that came and went before a review began does not mark that review.
+    expect(data(await answered.ask())).toMatchObject({ state: 'approval_pending' });
+    expect(stopWatchesKept(store)).toBe(0);
+  });
+
+  it('tells every review of a session that was running at Stop, and only those', () => {
+    const first = store.watchSecretRecoveryStops(SESSION);
+    const second = store.watchSecretRecoveryStops(SESSION);
+    const otherSession = store.watchSecretRecoveryStops('other-session-test-only');
+    store.expireSecretRecoveriesForInstance(SESSION);
+    const afterStop = store.watchSecretRecoveryStops(SESSION);
+    expect([first.end(), second.end(), otherSession.end(), afterStop.end()]).toEqual([true, true, false, false]);
+    expect(stopWatchesKept(store)).toBe(0);
+  });
+
   it('asks once, releases only the reviewed site after the exact approval, and verifies it', async () => {
     const t = await setup({ login: true });
     const asked = await t.ask();
@@ -313,6 +436,34 @@ describe('browser.recover_secret_observation (main process with the shipped exte
     expect(t.store.getRequest(pending.requestId!)!.secretRecoveryProgress!.receiptId).toBe(outcome.receiptId);
     // Nothing was sent again.
     expect(t.sent.filter((entry) => entry.command === 'release_secret_observation')).toHaveLength(1);
+  });
+
+  it('only reports an approved request when asked to, sending nothing to the browser and never retrying its release', async () => {
+    let dropRelease = true;
+    const t = await setup({ beforeCommand: async (command) => {
+      // The release is lost before it reaches the extension, so the site stays protected.
+      if (command === 'release_secret_observation' && dropRelease) {
+        dropRelease = false;
+        throw new Error('browser_extension_command_timeout');
+      }
+    } });
+    const pending = data(await t.ask());
+    await t.approve(pending.requestId!);
+    const sentBefore = t.sent.length;
+    const reportOnly = (extra: Record<string, unknown>) => withBrowserSession(USER_DATA, SESSION, () => t.recovery.recover({
+      instanceId: SESSION, provider: 'claude', profileId: PROFILE, targetId: TARGET, ...extra,
+    }, { reportOnly: true }));
+
+    expect(data(await reportOnly({ requestId: pending.requestId }))).toMatchObject({ state: 'indeterminate', reasonCode: 'release_outcome_unknown' });
+    expect(t.sent).toHaveLength(sentBefore);
+    // A new request that reuses the approved one sends its review only, never a release.
+    expect(data(await reportOnly({}))).toMatchObject({ requestId: pending.requestId, state: 'indeterminate' });
+    expect(t.sent.slice(sentBefore).map((entry) => entry.command)).toEqual(['secret_protection_review']);
+    expect(t.h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
+
+    // Without it, the agent's own call retries the approved release as before.
+    await t.ask({ requestId: pending.requestId });
+    expect(t.sent.slice(sentBefore).some((entry) => entry.command === 'release_secret_observation')).toBe(true);
   });
 
   it.each(['unreachable', 'tab_closed'] as const)(

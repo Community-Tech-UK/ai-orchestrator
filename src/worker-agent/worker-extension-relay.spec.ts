@@ -487,6 +487,21 @@ describe('WorkerExtensionRelay', () => {
     );
   });
 
+  it('forwards the extension\'s answer on its tab claim with a command result', async () => {
+    const { relay, sendRequest } = makeRelay();
+    await relay.handleExtensionRpcRequest({
+      method: 'browser.extension_command_result',
+      params: {
+        extensionToken: 'extension-token',
+        payload: { commandId: 'cmd-1', ok: false, error: 'refused', sessionClaimed: true },
+      },
+    });
+    expect(sendRequest).toHaveBeenCalledWith(
+      NODE_TO_COORDINATOR.BROWSER_EXT_COMMAND_RESULT,
+      { commandId: 'cmd-1', ok: false, error: 'refused', sessionClaimed: true },
+    );
+  });
+
   it('acks command-result locally and retries once after a transient relay failure', async () => {
     vi.useFakeTimers();
     const sendRequest = vi.fn()

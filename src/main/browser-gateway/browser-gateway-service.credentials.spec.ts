@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { BrowserGatewayService } from './browser-gateway-service';
 import { BrowserCampaignService } from './browser-campaign-store';
 import {
@@ -18,8 +18,8 @@ import { WorkerNodeRegistry } from '../remote-node/worker-node-registry';
 import type { FillControlReadback } from './browser-fill-plan-executor';
 import type { BrowserNetworkRequestEntry } from './puppeteer-browser-driver';
 import { BrowserExtensionContactState } from './browser-extension-contact-state';
-import type { BrowserAgentTabLedger } from './browser-agent-tab-ledger';
-import { currentBrowserSessionOwner, setBrowserSessionUserDataPathProvider } from './browser-session-context';
+import { BROWSER_TAB_CLAIM_LEASE_MS, type BrowserAgentTabLedger } from './browser-agent-tab-ledger';
+import { currentBrowserSessionOwner, setBrowserSessionUserDataPathProvider, withBrowserSession } from './browser-session-context';
 
 /**
  * `makeService()`'s default driver mocks (browser-gateway-service.test-helpers.ts)
@@ -2186,6 +2186,190 @@ describe('BrowserGatewayService credentials', () => {
     expect(result.reason).not.toBe('execute_fill_plan_managed_profile_only');
   });
 
+  describe('which session the gateway names as the holder of an agent-opened tab', () => {
+    const TARGET = 'existing-tab:7:42:target';
+    const tab = { profileId: 'existing-tab:7:42', targetId: TARGET };
+    const USER_DATA = '/tmp/aio-holder-ledger-user-data';
+    interface Req { command: string; onReceived?: (receipt: { holdChecked: boolean }) => void }
+
+    /** A service whose extension answers each console read as `answer` says; the ledger starts with `holder`. */
+    function setup(answer: (req: Req) => unknown) {
+      const extensionCommandStore = { sendCommand: vi.fn(async (req: Req) => answer(req)) };
+      const { service } = makeService({
+        extensionCommandStore, extensionContactState: extensionContactState('0.2.18'), existingTab: sharedPortalTab(),
+        target: makeTarget({ id: TARGET, profileId: tab.profileId }),
+      });
+      (service as unknown as { agentTabs: BrowserAgentTabLedger }).agentTabs.recordOpened(TARGET, 'holder');
+      // The agent's own calls arrive through the RPC server, which runs them as the session's browser owner.
+      const asSession = <T>(instanceId: string, work: () => T) => withBrowserSession(USER_DATA, instanceId, work);
+      const read = (instanceId: string) => asSession(instanceId, () => service.consoleMessages({ instanceId, ...tab }));
+      return { service, extensionCommandStore, asSession, read };
+    }
+    afterAll(() => fs.rmSync(USER_DATA, { recursive: true, force: true }));
+
+    it('moves to a session whose command the extension ran', async () => {
+      const { service, read } = setup(() => ({ kind: 'console', installed: true, entries: [] }));
+      await read('new-holder');
+      expect(service.sessionHolderOfTab(TARGET)?.instanceId).toBe('new-holder');
+    });
+
+    it('does not move for a Harness result that never reached Chrome (selecting the tab)', async () => {
+      const { service, extensionCommandStore, asSession } = setup(() => ({}));
+      const ledger = (service as unknown as { agentTabs: BrowserAgentTabLedger }).agentTabs;
+      const openedAt = ledger.get(TARGET)!.lastUsedAt;
+      (ledger as unknown as { now: () => number }).now = () => openedAt + 60_000;
+      const selected = await asSession('intruder', () => service.selectTarget({ instanceId: 'intruder', ...tab }));
+      expect(selected.decision).toBe('allowed');
+      expect(extensionCommandStore.sendCommand).not.toHaveBeenCalled();
+      expect(service.sessionHolderOfTab(TARGET)?.instanceId).toBe('holder');
+      // It still counts as use of the tab, so the idle tidy-up does not close it meanwhile.
+      expect(ledger.get(TARGET)!.lastUsedAt).toBe(openedAt + 60_000);
+    });
+
+    /** A failure as the command store raises it, with the extension's answer on its claim step when it gave one. */
+    const failure = (message: string, sessionClaimed?: boolean) => Object.assign(
+      new Error(message), sessionClaimed === undefined ? {} : { sessionClaimed },
+    );
+
+    it('moves to a session whose command the extension claimed the tab for and then refused', async () => {
+      // Chrome's claim step gave the tab to the session before the protection refused the read, and said so.
+      const { service, read } = setup(() => { throw failure('browser_secret_observation_blocked_for_tainted_origin: command not run.', true); });
+      await read('new-holder');
+      expect(service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'new-holder', uncertain: false });
+    });
+
+    it.each([
+      ['another session holds the tab (refused before the receipt)', () => { throw failure('browser_tab_held_by_another_session', false); }],
+      ['the claim itself was refused after the receipt', (req: Req) => {
+        req.onReceived?.({ holdChecked: true });
+        throw failure('browser_session_claims_unavailable', false);
+      }],
+      ['the command never reached Chrome', () => { throw new Error('browser_extension_command_not_delivered'); }],
+    ])('does not move, and stays certain, when %s', async (_name, answer) => {
+      const { service, read } = setup(answer);
+      await read('intruder');
+      expect(service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'holder', uncertain: false });
+    });
+
+    it.each([
+      ['the extension received the command and then timed out (before or after its claim step)', (req: Req) => {
+        req.onReceived?.({ holdChecked: true });
+        throw new Error('browser_extension_command_timeout');
+      }],
+      ['the link dropped after the extension received the command', (req: Req) => {
+        req.onReceived?.({ holdChecked: true });
+        throw new Error('browser_extension_channel_disconnected');
+      }],
+      ['an older extension or relay refused it without saying whether it claimed the tab first', (req: Req) => {
+        req.onReceived?.({ holdChecked: true });
+        throw new Error('browser_secret_observation_blocked_for_tainted_origin: command not run.');
+      }],
+    ])('marks the holder unknown when %s', async (_name, answer) => {
+      const { service, read } = setup(answer);
+      await read('intruder');
+      expect(service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'holder', uncertain: true });
+      // The next command the extension says it claimed the tab for settles it.
+      const settled = setup(() => ({ kind: 'console', installed: true, entries: [] }));
+      (settled.service as unknown as { agentTabs: BrowserAgentTabLedger }).agentTabs.recordClaimUnknown(TARGET, 'intruder');
+      await settled.read('intruder');
+      expect(settled.service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'intruder', uncertain: false });
+    });
+
+    it('keeps the holder certain when its own command fails without an answer on the claim', async () => {
+      const { service, read } = setup(() => { throw new Error('browser_extension_command_timeout'); });
+      await read('holder');
+      expect(service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'holder', uncertain: false });
+    });
+
+    it('moves to a session that reserved the tab through find_or_open, and not when the extension refused it', async () => {
+      const reuse = (service: BrowserGatewayService, asSession: <T>(id: string, work: () => T) => T, instanceId: string) =>
+        asSession(instanceId, () => service.findOrOpen({ instanceId, provider: 'claude', url: 'https://portal.example.gov.uk/login', titleHint: 'Portal' }));
+      const claimed = setup(() => ({ claimed: true }));
+      const reserved = await reuse(claimed.service, claimed.asSession, 'new-holder');
+      expect(reserved).toMatchObject({ outcome: 'succeeded', data: { id: TARGET } });
+      expect(claimed.extensionCommandStore.sendCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'claim_tab' }));
+      expect(claimed.service.sessionHolderOfTab(TARGET)?.instanceId).toBe('new-holder');
+
+      const refused = setup(() => { throw failure('browser_tab_held_by_another_session', false); });
+      await reuse(refused.service, refused.asSession, 'intruder');
+      expect(refused.service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'holder', uncertain: false });
+
+      // The reservation timed out with no answer on the claim: the extension may hold the tab for the session now.
+      const unanswered = setup(() => { throw new Error('browser_extension_command_timeout'); });
+      await reuse(unanswered.service, unanswered.asSession, 'intruder');
+      expect(unanswered.service.sessionHolderOfTab(TARGET)).toMatchObject({ instanceId: 'holder', uncertain: true });
+    });
+
+    it('does not move for a command sent without a session\'s browser owner', async () => {
+      const { service } = setup(() => ({ kind: 'console', installed: true, entries: [] }));
+      await service.consoleMessages({ instanceId: 'owner-less', ...tab });
+      expect(service.sessionHolderOfTab(TARGET)?.instanceId).toBe('holder');
+    });
+  });
+
+  describe('consoleReadForLiveTest (live-test copies: one console read pinned to the stored origin)', () => {
+    const request = { instanceId: 'i', profileId: 'existing-tab:7:42', targetId: 'existing-tab:7:42:target' };
+    const setup = (version: string) => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      const { service } = makeService({ extensionCommandStore, extensionContactState: extensionContactState(version), existingTab: sharedPortalTab() });
+      return { service, sent: () => extensionCommandStore.sendCommand.mock.calls.map(([req]) => req) };
+    };
+
+    it('lets the caller check the stored origin, then sends only the console read, pinned to it (no snapshot first)', async () => {
+      const { service, sent } = setup('0.2.79');
+      const assertOrigin = vi.fn();
+
+      await service.consoleReadForLiveTest(request, assertOrigin);
+
+      expect(assertOrigin).toHaveBeenCalledWith('https://portal.example.gov.uk');
+      // Nothing that touches the page (a snapshot takes control of the tab and reads its text) goes before the read.
+      expect(sent()).toHaveLength(1);
+      // Marked to run only for the session already holding the tab: the extension never claims it afresh for this read.
+      expect(sent()[0]).toMatchObject({
+        command: 'console_messages', payload: { expectedOrigin: 'https://portal.example.gov.uk', claimMustBeHeld: true },
+      });
+    });
+
+    // The extension ran the read but its final check withheld the result.
+    const withheld = { completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin' };
+    const blocked = {
+      outcome: 'failed',
+      reason: expect.stringMatching(/^browser_secret_observation_blocked_for_tainted_origin/),
+      data: null,
+    };
+
+    it('reports a read whose answer the extension withheld for protection as blocked, never as an empty success', async () => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      extensionCommandStore.sendCommand.mockResolvedValueOnce(withheld);
+      const { service } = makeService({ extensionCommandStore, extensionContactState: extensionContactState('0.2.79'), existingTab: sharedPortalTab() });
+      expect(await service.consoleReadForLiveTest(request, vi.fn())).toMatchObject(blocked);
+    });
+
+    it.each(['consoleMessages', 'networkRequests'] as const)('reports a withheld answer to %s on a shared tab as blocked too', async (read) => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      extensionCommandStore.sendCommand.mockResolvedValueOnce(withheld);
+      const { service } = makeService({ extensionCommandStore, existingTab: sharedPortalTab() });
+      expect(await service[read](request)).toMatchObject(blocked);
+    });
+
+    it('sends nothing when the caller refuses the origin', async () => {
+      const { service, sent } = setup('0.2.79');
+      await expect(service.consoleReadForLiveTest(request, () => { throw new Error('not_loopback'); })).rejects.toThrow('not_loopback');
+      expect(sent()).toHaveLength(0);
+    });
+
+    // 0.2.75 would read, or probe the frames of, whatever page the tab is on; 0.2.76 would claim a tab whose claims a
+    // reload cleared for the session afresh; 0.2.77 answered a clean page's read the tab left during its last check;
+    // 0.2.78 answered a read whose page was replaced on the same origin right after it.
+    it.each(['0.2.75', '0.2.76', '0.2.77', '0.2.78'])('sends nothing to an extension too old to honour the pin and the held claim (%s)', async (version) => {
+      const { service, sent } = setup(version);
+      const assertOrigin = vi.fn();
+      await expect(service.consoleReadForLiveTest(request, assertOrigin)).rejects.toThrow('pinned_read_unavailable');
+      expect(assertOrigin).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(0);
+    });
+  });
+
   describe('fillStandInForLiveTest (live-test copies: a fixed stand-in typed as a password write)', () => {
     const typeCommands = (store: ReturnType<typeof portalExtensionCommandStore>) =>
       store.sendCommand.mock.calls.filter(([req]) => req.command === 'type');
@@ -2261,6 +2445,37 @@ describe('BrowserGatewayService credentials', () => {
         expect(owners).toEqual([undefined, undefined, undefined]);
       } finally {
         setBrowserSessionUserDataPathProvider(undefined);
+      }
+    });
+
+    it('sends nothing when another session\'s command may have claimed the tab', async () => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      const { service } = makeService({
+        extensionCommandStore, extensionContactState: extensionContactState('0.2.18'), existingTab: sharedPortalTab(),
+      });
+      const ledger = (service as unknown as { agentTabs: BrowserAgentTabLedger }).agentTabs;
+      ledger.recordOpened('existing-tab:7:42:target', 'instance-holder');
+      ledger.recordClaimUnknown('existing-tab:7:42:target', 'instance-other');
+      await expect(service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', vi.fn()))
+        .rejects.toThrow('session_holder_unknown');
+      expect(extensionCommandStore.sendCommand).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing as the holder once the extension\'s 30-minute claim for it may have run out', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const extensionCommandStore = portalExtensionCommandStore();
+        const { service } = makeService({
+          extensionCommandStore, extensionContactState: extensionContactState('0.2.18'), existingTab: sharedPortalTab(),
+        });
+        (service as unknown as { agentTabs: BrowserAgentTabLedger }).agentTabs.recordOpened('existing-tab:7:42:target', 'instance-holder');
+        vi.setSystemTime(Date.now() + BROWSER_TAB_CLAIM_LEASE_MS);
+        await expect(service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', vi.fn()))
+          .rejects.toThrow('session_claim_expired');
+        expect(extensionCommandStore.sendCommand).not.toHaveBeenCalled();
+        expect(service.sessionHolderOfTab('existing-tab:7:42:target')).toMatchObject({ instanceId: 'instance-holder', claimMayHaveExpired: true });
+      } finally {
+        vi.useRealTimers();
       }
     });
 

@@ -10,6 +10,18 @@ const logger = getLogger('InstanceInputReady');
 // fast when the instance lands in one of these while waiting on init/respawn.
 const SEND_TERMINAL_STATUSES = new Set<InstanceStatus>(['terminated', 'failed', 'error', 'cancelled', 'superseded']);
 
+// Hibernation terminates the adapter and keeps the session record; waking has not started a new CLI yet.
+const ASLEEP_STATUSES = new Set<InstanceStatus>(['hibernating', 'hibernated', 'waking']);
+
+// Stop (or a force-cancel) is being handled, or the CLI is being restarted: the old CLI and its adapter can still be
+// present, but they no longer act for the session. After Stop, its clean-up has already run when the status changes.
+const STOPPING_STATUSES = new Set<InstanceStatus>(['interrupting', 'interrupt-escalating', 'cancelling', 'respawning']);
+
+/** Whether a session in this status has a CLI running to act for it: not ended, asleep, waking, stopping or restarting. */
+export function hasRunningCli(status: InstanceStatus): boolean {
+  return !SEND_TERMINAL_STATUSES.has(status) && !ASLEEP_STATUSES.has(status) && !STOPPING_STATUSES.has(status);
+}
+
 export interface InputReadyHost {
   wake(instanceId: string): Promise<void>;
   /** Settles when no queued runtime change (account move, model swap) is scheduled or running; undefined when none is. */

@@ -646,9 +646,8 @@ export class WorkerExtensionRelay {
       ...(Object.prototype.hasOwnProperty.call(payload, 'result')
         ? { result: payload['result'] }
         : {}),
-      ...(typeof payload['error'] === 'string' && payload['error']
-        ? { error: payload['error'] }
-        : {}),
+      ...(typeof payload['error'] === 'string' && payload['error'] ? { error: payload['error'] } : {}),
+      ...(typeof payload['sessionClaimed'] === 'boolean' ? { sessionClaimed: payload['sessionClaimed'] } : {}),
     };
   }
 

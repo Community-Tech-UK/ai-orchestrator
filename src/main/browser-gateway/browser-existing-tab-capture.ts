@@ -18,6 +18,15 @@ import {
 /** Read timeout for a capture buffer fetch (fast in-page read + glow install). */
 const CAPTURE_READ_TIMEOUT_MS = 15_000;
 
+const OBSERVATION_BLOCKED = 'browser_secret_observation_blocked_for_tainted_origin';
+const WITHHELD_REASON = `${OBSERVATION_BLOCKED}: result withheld.`;
+
+/** The extension's placeholder for a result it withheld from a protected tab. */
+function isWithheldResult(result: unknown): boolean {
+  return Boolean(result && typeof result === 'object' && !Array.isArray(result)
+    && (result as Record<string, unknown>)['observationBlocked'] === OBSERVATION_BLOCKED);
+}
+
 interface ExistingTabCaptureDeps {
   result: <R>(input: BrowserGatewayResultInput<R>) => BrowserGatewayResult<R>;
   sendCommand: (
@@ -34,6 +43,8 @@ interface ExistingTabCaptureSpec<T> {
   label: string;
   unsupportedReason: string;
   normalize: (result: unknown) => T[];
+  /** Sent with the command: the extension refuses the read if the page is no longer on this origin. */
+  payload?: Record<string, unknown>;
 }
 
 /**
@@ -53,7 +64,7 @@ async function readExistingTabCapture<T>(
   attachment: BrowserExistingTabAttachment,
   spec: ExistingTabCaptureSpec<T>,
 ): Promise<BrowserGatewayResult<T[] | null>> {
-  const { command, toolName, label, unsupportedReason, normalize } = spec;
+  const { command, toolName, label, unsupportedReason, normalize, payload } = spec;
   const originDecision = isOriginAllowed(attachment.url, attachment.allowedOrigins);
   if (!originDecision.allowed) {
     return deps.result({
@@ -73,7 +84,26 @@ async function readExistingTabCapture<T>(
   }
 
   try {
-    const result = await deps.sendCommand(attachment, command, undefined, CAPTURE_READ_TIMEOUT_MS);
+    const result = await deps.sendCommand(attachment, command, payload, CAPTURE_READ_TIMEOUT_MS);
+    // The extension ran the read but its final check found the tab protected and withheld the answer: nothing was read.
+    if (isWithheldResult(result)) {
+      return deps.result({
+        context: request,
+        profileId: attachment.profileId,
+        targetId: attachment.targetId,
+        action: command,
+        toolName,
+        actionClass: 'read',
+        decision: 'allowed',
+        outcome: 'failed',
+        reason: WITHHELD_REASON,
+        summary: `Existing-tab ${label} withheld: the tab is protected after a secret fill. Do not repeat this read; `
+          + 'browser.recover_secret_observation can ask for the protection to be lifted',
+        origin: originDecision.origin,
+        url: attachment.url,
+        data: null,
+      });
+    }
     const entries = normalize(result);
     const notInstalled = captureReportedNotInstalled(result);
     return deps.result({
@@ -120,8 +150,10 @@ export function readExistingTabConsoleMessages(
   deps: ExistingTabCaptureDeps,
   request: BrowserGatewayTargetRequest,
   attachment: BrowserExistingTabAttachment,
+  pin?: { expectedOrigin: string; claimMustBeHeld: true },
 ): Promise<BrowserGatewayResult<BrowserCapturedConsoleEntry[] | null>> {
   return readExistingTabCapture(deps, request, attachment, {
+    ...(pin ? { payload: { ...pin } } : {}),
     command: 'console_messages',
     toolName: 'browser.console_messages',
     label: 'console messages',

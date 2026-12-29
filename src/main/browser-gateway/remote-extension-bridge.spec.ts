@@ -200,6 +200,18 @@ describe('RemoteBrowserExtensionBridge', () => {
     });
   });
 
+  it('passes the extension\'s answer on its tab claim to the command store with a failed result', async () => {
+    const { bridge, commandStore } = makeBridge();
+    await bridge.pollCommand('node-1', { timeoutMs: 500, extensionVersion: '0.2.18', extensionStartedAt: 1_000 }, null);
+    bridge.commandResult('node-1', {
+      commandId: 'cmd-1', ok: false, error: 'refused', sessionClaimed: true,
+      extensionVersion: '0.2.18', extensionStartedAt: 1_000,
+    });
+    expect(commandStore.resolveCommand).toHaveBeenCalledWith({
+      queueKey: 'node:node-1', commandId: 'cmd-1', ok: false, error: 'refused', sessionClaimed: true,
+    });
+  });
+
   it('returns no queued credential value to a downgraded exact remote poll', async () => {
     const { service, tabStore, registry, contactState } = makeBridge();
     const commandStore = new BrowserExtensionCommandStore();

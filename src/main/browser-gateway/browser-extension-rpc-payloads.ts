@@ -77,5 +77,12 @@ export function validateExtensionCommandResultPayload(
     }
     result.error = error;
   }
+  const sessionClaimed = payload['sessionClaimed'];
+  if (sessionClaimed !== undefined) {
+    if (typeof sessionClaimed !== 'boolean') {
+      throw new Error('Invalid browser gateway extension command payload');
+    }
+    result.sessionClaimed = sessionClaimed;
+  }
   return result;
 }

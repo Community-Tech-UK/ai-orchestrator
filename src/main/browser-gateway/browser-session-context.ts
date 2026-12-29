@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 // whether they share a computer or a directory layout on two computers. It is
 // stable over restarts and network changes (the hostname was not: a Mac that
 // moves network can change it, and its sessions then lost their own tabs).
-const ownerContext = new AsyncLocalStorage<string>();
+// The session id travels with its owner, so a command's answer can be credited to the session the extension saw.
+const ownerContext = new AsyncLocalStorage<{ owner: string; instanceId: string }>();
 const installIds = new Map<string, string>();
 const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -38,11 +39,16 @@ export function withBrowserSession<T>(userDataPath: string, instanceId: string, 
   const directory = resolve(userDataPath);
   const owner = createHash('sha256').update(installIdOf(directory)).update('\0').update(directory)
     .update('\0').update(instanceId).digest('hex');
-  return ownerContext.run(owner, work);
+  return ownerContext.run({ owner, instanceId }, work);
 }
 
 export function currentBrowserSessionOwner(): string | undefined {
-  return ownerContext.getStore();
+  return ownerContext.getStore()?.owner;
+}
+
+/** The session whose browser owner the current work carries (the one the extension claims tabs for), if any. */
+export function currentBrowserSessionInstanceId(): string | undefined {
+  return ownerContext.getStore()?.instanceId;
 }
 
 let sessionUserDataPath: (() => string) | undefined;

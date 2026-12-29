@@ -632,7 +632,8 @@ export class BrowserTargetDiscoveryOperations {
         listTabs: () => this.deps.extensionTabStore.listTabs(),
       });
       if (recovered) {
-        if (request.instanceId) this.deps.agentTabs?.recordOpened(recovered.targetId, request.instanceId);
+        // Found by address only (any page on the same site can match), so the tab is not recorded as this session's:
+        // the agent-tab ledger lists only tabs Chrome confirmed opening for a session.
         const note = describeChromeProfileChoice(profileChoice, recovered.extensionInstanceId, siteOf(url));
         return this.deps.result(recoveredFindOrOpenResultInput(request, recovered, note));
       }

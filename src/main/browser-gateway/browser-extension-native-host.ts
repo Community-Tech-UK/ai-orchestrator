@@ -32,6 +32,7 @@ interface BrowserExtensionCommandResultMessage {
   ok: boolean;
   result?: unknown;
   error?: string;
+  sessionClaimed?: boolean;
 }
 
 interface BrowserExtensionCommandReceivedMessage {
@@ -373,6 +374,7 @@ function parseBrowserExtensionNativeMessage(
       ...(typeof message['error'] === 'string' && message['error']
         ? { error: message['error'] }
         : {}),
+      ...(typeof message['sessionClaimed'] === 'boolean' ? { sessionClaimed: message['sessionClaimed'] } : {}),
       ...extensionRuntimeEvidence(message),
     };
   }
@@ -538,6 +540,7 @@ function commandResultPayload(
       ? { result: message.result }
       : {}),
     ...(message.error ? { error: message.error } : {}),
+    ...(message.sessionClaimed !== undefined ? { sessionClaimed: message.sessionClaimed } : {}),
   };
 }
 

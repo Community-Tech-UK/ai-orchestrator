@@ -1,7 +1,8 @@
 // Chrome's session store survives an extension worker restart, but clears when
-// Chrome exits, when its tab ids can be reused. All native links share this one
-// store. Owners are opaque identities stamped by the authenticated Harness RPC
-// boundary; page content and tool payloads cannot choose one.
+// Chrome exits, when its tab ids can be reused, and when the extension is
+// reloaded. All native links share this one store. Owners are opaque identities
+// stamped by the authenticated Harness RPC boundary; page content and tool
+// payloads cannot choose one.
 function createBrowserSessionClaims({ storage, now = Date.now, leaseMs = 30 * 60000 }) {
   const key = 'browserGatewaySessionClaims';
   let tail = Promise.resolve();
@@ -27,21 +28,27 @@ function createBrowserSessionClaims({ storage, now = Date.now, leaseMs = 30 * 60
     return claims;
   }
 
+  // Resolves true once the tab's claim for the command's session is saved (a failed save is not a claim).
   async function authorize(command) {
     const tabId = command?.target?.tabId;
-    if (!Number.isSafeInteger(tabId) || tabId < 0) return;
+    if (!Number.isSafeInteger(tabId) || tabId < 0) return false;
     return serial(async () => {
       const claims = await read();
       const owner = command.sessionOwner;
       const held = claims[String(tabId)];
       if (held && held.owner !== owner) throw new Error('browser_tab_held_by_another_session');
+      // Sent on a session's behalf (the live-test recovery control): it runs only while that session already holds
+      // the tab, never claiming it afresh, for example after an extension reload cleared every claim.
+      if (command.payload?.claimMustBeHeld === true && !held) throw new Error('browser_session_claim_not_held');
       if (owner !== undefined) {
         if (typeof owner !== 'string' || owner.length === 0 || owner.length > 256) {
           throw new Error('browser_session_owner_invalid');
         }
         claims[String(tabId)] = { owner, expiresAt: now() + leaseMs };
         await storage.set({ [key]: claims });
+        return true;
       }
+      return false;
     });
   }
 

@@ -49,6 +49,49 @@ export const BROWSER_EXTENSION_HTTP_AUTH_CHALLENGE_MIN_VERSION = '0.2.59';
 export const BROWSER_EXTENSION_SECRET_RECOVERY_MIN_VERSION = '0.2.55';
 
 /**
+ * First bundle that honours a console read pinned to one origin (`expectedOrigin`): it checks the tab's top document
+ * before any page code runs and runs page code in no other document, its protection checks included (they probe only
+ * that document and the frames inside it), and it runs the read only for a session that already holds the tab
+ * (`claimMustBeHeld`), never claiming the tab afresh. A bundle before 0.2.72 ignores the pin and reads whatever page the
+ * tab is on; 0.2.72 to 0.2.75 (never published) first ran the automatic release check, which reads every frame of every
+ * tab on a protected site, or probed the frames of whatever page the tab had moved to before refusing it; 0.2.76 (never
+ * published) claimed the tab for the session when no claim existed, as after an extension reload; 0.2.77 (never
+ * published) answered a clean page's read when the tab left the page during the protection check after the read;
+ * 0.2.78 (never published) answered a read whose page was replaced by another on the same origin right after it.
+ */
+export const BROWSER_EXTENSION_PINNED_READ_MIN_VERSION = '0.2.79';
+
+/** Whether this exact channel/install honours a pinned console read; an older one is never sent it. */
+export function supportsBrowserExtensionPinnedRead(
+  contactState: BrowserExtensionContactStateReader,
+  channelId: string,
+  extensionInstanceId?: string,
+): boolean {
+  return contactState.isExtensionContactFresh(channelId)
+    && isRuntimeAtLeast(contactState.getExtensionRuntime?.(channelId, extensionInstanceId), BROWSER_EXTENSION_PINNED_READ_MIN_VERSION);
+}
+
+/**
+ * First bundle that honours a recovery review pinned to one origin (`expectedOrigin`): it probes only the tab's top
+ * document on that origin and the frames inside it, answers a tab on any other page unprobed and with no page origin,
+ * and names the page origin only for the top document that was there from the start of the review to its answer; and
+ * it runs the review only for a session that already holds the tab (`claimMustBeHeld`), never claiming it afresh.
+ * An older one ignores the pin and probes the frames of whatever page the tab is on, or (0.2.76, never published)
+ * claims the tab for the session when no claim exists, as after an extension reload.
+ */
+export const BROWSER_EXTENSION_PINNED_REVIEW_MIN_VERSION = '0.2.77';
+
+/** Whether this exact channel/install honours a pinned recovery review; the live-test recovery control needs it. */
+export function supportsBrowserExtensionPinnedReview(
+  contactState: BrowserExtensionContactStateReader,
+  channelId: string,
+  extensionInstanceId?: string,
+): boolean {
+  return contactState.isExtensionContactFresh(channelId)
+    && isRuntimeAtLeast(contactState.getExtensionRuntime?.(channelId, extensionInstanceId), BROWSER_EXTENSION_PINNED_REVIEW_MIN_VERSION);
+}
+
+/**
  * Whether this exact channel/install can review and release secret protection.
  * An older bundle is never sent the commands: it would refuse them without
  * resetting anything, but Harness reports the version instead.

@@ -255,7 +255,7 @@ describe('BrowserProtectedTabHygiene.closeEndedSessionTabs', () => {
     const h = harness([released, another, jamesTab]);
     h.ledger.recordOpened(released.targetId, 'session-a');
     h.ledger.recordOpened(another.targetId, 'session-b');
-    h.ledger.recordUsed(jamesTab.targetId, 'session-a'); // used by the session, but never opened by an agent
+    h.ledger.recordUsed(jamesTab.targetId, 'session-a', Date.now()); // used by the session, but never opened by an agent
 
     await h.hygiene.closeEndedSessionTabs('session-a');
 
@@ -267,9 +267,9 @@ describe('BrowserProtectedTabHygiene.closeEndedSessionTabs', () => {
     const lastUsedByGone = tab(2);
     const h = harness([takenOver, lastUsedByGone], ['session-b']);
     h.ledger.recordOpened(takenOver.targetId, 'session-a');
-    h.ledger.recordUsed(takenOver.targetId, 'session-b');
+    h.ledger.recordUsed(takenOver.targetId, 'session-b', Date.now());
     h.ledger.recordOpened(lastUsedByGone.targetId, 'session-a');
-    h.ledger.recordUsed(lastUsedByGone.targetId, 'session-gone');
+    h.ledger.recordUsed(lastUsedByGone.targetId, 'session-gone', Date.now());
 
     await h.hygiene.closeEndedSessionTabs('session-a');
 

@@ -406,8 +406,40 @@ describe('browser extension assets', () => {
     // a branch-only 0.2.69 before main published its own 0.2.69.)
     '0.2.70': '8a48d024b418',
     // download_file runs again on a released site after Chrome restarts, presses Shift before its click so Chrome
-    // does not hold a tab's second download, and says why a download did not start.
+    // does not hold a tab's second download, and says why a download did not start. (A branch-only 0.2.71 build of
+    // the pinned console read, hash 04d7bfffda09, came before main published this one.)
     '0.2.71': '6d1d9f94b1ea',
+    // console_messages can be pinned to one origin: refused before anything looks at a tab that has left it, then
+    // read only from the top document checked to be on that origin, without driving the tab. Every recovery review
+    // also reports the tab's own address origin. (Branch-only, never published: an earlier build of 0.2.73.)
+    '0.2.72': '69370fe82702',
+    // 0.2.72, plus: every command result says whether the claim step gave the tab to the command's session (a command
+    // refused after its claim included), and a recovery review names the page origin only when the tab's top document
+    // was the same one, on the same origin, from the start of the review to its answer. (Branch-only, built without
+    // main's 0.2.71.)
+    '0.2.73': '50a1347eaac2',
+    // 0.2.71 and 0.2.73 together, as merged into main.
+    '0.2.74': '29aa2ef4ca6c',
+    // 0.2.74, plus: a console read pinned to one origin never runs the automatic release check first (that check
+    // reads every frame of every tab on the site); on a protected page the pinned read is refused as before.
+    '0.2.75': '9574ebbfd90f',
+    // 0.2.75, plus: a pinned console read's protection checks, and a recovery review pinned to one origin (the
+    // live-test recovery control), probe only the pinned top document and the frames inside it, never the frames of
+    // a page the tab has moved to; a pinned read whose tab left the page after reading is refused as a changed page.
+    // (0.2.72 to 0.2.75 are branch-only, never published.)
+    '0.2.76': 'f4594c8415fe',
+    // 0.2.76, plus: a command marked `claimMustBeHeld` (the live-test recovery control's pinned review and read) runs
+    // only for the session already holding the tab, refused as `browser_session_claim_not_held` rather than claiming
+    // it afresh when no claim exists (an extension reload clears them). (Branch-only, never published, as is 0.2.76.)
+    '0.2.77': '6dbc0b25d1bf',
+    // 0.2.77, plus: a pinned console read answers only while its tab is on the pinned page, on the pinned origin,
+    // either side of the protection check after the read, a clean answer included (0.2.77 rechecked only an
+    // unchecked one). (Branch-only, never published, as is 0.2.77.)
+    '0.2.78': '815f618d6d9f',
+    // 0.2.78, plus: a pinned console read is tied to the top document it was first checked in, not just the pinned
+    // origin: a page replaced by another on the same origin, before, during or right after the read, is a changed page
+    // (0.2.78 compared only the documents seen after the read). (Branch-only, never published, as is 0.2.78.)
+    '0.2.79': 'ad64bf0bb5a7',
   };
 
   it('ships each background bundle under its own manifest version', () => {

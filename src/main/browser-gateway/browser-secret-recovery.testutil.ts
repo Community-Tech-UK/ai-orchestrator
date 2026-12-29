@@ -7,7 +7,7 @@ export const PROTECTED_ORIGIN = 'https://test-only-protected.example';
 export const PUBLIC_ORIGIN = 'https://test-only-public.example';
 export const POPUP_SENDER = { id: 'test-only-extension', url: 'chrome-extension://test-only-extension/popup.html' };
 export const MARKER = 'TEST_ONLY_SECRET_MARKER';
-export interface ScriptResult { frameId?: number; result?: Record<string, unknown> }
+export interface ScriptResult { frameId?: number; documentId?: string; result?: Record<string, unknown> }
 export interface TestTab {
   id: number;
   windowId: number;
@@ -112,6 +112,11 @@ export function recoveryHarness(
     webNavigation: {
       onBeforeNavigate: event(),
       getAllFrames: vi.fn(async (_input: { tabId: number }): Promise<Array<Record<string, unknown>>> => []),
+      // The top document: a new address is a new document, as after a navigation.
+      getFrame: vi.fn(async (input: { tabId: number; frameId: number }): Promise<Record<string, unknown> | null> => {
+        const tab = tabs.get(input.tabId);
+        return tab && input.frameId === 0 ? { documentId: `doc-${tab.id}:${tab.url}`, documentLifecycle: 'active', url: tab.url } : null;
+      }),
     },
     debugger: {
       onEvent: event(), onDetach: event(),

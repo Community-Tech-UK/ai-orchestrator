@@ -187,6 +187,26 @@ describe('BrowserGatewayService profiles', () => {
         profileId: 'existing-tab:7:99',
       },
     });
+    // The match is by address only, so the session is not recorded as having opened or holding the tab.
+    expect(service.sessionHolderOfTab('existing-tab:7:99:target')).toBeUndefined();
+  });
+
+  it('records a confirmed open_tab as the session\'s tab', async () => {
+    const sendCommand = vi.fn(async () => ({
+      tab: { tabId: 99, windowId: 7, url: 'https://procontract.due-north.com/Login', title: 'ProContract' },
+    }));
+    const { service, extensionTabStore } = makeService({ extensionCommandStore: { sendCommand } });
+    extensionTabStore.listTabs.mockReturnValue([]);
+
+    const result = await service.findOrOpen({
+      instanceId: 'instance-1',
+      provider: 'claude',
+      url: 'https://procontract.due-north.com/Login',
+    });
+
+    expect(result).toMatchObject({ outcome: 'succeeded' });
+    const targetId = (result.data as { id: string }).id;
+    expect(service.sessionHolderOfTab(targetId)).toMatchObject({ instanceId: 'instance-1', uncertain: false });
   });
 
   it('reads cached snapshots and screenshots from selected existing Chrome tabs', async () => {

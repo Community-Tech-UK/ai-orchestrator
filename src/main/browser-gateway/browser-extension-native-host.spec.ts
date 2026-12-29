@@ -676,6 +676,23 @@ describe('browser extension native host', () => {
     });
   });
 
+  it('forwards the extension\'s answer on its tab claim with a failed command, and nothing that is not a yes or no', async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const runtimeConfig = { socketPath: '/tmp/browser.sock', extensionToken: 'native-token', updatedAt: 1 };
+    await handleBrowserExtensionNativeMessage({
+      message: { type: 'command_result', commandId: 'command-1', ok: false, error: 'refused', sessionClaimed: true },
+      runtimeConfig, send,
+    });
+    await handleBrowserExtensionNativeMessage({
+      message: { type: 'command_result', commandId: 'command-2', ok: false, error: 'refused', sessionClaimed: 'yes' },
+      runtimeConfig, send,
+    });
+    expect(send.mock.calls.map(([input]) => input.payload)).toEqual([
+      { commandId: 'command-1', ok: false, error: 'refused', sessionClaimed: true },
+      { commandId: 'command-2', ok: false, error: 'refused' },
+    ]);
+  });
+
   it('appends native-host fatal startup diagnostics next to runtime config with a size cap', () => {
     const nativeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-native-host-'));
     tempDirs.push(nativeDir);

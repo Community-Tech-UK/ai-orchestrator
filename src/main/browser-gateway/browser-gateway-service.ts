@@ -41,6 +41,7 @@ import type {
 } from '@contracts/types/browser';
 import { BrowserAuditStore, getBrowserAuditStore } from './browser-audit-store';
 import { getBrowserCampaignRuntime } from './browser-campaign-runtime';
+import { trackTabClaims } from './browser-tab-claim-tracking';
 import { getBrowserReliabilityEvents } from './browser-reliability-events';
 import { getBrowserTargetPersistenceSentinel } from './browser-target-persistence-sentinel';
 import { getBrowserWriteJournal, type BrowserWriteJournalEntry } from './browser-write-journal';
@@ -100,6 +101,7 @@ import {
   readHttpAuthCompletion,
   supportsBrowserExtensionFieldOriginProbe,
   supportsBrowserExtensionHttpAuthChallenge,
+  supportsBrowserExtensionPinnedRead,
   supportsSecureBrowserExtensionCredentialFill,
   supportsSecureBrowserExtensionHttpAuth,
 } from './browser-extension-credential-compatibility';
@@ -220,7 +222,7 @@ import type {
   BrowserSetZoomResult,
 } from '@contracts/schemas/browser';
 import { BrowserExtensionRecoveryOperation } from './browser-extension-recovery-operation';
-import type { BrowserSecretRecoveryOperations } from './browser-secret-recovery-operations';
+import type { BrowserSecretRecoveryOperations, BrowserSecretRecoveryOptions } from './browser-secret-recovery-operations';
 import { createBrowserSecretRecoveryOperations } from './browser-secret-recovery-wiring';
 export type {
   BrowserGatewayAttachExistingTabRequest,
@@ -286,7 +288,7 @@ export class BrowserGatewayService {
   private readonly describeLocalExtensionChannel: () => BrowserLocalExtensionHealth;
   private readonly auditStore: Pick<BrowserAuditStore, 'record' | 'list' | 'countChromeProfileUse'>;
   private readonly grantStore: Pick<BrowserGrantStore, 'listGrants' | 'consumeGrant' | 'createGrant' | 'revokeGrant'>;
-  private readonly approvalStore: Pick<BrowserApprovalStore, 'createRequest' | 'getRequest' | 'listRequests' | 'resolveRequest' | 'resolveDeviceLoginRequest' | 'expireDeviceLoginRequest' | 'findReusableSecretRecoveryRequest' | 'resolveSecretRecoveryRequest' | 'setSecretRecoveryProgress'>;
+  private readonly approvalStore: Pick<BrowserApprovalStore, 'createRequest' | 'getRequest' | 'listRequests' | 'resolveRequest' | 'resolveDeviceLoginRequest' | 'expireDeviceLoginRequest' | 'findReusableSecretRecoveryRequest' | 'resolveSecretRecoveryRequest' | 'setSecretRecoveryProgress' | 'watchSecretRecoveryStops'>;
   private readonly healthService: Pick<BrowserHealthService, 'diagnose'>;
   private credentialVault?: BrowserGatewayServiceOptions['credentialVault'];
   private credentialAuthorizations?: BrowserGatewayServiceOptions['credentialAuthorizations'];
@@ -323,7 +325,7 @@ export class BrowserGatewayService {
     this.targetRegistry = options.targetRegistry ?? getBrowserTargetRegistry();
     this.driver = options.driver ?? getPuppeteerBrowserDriver();
     this.extensionTabStore = options.extensionTabStore ?? getBrowserExtensionTabStore();
-    this.extensionCommandStore = options.extensionCommandStore ?? getBrowserExtensionCommandStore();
+    this.extensionCommandStore = trackTabClaims(options.extensionCommandStore ?? getBrowserExtensionCommandStore(), this.agentTabs);
     this.extensionContactState = options.extensionContactState ?? getBrowserExtensionContactState();
     this.describeLocalExtensionChannel = options.localExtensionChannel
       ?? (() => getBrowserLocalExtensionHealth());
@@ -978,8 +980,8 @@ export class BrowserGatewayService {
     return this.extensionRecoveryOperation.run(request); }
 
   /** Ask the user, in Harness, to restore access to a tab protected after a saved secret was entered. */
-  async recoverSecretObservation(request: BrowserGatewayContext & BrowserRecoverSecretObservationRequest): Promise<BrowserGatewayResult<BrowserSecretRecoveryOutcome | null>> {
-    return this.secretRecovery.recover(request); }
+  async recoverSecretObservation(request: BrowserGatewayContext & BrowserRecoverSecretObservationRequest, options?: BrowserSecretRecoveryOptions): Promise<BrowserGatewayResult<BrowserSecretRecoveryOutcome | null>> {
+    return this.secretRecovery.recover(request, options); }
 
   /** The running recovery started by an approval, if any. */
   secretRecoveryCompletion(requestId: string): Promise<BrowserApprovalRequest | null> | undefined {
@@ -1969,9 +1971,10 @@ export class BrowserGatewayService {
     )) {
       throw new Error('shared_tab_secure_credential_fill_unavailable');
     }
-    // The extension refuses a command with no session owner on a tab a session holds (30 minute lease), and a session
-    // that opened or read the fixture tab holds it. Send as that session, the way the session's own commands go (LT-1305).
-    const holder = this.agentTabs.get(targetId)?.lastUsedBy;
+    // The extension refuses an owner-less command on a tab a session holds (30 minute lease). Send as its holder (LT-1305);
+    // refuse when another session may have claimed it since, or the claim may have run out (sending would renew it).
+    const holder = this.agentTabs.holder(targetId);
+    if (holder?.uncertain || holder?.claimMayHaveExpired) throw new Error(holder.uncertain ? 'session_holder_unknown' : 'session_claim_expired');
     const fill = async (): Promise<void> => {
       const pageOrigin = await this.refreshTargetOrigin(profileId, targetId);
       assertOrigin(pageOrigin);
@@ -1982,7 +1985,25 @@ export class BrowserGatewayService {
         profileId, targetId, selector, value, fillOrigin, 'password', undefined, pageOrigin,
       );
     };
-    await (holder ? withBrowserSessionOfInstance(holder, fill) : fill());
+    await (holder ? withBrowserSessionOfInstance(holder.instanceId, fill) : fill());
+  }
+
+  /** Live-test copies only: the session the extension last claimed an agent-opened tab for (BrowserAgentTabLedger.holder). */
+  sessionHolderOfTab(targetId: string): ReturnType<BrowserAgentTabLedger['holder']> { return this.agentTabs.holder(targetId); }
+
+  /**
+   * Live-test copies only (BrowserLiveTestChromeControl): one console read pinned to the stored origin once `assertOrigin`
+   * accepts it, nothing sent first. Only a bundle that honours the pin gets it; the extension checks it against the tab's
+   * live top document before any page code runs, and reads only for a session already holding the tab (never claims it).
+   */
+  async consoleReadForLiveTest(request: BrowserGatewayTargetRequest, assertOrigin: (origin: string) => void): Promise<BrowserGatewayResult<unknown[] | null>> {
+    const tab = this.extensionTabStore.getTab(request.profileId, request.targetId);
+    if (!tab) throw new Error('target_not_found');
+    const scope = credentialScopeForProfile(request.profileId);
+    if (!supportsBrowserExtensionPinnedRead(this.extensionContactState, scope, tab.extensionInstanceId)) throw new Error('pinned_read_unavailable');
+    const origin = tryParseWebUrl(tab.url)?.origin ?? '';
+    assertOrigin(origin);
+    return readExistingTabConsoleMessages(this.existingTabCaptureDeps(), request, tab, { expectedOrigin: origin, claimMustBeHeld: true });
   }
 
   /**
@@ -2749,7 +2770,7 @@ export class BrowserGatewayService {
   }
 
   private result<T>(params: BrowserGatewayResultInput<T>): BrowserGatewayResult<T> {
-    if (params.targetId && params.context.instanceId) this.agentTabs.recordUsed(params.targetId, params.context.instanceId);
+    if (params.targetId && params.context.instanceId) this.agentTabs.recordActivity(params.targetId);
     return this.resultRecorder.record(params);
   }
 

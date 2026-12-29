@@ -155,6 +155,9 @@ const sharedTabs = [];
 const bridges = BRIDGE_DEFINITIONS.map(createBridge);
 const controlledTabLeases = new Map();
 const browserSessionClaims = createBrowserSessionClaims({ storage: chrome.storage.session });
+// Command id -> whether the claim step gave the tab to the command's session. Every command_result for the command
+// carries it (stampNativeMessage): a command can fail after its claim, and Harness must still learn who holds the tab.
+const sessionClaimOutcomes = new Map();
 const sharedBrowserSecretPolicy = createSharedBrowserSecretPolicy({ storage: chrome.storage.local });
 const controlledTabRestoreLineages = new Map();
 const secretTaintedTabs = new Map();
@@ -1421,6 +1424,9 @@ function stampNativeMessage(message) {
   }
   return {
     ...message,
+    ...(message.type === 'command_result' && sessionClaimOutcomes.has(message.commandId)
+      ? { sessionClaimed: sessionClaimOutcomes.get(message.commandId) }
+      : {}),
     ...extensionRuntimeEvidence(),
   };
 }
@@ -1600,6 +1606,7 @@ async function handleNativeMessage(message, bridge) {
       }
     })
     .finally(() => {
+      sessionClaimOutcomes.delete(command.id);
       queuedBrowserCommandCount -= 1;
       runningCommandSince = 0;
     });
@@ -2029,24 +2036,59 @@ async function handleSecretProtectionMessage(message, sender) {
 // Origins come only from the protected-origin set (credential origins Harness
 // supplied), never from page text; nothing page-derived leaves. The token goes
 // to Harness's main process only and is never stored there or shown to a model.
+// Every answer also names the tab's own address origin (pageOrigin, which
+// Harness already has from the tab list), so a caller can bound any answer,
+// "not protected" included, to the page the tab is on. It is named only when
+// the tab's top document is the same one, on the same origin, when the answer
+// is made as when the review began: the review awaits, and a tab that moved on
+// meanwhile must not be answered for with the page it left.
+// A review pinned to an origin (`expectedOrigin`, the live-test recovery control)
+// probes only the top document that is on that origin when it begins, and the
+// frames inside it. A tab on any other page is probed nowhere and answered as
+// unavailable with no page origin, so the caller refuses it.
 function reviewSecretProtection(command) {
   const tabId = requireTargetTabId(command);
+  const pin = command?.payload?.expectedOrigin;
   return runWithSecretObservationBoundary(async () => {
     await loadSecretObservationProtection();
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const pageOrigin = browserTabOrigin(tab);
+    const startDocument = await activeTopDocument(tabId);
+    let pinnedDocumentId;
+    if (pin !== undefined) {
+      const expectedOrigin = normalizeCredentialOrigin(pin);
+      if (!expectedOrigin || !startDocument || startDocument.origin !== expectedOrigin) {
+        return { state: 'inspection_unavailable' };
+      }
+      pinnedDocumentId = startDocument.documentId;
+    }
+    const confirmedPageOrigin = async () => {
+      if (!startDocument || startDocument.origin !== pageOrigin) return undefined;
+      const [tabNow, documentNow] = await Promise.all([
+        chrome.tabs.get(tabId).catch(() => null), activeTopDocument(tabId),
+      ]);
+      return documentNow?.documentId === startDocument.documentId && documentNow.origin === pageOrigin
+        && browserTabOrigin(tabNow) === pageOrigin ? pageOrigin : undefined;
+    };
+    const answer = async (review) => {
+      const confirmed = await confirmedPageOrigin();
+      return confirmed ? { ...review, pageOrigin: confirmed } : review;
+    };
     if (!isSecretObservationProtectionEnabled()) {
-      return { state: 'protection_off' };
+      return answer({ state: 'protection_off' });
     }
     await loadSecretTaints();
+    if (!tab) {
+      return { state: 'inspection_unavailable' };
+    }
     let origins;
     try {
-      const tab = await chrome.tabs.get(tabId);
-      const markedOrigin = await secretTaintOriginForTab(tab);
-      const frameOrigins = await taintedFrameOriginsForTabId(tabId);
+      const markedOrigin = await secretTaintOriginForTab(tab, pinnedDocumentId);
+      const frameOrigins = await taintedFrameOriginsForTabId(tabId, pinnedDocumentId);
       // A site released automatically whose written values are no longer all
       // known (after a worker restart, say) still refuses deep reads (page
       // scripts, logs, traffic). The user's release covers that too.
       await loadSecretAutoReleased();
-      const pageOrigin = browserTabOrigin(tab);
       const deepLocked = secretAutoReleasedOrigins.has(pageOrigin) && !secretValuesAllKnown(pageOrigin);
       origins = [...new Set([
         ...(typeof markedOrigin === 'string' ? [markedOrigin] : []),
@@ -2055,10 +2097,10 @@ function reviewSecretProtection(command) {
       ])].sort();
     } catch {
       // Isolation from other protected origins cannot be established.
-      return { state: 'inspection_unavailable' };
+      return answer({ state: 'inspection_unavailable' });
     }
     if (origins.length === 0) {
-      return { state: 'not_protected' };
+      return answer({ state: 'not_protected' });
     }
     if (!secretWriteGeneration) {
       // Protection stored by an extension older than 0.2.55 has no generation.
@@ -2066,6 +2108,8 @@ function reviewSecretProtection(command) {
       secretWriteGeneration = crypto.randomUUID();
       await persistSecretTaints();
     }
+    // After the review's last other await, so the origin named is the page the answer describes.
+    const confirmedOrigin = await confirmedPageOrigin();
     const now = Date.now();
     for (const [token, review] of secretReleaseReviews) {
       if (review.expiresAt <= now) secretReleaseReviews.delete(token);
@@ -2088,6 +2132,7 @@ function reviewSecretProtection(command) {
       affectedTabCount: affectedTabs.count,
       writeGeneration: secretWriteGeneration,
       reviewToken,
+      ...(confirmedOrigin ? { pageOrigin: confirmedOrigin } : {}),
     };
   });
 }
@@ -2669,9 +2714,13 @@ function sanitizeSecretRecoveryResult(command, result) {
   }
   const state = ['protection_off', 'not_protected', 'inspection_unavailable', 'protected']
     .includes(record.state) ? record.state : 'inspection_unavailable';
-  if (state !== 'protected') return { state };
+  // The tab's own address origin, only as a canonical http(s) origin (none for any other page).
+  const pageOrigin = normalizeCredentialOrigin(record.pageOrigin);
+  const page = pageOrigin ? { pageOrigin } : {};
+  if (state !== 'protected') return { state, ...page };
   return {
     state,
+    ...page,
     origins: secretRecoveryOrigins(record.origins),
     affectedTabCount: count(record.affectedTabCount),
     writeGeneration: typeof record.writeGeneration === 'string'
@@ -2726,22 +2775,26 @@ function browserTabOrigin(tab) {
   }
 }
 
-async function taintedFrameOriginForTabId(tabId) {
-  const origins = await taintedFrameOriginsForTabId(tabId);
+async function taintedFrameOriginForTabId(tabId, topDocumentId) {
+  const origins = await taintedFrameOriginsForTabId(tabId, topDocumentId);
   return origins[0] ?? null;
 }
 
-/** Every protected origin with a frame in this tab, in frame order. Throws on uncertainty. */
-async function taintedFrameOriginsForTabId(tabId) {
+/**
+ * Every protected origin with a frame in this tab, in frame order. Throws on uncertainty. Given a top document (a
+ * pinned read or review), only that document and the frames inside it are probed: once the tab has left it, nothing is.
+ */
+async function taintedFrameOriginsForTabId(tabId, topDocumentId) {
   if (secretTaintedOrigins.size === 0) {
     return [];
   }
   let frameResults;
   let timer;
   try {
+    const documentIds = topDocumentId === undefined ? null : await documentsWithin(tabId, topDocumentId);
     frameResults = await Promise.race([
       chrome.scripting.executeScript({
-        target: { tabId, allFrames: true },
+        target: documentIds ? { tabId, documentIds } : { tabId, allFrames: true },
         func: credentialFrameOriginProbe,
       }),
       new Promise((_resolve, reject) => {
@@ -2749,7 +2802,9 @@ async function taintedFrameOriginsForTabId(tabId) {
       }),
     ]);
     if (!Array.isArray(frameResults) || frameResults.length === 0
-      || frameResults.some((entry) => typeof entry?.result?.origin !== 'string')) {
+      || frameResults.some((entry) => typeof entry?.result?.origin !== 'string')
+      || (documentIds && (frameResults.length !== documentIds.length
+        || frameResults.some((entry) => !documentIds.includes(entry?.documentId))))) {
       throw new Error('frame_probe_incomplete');
     }
   } catch {
@@ -2767,6 +2822,27 @@ async function taintedFrameOriginsForTabId(tabId) {
     }
   }
   return origins;
+}
+
+// A top document and every frame document inside it, from Chrome's own frame records (never the page). Throws when that
+// document is no longer the tab's active top document.
+async function documentsWithin(tabId, topDocumentId) {
+  const frames = (await chrome.webNavigation.getAllFrames({ tabId }) ?? [])
+    .filter((frame) => frame?.documentLifecycle === 'active' && typeof frame.documentId === 'string');
+  if (!frames.some((frame) => frame.frameId === 0 && frame.documentId === topDocumentId)) {
+    throw new Error('frame_probe_document_changed');
+  }
+  const documentIds = [topDocumentId];
+  for (let added = true; added;) {
+    added = false;
+    for (const frame of frames) {
+      if (!documentIds.includes(frame.documentId) && documentIds.includes(frame.parentDocumentId)) {
+        documentIds.push(frame.documentId);
+        added = true;
+      }
+    }
+  }
+  return documentIds;
 }
 
 /**
@@ -2788,7 +2864,8 @@ function knownSecretTaintOrigin(tab) {
   return secretTaintedOrigins.has(currentOrigin) ? currentOrigin : null;
 }
 
-async function secretTaintOriginForTab(tab) {
+// `topDocumentId` (a pinned read or review) keeps the frame probe inside that document; see taintedFrameOriginsForTabId.
+async function secretTaintOriginForTab(tab, topDocumentId) {
   await loadSecretObservationProtection();
   if (!isSecretObservationProtectionEnabled()) {
     return null;
@@ -2801,7 +2878,7 @@ async function secretTaintOriginForTab(tab) {
   }
   let inheritedOrigin = knownSecretTaintOrigin(tab);
   if (inheritedOrigin === null && typeof tab?.id === 'number') {
-    inheritedOrigin = await taintedFrameOriginForTabId(tab.id);
+    inheritedOrigin = await taintedFrameOriginForTabId(tab.id, topDocumentId);
   }
   if (inheritedOrigin === null) {
     return null;
@@ -2814,7 +2891,7 @@ async function secretTaintOriginForTab(tab) {
   return inheritedOrigin;
 }
 
-async function secretTaintOriginForTabId(tabId) {
+async function secretTaintOriginForTabId(tabId, topDocumentId) {
   await loadSecretObservationProtection();
   if (!isSecretObservationProtectionEnabled()) {
     return null;
@@ -2824,7 +2901,7 @@ async function secretTaintOriginForTabId(tabId) {
   if (typeof existing === 'string') {
     return existing;
   }
-  return secretTaintOriginForTab(await chrome.tabs.get(tabId));
+  return secretTaintOriginForTab(await chrome.tabs.get(tabId), topDocumentId);
 }
 
 async function assertSecretObservationAllowed(command) {
@@ -2832,10 +2909,12 @@ async function assertSecretObservationAllowed(command) {
   if (!isSecretObservationProtectionEnabled()) return;
   if (!SECRET_OBSERVATION_COMMANDS.has(command?.command)) return;
   const tabId = requireTargetTabId(command);
+  // A pinned read whose tab has left the pinned page is refused here, before its frames are probed.
+  const pinnedDocument = await pinnedDocumentId(command);
   let origin;
   let message;
   try {
-    origin = await secretTaintOriginForTabId(tabId);
+    origin = await secretTaintOriginForTabId(tabId, pinnedDocument);
   } catch {
     message = 'browser_secret_inspection_unavailable: command not run. '
       + 'The extension could not check this tab safely. Let the tab finish loading '
@@ -2930,9 +3009,11 @@ async function targetSecretTaintOrigin(command) {
     return null;
   }
   try {
+    // A pinned read or review is classified inside its pinned page only; a tab that has left it fails closed unprobed.
+    const pinnedDocument = await pinnedDocumentId(command);
     // Classification can persist newly inherited lineage before/after command
     // execution. It must share recovery's boundary just like page observation.
-    return await runWithSecretObservationBoundary(() => secretTaintOriginForTabId(tabId));
+    return await runWithSecretObservationBoundary(() => secretTaintOriginForTabId(tabId, pinnedDocument));
   } catch {
     // Storage uncertainty fails closed. The empty string is deliberately an
     // opaque sentinel: callers check only whether the result is a string and
@@ -3135,26 +3216,31 @@ async function refusedBeforeReceipt(command, bridge) {
   } catch {
     error = 'browser_session_claims_unavailable';
   }
-  postNativeMessage(bridge, { type: 'command_result', commandId: command.id, ok: false, error });
+  postNativeMessage(bridge, { type: 'command_result', commandId: command.id, ok: false, error, sessionClaimed: false });
   clearPollInFlight(bridge);
   scheduleNextPoll(bridge, 0);
   persistBridgeStatus();
   return true;
 }
 
+// The claim step's own refusals (browser-session-claims.js authorize), passed on as they are.
+const SESSION_CLAIM_REFUSALS = new Set(['browser_tab_held_by_another_session', 'browser_session_claim_not_held']);
+
 // This runs before any taint/page inspection. A refused claim reads nothing
-// from a tab another session owns, including a tab waiting on a page pop-up.
+// from a tab another session owns, including a tab waiting on a page pop-up,
+// and nothing for a command that may run only for the tab's current holder.
 async function runSessionScopedBrowserCommand(command, bridge) {
+  sessionClaimOutcomes.set(command.id, false);
   try {
     assertCommandForThisProfile(command);
-    await browserSessionClaims.authorize(command);
+    if (await browserSessionClaims.authorize(command)) sessionClaimOutcomes.set(command.id, true);
     await sharedBrowserSecretPolicy.stamp(command, bridge.hostName,
       bridges.filter(candidate => candidate.state === 'connected').map(candidate => candidate.hostName));
   } catch (error) {
     postNativeMessage(bridge, {
       type: 'command_result', commandId: command.id, ok: false,
-      error: error?.message === 'browser_tab_held_by_another_session'
-        ? 'browser_tab_held_by_another_session'
+      error: SESSION_CLAIM_REFUSALS.has(error?.message)
+        ? error.message
         : isWrongProfileRefusal(error) ? WRONG_PROFILE_ERROR : 'browser_session_claims_unavailable',
     });
     clearPollInFlight(bridge);
@@ -3190,6 +3276,8 @@ async function runBrowserCommand(command, bridge) {
   try {
     // First, before anything reads or touches a tab.
     assertCommandForThisProfile(command);
+    // A read pinned to one origin is refused here, before any step below looks at a tab that has left it.
+    await assertPinnedReadBeforeDispatch(command);
     // Reload has a dedicated post-dispatch protection path. Awaiting the shared
     // observation boundary here would let an older wedged inventory prevent the
     // browser-process recovery action from ever starting.
@@ -3206,7 +3294,9 @@ async function runBrowserCommand(command, bridge) {
       await applySecretObservationProtectionFromCommand(command);
     }
     assertGatewayEnabled();
-    if (!reloadCommand) {
+    // The release check reads every frame of every tab on the site, so a read pinned to one document never runs it:
+    // on a protected page that read is refused as before.
+    if (!reloadCommand && !isPinnedRead(command)) {
       // Any failure here only keeps protection; the read is then refused as before.
       await releaseSecretProtectionIfClear(command).catch(() => undefined);
     }
@@ -3214,7 +3304,9 @@ async function runBrowserCommand(command, bridge) {
     // close the tab, which fires onRemoved and legitimately clears persisted
     // state; that must not declassify the still-in-flight command result.
     if (secretTaintOrigin === null && !reloadCommand) {
-      secretTaintOrigin = await targetSecretTaintOrigin(command);
+      // The steps above awaited: a pinned read whose tab has left its page is refused here, unprobed.
+      await assertPinnedReadBeforeDispatch(command);
+      secretTaintOrigin = await commandSecretTaintOrigin(command);
     }
     const result = await runCommandWithWatchdog(command);
     // A read allowed on a protected tab leaves only with its written values masked.
@@ -3229,9 +3321,11 @@ async function runBrowserCommand(command, bridge) {
       await browserSessionClaims.rememberOpened(command, result);
     }
     if (secretTaintOrigin === null && !reloadCommand) {
+      // A pinned read answers only while its tab is still on the pinned page: one that has left it is refused unprobed.
+      await assertPinnedReadStillOnPage(command);
       // The origin-bound credential command arms taint during execution, so an
       // initially clean tab needs one post-dispatch check too.
-      secretTaintOrigin = await targetSecretTaintOrigin(command);
+      secretTaintOrigin = await commandSecretTaintOrigin(command);
     }
     // A tainted page can copy the vault value into ANY later mutation result,
     // including selector and UID click/type/select results. Preserve the fact
@@ -3295,8 +3389,11 @@ async function runBrowserCommand(command, bridge) {
     });
   } catch (error) {
     // A wrong-profile refusal ran nothing, and its tab id names no tab here,
-    // so a taint lookup would only fail closed and mislabel the refusal.
-    if (secretTaintOrigin === null && !reloadCommand && !isWrongProfileRefusal(error)) {
+    // so a taint lookup would only fail closed and mislabel the refusal. A
+    // pinned read refused before dispatch ran nothing either, on a tab that
+    // has left the pinned page, so that tab is not looked at.
+    if (secretTaintOrigin === null && !reloadCommand && !isWrongProfileRefusal(error)
+      && !isPinnedReadRefusal(error)) {
       secretTaintOrigin = await targetSecretTaintOrigin(command);
     }
     let errorMessage = browserCommandErrorMessage(command, error, secretTaintOrigin);
@@ -8038,10 +8135,13 @@ async function installConsoleNetworkCapture(tabId) {
 // re-share the tab (req #5). Returns { kind, installed, entries }.
 async function readCapturedEntries(command, kind) {
   const tabId = requireTargetTabId(command);
+  const sinceSeq = typeof command.payload?.sinceSeq === 'number' ? command.payload.sinceSeq : null;
+  const level = typeof command.payload?.level === 'string' ? command.payload.level : null;
+  if (command.payload?.expectedOrigin !== undefined) {
+    return readPinnedCapturedEntries(command, kind, sinceSeq, level);
+  }
   const controlToken = await startControlledTab(tabId);
   try {
-    const sinceSeq = typeof command.payload?.sinceSeq === 'number' ? command.payload.sinceSeq : null;
-    const level = typeof command.payload?.level === 'string' ? command.payload.level : null;
     const results = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'MAIN',
@@ -8055,6 +8155,127 @@ async function readCapturedEntries(command, kind) {
   } finally {
     await stopControlledTab(tabId, controlToken);
   }
+}
+
+const PINNED_READ_COMMANDS = new Set(['console_messages', 'network_requests']);
+const PINNED_READ_REFUSAL = /^browser_read_(?:origin_changed_before_dispatch|expected_origin_invalid|document_changed)$/;
+// command -> the top document its pinned read was first checked in. Every later check, and the read itself, use that
+// one document, so a page replaced at the same origin is a changed page too.
+const pinnedReadDocuments = new WeakMap();
+
+// Called first by runBrowserCommand: a console or network read that names an
+// origin is refused before anything else looks at a tab no longer on it.
+async function assertPinnedReadBeforeDispatch(command) {
+  if (isPinnedRead(command)) await pinnedReadDocument(command);
+}
+
+function isPinnedRead(command) {
+  return PINNED_READ_COMMANDS.has(command?.command) && command?.payload?.expectedOrigin !== undefined;
+}
+
+// After a pinned read: its tab must still be on the pinned page, or its answer is discarded.
+async function assertPinnedReadStillOnPage(command) {
+  if (isPinnedRead(command)) await pinnedReadDocumentAfterRead(command);
+}
+
+// The pinned read's document, re-checked after the read began; a tab that has left it is a changed page.
+async function pinnedReadDocumentAfterRead(command) {
+  try {
+    return await pinnedReadDocument(command);
+  } catch {
+    throw new Error('browser_read_document_changed');
+  }
+}
+
+// The top document the pinned read was first checked in, still active on the pinned origin now. The first call fixes
+// that document; a later one refuses a tab whose top document is another one, even at the same origin.
+async function pinnedReadDocument(command) {
+  const current = await pinnedTopDocument(requireTargetTabId(command), command.payload.expectedOrigin);
+  const first = pinnedReadDocuments.get(command);
+  if (first === undefined) {
+    pinnedReadDocuments.set(command, current.documentId);
+  } else if (current.documentId !== first) {
+    throw new Error('browser_read_document_changed');
+  }
+  return current;
+}
+
+// A recovery review pinned to one origin (the live-test recovery control); see reviewSecretProtection.
+function isPinnedReview(command) {
+  return command?.command === 'secret_protection_review' && command?.payload?.expectedOrigin !== undefined;
+}
+
+// The document a pinned read or review may probe, re-checked now (refuses a tab that has left the pinned origin);
+// undefined for any other command.
+async function pinnedDocumentId(command) {
+  if (isPinnedRead(command)) return (await pinnedReadDocument(command)).documentId;
+  if (!isPinnedReview(command)) return undefined;
+  return (await pinnedTopDocument(requireTargetTabId(command), command.payload.expectedOrigin)).documentId;
+}
+
+// runBrowserCommand's classification: a pinned read is classified inside its page only, and answers only while the
+// tab is on the page it was first checked in, on the pinned origin, both before and after. One whose page changed
+// meanwhile is refused as a changed page, whether the answer was clean or protected (the empty answer that fails closed).
+async function commandSecretTaintOrigin(command) {
+  if (!isPinnedRead(command)) return targetSecretTaintOrigin(command);
+  await pinnedReadDocumentAfterRead(command);
+  const taint = await targetSecretTaintOrigin(command);
+  // A page that held a secret is withheld whichever page the tab is on now.
+  if (taint) return taint;
+  await pinnedReadDocumentAfterRead(command);
+  return taint;
+}
+
+// The tab is not, or stopped being, on the pinned page: fixed text with nothing from the page in it, so the tab is
+// not looked at again. (Before dispatch nothing ran; a changed document's answer was discarded.)
+function isPinnedReadRefusal(error) {
+  return PINNED_READ_REFUSAL.test(error?.message ?? '');
+}
+
+// The tab's active top document, if it is on the pinned origin; refuses otherwise.
+// Reads only Chrome's own frame record, never the page.
+async function pinnedTopDocument(tabId, pin) {
+  const expectedOrigin = normalizeCredentialOrigin(pin);
+  if (!expectedOrigin) {
+    throw new Error('browser_read_expected_origin_invalid');
+  }
+  const top = await activeTopDocument(tabId);
+  if (!top || top.origin !== expectedOrigin) {
+    throw new Error('browser_read_origin_changed_before_dispatch');
+  }
+  return { expectedOrigin, documentId: top.documentId };
+}
+
+// The tab's active top document and its address origin, or null when Chrome cannot say.
+async function activeTopDocument(tabId) {
+  const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => null);
+  return frame?.documentLifecycle === 'active' && typeof frame.documentId === 'string' && frame.documentId
+    ? { documentId: frame.documentId, origin: browserTabOrigin(frame) }
+    : null;
+}
+
+// A read the caller pinned to one origin (a live-test check) touches only the top
+// document that was on that origin when the command was first checked. That document is checked
+// before any page code runs; the capture is installed and read in it alone (never
+// in a page the tab moved to); and the page itself confirms its origin. It drives
+// nothing, so it takes no tab lease and shows no control glow.
+async function readPinnedCapturedEntries(command, kind, sinceSeq, level) {
+  assertGatewayEnabled();
+  const { expectedOrigin, documentId } = await pinnedReadDocument(command);
+  const target = { tabId: requireTargetTabId(command), documentIds: [documentId] };
+  await runBestEffortPageScript({ target, world: 'MAIN', func: installCaptureScript });
+  const results = await chrome.scripting.executeScript({
+    target,
+    world: 'MAIN',
+    func: readCaptureScript,
+    args: [kind, sinceSeq, level, expectedOrigin],
+  }).catch(() => []);
+  const value = results?.length === 1 && results[0].documentId === documentId ? results[0].result : null;
+  if (!value || value.originMismatch === true) {
+    throw new Error('browser_read_document_changed');
+  }
+  const entries = Array.isArray(value.entries) ? value.entries : [];
+  return { kind, installed: value.installed === true, entries };
 }
 
 // Injected into the page MAIN world. Self-contained (no closure over extension
@@ -8350,8 +8571,12 @@ function installCaptureScript() {
 
 // Injected into the page MAIN world to read the buffer. Optional sinceSeq
 // returns only entries newer than a previously-seen sequence; optional level
-// filters console entries by type.
-function readCaptureScript(kind, sinceSeq, level) {
+// filters console entries by type; optional expectedOrigin returns nothing from
+// a page on any other origin.
+function readCaptureScript(kind, sinceSeq, level, expectedOrigin) {
+  if (typeof expectedOrigin === 'string' && location.origin !== expectedOrigin) {
+    return { installed: false, entries: [], originMismatch: true };
+  }
   const state = window['__harnessBrowserCapture'];
   if (!state || !state.installed) {
     return { installed: false, entries: [] };

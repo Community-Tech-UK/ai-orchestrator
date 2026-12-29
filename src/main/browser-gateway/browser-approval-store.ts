@@ -64,6 +64,12 @@ export interface BrowserApprovalResolution {
 }
 
 export class BrowserApprovalStore {
+  /**
+   * Each session's recovery reviews in flight, marked when the session's recoveries are stopped meanwhile. An entry
+   * lives only while its review runs, so stopped and removed sessions leave nothing behind.
+   */
+  private readonly recoveryReviewWatches = new Map<string, Set<{ stopped: boolean }>>();
+
   constructor(private readonly db: SqliteDriver = getRLMDatabase().getRawDb()) {}
 
   createRequest(input: BrowserApprovalRequestInput): BrowserApprovalRequest {
@@ -172,10 +178,32 @@ export class BrowserApprovalStore {
 
   /** A stopped or closed session's pending or unfinished secret recoveries can never run. */
   expireSecretRecoveriesForInstance(instanceId: string): number {
+    for (const watch of this.recoveryReviewWatches.get(instanceId) ?? []) watch.stopped = true;
     return this.db.prepare(`UPDATE browser_approval_requests SET status = 'expired', decided_at = ?
       WHERE instance_id = ? AND secret_recovery_json IS NOT NULL AND (status = 'pending' OR (status = 'approved'
         AND (secret_recovery_progress_json IS NULL
           OR json_extract(secret_recovery_progress_json, '$.state') <> 'recovered')))`).run(Date.now(), instanceId).changes;
+  }
+
+  /**
+   * Watch for the session's recoveries being stopped while a review runs: a recovery whose review began before a Stop
+   * must not create a request. Call `end()` exactly once when the review settles, failed or not; it answers whether
+   * they were stopped meanwhile.
+   */
+  watchSecretRecoveryStops(instanceId: string): { end: () => boolean } {
+    const watch = { stopped: false };
+    const watches = this.recoveryReviewWatches.get(instanceId) ?? new Set<{ stopped: boolean }>();
+    watches.add(watch);
+    this.recoveryReviewWatches.set(instanceId, watches);
+    return {
+      end: () => {
+        watches.delete(watch);
+        if (watches.size === 0 && this.recoveryReviewWatches.get(instanceId) === watches) {
+          this.recoveryReviewWatches.delete(instanceId);
+        }
+        return watch.stopped;
+      },
+    };
   }
 
   /**

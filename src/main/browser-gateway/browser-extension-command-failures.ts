@@ -24,6 +24,18 @@ export function isMissingExtensionTabError(message: string): boolean {
   return !message.startsWith('browser_dialog_open') && /\bno tab with id\b/i.test(message);
 }
 
+/**
+ * Whether the extension's claim step gave the tab to a failed command's session. The extension claims the tab before
+ * a command runs, so a command refused or failed after that step leaves Chrome holding the tab for the session; it says
+ * so in its answer. Undefined when unknown: no answer (a timeout, a lost link) or one from an older extension or relay.
+ */
+export function sessionClaimOfFailedCommand(error: unknown, message: string): boolean | undefined {
+  const answered = error instanceof Error ? (error as Error & { sessionClaimed?: unknown }).sessionClaimed : undefined;
+  if (typeof answered === 'boolean') return answered;
+  // Taken off the queue before delivery: the extension never saw it.
+  return message.startsWith('browser_extension_command_not_delivered') ? false : undefined;
+}
+
 /** The CDP hop the extension reported as stalled, when it named one. */
 export function cdpTimeoutStep(message: string): string | undefined {
   return /browser_extension_cdp_timeout:([^\s)]+)/.exec(message)?.[1];

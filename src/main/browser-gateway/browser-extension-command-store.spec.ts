@@ -50,6 +50,19 @@ describe('BrowserExtensionCommandStore', () => {
     });
   });
 
+  it('hands the caller the extension\'s answer on its tab claim with a failure', async () => {
+    const store = new BrowserExtensionCommandStore();
+    const claimed = store.sendCommand({ command: 'console_messages', timeoutMs: 5_000 });
+    const first = await store.pollCommand('local', { timeoutMs: 1 });
+    store.resolveCommand({ commandId: first!.id, ok: false, error: 'refused', sessionClaimed: true });
+    await expect(claimed).rejects.toMatchObject({ message: 'refused', sessionClaimed: true });
+
+    const unknown = store.sendCommand({ command: 'console_messages', timeoutMs: 5_000 });
+    const second = await store.pollCommand('local', { timeoutMs: 1 });
+    store.resolveCommand({ commandId: second!.id, ok: false, error: 'refused' });
+    await expect(unknown).rejects.not.toHaveProperty('sessionClaimed');
+  });
+
   it('delivers an extension execution timeout separately from the caller wait budget', async () => {
     const store = new BrowserExtensionCommandStore();
     const pending = store.sendCommand({

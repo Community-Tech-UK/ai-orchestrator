@@ -276,6 +276,7 @@ export function makeService(overrides: {
     findReusableSecretRecoveryRequest: vi.fn(() => null),
     resolveSecretRecoveryRequest: vi.fn(() => null),
     setSecretRecoveryProgress: vi.fn(() => null),
+    watchSecretRecoveryStops: vi.fn(() => ({ end: () => false })),
     expireDeviceLoginRequest: vi.fn((requestId: string) => approvalRequests.find(request => request.requestId === requestId) ?? null),
     createRequest: vi.fn((input: Omit<BrowserApprovalRequest, 'id' | 'requestId' | 'status' | 'createdAt' | 'decidedAt' | 'grantId'>) => {
       const request: BrowserApprovalRequest = {

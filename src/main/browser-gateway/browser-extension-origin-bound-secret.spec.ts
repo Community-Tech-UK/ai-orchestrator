@@ -41,6 +41,13 @@ const maskedSecretReads = new WeakMap();
 async function maskableSecretOrigins() { return null; }
 async function maskedSecretReadResult(result) { return result; }
 async function withheldIfSecretReturned() { return null; }
+// Pinned reads (browser-extension-pinned-console-read.spec.ts covers them): inert here.
+async function assertPinnedReadBeforeDispatch() {}
+function isPinnedRead() { return false; }
+function isPinnedReadRefusal() { return false; }
+async function pinnedDocumentId() { return undefined; }
+async function assertPinnedReadStillOnPage() {}
+async function commandSecretTaintOrigin(command) { return targetSecretTaintOrigin(command); }
 `;
 
 interface ScriptInjection {

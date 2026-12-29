@@ -272,6 +272,7 @@ export class RemoteBrowserExtensionBridge {
       ok: params.ok,
       ...(params.result !== undefined ? { result: params.result } : {}),
       ...(params.error ? { error: params.error } : {}),
+      ...(params.sessionClaimed !== undefined ? { sessionClaimed: params.sessionClaimed } : {}),
     });
     return { ok: true };
   }

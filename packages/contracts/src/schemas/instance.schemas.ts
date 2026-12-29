@@ -439,27 +439,26 @@ export type LiveTestNativeUiPayload = z.infer<typeof LiveTestNativeUiPayloadSche
 
 /**
  * Live-test app only (see browser-live-test-chrome-control.ts): close one fixture tab inside a disposable worker's
- * own test browser, or stop that browser's extension service worker. `ipcAuthToken` is added by the preload bridge.
+ * own test browser, stop that browser's extension service worker, write a stand-in sign-in value, or request, poll and
+ * probe a read for a browser access recovery of a fixture tab. `ipcAuthToken` is added by the preload bridge.
  */
+const liveTestFixtureTab = {
+  profileId: z.string().min(1).max(300),
+  targetId: z.string().min(1).max(300),
+  ipcAuthToken: z.string().optional(),
+};
+
 export const LiveTestBrowserChromeControlPayloadSchema = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('close-tab'),
-    profileId: z.string().min(1).max(300),
-    targetId: z.string().min(1).max(300),
-    ipcAuthToken: z.string().optional(),
-  }).strict(),
+  z.object({ action: z.literal('close-tab'), ...liveTestFixtureTab }).strict(),
   z.object({
     action: z.literal('stop-service-worker'),
     nodeId: z.string().min(1).max(200),
     ipcAuthToken: z.string().optional(),
   }).strict(),
-  z.object({
-    action: z.literal('stand-in-fill'),
-    profileId: z.string().min(1).max(300),
-    targetId: z.string().min(1).max(300),
-    selector: z.string().min(1).max(500),
-    ipcAuthToken: z.string().optional(),
-  }).strict(),
+  z.object({ action: z.literal('stand-in-fill'), ...liveTestFixtureTab, selector: z.string().min(1).max(500) }).strict(),
+  z.object({ action: z.literal('recovery-request'), ...liveTestFixtureTab }).strict(),
+  z.object({ action: z.literal('recovery-poll'), ...liveTestFixtureTab, requestId: z.string().min(1).max(200) }).strict(),
+  z.object({ action: z.literal('sample-read'), ...liveTestFixtureTab }).strict(),
 ]);
 
 export type LiveTestBrowserChromeControlPayload = z.infer<typeof LiveTestBrowserChromeControlPayloadSchema>;
