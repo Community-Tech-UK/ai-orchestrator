@@ -61,7 +61,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-notice-terminate');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(coordinator.getLoop(state.id)?.status).toBe('provider-limit');
       // The notice iteration must NOT be counted as real work.
       expect(coordinator.getLoop(state.id)?.totalIterations ?? 0).toBe(0);
@@ -91,7 +91,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-account-switch');
     try {
-      await waitForCondition(() => calls.length >= 2, 5000);
+      await waitForCondition(() => calls.length >= 2);
       expect(trySwitch).toHaveBeenCalledTimes(1);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
       // The new account runs a brand-new CLI session, so it must get the full bootstrap prompt.
@@ -135,7 +135,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
       },
     });
     try {
-      await waitForCondition(() => calls.length >= 2 || coordinator.getLoop(state.id)?.status === 'error', 5000);
+      await waitForCondition(() => calls.length >= 2 || coordinator.getLoop(state.id)?.status === 'error');
       expect(coordinator.getLoop(state.id)?.status).not.toBe('error');
       expect(trySwitch).toHaveBeenCalledTimes(1);
       expect(calls).toHaveLength(2);
@@ -161,7 +161,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-notice-park');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(coordinator.getLoop(state.id)).toMatchObject({
         status: 'provider-limit',
         endedAt: null,
@@ -174,7 +174,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
       }));
       expect(invokeCount).toBe(1);
       expect(coordinator.resumeLoop(state.id)).toBe(true);
-      await waitForCondition(() => invokeCount >= 2, 5000);
+      await waitForCondition(() => invokeCount >= 2);
     } finally {
       await coordinator.cancelLoop(state.id);
     }
@@ -202,7 +202,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-notice-refresh-park');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(refresh).toHaveBeenCalledWith('claude', null);
       expect(coordinator.getLoop(state.id)).toMatchObject({
         status: 'provider-limit',
@@ -252,7 +252,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
           completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false',
             requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
         });
-        await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+        await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
         expect(invoked).not.toHaveBeenCalled();
         expect(ledger.list().map((row) => row.model).sort()).toEqual([null, 'opencode/big-pickle'].sort());
         expect(ledger.list().filter((row) => row.model === null)).toHaveLength(1);
@@ -297,7 +297,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
         completion: { ...defaultLoopConfig(workspace, 'x').completion, requireCompletedFileRename: false,
           crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(invoked).not.toHaveBeenCalled();
       expect(ledger.list().map((row) => row.id)).toEqual([gate.id, native.id]);
       loopSettings.model = 'opencode/big-pickle';
@@ -327,7 +327,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-preventive-park');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(coordinator.getLoop(state.id)).toMatchObject({
         status: 'provider-limit',
         endedAt: null,
@@ -384,7 +384,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
       },
     });
     try {
-      await waitForCondition(() => invokedProviders.length >= 1 || coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => invokedProviders.length >= 1 || coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
       expect(parks).toHaveLength(0);
       expect(invokedProviders[0]).toBe('codex');
@@ -415,14 +415,14 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-manual-resume');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(invokeCount).toBe(0);
 
       expect(coordinator.resumeLoop(state.id)).toBe(true);
 
       // The override is one-shot, so the loop parks again after the iteration
       // it was granted — but it must actually get that iteration.
-      await waitForCondition(() => invokeCount > 0, 5000);
+      await waitForCondition(() => invokeCount > 0);
       expect(invokeCount).toBe(1);
     } finally {
       await coordinator.cancelLoop(state.id);
@@ -450,7 +450,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-resume-clears-fresh-eyes');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       // Seed the LIVE state, not `getLoop()`'s broadcast clone — mutating the
       // clone would leave the real flag unset and the test would pass without
       // resume having cleared anything.
@@ -501,7 +501,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-ledger-preflight');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(invokeCount).toBe(0);
       // A Claude lookup reads every limit on the account, so a limit saved under
       // any name of the loop's model also parks it (LT-1244, LT-1361); the
@@ -537,7 +537,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-ledger-record');
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(ledger.record).toHaveBeenCalledWith(expect.objectContaining({
         provider: 'claude',
         model: null,
@@ -570,7 +570,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-downshift');
     try {
-      await waitForCondition(() => invokeCount >= 1, 5000);
+      await waitForCondition(() => invokeCount >= 1);
       expect(models[0]).toBe('sonnet');
       expect(events).toEqual([]);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
@@ -611,7 +611,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit');
       expect(models).toEqual(['sonnet']);
       expect(ledger.listActive({ provider: 'claude', accountProfileId: null }).map((row) => row.model)).toEqual(['opus']);
     } finally {
@@ -644,12 +644,12 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit');
       // While parked, another session saves a newer Opus limit (under the router's name) with ten minutes left.
       ledger.record({ provider: 'claude', model: 'opus', detectedAt: Date.now(), resumeAt: Date.now() + 600_000,
         source: 'other session', instanceId: null });
       // The timer fires 5 s after the first reset; the resumed loop must meet the newer limit and park again.
-      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0, 10_000);
+      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0);
       expect(invoked).not.toHaveBeenCalled();
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
       expect(ledger.listActive({ provider: 'claude', accountProfileId: null }).map((row) => row.model)).toEqual(['opus']);
@@ -689,7 +689,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 0, 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 0);
       expect(models).toEqual([]);
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
       expect(ledger.listActive({ provider: 'claude', accountProfileId: null }).map((row) => row.model)).toEqual(['sonnet']);
@@ -748,7 +748,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > expected.length, 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > expected.length);
       expect(models).toEqual(expected);
       expect(trySwitch).toHaveBeenCalledTimes(2);
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
@@ -783,11 +783,11 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit');
       // While parked, the latest reading shows the Opus week spent with a later reset, and no limit was saved for it.
       reading = snapshot([win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: Date.now() + 600_000 })]);
       // The timer fires 5 s after the saved reset; the woken loop must read usage and park again.
-      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0, 10_000);
+      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0);
       expect(invoked).not.toHaveBeenCalled();
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
     } finally {
@@ -821,13 +821,13 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit');
       // The latest reading: a full five-hour bucket that resets before the wake, and a spent Opus week ten minutes later.
       reading = snapshot([
         win({ used: 100, resetsAt: Date.now() + 1_000 }),
         win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: Date.now() + 600_000 }),
       ]);
-      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0, 10_000);
+      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0);
       expect(invoked).not.toHaveBeenCalled();
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
     } finally {
@@ -873,7 +873,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 0, 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 0);
       expect(models).toEqual([]);
       expect(trySwitch).toHaveBeenCalledTimes(2);
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
@@ -919,7 +919,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
           requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
       });
       const loopId = state.id;
-      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 1, 5000);
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 1);
       expect(models).toEqual(['claude-opus-5-5']);
       expect(trySwitch).toHaveBeenCalledTimes(2);
       expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
@@ -945,7 +945,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
     const state = await startLoop('chat-overage-guard');
     try {
       // No reset on the credits window → terminates as provider-limit.
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       expect(invokeCount).toBe(0);
     } finally {
       await coordinator.cancelLoop(state.id);
@@ -968,7 +968,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-overage-headroom');
     try {
-      await waitForCondition(() => invokeCount >= 1, 5000);
+      await waitForCondition(() => invokeCount >= 1);
       expect(invokeCount).toBeGreaterThanOrEqual(1);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
     } finally {
@@ -992,7 +992,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-stale-snapshot');
     try {
-      await waitForCondition(() => invokeCount >= 1, 5000);
+      await waitForCondition(() => invokeCount >= 1);
       expect(invokeCount).toBeGreaterThanOrEqual(1);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
     } finally {
@@ -1011,7 +1011,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-headroom');
     try {
-      await waitForCondition(() => invokeCount >= 1, 5000);
+      await waitForCondition(() => invokeCount >= 1);
       expect(invokeCount).toBeGreaterThanOrEqual(1);
       // Did not park/terminate on a provider limit.
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
@@ -1044,7 +1044,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
 
     const state = await startLoop('chat-provider-cost', { maxIterations: 1 });
     try {
-      await waitForCondition(() => (coordinator.getLoop(state.id)?.totalIterations ?? 0) >= 1, 5000);
+      await waitForCondition(() => (coordinator.getLoop(state.id)?.totalIterations ?? 0) >= 1);
       expect(coordinator.getLoop(state.id)?.totalTokens).toBe(1_000_000);
       expect(coordinator.getLoop(state.id)?.totalCostCents).toBe(42);
     } finally {
@@ -1087,7 +1087,8 @@ function snapshot(windows: ProviderQuotaWindow[]): ProviderQuotaSnapshot {
   return { provider: 'claude', takenAt: Date.now(), source: 'admin-api', ok: true, windows };
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

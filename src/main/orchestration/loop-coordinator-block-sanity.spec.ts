@@ -77,7 +77,7 @@ describe('LoopCoordinator block sanity gate', () => {
     });
 
     try {
-      await waitForCondition(() => invokeCount >= 2, 8000);
+      await waitForCondition(() => invokeCount >= 2);
       const live = coordinator.getLoop(state.id);
       expect(live?.status).not.toBe('paused');
       expect(live?.terminalIntentHistory).toEqual(
@@ -105,7 +105,7 @@ describe('LoopCoordinator block sanity gate', () => {
     const paused = waitForEvent<{ signal: { message: string; detail?: Record<string, unknown> } }>(
       coordinator,
       'loop:paused-no-progress',
-      5000,
+      15_000,
     );
 
     coordinator.on('loop:invoke-iteration', async (payload: unknown) => {
@@ -155,7 +155,7 @@ describe('LoopCoordinator block sanity gate', () => {
 
   it('honors a non-toolchain block with evidence without running the probe', async () => {
     const probeSpy = vi.spyOn(blockUtils, 'runWorkspaceLivenessProbe');
-    const paused = waitForEvent(coordinator, 'loop:paused-no-progress', 5000);
+    const paused = waitForEvent(coordinator, 'loop:paused-no-progress', 15_000);
 
     coordinator.on('loop:invoke-iteration', async (payload: unknown) => {
       const p = payload as {
@@ -265,7 +265,7 @@ describe('LoopCoordinator block sanity gate', () => {
   });
 
   it('pauses on the first round that asks a question in BLOCKED.md, and shows the question', async () => {
-    const paused = waitForEvent<{ signal: { message: string } }>(coordinator, 'loop:paused-no-progress', 8000);
+    const paused = waitForEvent<{ signal: { message: string } }>(coordinator, 'loop:paused-no-progress', 15_000);
     let rounds = 0;
     coordinator.on('loop:invoke-iteration', (payload: unknown) => {
       rounds += 1;
@@ -284,7 +284,7 @@ describe('LoopCoordinator block sanity gate', () => {
   });
 
   it('starts the next round with the answer when a BLOCKED.md pause is answered and resumed', async () => {
-    const paused = waitForEvent(coordinator, 'loop:paused-no-progress', 8000);
+    const paused = waitForEvent(coordinator, 'loop:paused-no-progress', 15_000);
     const prompts: string[] = [];
     coordinator.on('loop:invoke-iteration', (payload: unknown) => {
       const p = payload as { prompt: string; callback: (result: LoopChildResult) => void };
@@ -299,7 +299,7 @@ describe('LoopCoordinator block sanity gate', () => {
       expect(existsSync(join(workspace, 'BLOCKED.md'))).toBe(false);
       coordinator.intervene(state.id, 'No, delete photo.raw');
       expect(coordinator.resumeLoop(state.id)).toBe(true);
-      await waitForCondition(() => prompts.length >= 2, 8000);
+      await waitForCondition(() => prompts.length >= 2);
       expect(prompts[1]).toContain('No, delete photo.raw');
     } finally {
       await coordinator.cancelLoop(state.id);
@@ -307,7 +307,7 @@ describe('LoopCoordinator block sanity gate', () => {
   }, 20_000);
 
   it('pauses on a loop-control block that gives no evidence', async () => {
-    const paused = waitForEvent(coordinator, 'loop:paused-no-progress', 8000);
+    const paused = waitForEvent(coordinator, 'loop:paused-no-progress', 15_000);
     let rounds = 0;
     coordinator.on('loop:invoke-iteration', async (payload: unknown) => {
       const p = payload as { loopControlEnv: NodeJS.ProcessEnv; callback: (result: LoopChildResult) => void };
@@ -328,7 +328,7 @@ describe('LoopCoordinator block sanity gate', () => {
 
   it.each(['file', 'command', 'both'] as const)('overrules a broken-tools claim once, then pauses when the next round repeats it (%s)', async (route) => {
     const claim = 'tools are non-responsive and returning empty output';
-    const paused = waitForEvent<{ signal: { message: string } }>(coordinator, 'loop:paused-no-progress', 12_000);
+    const paused = waitForEvent<{ signal: { message: string } }>(coordinator, 'loop:paused-no-progress', 15_000);
     let rounds = 0;
     let secondPrompt = '';
     coordinator.on('loop:invoke-iteration', async (payload: unknown) => {
@@ -381,7 +381,7 @@ describe('LoopCoordinator block sanity gate', () => {
     });
 
     try {
-      await waitForCondition(() => invokeCount >= 2, 8000);
+      await waitForCondition(() => invokeCount >= 2);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('paused');
       expect(existsSync(join(workspace, 'BLOCKED.md'))).toBe(false);
       const workspaceFiles = readdirSync(workspace);
@@ -418,7 +418,8 @@ function waitForEvent<T = unknown>(
   });
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

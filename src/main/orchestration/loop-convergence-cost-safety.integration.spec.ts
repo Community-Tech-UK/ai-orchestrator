@@ -74,7 +74,8 @@ function reviewDrivenConfig(
   } as Partial<import('../../shared/types/loop.types').LoopConfig> & { initialPrompt: string; workspaceCwd: string };
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 8000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

@@ -138,8 +138,8 @@ describe('LoopCoordinator provider transport failure handling', () => {
 
     const state = await coordinator.startLoop('chat-transport-blip', loopOptions(1));
     try {
-      await waitForCondition(() => invokeCount >= 2, 5000);
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 5000);
+      await waitForCondition(() => invokeCount >= 2);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running');
       // Both attempts belong to seq 0 — the blip cost a retry, not an iteration.
       expect(seqs.slice(0, 2)).toEqual([0, 0]);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('error');
@@ -158,7 +158,7 @@ describe('LoopCoordinator provider transport failure handling', () => {
 
     const state = await coordinator.startLoop('chat-transport-outage', loopOptions(5));
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'paused', 8000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'paused');
       const paused = coordinator.getLoop(state.id);
       expect(paused?.status).toBe('paused');
       expect(paused?.endReason).toContain('Provider transport failure');
@@ -193,7 +193,8 @@ function loopOptions(maxIterations: number) {
   };
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

@@ -35,7 +35,7 @@ function iterationResult(output: string): LoopChildResult {
   };
 }
 
-function waitForCondition(fn: () => boolean, timeoutMs = 5000): Promise<void> {
+function waitForCondition(fn: () => boolean, timeoutMs = 15_000): Promise<void> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const tick = () => {
@@ -56,7 +56,7 @@ function waitForCondition(fn: () => boolean, timeoutMs = 5000): Promise<void> {
 describe('LoopCoordinator next-objective planner', () => {
   it('injects planner output into the next prompt only while the loop continues', async () => {
     const prompts: string[] = [];
-    const plannerCalls: Array<{ lastOutput: string; originalGoal: string; seq: number }> = [];
+    const plannerCalls: { lastOutput: string; originalGoal: string; seq: number }[] = [];
     let invokeCount = 0;
 
     coordinator.on('loop:invoke-iteration', (payload: unknown) => {
@@ -85,7 +85,7 @@ describe('LoopCoordinator next-objective planner', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'cap-reached', 8000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'cap-reached');
       expect(plannerCalls).toHaveLength(1);
       expect(plannerCalls[0]).toEqual({
         lastOutput: 'first iteration output',
@@ -96,7 +96,7 @@ describe('LoopCoordinator next-objective planner', () => {
     } finally {
       await coordinator.cancelLoop(state.id);
     }
-  }, 10_000);
+  });
 
   it('does not retain a runtime planner when loop startup fails', async () => {
     const planner = async () => 'next focus';

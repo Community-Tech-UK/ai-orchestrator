@@ -79,7 +79,7 @@ describe('LoopCoordinator when Harness stops a round at the Codex token limit', 
         },
       });
 
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running');
       // Give a wrongly scheduled retry or next round time to show itself.
       await new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -121,12 +121,13 @@ describe('LoopCoordinator when Harness stops a round at the Codex token limit', 
       },
     });
 
-    await waitForCondition(() => invokeCount >= 2, 5000);
+    await waitForCondition(() => invokeCount >= 2);
     expect(coordinator.getLoop(state.id)?.status).not.toBe('error');
   });
 });
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

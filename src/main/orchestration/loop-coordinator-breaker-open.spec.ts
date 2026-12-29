@@ -83,8 +83,8 @@ describe('LoopCoordinator circuit-breaker-open handling', () => {
     });
 
     try {
-      await waitForCondition(() => invokeCount >= 2, 5000);
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 5000);
+      await waitForCondition(() => invokeCount >= 2);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running');
       expect(invokeCount).toBeGreaterThanOrEqual(2);
       expect(coordinator.getLoop(state.id)?.status).not.toBe('error');
     } finally {
@@ -115,7 +115,7 @@ describe('LoopCoordinator circuit-breaker-open handling', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'error', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'error');
       // 1 initial attempt + LOOP_MAX_BREAKER_OPEN_WAITS (3) retries.
       expect(invokeCount).toBe(4);
       expect(coordinator.getLoop(state.id)?.status).toBe('error');
@@ -125,7 +125,8 @@ describe('LoopCoordinator circuit-breaker-open handling', () => {
   });
 });
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

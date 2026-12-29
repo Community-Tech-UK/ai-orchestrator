@@ -33,7 +33,7 @@ vi.mock('../core/config/settings-manager', () => ({
 let workspace: string;
 let coordinator: LoopCoordinator;
 
-const LOOP_EVENT_TIMEOUT_MS = 10_000;
+const LOOP_EVENT_TIMEOUT_MS = 15_000;
 
 beforeEach(() => {
   workspace = mkdtempSync(join(tmpdir(), 'loop-terminal-intents-'));
@@ -106,7 +106,7 @@ describe('LoopCoordinator terminal intents', () => {
     } finally {
       if (state) await coordinator.cancelLoop(state.id);
     }
-  }, 15_000);
+  });
 
   it('rejects a complete intent with the REVIEW-failed reason (not "no verify command") when the fresh-eyes review produced no verdict', async () => {
     // Reproduces the reported scenario: a no-verify loop whose completion
@@ -274,7 +274,7 @@ describe('LoopCoordinator terminal intents', () => {
     await expect(failed).resolves.toMatchObject({ reason: 'preflight failure declaration' });
     expect(coordinator.getLoop(state.id)?.status).toBe('failed');
     expect(invokeCount).toBe(1);
-  }, 15_000);
+  });
 
   it('schedules a wakeup intent, pauses, and injects wakeup context when resumed', async () => {
     const scheduler = vi.fn(() => () => { /* noop */ });
@@ -318,7 +318,7 @@ describe('LoopCoordinator terminal intents', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'paused', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'paused');
       expect(invokeCount).toBe(1);
       expect(scheduler).toHaveBeenCalledWith(expect.objectContaining({
         loopRunId: state.id,
@@ -343,7 +343,7 @@ describe('LoopCoordinator terminal intents', () => {
 
       // The wake-up's own timer may wake this loop: it is sleeping until that time.
       expect(coordinator.resumeLoop(state.id, 'limit-wake')).toBe(true);
-      await waitForCondition(() => invokeCount >= 2, 5000);
+      await waitForCondition(() => invokeCount >= 2);
       expect(secondPrompt).toContain('Wakeup resumed');
       expect(secondPrompt).toContain('wait for external CI to finish');
     } finally {
@@ -425,7 +425,7 @@ describe('LoopCoordinator terminal intents', () => {
         statusReason: 'completion accepted via declared-complete',
       }),
     ]);
-  }, 10_000);
+  });
 
   // LT-29x (fable-ws16 livetest, check 6): before this fix, a clean
   // successful `terminate(state, 'completed', …)` NEVER populated the
@@ -482,7 +482,7 @@ describe('LoopCoordinator terminal intents', () => {
 
     _resetLessonStoreForTesting();
     _resetRecallTraceStoreForTesting();
-  }, 10_000);
+  });
 
   it('pushes verify failure output into the next pending intervention', async () => {
     const claimedFailed = waitForEvent<{ failure: string }>(
@@ -588,7 +588,7 @@ describe('LoopCoordinator terminal intents', () => {
     } finally {
       await coordinator.cancelLoop(state.id);
     }
-  }, 15_000);
+  });
 
   it('pushes completed-file rename gate failure into the next pending intervention', async () => {
     const claimedFailed = waitForEvent<{ failure: string }>(
@@ -779,7 +779,7 @@ describe('LoopCoordinator terminal intents', () => {
     } finally {
       await coordinator.cancelLoop(state.id);
     }
-  }, 15_000);
+  });
 
   it('FU-2: does NOT mark manual-review-only when a verifyCommand is configured', async () => {
     const state = await coordinator.startLoop('chat-not-manual-review', {
@@ -797,7 +797,7 @@ describe('LoopCoordinator terminal intents', () => {
     } finally {
       await coordinator.cancelLoop(state.id);
     }
-  }, 15_000);
+  });
 
   it('FU-8: cancelLoop awaits the registered adapter-cleanup hook', async () => {
     let resolveCleanup: (() => void) | undefined;
@@ -838,7 +838,7 @@ describe('LoopCoordinator terminal intents', () => {
     // Resolve the hook; cancelLoop should now resolve.
     resolveCleanup!();
     await expect(cancelPromise).resolves.toBe(true);
-  }, 15_000);
+  });
 
   it('treats a missing BLOCKED.md at archive time as benign (operator deleted manually) — no error event', async () => {
     const paused = waitForEvent(coordinator, 'loop:paused-no-progress');
@@ -908,7 +908,8 @@ function waitForEvent<T = unknown>(
   });
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 750): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;

@@ -85,8 +85,8 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => invokeCount >= 2, 5000);
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 5000);
+      await waitForCondition(() => invokeCount >= 2);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running');
       expect(invokeCount).toBeGreaterThanOrEqual(2);
       expect(seqs[0]).toBe(0);
       expect(seqs[1]).toBe(0);
@@ -110,13 +110,13 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
     const state = await coordinator.startLoop('chat-person-stop', { initialPrompt: 'keep going', workspaceCwd: workspace });
 
-    await waitForCondition(() => seqs.length === 1 && !coordinator.getLoop(state.id)?.inFlightIteration, 5000);
+    await waitForCondition(() => seqs.length === 1 && !coordinator.getLoop(state.id)?.inFlightIteration);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(coordinator.getLoop(state.id)?.status).toBe('paused');
     expect(seqs).toEqual([0]);
 
     expect(coordinator.resumeLoop(state.id)).toBe(true);
-    await waitForCondition(() => seqs.length >= 2, 5000);
+    await waitForCondition(() => seqs.length >= 2);
     expect(seqs.slice(0, 2)).toEqual([0, 0]);
     expect(prompts[0]).not.toContain('Resuming is the go-ahead');
     expect(prompts[1]).toContain('1. [queue/person-stop] A person stopped');
@@ -154,9 +154,8 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      // Longer waits: this test ran past 5 s on a busy Windows PC (the final wrap-up round was slow), not a loop fault.
-      await waitForCondition(() => invokeCount >= 2, 9000);
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 9000);
+      await waitForCondition(() => invokeCount >= 2);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running');
       expect(seqs[0]).toBe(0);
       expect(seqs[1]).toBe(0);
       expect(invokeCount).toBeGreaterThanOrEqual(2);
@@ -188,7 +187,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'error', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'error');
       expect(invokeCount).toBe(1);
       expect(coordinator.getLoop(state.id)?.status).toBe('error');
     } finally {
@@ -230,7 +229,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit');
       const parked = coordinator.getLoop(state.id);
       expect(invokeCount).toBe(1);
       expect(parked).toMatchObject({
@@ -301,7 +300,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => invokeCount >= 2, 5000);
+      await waitForCondition(() => invokeCount >= 2);
       expect(forceContextResets).toEqual([false, true]);
       expect(contextWindowTokens).toEqual([undefined, 1_000_000]);
       const calibration = (coordinator.getLoop(state.id) as {
@@ -354,7 +353,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'error', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'error');
       expect(invokeCount).toBe(2);
       expect(forceContextResets).toEqual([false, true]);
     } finally {
@@ -394,7 +393,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'paused', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'paused');
       expect(invokeCount).toBe(1);
       expect(coordinator.getLoop(state.id)?.status).toBe('paused');
     } finally {
@@ -455,7 +454,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
 
     try {
       // It gets past iteration 1 instead of being sealed there.
-      await waitForCondition(() => seqs.length >= 2, 5000);
+      await waitForCondition(() => seqs.length >= 2);
       const final = coordinator.getLoop(state.id);
       // No seq is ever invoked twice — the failed attempt was booked, not replayed.
       expect(new Set(seqs).size).toBe(seqs.length);
@@ -532,7 +531,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'attempt-failed', 5000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'attempt-failed');
       expect(invokeCount).toBe(1);
       const final = coordinator.getLoop(state.id);
       expect(final?.endReason).toContain('UNPROVABLE');
@@ -590,7 +589,7 @@ describe('LoopCoordinator degraded iteration retry', () => {
     );
 
     try {
-      await waitForCondition(() => (promptsBySeq.get(1)?.length ?? 0) >= 2, 8000);
+      await waitForCondition(() => (promptsBySeq.get(1)?.length ?? 0) >= 2);
       const seq0 = promptsBySeq.get(0) ?? [];
       const seq1 = promptsBySeq.get(1) ?? [];
       expect(seq0[0]).toContain(marker);
@@ -602,10 +601,11 @@ describe('LoopCoordinator degraded iteration retry', () => {
     } finally {
       await coordinator.cancelLoop(state.id);
     }
-  }, 15_000);
+  });
 });
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+/** Waits as long as a slow test computer may need: a shorter wait would fail a healthy test before its own limit does. */
+async function waitForCondition(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (predicate()) return;
