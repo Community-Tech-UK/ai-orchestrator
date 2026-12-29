@@ -9,6 +9,8 @@ import {
   assertNodeExecArgvPolicy,
   resolveRunOnNodeProvider,
 } from './run-on-node-support';
+import { listRemoteNodesForTool } from './remote-node-tool-list';
+import { getQueueJobComputers } from '../computers/queue-job-computers';
 import { initializeOrchestratorToolsRpcServer } from '../mcp/orchestrator-tools-rpc-server';
 import { abortableSleep } from '../util/abort-signals';
 import { buildReadNodeOutputResult } from '../mcp/orchestrator-tools';
@@ -242,72 +244,9 @@ export function createOrchestratorToolsStep(
           });
           return decision.granted && decision.decidedBy === 'user';
         },
-        // Backs the read-only `list_remote_nodes` MCP tool: expose only
-        // operational routing/status fields already advertised by workers.
-        listRemoteNodes: async () => {
-          const nodes = getRemoteNodeRosterService().list();
-          return {
-            connectedCount: nodes.filter((node) => node.connected ?? node.status === 'connected').length,
-            totalCount: nodes.length,
-            nodes: nodes.map((node) => {
-              const capabilities = node.capabilities;
-              const workerAgent = node.workerAgent ?? capabilities.workerAgent;
-              const hasExtensionRelay = node.hasExtensionRelay ?? capabilities.hasExtensionRelay;
-              const extensionRelay = node.extensionRelay ?? capabilities.extensionRelay;
-              return {
-                id: node.id,
-                name: node.name,
-                status: node.status,
-                connected: node.connected ?? node.status === 'connected',
-                platform: node.platform ?? 'unknown',
-                arch: node.arch ?? capabilities.arch ?? '',
-                ...(node.address ? { address: node.address } : {}),
-                supportedClis: [...(node.supportedClis ?? capabilities.supportedClis ?? [])],
-                ...(capabilities.openCodeMajor ? { openCodeMajor: capabilities.openCodeMajor } : {}),
-                ...(workerAgent ? { workerAgent } : {}),
-                hasBrowserRuntime: node.hasBrowserRuntime ?? capabilities.hasBrowserRuntime,
-                hasBrowserMcp: node.hasBrowserMcp ?? capabilities.hasBrowserMcp,
-                browserComputer: node.browserComputer === true,
-                ...(node.browserAutomation ?? capabilities.browserAutomation
-                  ? { browserAutomation: node.browserAutomation ?? capabilities.browserAutomation }
-                  : {}),
-                ...(hasExtensionRelay !== undefined ? { hasExtensionRelay } : {}),
-                ...(extensionRelay ? { extensionRelay } : {}),
-                hasAndroidMcp: node.hasAndroidMcp ?? capabilities.hasAndroidMcp,
-                ...(node.androidAutomation ?? capabilities.androidAutomation
-                  ? { androidAutomation: node.androidAutomation ?? capabilities.androidAutomation }
-                  : {}),
-                ...(node.iosAutomation ?? capabilities.iosAutomation
-                  ? { iosAutomation: node.iosAutomation ?? capabilities.iosAutomation }
-                  : {}),
-                ...(node.hostReadiness ?? capabilities.hostReadiness
-                  ? { hostReadiness: node.hostReadiness ?? capabilities.hostReadiness }
-                  : {}),
-                ...(node.connectionNotice ?? capabilities.connectionNotice
-                  ? { connectionNotice: node.connectionNotice ?? capabilities.connectionNotice }
-                  : {}),
-                hasDocker: node.hasDocker ?? capabilities.hasDocker,
-                ...(node.gpuName ?? capabilities.gpuName ? { gpuName: node.gpuName ?? capabilities.gpuName } : {}),
-                ...(node.gpuMemoryMB ?? capabilities.gpuMemoryMB
-                  ? { gpuMemoryMB: node.gpuMemoryMB ?? capabilities.gpuMemoryMB }
-                  : {}),
-                activeInstances: node.activeInstances,
-                maxConcurrentInstances: node.maxConcurrentInstances ?? capabilities.maxConcurrentInstances,
-                workingDirectories: [...(node.workingDirectories ?? capabilities.workingDirectories ?? [])],
-                ...(node.fileTransfer ?? capabilities.fileTransfer
-                  ? { fileTransfer: node.fileTransfer ?? capabilities.fileTransfer }
-                  : {}),
-                ...(capabilities.hostHealth ? { hostHealth: capabilities.hostHealth } : {}),
-                ...(node.connectedAt !== undefined ? { connectedAt: node.connectedAt } : {}),
-                ...(node.lastHeartbeat !== undefined ? { lastHeartbeat: node.lastHeartbeat } : {}),
-                ...(node.lastAuthenticatedAt !== undefined ? { lastAuthenticatedAt: node.lastAuthenticatedAt } : {}),
-                ...(node.pairingLabel ? { pairingLabel: node.pairingLabel } : {}),
-                ...(node.authMethod ? { authMethod: node.authMethod } : {}),
-                ...(node.latencyMs !== undefined ? { latencyMs: node.latencyMs } : {}),
-              };
-            }),
-          };
-        },
+        // Backs the read-only `list_remote_nodes` MCP tool.
+        listRemoteNodes: async () => listRemoteNodesForTool(
+          getRemoteNodeRosterService().list(), () => getQueueJobComputers().list()),
         // Backs the `run_on_node` MCP tool: resolve the target worker node and
         // spawn an agent on it via the already-deployed `instance.spawn` RPC.
         // Mirrors the `/run-on` channel command (project-less default cwd).

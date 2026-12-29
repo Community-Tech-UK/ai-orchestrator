@@ -195,7 +195,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 772 -> 775 for loop overflow concurrencyPriority on ACP adapters.
   // Lowered 775 -> 748: createGrokAdapter moved to grok-adapter-factory.ts.
   'src/main/cli/adapters/adapter-factory.ts': 801, // raised 748 -> 801 (2026-12-02): provider-key wiring for Copilot and Cursor; the base was already at 798
-  'src/main/cli/adapters/base-cli-adapter.ts': 988,
+  'src/main/cli/adapters/base-cli-adapter.ts': 1040, // raised 988 -> 1040 (2026-12-28): sandboxesOwnCommands signal-fence opt-out on main; the file had already crept to 1032 within slack
   // Raised 2218 -> 2286 for resident interrupt control_request handling.
   // Raised 2286 -> 2345 for per-text-block assistant emission + rate-limit dedup.
   // Raised 2346 -> 2430 for LT-047 (resident turns never fired the adapter
@@ -343,7 +343,7 @@ const ALLOWLIST: Record<string, number> = {
   // Re-tightened 1045 -> 843: archive IPC handlers extracted to
   // session-archive-handlers.ts.
   'src/main/ipc/handlers/session-handlers.ts': 843,
-  'src/main/ipc/handlers/vcs-handlers.ts': 992,
+  'src/main/ipc/handlers/vcs-handlers.ts': 1043, // raised 992 -> 1043 (2026-12-28): watching-changed broadcast and watching flag on main; the file had already crept to 1036 within slack
   'src/main/ipc/orchestration-ipc-handler.ts': 1316,
   // Main process — learning
   'src/main/learning/ab-testing.ts': 832,

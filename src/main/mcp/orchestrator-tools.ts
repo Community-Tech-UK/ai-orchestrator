@@ -9,6 +9,7 @@ import { ChatStore } from '../chats/chat-store';
 import { GitBatchCancelledError, GitBatchService, getGitBatchService } from '../operator/git-batch-service';
 import { OperatorRunStore } from '../operator/operator-run-store';
 import type { McpServerToolDefinition } from './mcp-server-tools';
+import type { PlanQueueJobsToolInfo } from '../../shared/types/plan-queue-computers.types';
 import type { WorkerAgentBuildSummary, WorkerHostHealthSample, WorkerNodeAndroidAutomationSummary, WorkerNodeBrowserAutomationSummary, WorkerNodeExtensionRelaySummary, WorkerNodeFileTransferSummary, WorkerNodeHostReadiness, WorkerNodeIosAutomationSummary } from '../../shared/types/worker-node.types';
 import { createAutomationToolDefinitions } from './orchestrator-automation-tools';
 import { createDocReviewToolDefinitions, type GetDocReviewResultFn, type RequestDocReviewFn } from './doc-review-tools';
@@ -125,12 +126,15 @@ export interface RemoteNodeToolInfo {
   hostHealth?: WorkerHostHealthSample;
   connectedAt?: number; lastHeartbeat?: number; lastAuthenticatedAt?: number;
   pairingLabel?: string; authMethod?: 'pairing_credential' | 'manual_pairing'; latencyMs?: number;
+  planQueueJobs?: PlanQueueJobsToolInfo;
 }
 
 export interface ListRemoteNodesResult {
   connectedCount: number;
   totalCount: number;
   nodes: RemoteNodeToolInfo[];
+  /** Why no computer says anything about Plan Queue jobs: the saved choices could not be read. */
+  planQueueJobsError?: string;
 }
 
 export type ListRemoteNodesFn = () => Promise<ListRemoteNodesResult>;

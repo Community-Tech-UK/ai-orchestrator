@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const node = (id: string, name = id) => ({ id, name }) as RemoteNodeRosterEntry;
+const node = (id: string, name = id) => ({ id, name, registeredAt: 1 }) as RemoteNodeRosterEntry;
 const machine = (change: Partial<TestMachineView> = {}): TestMachineView => ({
   host: 'harness-checks', platform: 'linux', label: 'the Windows PC', nodeName: 'windows-pc', paused: false, testRuns: true, checks: true, slots: 3, ...change,
 });
@@ -170,11 +170,27 @@ describe('QueueJobComputers', () => {
   it('refuses a file it can not read and does not overwrite it', () => {
     store().setTakesJobs('windows-pc', true);
     writeFileSync(file, '{ broken');
-    expect(() => store().list()).toThrow();
-    expect(() => store().setTakesJobs('laptop', true)).toThrow();
+    expect(() => store().list()).toThrow(`The Plan Queue computers file ${file} can't be read: it is not valid JSON.`);
+    expect(() => store().setTakesJobs('laptop', true)).toThrow(/not valid JSON/);
     writeFileSync(file, JSON.stringify({ version: 1, computers: { laptop: { takesJobs: 'yes', jobsAtOnce: 2, projects: {} } } }));
     expect(() => store().list()).toThrow(/can't be read/);
     expect(readFileSync(file, 'utf8')).toContain('"yes"');
+    writeFileSync(file, JSON.stringify({ version: 1, computers: {}, SYNTHETICKEY: 1 }));
+    expect(() => store().list()).toThrow(/has a field this version of Harness does not know/);
+    expect(() => store().list()).not.toThrow(/SYNTHETICKEY/);
+  });
+
+  it('names the file when it can not be opened at all, which Node leaves out of its own message', () => {
+    mkdirSync(file, { recursive: true });
+    expect(() => store().list()).toThrow(`The Plan Queue computers file ${file} can't be read: it could not be opened (EISDIR).`);
+  });
+
+  it('leaves out a computer whose pairing was just removed but is still connected', () => {
+    store().setTakesJobs('windows-pc', true);
+    const revoked = { ...node('windows-pc'), registeredAt: undefined } as RemoteNodeRosterEntry;
+    const unpaired = store({ roster: () => [revoked, node('laptop')] });
+    expect(unpaired.list().map(entry => entry.nodeId)).toEqual(['laptop']);
+    expect(() => unpaired.setTakesJobs('windows-pc', false)).toThrow(/not paired/);
   });
 
   it('is a lazy single store that tests can reset', () => {

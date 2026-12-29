@@ -1006,8 +1006,13 @@ describe('fake-ollama start, status and stop', () => {
     it('never touches anything outside the copy\'s data folder, even an empty folder named like its own', async () => {
       const data = freshData();
       const paths = standIn.ownedPaths(data);
-      const outside = [`${data}-ollama.tmp-Other1`, `${data}-ollama`, `${dirname(data)}/fake-ollama-Other2`, join(data, 'fake-ollama'), join(data, 'fake-ollama.tmp-Other3')];
-      for (const folder of outside) { folders.push(folder); mkdirSync(folder, { mode: 0o755 }); }
+      // Every run of this test shares /tmp, so the folder there takes a name of its own (mkdtemp ends it in six random
+      // characters, as a launch's folder has): with one fixed name, one run's cleanup removed another's folder.
+      const shared = mkdtempSync(join(dirname(data), 'fake-ollama-'));
+      folders.push(shared);
+      const beside = [`${data}-ollama.tmp-Other1`, `${data}-ollama`, join(data, 'fake-ollama'), join(data, 'fake-ollama.tmp-Other3')];
+      for (const folder of beside) { folders.push(folder); mkdirSync(folder, { mode: 0o755 }); }
+      const outside = [shared, ...beside];
       const deps = { command: ours(paths) };
       const port = await freePort();
       const { out, write } = lines();

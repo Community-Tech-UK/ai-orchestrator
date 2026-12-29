@@ -37,11 +37,20 @@ const LISTED = { ...SET_UP, moreMachines: [TEST_MAC] };
 describe('the test machine file', () => {
   it('says there are none when the file is missing, and refuses a broken one', () => {
     expect(readTestMachines(folder(null))).toEqual([]);
-    expect(() => readTestMachines(folder('{ broken'))).toThrow();
+    const broken = folder('{ "host": SYNTHETIC-FIXTURE-TEXT');
+    expect(() => readTestMachines(broken))
+      .toThrow(new Error(`The test machine settings file ${join(broken, 'config.json')} can't be read: it is not valid JSON.`));
     expect(() => readTestMachines(folder({ label: 'x' }))).toThrow(/no host/);
     expect(() => readTestMachines(folder('[]'))).toThrow(/not a JSON object/);
     expect(() => readTestMachines(folder({ ...SET_UP, moreMachines: [TEST_MAC, 'x'] }))).toThrow(/not a JSON object/);
     expect(() => readTestMachines(folder({ ...SET_UP, moreMachines: [{ label: 'x' }] }))).toThrow(/no host/);
+  });
+
+  it('names the file when it can not be opened at all, which Node leaves out of its own message', () => {
+    const dir = folder(null);
+    mkdirSync(join(dir, 'config.json'));
+    expect(() => readTestMachines(dir))
+      .toThrow(new Error(`The test machine settings file ${join(dir, 'config.json')} can't be read: it could not be opened (EISDIR).`));
   });
 
   it('reads what the scripts would: on, three at a time, Linux, unless the file says otherwise', () => {

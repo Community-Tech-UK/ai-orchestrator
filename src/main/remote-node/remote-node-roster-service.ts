@@ -56,6 +56,14 @@ export class RemoteNodeRosterService {
   }
 }
 
+/**
+ * Whether the computer is still paired. An entry carries its pairing's issue time only while the pairing exists; a
+ * worker whose pairing was just removed stays in the registry, and so on the roster, until its disconnect grace ends.
+ */
+export function isPairedRosterEntry(entry: RemoteNodeRosterEntry): boolean {
+  return entry.registeredAt !== undefined;
+}
+
 export function buildRemoteNodeRoster(
   liveNodes: WorkerNodeInfo[],
   sessions: NodeIdentity[],

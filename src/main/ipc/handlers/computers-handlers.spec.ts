@@ -35,7 +35,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'computers-handlers-'));
   computers = new QueueJobComputers({
     file: join(dir, 'computers.json'),
-    roster: () => ['pc', 'mac'].map(id => ({ id, name: id }) as RemoteNodeRosterEntry),
+    roster: () => ['pc', 'mac'].map(id => ({ id, name: id, registeredAt: 1 }) as RemoteNodeRosterEntry),
     choices: () => [],
     testMachines: () => [],
   });

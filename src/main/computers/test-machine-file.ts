@@ -40,32 +40,47 @@ function configPath(dir: string): string {
   return join(dir, 'config.json');
 }
 
+/**
+ * Names the file to fix and never repeats what is in it: the parser's own message quotes the text it choked on, and
+ * the reason reaches the Computers page and the `list_remote_nodes` tool.
+ */
+function unreadable(dir: string, reason: string): Error {
+  return new Error(`The test machine settings file ${configPath(dir)} can't be read: ${reason}.`);
+}
+
 /** The file as written, or null when there is none. Throws when it can't be read as a config. */
 function readRaw(dir: string): Record<string, unknown> | null {
   let text: string;
   try {
     text = readFileSync(configPath(dir), 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return null;
+    // Node's own message for some of these, such as EISDIR, leaves out the path.
+    throw unreadable(dir, code ? `it could not be opened (${code})` : String(error));
   }
-  const raw: unknown = JSON.parse(text);
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The test machine settings file is not a JSON object.');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw unreadable(dir, 'it is not valid JSON');
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw unreadable(dir, 'it is not a JSON object');
   return raw as Record<string, unknown>;
 }
 
 /** The machine entries as written: the file's top level, then each of `moreMachines`. */
-function entries(raw: Record<string, unknown>): Record<string, unknown>[] {
+function entries(raw: Record<string, unknown>, dir: string): Record<string, unknown>[] {
   const more = Array.isArray(raw['moreMachines']) ? raw['moreMachines'] as unknown[] : [];
   return [raw, ...more.map((entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('The test machine settings file has a machine that is not a JSON object.');
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw unreadable(dir, 'it has a machine that is not a JSON object');
     return entry as Record<string, unknown>;
   })];
 }
 
 /** The same reading `route.js` makes, so Harness shows what the scripts will do. */
-function describe(raw: Record<string, unknown>): TestMachine {
-  if (typeof raw['host'] !== 'string' || !raw['host']) throw new Error('The test machine settings file has a machine with no host.');
+function describe(raw: Record<string, unknown>, dir: string): TestMachine {
+  if (typeof raw['host'] !== 'string' || !raw['host']) throw unreadable(dir, 'it has a machine with no host');
   const label = typeof raw['label'] === 'string' && raw['label'] ? raw['label'].slice(0, MAX_LABEL_CHARS) : DEFAULT_LABEL;
   const slots = raw['slots'];
   return {
@@ -83,7 +98,7 @@ function describe(raw: Record<string, unknown>): TestMachine {
 /** The test machines in the order the scripts try them; none when none is set up. Throws when the file is broken. */
 export function readTestMachines(dir = remoteChecksDir()): TestMachine[] {
   const raw = readRaw(dir);
-  return raw ? entries(raw).map(describe) : [];
+  return raw ? entries(raw, dir).map(entry => describe(entry, dir)) : [];
 }
 
 /**
@@ -95,14 +110,14 @@ export function changeTestMachine(host: string, change: TestMachineChange, dir =
   const valid = ComputersTestMachineChangeSchema.parse(change);
   const raw = readRaw(dir);
   if (!raw) throw new Error('No test machine is set up on this Mac.');
-  const machines = entries(raw);
+  const machines = entries(raw, dir);
   const at = machines.findIndex(entry => entry['host'] === host);
   if (at < 0) throw new Error(`No test machine called ${host} is set up.`);
   const changed = { ...machines[at], ...valid };
   const next = at === 0
     ? changed
     : { ...raw, moreMachines: machines.slice(1).map((entry, index) => (index === at - 1 ? changed : entry)) };
-  const result = describe(changed);
+  const result = describe(changed, dir);
   writeAtomically(next, dir);
   return result;
 }
@@ -128,7 +143,7 @@ export function readQueueChecksElsewhere(dir = remoteChecksDir()): boolean {
 export function setUseThisMac(useThisMac: boolean, dir = remoteChecksDir()): boolean {
   const raw = readRaw(dir);
   if (!raw) throw new Error('No test machine is set up on this Mac.');
-  entries(raw).forEach(describe);
+  entries(raw, dir).forEach(entry => describe(entry, dir));
   writeAtomically({ ...raw, useThisMac }, dir);
   return useThisMac;
 }
@@ -140,7 +155,7 @@ export function setUseThisMac(useThisMac: boolean, dir = remoteChecksDir()): boo
  */
 export function findTestMachineSshTarget(nodeName: string, dir = remoteChecksDir()): string[] | null {
   const raw = readRaw(dir);
-  const entry = raw && entries(raw).find(candidate => candidate['nodeName'] === nodeName || candidate['host'] === nodeName);
+  const entry = raw && entries(raw, dir).find(candidate => candidate['nodeName'] === nodeName || candidate['host'] === nodeName);
   if (!entry || typeof entry['host'] !== 'string' || !entry['host']) return null;
   return [...(typeof entry['sshConfig'] === 'string' && entry['sshConfig'] ? ['-F', entry['sshConfig']] : []), entry['host']];
 }

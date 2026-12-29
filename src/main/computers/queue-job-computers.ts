@@ -19,7 +19,7 @@ import type { TestMachineView } from '../../shared/types/computers.types';
 import type { RemoteNodeRosterEntry } from '../../shared/types/worker-node.types';
 import { orderComputers, ownTestMachines } from '../../shared/utils/computers-order';
 import { getSettingsManager } from '../core/config/settings-manager';
-import { getRemoteNodeRosterService } from '../remote-node/remote-node-roster-service';
+import { getRemoteNodeRosterService, isPairedRosterEntry } from '../remote-node/remote-node-roster-service';
 import { getPlanQueueDataDir } from '../plan-queue/plan-queue-data-dir';
 import { readTestMachines } from './test-machine-file';
 
@@ -168,8 +168,9 @@ export class QueueJobComputers implements QueueJobComputerSource {
     this.write({ ...file, computers: { ...file.computers, [nodeId]: update(file.computers[nodeId] ?? freshComputer()) } });
   }
 
+  /** Paired computers only: one whose pairing was just removed must not take a job, or be switched on, meanwhile. */
   private nodes(): readonly RemoteNodeRosterEntry[] {
-    return (this.options.roster ?? (() => getRemoteNodeRosterService().list()))();
+    return (this.options.roster ?? (() => getRemoteNodeRosterService().list()))().filter(isPairedRosterEntry);
   }
 
   private choices(): readonly ComputerChoice[] {
@@ -184,17 +185,35 @@ export class QueueJobComputers implements QueueJobComputerSource {
     return this.options.file ?? join(getPlanQueueDataDir(), 'queue-job-computers.json');
   }
 
-  /** Nothing is saved yet when there is no file; a file that can't be read is an error, never "nothing saved". */
+  /**
+   * Nothing is saved yet when there is no file; a file that can't be read is an error, never "nothing saved". The error
+   * names the file to fix and never repeats what is in it: the parser's own message quotes the text it choked on.
+   */
   private read(): StoredFile {
+    const file = this.file();
+    const unreadable = (reason: string) => new Error(`The Plan Queue computers file ${file} can't be read: ${reason}.`);
     let text: string;
     try {
-      text = readFileSync(this.file(), 'utf8');
+      text = readFileSync(file, 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, computers: {} };
-      throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return { version: 1, computers: {} };
+      // Node's own message for some of these, such as EISDIR, leaves out the path.
+      throw unreadable(code ? `it could not be opened (${code})` : String(error));
     }
-    const parsed = StoredFileSchema.safeParse(JSON.parse(text));
-    if (!parsed.success) throw new Error(`The Plan Queue computers file can't be read: ${parsed.error.issues[0]?.message ?? 'it is not in the expected form'}.`);
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw unreadable('it is not valid JSON');
+    }
+    const parsed = StoredFileSchema.safeParse(json);
+    if (!parsed.success) {
+      // Zod's other messages name only the expected type or values; this one would quote a key from the file.
+      const issue = parsed.error.issues[0];
+      throw unreadable(!issue ? 'it is not in the expected form'
+        : issue.code === 'unrecognized_keys' ? 'it has a field this version of Harness does not know' : issue.message);
+    }
     return parsed.data;
   }
 

@@ -49,6 +49,7 @@ const captured = vi.hoisted(() => ({
   roster: {
     list: vi.fn(),
   },
+  queueComputers: vi.fn(() => [] as unknown[]),
   connectionServer: {
     getConnectedNodeIds: vi.fn(),
     isNodeConnected: vi.fn(),
@@ -94,6 +95,10 @@ vi.mock('../operator/operator-database', () => ({
 
 vi.mock('../orchestration/permission-registry', () => ({
   getPermissionRegistry: () => ({ requestPermission: captured.permissionRequest }),
+}));
+
+vi.mock('../computers/queue-job-computers', () => ({
+  getQueueJobComputers: () => ({ list: captured.queueComputers }),
 }));
 
 vi.mock('../remote-node', () => ({
@@ -1190,6 +1195,20 @@ describe('createOrchestratorToolsStep settings node-config integration', () => {
           }),
         }),
       ],
+    });
+  });
+
+  it('tells list_remote_nodes whether the Plan Queue can use a computer', async () => {
+    captured.registry.getAllNodes.mockReturnValue([makeNode({ queueJobs: 1 })]);
+    captured.queueComputers.mockReturnValueOnce([
+      { nodeId: 'node-1', label: 'the Windows PC', takesJobs: true, paused: false, jobsAtOnce: 6, projects: {} },
+    ]);
+    await startStep();
+
+    const result = await captured.initializeOptions?.listRemoteNodes?.();
+
+    expect(result).toMatchObject({
+      nodes: [{ id: 'node-1', planQueueJobs: { label: 'the Windows PC', takesJobs: true, jobsAtOnce: 6, queueJobs: 1 } }],
     });
   });
 
@@ -2505,6 +2524,7 @@ function makeNode(overrides: {
   hasBrowserMcp?: boolean;
   supportedClis?: string[];
   workerAgent?: { version: string; startedAt: number };
+  queueJobs?: 1;
   extensionRelay?: {
     enabled: boolean;
     running: boolean;
@@ -2527,6 +2547,7 @@ function makeNode(overrides: {
       hasBrowserRuntime: true,
       hasBrowserMcp,
       ...(overrides.workerAgent ? { workerAgent: overrides.workerAgent } : {}),
+      ...(overrides.queueJobs ? { queueJobs: overrides.queueJobs } : {}),
       ...(overrides.extensionRelay
         ? {
             hasExtensionRelay: overrides.extensionRelay.enabled && overrides.extensionRelay.running,
