@@ -66,7 +66,8 @@ Leftover-folder removal is an ask-first action: review one folder, then get Jame
 James chose these between 27 and 29 December 2026. Treat the choice as answered instead of asking again:
 
 - **Claude:** any account except the SUAS one.
-- **Codex:** any account except the Community Tech OpenAI one, which James switched off again on 28 December 2026.
+- **Codex:** any account except the Community Tech OpenAI one. Never use it: it has no allowance, and James switched it off (28 and
+  29 December 2026). Never add it back to Harness, switch it on or sign it in anywhere, even if its old sign-in still works.
 - **Copilot:** James's personal account only, never the enterprise (EBRD work) seat.
 
 This says which accounts may be used, nothing more. It does not approve a new sign-in, copying a login, paid extra usage,
