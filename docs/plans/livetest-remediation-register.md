@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### Second-opinion reviewers switched off by their own success, 29 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1561 | **FIXED in the code on 29 December 2026; needs a rebuild and a live check. Priority P2.** After about five successful reviews in a minute Harness stopped using that reviewer for a minute or more, because it counted every review over 10 seconds as a fault. [Detail](#lt-1561). |
+
 ### Finding Plan Queue work to resume, 28 December 2026
 
 | ID | Current status |
@@ -22636,3 +22642,35 @@ and each saved event named the second session. The test fixtures and sessions we
 The command now selects fields from the same status read after the usual access and evidence checks succeed.
 The integration tests compare health output with the full result, check folder filters and verify that failed
 evidence capture or a restricted caller cannot receive the data.
+
+## LT-1561
+
+### LT-1561 — Several successful second opinions close together switch their reviewer off
+
+**Status: fixed in the code, not yet checked live.** Found while running
+[the file-access live checks](2026-12-28-second-opinion-file-access_livetest.md).
+
+**Observed** on 29 December 2026 in the installed app: from 00:50:20 to 00:51:16, `app.log` had six
+`Review failed` lines, "Circuit breaker 'cross-review-codex' is OPEN" or the same for `cross-review-antigravity`.
+Since the app had started at 19:08 the evening before, every Codex and Antigravity review had completed and none had
+failed. Each reviewer's last five before its first refusal finished within a minute of one another, after 19 to 38 seconds each.
+Antigravity was next accepted for the review it completed at 00:51:53. Codex was out for over five minutes: its third refusal in a row, at
+00:50:42, made the reviewer list rest it for five minutes (the end was logged at 00:55:58).
+
+**Cause (reproduced by a test):** `cross-model-review-service.ts` created the breaker with only
+`failureThreshold` and `resetTimeoutMs`, so it kept the defaults in `src/main/core/circuit-breaker.ts`: a call over 10
+seconds is slow, and once there are five calls in a minute with half of them slow, it opens. A normal review is always over 10 seconds.
+The reviewer list also counts each refusal by the breaker as a failure, and three in a row rest a reviewer for five minutes.
+
+**Fix:** the breaker now has `trackSlowCalls: false`, as `default-invokers.ts` already did for the other reviewer path.
+Slow reviews are still limited by their own deadline.
+
+### Acceptance
+
+- [x] Six successful reviews of 20 seconds each within a minute leave the reviewer in use
+  (`cross-model-review-breaker.spec.ts`, real breaker and a fake clock; it failed before the fix).
+- [x] Real failures still switch it off for a minute (same file). A closed breaker does nothing until it has seen five
+  calls in a minute, before and after this fix; three failures in a row are handled by the reviewer list, which rests
+  the reviewer for five minutes.
+- [ ] Live, in a build with the fix: six or more second opinions finishing within a minute leave no
+  "Circuit breaker 'cross-review-…' is OPEN" line in `app.log` unless reviews had failed.

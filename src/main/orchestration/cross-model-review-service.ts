@@ -510,8 +510,8 @@ export class CrossModelReviewService extends EventEmitter {
     const reviewerCli = normalizeReviewerCli(cliType);
     if (this.reviewerPool.isValidationRetired(reviewerCli)) return null;
     const breaker = getCircuitBreakerRegistry().getBreaker(`cross-review-${reviewerCli}`, {
-      failureThreshold: 3,
-      resetTimeoutMs: 60000,
+      failureThreshold: 3, resetTimeoutMs: 60000,
+      trackSlowCalls: false, // a normal review outlasts the breaker's 10-second slow call; count failures only
     });
 
     // Codex and Antigravity are slow: a tiered review at default effort blows
