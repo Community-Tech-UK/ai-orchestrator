@@ -562,6 +562,9 @@ run_on_mac() {
 
   tail -n +1 -f "$dir/out.log" &
   local tail_pid=$!
+  # Once the connection has gone, bash's own "Terminated" line for the stopped run would end this script before it
+  # tidies up, leaving tail behind for good. Set after everything above has started, so none of it inherits this.
+  trap '' PIPE
   wait "$run_pid"
   # Leftovers in the group go, then tail gets a moment to pass on the last lines.
   kill -KILL -- "-$run_pid" 2>/dev/null

@@ -568,6 +568,26 @@ describe.runIf(canRunHere())('remote-run.sh on a real machine', () => {
     expect(run.result()).toMatchObject({ status: 'setup-failed' });
   }, LIMIT);
 
+  // Linux's tail ends with the run by itself (--pid), so only a Mac can leave one behind.
+  it.runIf(process.platform === 'darwin').concurrent('still tidies up when the connection it writes to has gone', async () => {
+    const machine = setUp();
+    // The system's own bash, as on the test Mac: Homebrew's newer one doesn't print the line that ended the script.
+    const run = startRun(machine.script, 'cut-off-run', machine.snapshot('hang'), { PATH: `/usr/bin:/bin:${process.env['PATH']}` });
+    expect(await waitFor(() => machine.pids().length === 2)).toBe(true);
+    const dir = join(machine.base, 'runs', run.id);
+    const logReaders = () => spawnSync('/usr/sbin/lsof', ['-t', join(dir, 'out.log')], { encoding: 'utf8' }).stdout.trim();
+    expect(logReaders()).not.toBe('');
+
+    run.child.stdout.destroy();
+    run.child.stderr.destroy();
+    run.child.stdin.end();
+    await run.finished;
+
+    expect(run.child.exitCode).toBe(0);
+    expect(existsSync(join(dir, 'finished'))).toBe(true);
+    expect(await waitFor(() => logReaders() === '')).toBe(true);
+  }, LIMIT);
+
   it.concurrent('frees its slot when a run dies, so the next run gets it', async () => {
     const machine = setUp();
     const first = startRun(machine.script, 'dying-run', machine.snapshot('hang'));
