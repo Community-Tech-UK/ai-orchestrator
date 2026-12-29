@@ -15,6 +15,9 @@ import { getCopilotAccountRoutingService } from '../providers/copilot/copilot-ac
 import type { ReviewDispatchRequest } from './cross-model-review.types';
 import type { AggregatedReview, ReviewResult } from '../../shared/types/cross-model-review.types';
 import type { ReviewerPool } from './reviewer-pool';
+import { SessionDiffTracker } from '../instance/session-diff-tracker';
+import { InstanceStateManager } from '../instance/instance-state';
+import { getPauseCoordinator } from '../pause/pause-coordinator';
 import type { CliType } from '../cli/cli-detection';
 import { normalizeReviewerCliList } from './cross-model-review-service.constants';
 import type { ProviderQuotaSnapshot } from '../../shared/types/provider-quota.types';
@@ -80,7 +83,7 @@ const REVIEWABLE_CONTENT = 'Here is the implementation:\n```ts\nconst x = 1;\nco
 
 function makeInstanceManager(instance: Record<string, unknown> | undefined) {
   return { getInstance: (id: string) => instance ? { id, ...instance } : undefined,
-    getTurnFileChanges: () => ({ seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[], outsideCodePaths: [] as string[] }) };
+    getTurnFileChanges: () => ({ seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[], outsideCodePaths: [] as string[], namedPaths: [] as string[] }) };
 }
 
 function makeRequest(overrides: Partial<ReviewDispatchRequest> = {}): ReviewDispatchRequest {
@@ -1336,7 +1339,7 @@ describe('CrossModelReviewService', () => {
     const instance = { id: 'main', displayName: 'Main chat', parentId: null, launchMode: 'orchestrated', provider: 'claude', sessionId: 'session',
       adapterGeneration: 1, status: 'idle', requestCount: 1, workingDirectory: process.cwd(), executionLocation: { type: 'local' },
       outputBuffer: [{ id: 'user-1', timestamp: 1, type: 'user', content: 'Add a retry counter' }] } as unknown as Instance;
-    const turn = { seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[], outsideCodePaths: [] as string[] };
+    const turn = { seq: 1, changedPaths: ['src/a.ts'], editedPaths: [] as string[], outsideCodePaths: [] as string[], namedPaths: [] as string[] };
     service.setInstanceManager({ getInstance: (id: string) => (id === 'main' ? instance : undefined), getTurnFileChanges: () => turn } as never);
     const events = new EventEmitter();
     // What the instance manager does with an automatic Harness message: announce it, then record it as a system message.
@@ -1603,7 +1606,7 @@ describe('CrossModelReviewService', () => {
       const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
       const manager = makeInstanceManager({ provider: 'claude', workingDirectory: process.cwd(),
         outputBuffer: [{ type: 'assistant', content: 'Saved the requested change.' }], ...fields });
-      const turn = { seq: 1, changedPaths: changes, editedPaths: [] as string[], outsideCodePaths: [] as string[] };
+      const turn = { seq: 1, changedPaths: changes, editedPaths: [] as string[], outsideCodePaths: [] as string[], namedPaths: [] as string[] };
       manager.getTurnFileChanges = () => turn;
       service.setInstanceManager(manager as never);
       const execute = vi.spyOn(service, 'executeReviews').mockResolvedValue(undefined);
@@ -1686,6 +1689,260 @@ describe('CrossModelReviewService', () => {
         await service.onInstanceIdle('main');
         expect(execute).toHaveBeenCalledOnce();
         expect(execute.mock.calls[0][0].content).toBe('My own code changed.');
+      });
+    });
+    describe('edits left unreviewed by a message sent straight after them (LT-1565)', () => {
+      const chat = 'main';
+      let project: string;
+      let elsewhere: string;
+      let classify: MockInstance;
+      let state: InstanceStateManager;
+      beforeEach(() => {
+        state = new InstanceStateManager();
+        project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'review-missed-')));
+        elsewhere = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'review-employer-')));
+        classify = vi.spyOn(getCopilotAccountRoutingService(), 'classifyWorkspaceScope').mockImplementation(folder => folder?.startsWith(elsewhere)
+          ? { kind: 'protected', profileId: 'work', profileLabel: 'Work', accountKind: 'enterprise', automationPolicy: 'allow-routed' } : { kind: 'none' });
+      });
+      afterEach(() => {
+        vi.useRealTimers(); classify.mockRestore(); state.destroy();
+        for (const folder of [project, elsewhere]) fs.rmSync(folder, { recursive: true, force: true });
+      });
+
+      function conversation() {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
+        const instance = { id: chat, status: 'idle', provider: 'claude', workingDirectory: project, outputBuffer: [] as unknown[] };
+        state.setInstance(instance as unknown as Instance);
+        state.setDiffTracker(chat, new SessionDiffTracker(project));
+        const tracker = () => state.getDiffTracker(chat)!;
+        const manager = { getInstance: (id: string) => state.getInstance(id),
+          getTurnFileChanges: (_id: string, since?: number) => state.getDiffTracker(chat)?.getTurnChanges(since)
+            ?? { seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [], namedPaths: [] } };
+        service.setInstanceManager(manager as never);
+        const sent: { request: ReviewDispatchRequest; finish: (reviews?: ReviewResult[]) => void }[] = [];
+        vi.spyOn(service, 'collectSuccessfulReviews').mockImplementation((request, _checkers, _timeout, signal) => new Promise(resolve => {
+          sent.push({ request, finish: (reviews = [makeReview({ reviewerId: 'codex' })]) => resolve(reviews) });
+          signal.addEventListener('abort', () => resolve([]), { once: true });
+        }));
+        let turn = 0;
+        return {
+          service, instance, tracker, sent,
+          say: () => {
+            turn++;
+            service.abortSupersededReviews(chat, true);
+            instance.outputBuffer.push({ id: `u${turn}`, type: 'user', content: `Request ${turn}`, timestamp: turn });
+          },
+          /** What the agent does in the turn: the files it edits, and anything else its tools name. */
+          work: (files: string[], named?: string, how: 'finished' | 'stopped' | 'steered' = 'finished') => {
+            for (const file of files) tracker().captureBaseline(file, { editIntent: true });
+            if (named) instance.outputBuffer.push({ id: `t${turn}`, type: 'tool_use', content: 'Using tool', metadata: { name: 'Read', input: { file_path: named } } });
+            instance.outputBuffer.push({ id: `r${turn}`, type: 'assistant', content: `Reply ${turn}`, timestamp: turn });
+            service.bufferMessage(chat, 'assistant', `Reply ${turn}`, 'claude', '', `r${turn}`);
+            if (how === 'finished') tracker().computeDiff(instance.outputBuffer as never);
+            state.queueUpdate(chat, how === 'steered' ? 'busy' : 'idle');
+          },
+          sleep: () => state.deleteDiffTracker(chat),
+          wake: () => state.setDiffTracker(chat, new SessionDiffTracker(project)),
+          idle: async () => {
+            await service.onInstanceIdle(chat);
+            await new Promise(resolve => setTimeout(resolve, 0));
+          },
+          later: () => vi.setSystemTime(Date.now() + 60_000),
+          reviewed: () => sent.map(({ request }) => request.changedFiles),
+        };
+      }
+
+      it('reviews them with the next turn\'s, without sending the earlier reply', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']);
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['b.ts', 'a.ts']]);
+        expect(c.sent[0].request.content).toBe('Reply 2');
+      });
+
+      it('reviews them after the next turn even when that one changes nothing, once', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']);
+        c.say(); c.work([]); await c.idle(); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts']]);
+        c.sent[0].finish(); c.later(); await c.idle();
+        c.say(); c.work([]); await c.idle();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts']]);
+      });
+
+      it('adds the files of a review a new message cancelled to the next one, and starts none for them alone', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']); await c.idle(); c.later();
+        c.say(); c.work([]); await c.idle(); c.later();
+        expect(c.reviewed()).toEqual([['a.ts']]);
+        c.say(); c.work(['b.ts']); await c.idle(); c.later();
+        c.say(); c.work(['c.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts', 'a.ts'], ['c.ts', 'a.ts', 'b.ts']]);
+      });
+
+      it('adds the files of a review no reviewer answered to the next one', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']); await c.idle(); c.sent[0].finish([]); await c.idle(); c.later();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts', 'a.ts']]);
+      });
+
+      it('reviews them later when a message overtakes the review before it starts, or it comes too soon after the last', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']);
+        const refresh = vi.spyOn(c.service, 'refreshAvailability').mockImplementationOnce(async () => { c.say(); });
+        await c.idle();
+        expect(refresh).toHaveBeenCalledOnce();
+        expect(c.sent).toHaveLength(0);
+        c.work([]); await c.idle(); c.sent[0].finish(); await c.idle();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts']]);
+        c.later(); c.say(); c.work([]); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts']]);
+      });
+
+      it('keeps them while the chat sleeps', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']); await c.idle(); c.later();
+        c.say(); c.work([]); await c.idle();
+        c.sleep(); c.wake();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts', 'a.ts']]);
+      });
+
+      it('leaves out edits made while second opinions were off', async () => {
+        const c = conversation();
+        reviewTestState.enabled = false;
+        c.say(); c.work(['a.ts']); await c.idle();
+        reviewTestState.enabled = true;
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['b.ts']]);
+      });
+
+      it('sends none of them to general reviewers when their turn read a protected work folder, and reviews the turn after as usual', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts'], path.join(elsewhere, 'secret.ts'));
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.sent).toHaveLength(0);
+        c.say(); c.work(['c.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['c.ts']]);
+      });
+
+      it.each(['trimmed its messages', 'slept and lost their details'])('still knows what they read once the chat has %s', async how => {
+        const c = conversation();
+        c.say(); c.work(['a.ts'], path.join(elsewhere, 'secret.ts'));
+        if (how.startsWith('trimmed')) c.instance.outputBuffer.splice(0, 2);
+        else { c.sleep(); c.instance.outputBuffer = c.instance.outputBuffer.map(message => ({ ...message as object, metadata: undefined })); c.wake(); }
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.sent).toHaveLength(0);
+      });
+
+      it.each(['finished', 'stopped'] as const)('does not hold back a turn because the %s one before it, which changed nothing, read a protected work folder', async how => {
+        const c = conversation();
+        c.say(); c.work([]); await c.idle();
+        c.say(); c.work([], path.join(elsewhere, 'secret.ts'), how);
+        c.say(); c.work(['a.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts']]);
+      });
+
+      it.each(['stopped', 'steered'] as const)('sends no general reviewer what a %s first turn changed after reading a protected work folder', async how => {
+        const c = conversation();
+        c.say(); c.work(['a.ts'], path.join(elsewhere, 'secret.ts'), how); await c.idle();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.sent).toHaveLength(0);
+      });
+
+      it('sends no general reviewer the reply of a turn that changed nothing but read a protected work folder before it was steered', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']);
+        c.say(); c.work([], path.join(elsewhere, 'secret.ts'), 'steered');
+        c.say(); c.work([]); await c.idle();
+        expect(c.sent).toHaveLength(0);
+      });
+
+      it.each([false, true])('reviews a stopped turn\'s edits with the next turn\'s, and not by themselves (slept between: %s)', async slept => {
+        const c = conversation();
+        c.say(); c.work(['a.ts'], undefined, 'stopped'); await c.idle();
+        if (slept) { c.sleep(); c.wake(); await c.idle(); }
+        expect(c.sent).toHaveLength(0);
+        c.say(); c.work(['b.ts']); await c.idle(); c.sent[0].finish(); await c.idle(); c.later();
+        c.say(); c.work(['c.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts', 'b.ts'], ['c.ts']]);
+      });
+
+      it('lists a stopped turn\'s edits in one review only, after others finished while the chat rested', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']);
+        c.say(); c.work(['b.ts'], undefined, 'stopped'); await c.idle();
+        c.sent[0].finish(); await c.idle(); c.later();
+        await c.service.requestReview(chat); await c.idle(); c.sent[1].finish(); await c.idle(); c.later();
+        c.say(); c.work([]); await c.idle(); c.sent[2].finish(); await c.idle(); c.later();
+        c.say(); c.work([]); await c.idle();
+        expect(c.sent.map(({ request }) => [request.trigger, request.changedFiles])).toEqual([
+          ['automatic', ['a.ts']], ['manual', ['a.ts']], ['automatic', ['b.ts']]]);
+      });
+
+      it('adds the files of a review that pausing Harness cancelled to the next one', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']); await c.idle(); c.later();
+        getPauseCoordinator().emit('pause'); getPauseCoordinator().emit('resume'); await c.idle();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts', 'a.ts']]);
+      });
+
+      it('leaves files waiting when a second opinion asked for by hand finishes while the chat sleeps', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts', path.resolve(project, '../clone/c.ts')]);
+        c.say(); c.work([]);
+        Object.assign(c.instance, { diffStats: { files: { 'a.ts': {} } } });
+        await c.service.requestReview(chat); await c.idle();
+        c.sleep(); c.sent[0].finish(); await c.idle(); c.wake(); c.later();
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()[1]).toEqual(['b.ts', '../clone/c.ts', 'a.ts']);
+      });
+
+      it.each([['all of them', ['a.ts'], [['b.ts']]], ['only some of them', ['a.ts', '../clone/c.ts'], [['b.ts', '../clone/c.ts', 'a.ts']]]])(
+        'counts a finished second opinion asked for by hand that covered %s', async (_label, edits, expected) => {
+          const c = conversation();
+          c.say(); c.work(edits.map(file => path.resolve(project, file)));
+          c.say(); c.work([]);
+          Object.assign(c.instance, { diffStats: { files: { 'a.ts': {} } } });
+          await expect(c.service.requestReview(chat)).resolves.toMatchObject({ status: 'started' });
+          await c.idle(); c.sent[0].finish(); await new Promise(resolve => setTimeout(resolve, 0)); c.later();
+          c.say(); c.work(['b.ts']); await c.idle();
+          expect(c.reviewed().slice(1)).toEqual(expected);
+        });
+
+      it('reviews them after a later turn when the next one ended while their review was still waiting to start', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']);
+        vi.spyOn(c.service, 'refreshAvailability').mockImplementationOnce(async () => { c.say(); c.work([]); await c.service.onInstanceIdle(chat); });
+        await c.idle();
+        expect(c.sent).toHaveLength(0);
+        c.say(); c.work([]); await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts']]);
+      });
+
+      it('leaves the reply out when a turn too soon after the last review is continued without a new message', async () => {
+        const c = conversation();
+        c.say(); c.work(['a.ts']); await c.idle(); c.sent[0].finish(); await c.idle();
+        c.say(); c.work(['b.ts']); await c.idle(); c.later();
+        c.service.bufferMessage(chat, 'assistant', 'Carried on.', 'claude', '', 'r2b');
+        c.tracker().computeDiff(c.instance.outputBuffer as never);
+        await c.idle();
+        expect(c.reviewed()).toEqual([['a.ts'], ['b.ts']]);
+        expect(c.sent[1].request.content).toBe('Carried on.');
+      });
+
+      it('does not hold an earlier, finished turn\'s reading against them', async () => {
+        const c = conversation();
+        c.say(); c.work([], path.join(elsewhere, 'secret.ts')); await c.idle();
+        c.say(); c.work([]); await c.idle();
+        c.say(); c.work(['a.ts']);
+        c.say(); c.work(['b.ts']); await c.idle();
+        expect(c.reviewed()).toEqual([['b.ts', 'a.ts']]);
       });
     });
     // The notes say "an earlier reply" when the agent has replied since this time, and it can reply while the review waits to start.

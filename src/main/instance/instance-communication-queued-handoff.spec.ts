@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Instance } from '../../shared/types/instance.types';
 import type { CliAdapter } from '../cli/adapters/adapter-factory';
+import type { SessionDiffTracker } from './session-diff-tracker';
 
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => ({}) }) }));
 vi.mock('../memory/output-storage', () => ({ getOutputStorageManager: () => ({}) }));
@@ -10,17 +11,18 @@ vi.mock('../pause/pause-coordinator', () => ({ getPauseCoordinator: () => ({ isP
 vi.mock('../global-pause/global-pause-service', () => ({ globalPauseHoldsAutomaticInput: () => false }));
 import { InstanceCommunicationManager } from './instance-communication';
 
-function setup() {
+function setup(tracker?: Pick<SessionDiffTracker, 'endTurn' | 'computeDiff'>) {
   const adapter = new EventEmitter() as CliAdapter;
   let currentAdapter = adapter;
   const instance = {
     id: 'queued-session', sessionId: 'session', status: 'busy', provider: 'codex',
-    restartEpoch: 0, adapterGeneration: 1, parentId: null, agentId: 'build',
-  } as Instance;
+    restartEpoch: 0, adapterGeneration: 1, parentId: null, agentId: 'build', outputBuffer: [],
+  } as unknown as Instance;
   const getQueuedInputReadyId = vi.fn<() => string | undefined>(() => 'queued-admission');
   const queueUpdate = vi.fn();
   const transitionState = vi.fn((target: Instance, status: Instance['status']) => { target.status = status; });
   const manager = new InstanceCommunicationManager({
+    getDiffTracker: () => tracker as SessionDiffTracker | undefined,
     getInstance: () => instance, getAdapter: () => currentAdapter,
     getQueuedInputReadyId, transitionState,
     setAdapter: vi.fn(), deleteAdapter: () => false, queueUpdate,
@@ -52,6 +54,16 @@ describe('Codex queued input handoff', () => {
     expect(instance.status).toBe('idle');
     vi.advanceTimersByTime(30_000);
     expect(transitionState.mock.calls.filter(([, status]) => status === 'idle')).toHaveLength(1);
+  });
+
+  it('notes what the turn touched when a queued message follows it, though the turn is not counted', () => {
+    vi.useFakeTimers();
+    const tracker = { endTurn: vi.fn(), computeDiff: vi.fn() };
+    const { adapter, instance } = setup(tracker);
+    adapter.emit('status', 'idle');
+    expect(instance.status).toBe('busy');
+    expect(tracker.endTurn).toHaveBeenCalledExactlyOnceWith(instance.outputBuffer);
+    expect(tracker.computeDiff).not.toHaveBeenCalled();
   });
 
   it('settles after a bounded wait when the renderer is absent or refuses delivery', () => {

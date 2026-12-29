@@ -32,7 +32,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     const processor = new InstanceToolResultProcessor({ getDiffTracker: () => tracker,
       hookManager: { triggerLifecycleHooks } as unknown as HookManager });
     const service = CrossModelReviewService.getInstance();
-    service.setInstanceManager({ getInstance: () => instance, getTurnFileChanges: () => tracker.getLastTurnChanges() } as unknown as InstanceManager);
+    service.setInstanceManager({ getInstance: () => instance, getTurnFileChanges: (_id: string, since?: number) => tracker.getTurnChanges(since) } as unknown as InstanceManager);
     const dispatch = vi.spyOn(service as unknown as { dispatchReview: (...args: unknown[]) => Promise<{ status: 'started' }> }, 'dispatchReview')
       .mockResolvedValue({ status: 'started' });
     const use = (id: string): OutputMessage => ({ id: `use-${id}`, timestamp: 1, type: 'tool_use', content: 'Using tool: Edit',
@@ -56,7 +56,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     await h.idle();
     expect(readFileSync(join(directory, 'file.ts'), 'utf8')).toBe('initial\n');
     expect(h.tracker.getStats()).toMatchObject({ totalAdded: 0, totalDeleted: 0 });
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
@@ -69,7 +69,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     if (timing === 'before-edit') writeFileSync(file, 'changed\n');
     await h.process(h.result('edit-1', false));
     await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: timing === 'before-edit' ? ['file.ts'] : [], editedPaths: ['file.ts'] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: timing === 'before-edit' ? ['file.ts'] : [], editedPaths: ['file.ts'] });
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     await h.idle();
     expect(h.dispatch).toHaveBeenCalledTimes(1);
@@ -98,7 +98,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     const file = join(directory, 'file.ts'); writeFileSync(file, 'initial\n');
     const h = harness(); await h.process(h.use('edit-1')); writeFileSync(file, 'changed\n');
     await h.process(h.result('edit-1', true)); await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: ['file.ts'], editedPaths: [] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: ['file.ts'], editedPaths: [] });
     expect(h.dispatch).toHaveBeenCalledTimes(1);
   });
 
@@ -106,7 +106,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     writeFileSync(join(directory, 'file.ts'), 'changed\n');
     const h = harness(); await h.process(h.use('edit-success')); await h.process(h.result('edit-success', false));
     await h.process(h.use('edit-failure')); await h.process(h.result('edit-failure', true)); await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: ['file.ts'] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: ['file.ts'] });
     expect(h.dispatch).toHaveBeenCalledTimes(1);
   });
 
@@ -115,7 +115,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     const h = harness(); await h.process(h.use('old-edit')); await h.idle();
     h.instance.activeTurnId = 'turn-2';
     await h.process(h.result('old-edit', false)); await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
@@ -127,7 +127,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     const request = h.process(h.use('edit-1'));
     await h.process(h.result('edit-1', false));
     releaseHook(); await request; await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: ['file.ts'] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: ['file.ts'] });
     expect(h.dispatch).toHaveBeenCalledTimes(1);
   });
 
@@ -135,7 +135,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     writeFileSync(join(directory, 'file.ts'), 'initial\n');
     const h = harness(); await h.process(h.use('edit-1')); h.processor.cleanup(h.instance.id);
     await h.process(h.result('edit-1', false)); await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
@@ -150,7 +150,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     if (timing === 'before-edit') writeFileSync(file, notebook('changed'));
     await h.process(h.result('notebook-call', false));
     await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: timing === 'before-edit' ? ['book.ipynb'] : [], editedPaths: ['book.ipynb'] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: timing === 'before-edit' ? ['book.ipynb'] : [], editedPaths: ['book.ipynb'] });
     expect(h.dispatch).toHaveBeenCalledOnce();
     await h.idle();
     expect(h.dispatch).toHaveBeenCalledOnce();
@@ -164,7 +164,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
       metadata: { id: 'notebook-call', name: 'NotebookEdit', input: { notebook_path: file, new_source: 'changed' } } });
     if (outcome === 'failed') await h.process(h.result('notebook-call', true));
     await h.idle();
-    expect(h.tracker.getLastTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
+    expect(h.tracker.getTurnChanges()).toMatchObject({ changedPaths: [], editedPaths: [] });
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
@@ -173,7 +173,7 @@ describe('automatic review eligibility follows structured edit outcomes', () => 
     const state = new InstanceStateManager();
     const service = CrossModelReviewService.getInstance();
     service.setInstanceManager({ getInstance: () => h.instance,
-      getTurnFileChanges: () => state.getDiffTracker(h.instance.id)?.getLastTurnChanges() } as unknown as InstanceManager);
+      getTurnFileChanges: (_id: string, since?: number) => state.getDiffTracker(h.instance.id)?.getTurnChanges(since) } as unknown as InstanceManager);
     const finishTurn = async (edited: boolean) => {
       const tracker = state.getDiffTracker(h.instance.id)!;
       if (edited) tracker.captureBaseline('file.ts', { editIntent: true });

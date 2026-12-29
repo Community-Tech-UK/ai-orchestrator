@@ -63,6 +63,7 @@ import { resolveAntigravityReviewModelPlan } from './antigravity-review-model-ro
 import { runHeadlessReviewCommand } from './headless-review-runner';
 import { DEFAULT_SETTINGS } from '../../shared/types/settings.types';
 import { automaticReviewSkipReason } from './automatic-review-skip';
+import { ReviewedTurns } from './reviewed-turns';
 import { buildCrossModelReviewDispatch } from './cross-model-review-dispatch';
 import { changedReposOutside } from './cross-model-review-service.helpers';
 import { getReviewDailyUsage, reserveReviewDispatch, recordReviewLifecycle } from './review-dispatch-ledger';
@@ -140,7 +141,7 @@ export class CrossModelReviewService extends EventEmitter {
   private localModelInventory: Pick<ReturnType<typeof getLocalModelInventoryService>, 'list'> &
     Partial<Pick<ReturnType<typeof getLocalModelInventoryService>, 'resolveTarget'>> =
     getLocalModelInventoryService();
-  private lastReviewedTurn = new Map<string, number>();
+  private readonly reviewedTurns = new ReviewedTurns();
   private isLoopActive: (instanceId: string) => boolean = () => false;
   private isPaused = getPauseCoordinator().isPaused();
   private readonly handlePause = (): void => {
@@ -263,20 +264,19 @@ export class CrossModelReviewService extends EventEmitter {
     await getWorkAdmission().wait('timed-wakeup');
     await waitForGlobalPauseInput(instanceId, { automatedInput: true });
     if (this.stopped || generation !== this.reviewGeneration || this.isPaused || getPauseCoordinator().isPaused() || !this.isReviewRequestCurrent(source)) return;
-    const settings = getSettingsManager().getAll();
-    if (!settings.crossModelReviewEnabled) return;
     const instance = this.instanceManager?.getInstance(instanceId);
-    if (automaticReviewSkipReason(instance, this.isLoopActive)) { this.buffers.delete(instanceId); return; }
     const turn = this.instanceManager?.getTurnFileChanges(instanceId);
-    if (!turn || turn.seq <= (this.lastReviewedTurn.get(instanceId) ?? 0)) return;
-    this.lastReviewedTurn.set(instanceId, turn.seq);
-    const changedFiles = [...new Set([...turn.changedPaths, ...turn.editedPaths])];
+    if (!getSettingsManager().getAll().crossModelReviewEnabled || automaticReviewSkipReason(instance, this.isLoopActive)) { this.buffers.delete(instanceId); return this.reviewedTurns.cover(instanceId, turn?.seq ?? 0); }
+    if (!instance || !turn || !this.reviewedTurns.isNew(instanceId, turn.seq)) return;
+    const due = this.reviewedTurns.due(instanceId, seq => this.instanceManager!.getTurnFileChanges(instanceId, seq));
     const buffer = this.buffers.get(instanceId);
     this.buffers.delete(instanceId);
-    if (!changedFiles.length || !buffer?.messages.length || !instance) return;
-    if (Date.now() - (this.lastReviewTime.get(instanceId) ?? 0) < MIN_COOLDOWN_MS) return;
-    await this.dispatchReview(instance, buffer.messages.map(message => message.content).join('\n\n'),
-      buffer.primaryProvider, buffer.firstUserPrompt, [...turn.outsideCodePaths, ...changedFiles], buffer.messages[0].id, turn.seq, 'automatic');
+    if (!due || !buffer?.messages.length || Date.now() - (this.lastReviewTime.get(instanceId) ?? 0) < MIN_COOLDOWN_MS) return;
+    const reopen = this.reviewedTurns.start(instanceId, due.seq);
+    const { status } = await this.dispatchReview(instance, buffer.messages.map(message => message.content).join('\n\n'),
+      buffer.primaryProvider, buffer.firstUserPrompt, due.files, buffer.messages[0].id, due.seq, 'automatic', due.namedPaths);
+    if (status === 'no-output' || (status === 'no-reviewers' && generation !== this.reviewGeneration)) reopen();
+    else if (status === 'no-reviewers') this.reviewedTurns.cover(instanceId, due.seq);
   }
 
   async requestReview(instanceId: string): Promise<{ status: 'started' | 'no-output' | 'no-reviewers'; reviewId?: string }> {
@@ -289,7 +289,7 @@ export class CrossModelReviewService extends EventEmitter {
   }
 
   private async dispatchReview(instance: Instance, content: string, primaryProvider: string, firstUserPrompt: string,
-    changedFiles: string[], firstReplyId: string, turnSeq: number | undefined, trigger: 'automatic' | 'manual') {
+    changedFiles: string[], firstReplyId: string, turnSeq: number | undefined, trigger: 'automatic' | 'manual', namedPaths: string[] = []) {
     const capturedAt = Date.now();
     const source = captureReviewSource(instance.id, instance, this.userTurnEpoch.get(instance.id) ?? 0);
     const generation = this.reviewGeneration;
@@ -310,7 +310,7 @@ export class CrossModelReviewService extends EventEmitter {
       classification, reviewDepth: settings.crossModelReviewDepth === 'structured' && classification.isComplex ? 'tiered' : settings.crossModelReviewDepth as 'structured' | 'tiered',
       preferredReviewers: normalizeReviewerCliList(settings.crossModelReviewProviders as string[]),
       maxReviewers: settings.crossModelReviewMaxReviewers, selectReviewers: (...args) => this.reviewerPool.selectReviewers(...args),
-      changedFiles, firstReplyId, turnSeq, trigger, capturedAt });
+      changedFiles, namedPaths, firstReplyId, turnSeq, trigger, capturedAt });
     if (!dispatch.reviewers.length && dispatch.blockedReason) return { status: 'no-reviewers' as const };
     const { request } = dispatch;
     Object.assign(request, source);
@@ -432,6 +432,7 @@ export class CrossModelReviewService extends EventEmitter {
         return;
       }
 
+      this.reviewedTurns.finish(request, seq => this.instanceManager!.getTurnFileChanges(request.instanceId, seq));
       this.addToHistory(request.instanceId, aggregated);
       this.emit('review:result', aggregated);
     } catch (error) {
@@ -959,11 +960,7 @@ export class CrossModelReviewService extends EventEmitter {
         this.pendingReviewInstances.delete(reviewId);
       }
     }
-    this.clearBuffer(instanceId);
-    this.lastReviewedTurn.delete(instanceId);
-    this.userTurnEpoch.delete(instanceId);
-    this.lastReviewTime.delete(instanceId);
-    this.reviewHistory.delete(instanceId);
+    for (const perChat of [this.buffers, this.reviewedTurns, this.userTurnEpoch, this.lastReviewTime, this.reviewHistory]) perChat.delete(instanceId);
     for (const [reviewId, context] of this.reviewContexts) {
       if (context.instanceId === instanceId) {
         this.reviewContexts.delete(reviewId);
@@ -984,7 +981,7 @@ export class CrossModelReviewService extends EventEmitter {
     this.reviewHistory.clear();
     this.reviewContexts.clear();
     this.lastReviewTime.clear();
-    this.lastReviewedTurn.clear();
+    this.reviewedTurns.clear();
     this.userTurnEpoch.clear();
     const pauseCoordinator = getPauseCoordinator();
     pauseCoordinator.removeListener('pause', this.handlePause);

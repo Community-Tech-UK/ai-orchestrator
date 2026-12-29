@@ -1965,6 +1965,7 @@ describe('InstanceCommunicationManager', () => {
 
     expect(instance.diffStats).toEqual(diffStats);
     expect(queueUpdate).toHaveBeenCalledWith(instance.id, 'idle', instance.contextUsage, diffStats);
+    expect(tracker.computeDiff).toHaveBeenCalledWith(instance.outputBuffer);
   });
 
   it('notifies the parent when a child finishes a turn without exiting', () => {

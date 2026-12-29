@@ -15,6 +15,8 @@ export function buildCrossModelReviewDispatch(input: {
   selectReviewers: (primary: string, max: number, excluded: string[], preferred: string[]) => string[];
   /** All of them decide who may review; only the first 50 are kept. */
   changedFiles: string[];
+  /** What the tools named in the turns that changed them, for turns `firstReplyId` does not reach back to. */
+  namedPaths: string[];
   /** The earliest reply in `content`. */
   firstReplyId: string; turnSeq?: number; trigger: 'automatic' | 'manual';
   /** When the reply under review was read. The agent can reply again while the review waits to start. */
@@ -27,7 +29,7 @@ export function buildCrossModelReviewDispatch(input: {
   const pooled = input.selectReviewers(normalizeReviewerCli(input.primaryProvider), input.maxReviewers, [], input.preferredReviewers);
   const plan = resolveCheckerPlan(pooled, { implementerProvider: input.primaryProvider,
     ...(instance.currentModel ? { implementerModel: instance.currentModel } : {}), workingDirectory,
-    touchedPaths: [ownFolder, ...input.changedFiles.map(changed => path.resolve(ownFolder, changed)),
+    touchedPaths: [ownFolder, ...input.changedFiles.map(changed => path.resolve(ownFolder, changed)), ...input.namedPaths,
       ...pathsNamedByTools(instance.outputBuffer, input.firstReplyId, ownFolder)],
     context: 'crossModelReview.inSession', minCheckers: 1 });
   const licencePinned = plan.candidates.some(checker => checker.rationale === 'licence-pinned');

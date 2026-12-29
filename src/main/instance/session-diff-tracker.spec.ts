@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionDiffTracker } from './session-diff-tracker';
+import type { OutputMessage } from '../../shared/types/instance.types';
 
 // ---------------------------------------------------------------------------
 // Logger mock
@@ -120,27 +121,50 @@ describe('SessionDiffTracker', () => {
       writeFile(file, 'own edit\n'); tracker.computeDiff();
       writeFile(file, 'other session edit\n');
       expect(tracker.computeDiff().totalAdded).toBe(1);
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
       tracker.captureBaseline(file); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
     });
     it('reports a re-edit even when the session net line counts stay the same, then clears it on a read-only turn', () => {
       const file = path.join(tmpDir, 'reedit.ts');
       writeFile(file, 'first\n'); tracker.captureBaseline(file);
       writeFile(file, 'second\n'); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 1, changedPaths: ['reedit.ts'], editedPaths: [], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 1, changedPaths: ['reedit.ts'], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
       tracker.captureBaseline(file); writeFile(file, 'third\n'); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: ['reedit.ts'], editedPaths: [], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 2, changedPaths: ['reedit.ts'], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
       tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 3, changedPaths: [], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
+    });
+
+    it('lists every file touched after a given turn, once each', () => {
+      const turn = (...files: string[]) => { for (const file of files) tracker.captureBaseline(file, { editIntent: true }); tracker.computeDiff(); };
+      turn('a.ts', 'b.ts'); turn('b.ts'); turn();
+      expect(tracker.getTurnChanges(0)).toEqual({ seq: 3, changedPaths: [], editedPaths: ['a.ts', 'b.ts'], outsideCodePaths: [], namedPaths: [] });
+      expect(tracker.getTurnChanges(1).editedPaths).toEqual(['b.ts']);
+      expect(tracker.getTurnChanges().editedPaths).toEqual([]);
+    });
+
+    it('notes what the tools named in each turn that changed something and in the last one, back to where the turn before ended', () => {
+      const read = (id: string, file: string) => ({ id, type: 'tool_use' as const, timestamp: 1, content: 'Using tool', metadata: { name: 'Read', input: { file_path: file } } });
+      const say = (id: string) => ({ id, type: 'user' as const, timestamp: 1, content: 'Do it' });
+      const messages: OutputMessage[] = [say('u1'), read('t1', '/x/one.ts')];
+      const count = (edit: boolean) => { if (edit) tracker.captureBaseline('a.ts', { editIntent: true }); tracker.computeDiff(messages); };
+      const named = (since?: number) => tracker.getTurnChanges(since).namedPaths.filter(file => file.startsWith('/x/'));
+      count(false);
+      expect(named()).toEqual(['/x/one.ts']);
+      messages.push(say('u2'), read('t2', '/x/two.ts'), say('u3'), read('t3', '/x/three.ts'), say('waiting')); count(true);
+      expect(named(0)).toEqual(['/x/two.ts', '/x/three.ts']); // turn 1 changed nothing
+      messages.splice(0, messages.length, say('u4'), read('t4', '/x/four.ts'), say('u5'), read('t5', '/x/five.ts'), say('waiting-2')); count(true);
+      expect(named()).toEqual(['/x/four.ts', '/x/five.ts']); // the last message noted has been trimmed
+      expect(named(1)).toEqual(['/x/two.ts', '/x/three.ts', '/x/four.ts', '/x/five.ts']);
     });
 
     it('keeps edit intent when the first baseline arrives after the edit', () => {
       writeFile(path.join(tmpDir, 'late.ts'), 'already edited\n');
       tracker.captureBaseline('late.ts', { editIntent: true }); tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 1, changedPaths: [], editedPaths: ['late.ts'], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 1, changedPaths: [], editedPaths: ['late.ts'], outsideCodePaths: [], namedPaths: [] });
       tracker.computeDiff();
-      expect(tracker.getLastTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [], outsideCodePaths: [] });
+      expect(tracker.getTurnChanges()).toEqual({ seq: 2, changedPaths: [], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
     });
     it('computes additions and deletions across multiple files', () => {
       const fileA = path.join(tmpDir, 'a.txt');
@@ -380,11 +404,11 @@ describe('SessionDiffTracker', () => {
         tracker.captureBaseline(onlyNamed);
 
         expect(tracker.computeDiff().files).toEqual({});
-        expect(tracker.getLastTurnChanges()).toEqual({
-          seq: 1, changedPaths: [], editedPaths: [], outsideCodePaths: [path.relative(tmpDir, edited)],
+        expect(tracker.getTurnChanges()).toEqual({
+          seq: 1, changedPaths: [], editedPaths: [], outsideCodePaths: [path.relative(tmpDir, edited)], namedPaths: [],
         });
         tracker.computeDiff();
-        expect(tracker.getLastTurnChanges().outsideCodePaths).toEqual([]);
+        expect(tracker.getTurnChanges().outsideCodePaths).toEqual([]);
       } finally {
         rmDir(outsideDir);
       }

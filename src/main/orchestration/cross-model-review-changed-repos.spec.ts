@@ -75,7 +75,7 @@ describe('who may review a turn that changed protected work code', () => {
     primaryProvider: 'claude', content: 'Changed it.', taskDescription: 'Change it',
     classification: { type: 'code', shouldReview: true, isComplex: false, complexityReasons: [], codeLineCount: 1, fileCount: 1, stepCount: 0 },
     reviewDepth: 'structured', preferredReviewers: [], maxReviewers: 2, selectReviewers: () => ['antigravity', 'codex'],
-    changedFiles, firstReplyId: 'reply', turnSeq: 1, trigger: 'automatic', capturedAt: 1,
+    changedFiles, namedPaths: [], firstReplyId: 'reply', turnSeq: 1, trigger: 'automatic', capturedAt: 1,
   });
 
   beforeEach(() => {

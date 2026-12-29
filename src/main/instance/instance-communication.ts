@@ -1555,7 +1555,7 @@ export class InstanceCommunicationManager extends EventEmitter {
       }
       if (instance && this.queuedInputHandoff.retainBusy(instance, normalizedStatus,
         this.deps.getQueuedInputReadyId, () => isStaleAdapterEvent('queued-input-handoff'),
-        payload => this.emit('queued-input-ready', payload), () => onAdapterStatus('idle'))) return;
+        payload => this.emit('queued-input-ready', payload), () => onAdapterStatus('idle'))) { this.deps.getDiffTracker?.(instanceId)?.endTurn(instance.outputBuffer); return; }
       // A new busy edge proves dispatch; watchdog processing/thinking updates
       // do not. Keep the expiry armed across those advisory updates.
       if (normalizedStatus === 'busy' || !ACTIVE_CHILD_TURN_STATUSES.has(normalizedStatus)) this.queuedInputHandoff.clear(instanceId);
@@ -1643,7 +1643,7 @@ export class InstanceCommunicationManager extends EventEmitter {
           const tracker = this.deps.getDiffTracker(instanceId);
           if (tracker) {
             try {
-              const diffStats = tracker.computeDiff();
+              const diffStats = tracker.computeDiff(instance.outputBuffer);
               instance.diffStats = diffStats;
               this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage, diffStats);
               if (notifyChildTurnCompleted) {

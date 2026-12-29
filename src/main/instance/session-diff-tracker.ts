@@ -32,7 +32,8 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { diffLines } from 'diff';
 import { getLogger } from '../logging/logger';
-import type { FileDiffEntry, SessionDiffStats } from '../../shared/types/instance.types';
+import { pathsNamedSince } from '../orchestration/cross-model-review-service.helpers';
+import type { FileDiffEntry, OutputMessage, SessionDiffStats } from '../../shared/types/instance.types';
 import { isArtifactPath } from '../../shared/utils/artifact-extensions';
 
 const logger = getLogger('SessionDiffTracker');
@@ -67,12 +68,50 @@ export interface TurnFileChanges {
   editedPaths: string[];
   /** Code files outside the working directory that an edit tool changed. Kept apart: they count in no stats and start no review. */
   outsideCodePaths: string[];
+  /** Every absolute path the tools named, read or changed, in the turns that changed something and in the last one. */
+  namedPaths: string[];
 }
+
+const TOUCHES = ['changed', 'edited', 'outsideCode', 'named'] as const;
+type Touch = (typeof TOUCHES)[number];
+
+/**
+ * What a chat's turns touched, by absolute path. What the tools named is noted as each turn ends, because the chat's
+ * messages are trimmed later, and lose details when it sleeps.
+ */
+export interface TurnHistory {
+  seq: number;
+  /** The last counted turn that touched each path. */
+  counted: Record<Touch, Map<string, number>>;
+  /** Touched since. A stopped turn is never counted, so what it touched belongs to the next one that is. */
+  uncounted: Record<Touch, Set<string>>;
+  /** What the tools named in the last counted turn, even if it changed nothing: its reply may be reviewed with earlier files. */
+  lastNamed: string[];
+  /** The chat's last message when the last turn ended, counted or not. */
+  notedTo?: string;
+}
+
+const emptyHistory = (): TurnHistory => ({
+  seq: 0,
+  counted: { changed: new Map(), edited: new Map(), outsideCode: new Map(), named: new Map() },
+  uncounted: { changed: new Set(), edited: new Set(), outsideCode: new Set(), named: new Set() },
+  lastNamed: [],
+});
 
 function fingerprint(snapshot: FileSnapshot): string {
   return snapshot.kind === 'text'
     ? createHash('sha256').update(snapshot.content).digest('hex')
     : snapshot.kind === 'binary' ? `${snapshot.size}:${snapshot.mtimeMs}` : 'absent';
+}
+
+/** A file that could be read before and can't be now counts as changed. */
+function hasChanged(absolute: string, before: string): boolean {
+  try {
+    const now = snapshotFile(absolute);
+    return now !== undefined && fingerprint(now) !== before;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -226,7 +265,7 @@ export class SessionDiffTracker {
   private turnFingerprints = new Map<string, string>();
   private editIntentPaths = new Set<string>();
   private outsideCodeEdits = new Set<string>();
-  private lastTurnChanges: TurnFileChanges = { seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [] };
+  private turns = emptyHistory();
 
   /**
    * Net diff stats for the entire session. Recomputed from scratch on every
@@ -254,7 +293,7 @@ export class SessionDiffTracker {
    * - Paths outside `workingDirectory` are only tracked if they are
    *   user-facing artifacts (md, pdf, png, docx, etc.). Code files outside
    *   cwd stay out of the stats; a confirmed edit to one is only named in
-   *   `getLastTurnChanges().outsideCodePaths`.
+   *   `getTurnChanges().outsideCodePaths`.
    * - Non-existent files get an `absent` baseline.
    * - Binary files get a `binary` baseline (size + mtimeMs only — no content).
    * - Files larger than 10 MB are skipped.
@@ -308,13 +347,16 @@ export class SessionDiffTracker {
    * so a file edited across many turns is counted once and reverted edits drop
    * out. Baselines are retained for the rest of the session.
    *
+   * `messages` are the chat's so far, to note what the turn's tools named.
+   *
    * Returns the current `SessionDiffStats`.
    */
-  computeDiff(): SessionDiffStats {
+  computeDiff(messages: readonly OutputMessage[] = []): SessionDiffStats {
+    this.turns.lastNamed = pathsNamedSince(messages, this.turns.notedTo, this.workingDirectory);
+    this.endTurn(messages);
     const files: Record<string, FileDiffEntry> = {};
     let totalAdded = 0;
     let totalDeleted = 0;
-    const changedPaths: string[] = [];
 
     for (const [absolute, baseline] of this.sessionBaselines) {
       const current = snapshotFile(absolute);
@@ -326,8 +368,6 @@ export class SessionDiffTracker {
       }
 
       const relPath = path.relative(this.workingDirectory, absolute);
-      const currentFingerprint = fingerprint(current);
-      if (this.turnFingerprints.has(absolute) && this.turnFingerprints.get(absolute) !== currentFingerprint) changedPaths.push(relPath);
       const entry = diffSnapshot(relPath, baseline, current);
       if (!entry) {
         continue; // unchanged or net-zero → omit
@@ -339,12 +379,11 @@ export class SessionDiffTracker {
     }
 
     this.stats = { totalAdded, totalDeleted, files };
-    this.lastTurnChanges = { seq: this.lastTurnChanges.seq + 1, changedPaths,
-      editedPaths: [...this.editIntentPaths].map(absolute => path.relative(this.workingDirectory, absolute)),
-      outsideCodePaths: [...this.outsideCodeEdits].map(absolute => path.relative(this.workingDirectory, absolute)) };
-    this.editIntentPaths.clear();
-    this.outsideCodeEdits.clear();
-    this.turnFingerprints.clear();
+    const seq = ++this.turns.seq;
+    for (const touch of TOUCHES) {
+      for (const absolute of this.turns.uncounted[touch]) this.turns.counted[touch].set(absolute, seq);
+      this.turns.uncounted[touch].clear();
+    }
 
     logger.debug('computeDiff: completed', {
       totalAdded,
@@ -367,14 +406,39 @@ export class SessionDiffTracker {
     };
   }
 
-  /** Number this tracker's turns after those an earlier tracker of the same chat counted. */
-  continueTurnsFrom(seq: number): void {
-    this.lastTurnChanges.seq = seq;
+  /** Note what the turn touched, whether it finished or was stopped. Does nothing when nothing has happened since. */
+  endTurn(messages: readonly OutputMessage[]): void {
+    const changed = [...this.turnFingerprints].filter(([absolute, before]) => hasChanged(absolute, before)).map(([absolute]) => absolute);
+    const note = (touch: Touch, paths: Iterable<string>) => {
+      for (const absolute of paths) this.turns.uncounted[touch].add(absolute);
+    };
+    note('changed', changed);
+    note('edited', this.editIntentPaths);
+    note('outsideCode', this.outsideCodeEdits);
+    if (changed.length || this.editIntentPaths.size || this.outsideCodeEdits.size) {
+      note('named', pathsNamedSince(messages, this.turns.notedTo, this.workingDirectory));
+    }
+    this.turns.notedTo = messages.at(-1)?.id;
+    this.editIntentPaths.clear();
+    this.outsideCodeEdits.clear();
+    this.turnFingerprints.clear();
   }
 
-  getLastTurnChanges(): TurnFileChanges {
-    const { seq, changedPaths, editedPaths, outsideCodePaths } = this.lastTurnChanges;
-    return { seq, changedPaths: [...changedPaths], editedPaths: [...editedPaths], outsideCodePaths: [...outsideCodePaths] };
+  getTurnHistory(): TurnHistory {
+    return this.turns;
+  }
+
+  /** Carry on from the turns an earlier tracker of the same chat noted. `messages` are those the chat has now. */
+  continueTurnsFrom(earlier: TurnHistory | undefined, messages: readonly OutputMessage[]): void {
+    this.turns = { ...(earlier ?? emptyHistory()), notedTo: messages.at(-1)?.id };
+  }
+
+  /** Files touched in the counted turns after number `since`: by default, in the last one. */
+  getTurnChanges(since = this.turns.seq - 1): TurnFileChanges {
+    const { seq, counted, lastNamed } = this.turns;
+    const after = (touch: Touch) => [...counted[touch]].filter(([, turn]) => turn > since).map(([absolute]) => absolute);
+    const touched = (touch: Touch) => after(touch).map(absolute => path.relative(this.workingDirectory, absolute));
+    return { seq, changedPaths: touched('changed'), editedPaths: touched('edited'), outsideCodePaths: touched('outsideCode'), namedPaths: [...new Set([...after('named'), ...lastNamed])] };
   }
 
   /**
@@ -386,7 +450,7 @@ export class SessionDiffTracker {
     this.turnFingerprints.clear();
     this.editIntentPaths.clear();
     this.outsideCodeEdits.clear();
-    this.lastTurnChanges = { seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [] };
+    this.turns = emptyHistory();
     this.stats = {
       totalAdded: 0,
       totalDeleted: 0,

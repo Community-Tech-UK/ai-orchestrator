@@ -6,8 +6,9 @@ import { EventEmitter } from 'events';
 import { getLogger } from '../logging/logger';
 import type { CliAdapter } from '../cli/adapters/adapter-factory';
 import { BaseCliAdapter } from '../cli/adapters/base-cli-adapter';
-import type { SessionDiffTracker } from './session-diff-tracker';
+import type { SessionDiffTracker, TurnHistory } from './session-diff-tracker';
 import { InstanceStateMachine } from './instance-state-machine';
+import { ACTIVE_CHILD_TURN_STATUSES } from './instance-communication.constants';
 import { observeLiveWaitingStatus } from '../orchestration/live-waiting-approvals';
 import type {
   Instance,
@@ -57,8 +58,8 @@ export class InstanceStateManager extends EventEmitter {
   private adapters = new Map<string, CliAdapter>();
   private pendingAdapters = new Map<string, CliAdapter>();
   private diffTrackers = new Map<string, SessionDiffTracker>();
-  /** Turns counted so far by chats whose tracker has gone, until the chat gets its next one. */
-  private countedTurns = new Map<string, number>();
+  /** The turns of chats whose tracker has gone, until the chat gets its next one. */
+  private countedTurns = new Map<string, TurnHistory>();
   private stateMachines = new Map<string, InstanceStateMachine>();
   private pendingUpdates = new Map<string, InstanceStateUpdatePayload>();
   private pendingInstanceUpdates = new Map<string, InstanceStateUpdatePayload>();
@@ -295,7 +296,7 @@ export class InstanceStateManager extends EventEmitter {
    */
   setDiffTracker(instanceId: string, tracker: SessionDiffTracker): void {
     this.deleteDiffTracker(instanceId);
-    tracker.continueTurnsFrom(this.countedTurns.get(instanceId) ?? 0);
+    tracker.continueTurnsFrom(this.countedTurns.get(instanceId), this.getRuntimeInstance(instanceId)?.outputBuffer ?? []);
     this.countedTurns.delete(instanceId);
     this.diffTrackers.set(instanceId, tracker);
   }
@@ -305,7 +306,10 @@ export class InstanceStateManager extends EventEmitter {
    */
   deleteDiffTracker(instanceId: string): void {
     const tracker = this.diffTrackers.get(instanceId);
-    if (tracker) this.countedTurns.set(instanceId, tracker.getLastTurnChanges().seq);
+    if (tracker) {
+      tracker.endTurn(this.getRuntimeInstance(instanceId)?.outputBuffer ?? []);
+      this.countedTurns.set(instanceId, tracker.getTurnHistory());
+    }
     this.diffTrackers.delete(instanceId);
   }
 
@@ -403,6 +407,9 @@ export class InstanceStateManager extends EventEmitter {
       runtimeInstance.nativeHelpers = { running: 0 };
     }
     if (runtimeInstance) observeLiveWaitingStatus(runtimeInstance, status, Date.now());
+    // However the turn ended: a stopped one is not counted, and reaches here all the same. While it is stopping, an edit
+    // can still land.
+    if (runtimeInstance && !ACTIVE_CHILD_TURN_STATUSES.has(status) && status !== 'interrupting' && status !== 'cancelling') this.diffTrackers.get(instanceId)?.endTurn(runtimeInstance.outputBuffer ?? []);
     const isCrashRecovery = runtimeInstance?.metadata?.['reason'] === 'crash-recovery';
     const nextError = error ?? existing?.error;
     const nextWaitReason = waitReason !== undefined ? waitReason : existing?.waitReason;

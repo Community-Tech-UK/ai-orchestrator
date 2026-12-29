@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContextUsage, Instance, SessionDiffStats } from '../../shared/types/instance.types';
 import type { BatchUpdatePayload } from '../../shared/types/ipc.types';
@@ -357,7 +360,7 @@ describe('detached child state broadcasts', () => {
 });
 
 describe('turn numbers across a chat\'s restarts', () => {
-  const turnsOf = (state: InstanceStateManager) => state.getDiffTracker('chat')!.getLastTurnChanges().seq;
+  const turnsOf = (state: InstanceStateManager) => state.getDiffTracker('chat')!.getTurnChanges().seq;
   const finishTurns = (state: InstanceStateManager, count: number) => {
     for (let turn = 0; turn < count; turn++) state.getDiffTracker('chat')!.computeDiff();
   };
@@ -373,6 +376,23 @@ describe('turn numbers across a chat\'s restarts', () => {
       finishTurns(state, 1);
       expect(turnsOf(state)).toBe(4);
     } finally { state.destroy(); }
+  });
+
+  it('notices an edit that lands while a turn is being stopped', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'stopping-'));
+    const state = new InstanceStateManager();
+    try {
+      writeFileSync(join(folder, 'a.ts'), 'before\n');
+      state.setInstance({ id: 'chat', status: 'busy', outputBuffer: [] } as unknown as Instance);
+      state.setDiffTracker('chat', new SessionDiffTracker(folder));
+      state.getDiffTracker('chat')!.captureBaseline('a.ts');
+      state.queueUpdate('chat', 'interrupting');
+      writeFileSync(join(folder, 'a.ts'), 'after\n');
+      state.queueUpdate('chat', 'idle');
+      expect(state.getDiffTracker('chat')!.getTurnChanges().changedPaths).toEqual([]);
+      finishTurns(state, 1);
+      expect(state.getDiffTracker('chat')!.getTurnChanges().changedPaths).toEqual(['a.ts']);
+    } finally { state.destroy(); rmSync(folder, { recursive: true, force: true }); }
   });
 
   it('keeps the count through two restarts with no turn between them', () => {

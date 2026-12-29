@@ -67,7 +67,7 @@ evidence records.
 
 | ID | Current status |
 | --- | --- |
-| LT-1565 | **OPEN, not started. Priority P3.** When a message is already waiting as a turn ends, that turn's edits get no automatic second opinion: not then, and not with the next turn. [Detail](#lt-1565). |
+| LT-1565 | **FIXED in the code 2026-12-29; needs a rebuild and a live check. Priority P3.** When a message was already waiting as a turn ended, that turn's edits got no automatic second opinion: not then, and not with the next turn. They now go with the chat's next one. [Detail](#lt-1565). |
 
 ### Finding Plan Queue work to resume, 28 December 2026
 
@@ -22762,7 +22762,7 @@ chat is removed.
 
 ### LT-1565 — A turn's edits get no automatic second opinion when a queued message follows at once
 
-**Status: open, not started.** Found while running
+**Status: fixed in the code, not yet checked live.** Found while running
 [the file-access live checks](2026-12-28-second-opinion-file-access_livetest.md).
 
 **Observed** on 29 December 2026 in the installed app (times are UTC-3). Auto-approve was turned on in a sleeping Codex chat and a message
@@ -22776,12 +22776,46 @@ shows the queued message starting the next turn at 15:52:04.472. The cost record
 - Had it run, the review would still have been dropped: a new user message cancels the review of the turn before
   (`abortSupersededReviews`, `isReviewRequestCurrent`). That is deliberate.
 
-The next automatic review covers only the next turn's files, so the earlier edits are missed. A second opinion asked for by
+The next automatic review covered only the next turn's files, so the earlier edits were missed. A second opinion asked for by
 hand covers those inside the project, as long as the chat has not slept or restarted since; code files in another
 repository are covered only for the last turn.
 
-**Suggested fix, not agreed:** carry the files of an unreviewed turn over to the chat's next review.
+**Fix:** the review service now records which turns a second opinion has covered (`reviewed-turns.ts`), and
+`SessionDiffTracker` remembers the last turn that touched each file. An automatic review takes the files of every turn
+since the last covered one. The files wait for the chat's next review when:
+
+- a message was waiting as the turn ended, came before the review started, or cancelled it while it ran;
+- the turn was stopped, or Harness was paused;
+- the last review started under ten seconds before, the turn ended with no reply, or no reviewer answered.
+
+Files whose review had already started never start another by themselves: they wait for a turn that does. A stopped
+turn's files belong to the next turn that finishes, and no review lists them before then unless an earlier turn touched
+them too. All the others are reviewed when the next turn finishes, even if that turn changes nothing (one turn later if
+it ends before their own review has given up starting). A turn counts as covered, as before, when second opinions are
+off, the chat is one that gets none, the daily limit is reached, its reply is of a type the settings leave out, or no
+reviewer is allowed to see its code. Files waiting to go with that turn count as covered too. A finished second opinion
+asked for by hand also covers the waiting files, if it listed all of them and the chat is not asleep when it finishes.
+
+Only file paths are carried, never the earlier reply. Whenever a chat comes to rest or its tracker goes, however the
+turn ended, the tracker notes the files touched and, if there are any, every path the tools named since the last time
+(for the last finished turn, even if it touched none), because the chat's messages are trimmed later and lose details
+when it sleeps. Those paths help decide who may review, so code from a protected work folder still goes to no general
+reviewer. The cost is that one such turn can hold back the review of the turn it is carried into, and the reverse: files
+waiting from an ordinary turn are dropped when they would go with a turn that read protected code.
+
+**Limits:** a review still lists at most fifty files, this turn's first, so carried files beyond that are not named to
+the reviewer. The record is in memory, so edits still waiting when Harness closes are not reviewed. As before, what a
+turn read can be missed if the chat's messages are trimmed before that same turn ends, or a tool's details arrive after
+it. The Steer button stops the turn first, so what that turn read is not counted against the next turn's reply unless it
+also changed something. A second opinion asked for by hand still relies on the chat's remaining messages for what was
+read, not on the noted paths.
 
 ### Acceptance
 
-- [ ] Edits in a turn that is followed at once by a queued message are named in the chat's next second opinion.
+- [x] Edits in a turn that is followed at once by another message are named in the chat's next second opinion
+  (`cross-model-review-service.spec.ts`, "edits left unreviewed by a message sent straight after them").
+- [x] What a carried turn's tools read still keeps its files from general reviewers after the chat's messages are trimmed
+  or it sleeps (same tests; `session-diff-tracker.spec.ts`).
+- [ ] Live, in a build with the fix: a chat edits a code file with a second message already queued, and a
+  `review-dispatch` row for the chat appears in that day's cost records after the second turn, with that file among the
+  files its reviewer read.

@@ -115,7 +115,7 @@ describe('CrossModelReviewService headless review', () => {
       const instance = { id: 'main', provider: 'claude', parentId: null, launchMode: 'orchestrated', status: 'idle',
         workingDirectory: directory, outputBuffer: [] } as unknown as Instance;
       const service = CrossModelReviewService.getInstance();
-      service.setInstanceManager({ getInstance: () => instance, getTurnFileChanges: () => tracker.getLastTurnChanges() } as unknown as InstanceManager);
+      service.setInstanceManager({ getInstance: () => instance, getTurnFileChanges: (_id: string, since?: number) => tracker.getTurnChanges(since) } as unknown as InstanceManager);
       const dispatch = vi.spyOn(service as unknown as { dispatchReview: (...args: unknown[]) => Promise<{ status: 'started' }> }, 'dispatchReview')
         .mockResolvedValue({ status: 'started' });
       service.bufferMessage('main', 'assistant', 'First own edit', 'claude');

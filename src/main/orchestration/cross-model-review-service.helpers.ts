@@ -38,8 +38,28 @@ export function resolveReviewWorkingDirectory(candidate: string | undefined): st
  * working directory, and all of it once the session has slept; the reply still talks about them.
  */
 export function pathsNamedByTools(messages: readonly OutputMessage[], replyId: string, workingDirectory: string): string[] {
-  let start = Math.max(messages.findIndex(message => message.id === replyId), 0);
+  return pathsNamedFrom(messages, promptBehind(messages, messages.findIndex(message => message.id === replyId)), workingDirectory);
+}
+
+/**
+ * The same for a turn that has just ended: from after `notedTo`, the last message when the turn before ended, and at
+ * least from the prompt behind the latest reply, as a turn can pause on the way. A waiting message can already follow
+ * that reply. If `notedTo` has been trimmed, every message left is newer.
+ */
+export function pathsNamedSince(messages: readonly OutputMessage[], notedTo: string | undefined, workingDirectory: string): string[] {
+  let latest = messages.length - 1;
+  while (latest > 0 && messages[latest].type === 'user') latest -= 1;
+  const start = Math.min(messages.findIndex(message => message.id === notedTo) + 1, promptBehind(messages, latest));
+  return pathsNamedFrom(messages, start, workingDirectory);
+}
+
+function promptBehind(messages: readonly OutputMessage[], index: number): number {
+  let start = Math.max(index, 0);
   while (start > 0 && messages[start]?.type !== 'user') start -= 1;
+  return start;
+}
+
+function pathsNamedFrom(messages: readonly OutputMessage[], start: number, workingDirectory: string): string[] {
   // A shell can still be where an earlier turn left it.
   let shell: string[] = [];
   const paths = new Set<string>();

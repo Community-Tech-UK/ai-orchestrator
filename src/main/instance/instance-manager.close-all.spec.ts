@@ -81,3 +81,14 @@ describe('source update session start fencing', () => {
     lease?.release();
   });
 });
+
+describe('files a chat\'s turns changed', () => {
+  it('passes on which turn to count from, and reports none for a chat with no tracker', () => {
+    const getTurnChanges = vi.fn(() => 'changes');
+    const state = { getDiffTracker: (id: string) => (id === 'chat' ? { getTurnChanges } : undefined) };
+    expect(InstanceManager.prototype.getTurnFileChanges.call({ state } as never, 'chat', 3)).toBe('changes');
+    expect(getTurnChanges).toHaveBeenCalledExactlyOnceWith(3);
+    expect(InstanceManager.prototype.getTurnFileChanges.call({ state } as never, 'asleep')).toEqual({
+      seq: 0, changedPaths: [], editedPaths: [], outsideCodePaths: [], namedPaths: [] });
+  });
+});
