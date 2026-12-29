@@ -92,8 +92,8 @@ const MAX_MSG_CHARS = 1200;
 const MAC_ONLY_WAIT_LIMIT_MS = 5 * 60_000;
 
 const passthroughArgs = process.argv.slice(2);
-// A "targeted" run names specific files/paths; skip the slower full-gate preflight.
-const isTargetedRun = passthroughArgs.some((a) => !a.startsWith('-'));
+// A "targeted" run names specific files/paths; skip the slower full-gate preflight and the build before a full run.
+const isTargetedRun = namesFiles(passthroughArgs);
 const hasExplicitCacheFlag = passthroughArgs.some((a) => a === '--cache' || a === '--no-cache');
 if (process.env.ORCHESTRATOR_LOOP_CONTROL_FILE && process.env.AIO_TEST_NO_CACHE !== '0') {
   process.env.AIO_TEST_NO_CACHE = '1';
@@ -101,6 +101,29 @@ if (process.env.ORCHESTRATOR_LOOP_CONTROL_FILE && process.env.AIO_TEST_NO_CACHE 
 // Opt into a cold cache after mass deletes/renames, or when debugging flaky cache hits.
 const forceNoCache =
   process.env.AIO_TEST_NO_CACHE === '1' || process.env.AIO_TEST_NO_CACHE === 'true';
+
+/**
+ * Whether these arguments name files, or leave Vitest to run the whole suite. In `--maxWorkers 2` the 2 is the option's
+ * value, not a file, and only Vitest knows which options take one, so its own parser decides when there is a mix. An empty
+ * name, from a script whose list came out empty, matches every file.
+ */
+function namesFiles(args) {
+  const namesOnly = (names) => names.length > 0 && names.every(Boolean);
+  if (args.every((a) => a.startsWith('-'))) return false;
+  if (!args.some((a) => a.startsWith('-'))) return namesOnly(args);
+  let vitestNode;
+  try {
+    vitestNode = require.resolve('vitest/node', { paths: [ROOT] });
+  } catch {
+    return true; // No Vitest for this folder, so the run can only happen elsewhere and needs nothing prepared here.
+  }
+  const { parseCLI } = require(vitestNode);
+  try {
+    return namesOnly(parseCLI(['vitest', 'run', ...args]).filter);
+  } catch {
+    return true; // Vitest refuses these arguments. It says why when it is started, so there is nothing to prepare.
+  }
+}
 
 function log(line = '') {
   process.stdout.write(`${line}\n`);

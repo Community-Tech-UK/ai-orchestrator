@@ -10,7 +10,7 @@ Run a focused spec while investigating:
 npm run test:quiet -- path/to/file.spec.ts
 ```
 
-Run the unsharded full suite once at the final gate:
+Run the unsharded full suite once at the final gate. Options alone, such as `--maxWorkers 2` or `-t "name"`, name no file, so that runs the whole suite too, but normally on this computer:
 
 ```bash
 npm run test:quiet

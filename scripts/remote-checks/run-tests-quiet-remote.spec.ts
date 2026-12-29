@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -53,6 +54,9 @@ beforeAll(() => {
   mkdirSync(join(project, 'scripts/remote-checks'), { recursive: true });
   mkdirSync(join(project, 'node_modules/vitest'), { recursive: true });
 
+  // The runner asks Vitest which arguments name files, so that answer is the real one.
+  writeFileSync(join(project, 'node_modules/vitest/node.js'),
+    `module.exports = require(${JSON.stringify(createRequire(__filename).resolve('vitest/node'))});`);
   copyFileSync(join(__dirname, '../run-tests-quiet.js'), join(project, 'scripts/run-tests-quiet.js'));
   for (const file of ['snapshot.js', 'route.js', 'mac-turn.js', 'mac-only.js', 'run-remote.js', 'remote-run.sh', 'related-estimate.js']) {
     copyFileSync(join(__dirname, file), join(project, 'scripts/remote-checks', file));
@@ -656,6 +660,40 @@ describe.concurrent('sending a snapshot', () => {
 
     expect(run.code).toBe(0);
     expect(run.stdout).toContain('Ran on the PC');
+  }, LIMIT);
+
+  // Both ways a full run ends up on this computer must build first: some specs start the program from dist/main.
+  it.each([
+    ['with no test machine', false, 'pass', []],
+    ['when the test machine cannot be reached', true, 'unreachable', []],
+    // The 2 and the name belong to their options, so these name no file and run the whole suite.
+    ['given an option with a separate value', false, 'pass', ['--maxWorkers', '2']],
+    ['given a test name', false, 'pass', ['-t', 'some name']],
+  ])('compiles dist/main before a full run here %s, and not before a named file', async (_name, withConfig, scenario, args) => {
+    const setup = setUp('project', withConfig);
+    const dist = join(setup.project, 'dist');
+    rmSync(dist, { recursive: true });
+    writeFileSync(join(setup.project, 'scripts/compile-main.js'), `const fs = require('node:fs');
+      fs.appendFileSync(process.env.FAKE_DIR + '/builds', fs.existsSync(process.env.FAKE_DIR + '/local-runs') ? 'after the tests' : 'before the tests');
+      fs.mkdirSync('dist/main', { recursive: true });`);
+    const builds = (): string => (existsSync(join(setup.fake, 'builds')) ? readFileSync(join(setup.fake, 'builds'), 'utf8') : '');
+
+    const named = await runQuiet(setup, { args: ['src/a.spec.ts', ...args] });
+    expect(named.localRuns).toHaveLength(1);
+    expect(builds()).toBe('');
+    rmSync(join(setup.fake, 'local-runs'));
+
+    const run = await runQuiet(setup, { scenario, args });
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain('dist/main is missing, so it is compiled first');
+    expect(builds()).toBe('before the tests');
+    expect(run.localRuns).toHaveLength(1);
+
+    // An empty name, from a script whose list came out empty, matches every file.
+    rmSync(join(setup.fake, 'builds'));
+    rmSync(dist, { recursive: true });
+    await runQuiet(setup, { args: [...args, ''] });
+    expect(builds()).not.toBe('');
   }, LIMIT);
 
   it('works inside a queue session, with the whole push guard in its environment', async () => {

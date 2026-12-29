@@ -154,6 +154,39 @@ describe('run-tests-quiet progress line', () => {
   });
 });
 
+describe('run-tests-quiet after builds that overlapped', () => {
+  it('reuses the good build when the other could not bundle its preload', () => {
+    const root = mkdtempSync(join(tmpdir(), 'quiet-overlap-preload-'));
+    for (const dir of ['scripts', 'node_modules/typescript/bin', 'node_modules/tsx/dist']) mkdirSync(join(root, dir), { recursive: true });
+    for (const script of ['compile-main.js', 'sync-dist.js']) copyFileSync(join(__dirname, script), join(root, 'scripts', script));
+    // As TypeScript does, this leaves a preload the window cannot load until the bundler replaces it. A second build runs
+    // from start to finish while the first one compiles, so whatever the first does to dist afterwards would show.
+    writeFileSync(join(root, 'node_modules/typescript/bin/tsc'), `
+      const fs = require('node:fs');
+      const out = process.argv[process.argv.indexOf('--outDir') + 1] + '/src/';
+      for (const dir of ['main', 'preload']) fs.mkdirSync(out + dir, { recursive: true });
+      fs.writeFileSync(out + 'main/index.js', '');
+      fs.writeFileSync(out + 'preload/preload.js', 'not bundled');
+      if (!process.env.SECOND_BUILD) {
+        require('node:child_process').execFileSync(process.execPath, ['scripts/compile-main.js'], { env: { ...process.env, SECOND_BUILD: '1' } });
+      }
+    `);
+    writeFileSync(join(root, 'node_modules/tsx/dist/cli.mjs'), `
+      import { writeFileSync } from 'node:fs';
+      if (!process.env.SECOND_BUILD) throw new Error('the first build could not bundle');
+      writeFileSync(process.argv[3], 'bundled');
+    `);
+    const { compileMainIfMissing } = loadQuietRunner(root);
+    if (!compileMainIfMissing) throw new Error('compileMainIfMissing was not loaded from run-tests-quiet.js');
+
+    expect(() => compileMainIfMissing(root, execFileSync)).toThrow(/the first build could not bundle/);
+    expect(readFileSync(join(root, 'dist/preload/preload.js'), 'utf8')).toBe('bundled');
+    const steps: string[][] = [];
+    compileMainIfMissing(root, (_file, args) => steps.push(args));
+    expect(steps).toEqual([]);
+  });
+});
+
 describe('run-tests-quiet local-model endpoint routing', () => {
   it('does not fall back to localhost when the app setting disables Mac Ollama', () => {
     const appData = mkdtempSync(join(tmpdir(), 'aio-test-summary-'));
