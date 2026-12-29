@@ -39,7 +39,8 @@ export class ClaudeOneShotTurn {
   dispatched = false;
   finished = false;
   forceClose: ((error: Error) => void) | undefined;
-  private resultSeen = false;
+  /** The latest turn's result has arrived. False again when Claude starts another turn, as it does after background work. */
+  resultSeen = false;
   private resolveFinished!: () => void;
   private resolveResult!: () => void;
   private readonly closed = new Promise<void>((resolve) => {
@@ -87,7 +88,9 @@ export class ClaudeOneShotTurn {
     void terminate().catch(() => this.forceClose?.(this.error ?? failure));
   }
 
-  noteResult(): void {
+  noteFrame(frame: { type: string; subtype?: string }): void {
+    if (frame.type === "system" && frame.subtype === "init") this.resultSeen = false;
+    if (frame.type !== "result") return;
     this.resultSeen = true;
     this.resolveResult();
   }

@@ -914,7 +914,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
 
         const messages = this.parser.parse(raw);
         for (const msg of messages) {
-          if (msg.type === 'result') turn.noteResult();
+          turn.noteFrame(msg);
           this.processCliMessage(msg);
         }
       });
@@ -923,7 +923,8 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
       this.process.stderr?.on('data', (chunk: Buffer) => {
         const text = chunk.toString().trim();
         if (!text) return;
-        if (isCliStderrFailureText(text)) {
+        // After a turn's result, stderr is clean-up (a plugin's cancelled SessionEnd hook, say) and must not discard the answer.
+        if (!turn.resultSeen && isCliStderrFailureText(text)) {
           this.emit('output', createOutputMessage('error', text.slice(0, 2000)));
           this.emitClassifiedError(new Error(text));
           return;
@@ -941,7 +942,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
         // Flush remaining buffer
         const remaining = this.parser.flush();
         for (const msg of remaining) {
-          if (msg.type === 'result') turn.noteResult();
+          turn.noteFrame(msg);
           this.processCliMessage(msg);
         }
 

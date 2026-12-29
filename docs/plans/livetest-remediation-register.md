@@ -51,6 +51,12 @@ evidence records.
 | --- | --- |
 | LT-1561 | **FIXED in the code on 29 December 2026; needs a rebuild and a live check. Priority P2.** After about five successful reviews in a minute Harness stopped using that reviewer for a minute or more, because it counted every review over 10 seconds as a fault. [Detail](#lt-1561). |
 
+### A finished Claude answer thrown away over a clean-up message, 29 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1562 | **FIXED in the code on 29 December 2026; needs a rebuild and a live check. Priority P2.** When a Claude plugin's clean-up step was cancelled after a one-off run had finished, Harness treated its message as a failed run and threw away the answer. [Detail](#lt-1562). |
+
 ### Finding Plan Queue work to resume, 28 December 2026
 
 | ID | Current status |
@@ -22674,3 +22680,36 @@ Slow reviews are still limited by their own deadline.
   the reviewer for five minutes.
 - [ ] Live, in a build with the fix: six or more second opinions finishing within a minute leave no
   "Circuit breaker 'cross-review-…' is OPEN" line in `app.log` unless reviews had failed.
+
+---
+
+## LT-1562
+
+### LT-1562 — A finished Claude one-off run is thrown away when a clean-up hook is cancelled
+
+**Status: fixed in the code, not yet checked live.** Found while running
+[the file-access live checks](2026-12-28-second-opinion-file-access_livetest.md).
+
+**Observed** on 29 December 2026 at 01:52:14 in the installed app: `Review failed` for the Claude reviewer with the error
+`SessionEnd hook [node "${CLAUDE_PLUGIN_ROOT}/scripts/session-lifecycle-hook.mjs" SessionEnd] failed: Hook cancelled`.
+The hook belongs to the Codex plugin for Claude Code.
+
+**Reproduced** outside Harness with the real `claude -p` and a SessionEnd hook that sleeps for 8 seconds: the successful
+result arrived at 6.6 seconds, `SessionEnd hook [sleep 8] failed: Hook cancelled` on stderr at 12.0 seconds, and Claude
+exited with code 0.
+
+**Cause:** in a one-off run `claude-cli-adapter.ts` treated any stderr text with a word such as "failed" in it as the
+run's failure, even after the result had arrived. Every one-off run made through that adapter's
+`sendMessage` was affected, not only reviews.
+
+**Fix:** once the latest turn's result has arrived, stderr no longer decides the outcome. The result does, so a result
+that is itself an error is still a failure. Claude can start another turn by itself after its first result, when
+background work ends, and failure text during that turn still fails the run, as does failure text before any result.
+
+### Acceptance
+
+- [x] A finished answer is kept when a hook's failure message follows it (`claude-cleanup-stderr.spec.ts`; it failed
+  before the fix).
+- [x] A failed result, failure text with no result, and failure text during a later turn still fail the run (same file).
+- [ ] Live, in a build with the fix: with a slow SessionEnd hook in place, a Claude second opinion completes, and
+  `app.log` has no `Review failed` line naming the hook.
