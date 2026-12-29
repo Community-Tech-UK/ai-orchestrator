@@ -28,6 +28,8 @@ const MAC_ONLY_SPECS = [
   'src/main/plan-queue/plan-queue-history-landing.spec.ts',
   // The live-test Ollama stand-in's check for another program on every address (read with lsof) is macOS only.
   'scripts/remote-checks/fake-ollama.spec.ts',
+  // Copies and unlocks databases with the Mac's own cp and chflags, which is how a real installed one is read.
+  'scripts/__tests__/automation-schedule-history.spec.ts',
 ];
 
 /**
