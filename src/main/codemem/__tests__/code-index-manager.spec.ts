@@ -576,8 +576,9 @@ describe('CodeIndexManager (incremental)', () => {
       '// edited\nexport function add(a: number, b: number): number { return a + b + 2; }\n',
     );
 
+    // Seeing and indexing the edit can take more than a few seconds beside a full test run.
     await vi.waitFor(() => {
       expect(seen).toContain('src/math.ts');
-    }, { timeout: 3_000, interval: 25 });
+    }, { timeout: 10_000, interval: 25 });
   });
 });

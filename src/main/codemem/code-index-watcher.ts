@@ -16,6 +16,12 @@ interface PendingWorkspaceChange {
   timer: NodeJS.Timeout;
 }
 
+/** The batches of one workspace being applied, one after another. */
+interface RunningFlush {
+  done: Promise<void>;
+  stopped: boolean;
+}
+
 interface WorkspaceWatcherHandle {
   close(): Promise<void>;
 }
@@ -35,6 +41,7 @@ export interface CodeIndexWatcherOptions {
 export class CodeIndexWatcher {
   private readonly watchers = new Map<WorkspaceHash, WorkspaceWatcherHandle>();
   private readonly pending = new Map<WorkspaceHash, PendingWorkspaceChange>();
+  private readonly flushing = new Map<WorkspaceHash, RunningFlush>();
 
   constructor(private readonly options: CodeIndexWatcherOptions) {}
 
@@ -74,16 +81,20 @@ export class CodeIndexWatcher {
     }
   }
 
+  /**
+   * Once this resolves, nothing more is applied for the workspace, so its database can be closed or cleared.
+   * A batch being applied ends after its current file; the next warm reconciles what it left.
+   */
   async stop(workspaceHash?: WorkspaceHash): Promise<void> {
     if (workspaceHash) {
       await this.stopWorkspace(workspaceHash);
       return;
     }
 
-    // Snapshot: stopWorkspace() removes entries from the map while we iterate.
-    for (const hash of Array.from(this.watchers.keys())) {
-      await this.stopWorkspace(hash);
-    }
+    // All at once, so that no workspace applies more while another finishes its file.
+    // A workspace can have changes without a watcher.
+    const hashes = new Set([...this.watchers.keys(), ...this.pending.keys(), ...this.flushing.keys()]);
+    await Promise.all([...hashes].map((hash) => this.stopWorkspace(hash)));
   }
 
   /**
@@ -113,13 +124,13 @@ export class CodeIndexWatcher {
       pending.paths.add(absoluteFilePath);
       clearTimeout(pending.timer);
       pending.timer = setTimeout(() => {
-        void this.flushWorkspaceChanges(workspaceHash);
+        this.flushWorkspaceChanges(workspaceHash);
       }, this.options.debounceMs);
       return;
     }
 
     const timer = setTimeout(() => {
-      void this.flushWorkspaceChanges(workspaceHash);
+      this.flushWorkspaceChanges(workspaceHash);
     }, this.options.debounceMs);
 
     this.pending.set(workspaceHash, {
@@ -128,7 +139,7 @@ export class CodeIndexWatcher {
     });
   }
 
-  private async flushWorkspaceChanges(workspaceHash: WorkspaceHash): Promise<void> {
+  private flushWorkspaceChanges(workspaceHash: WorkspaceHash): void {
     const pending = this.pending.get(workspaceHash);
     if (!pending) {
       return;
@@ -137,8 +148,30 @@ export class CodeIndexWatcher {
     this.pending.delete(workspaceHash);
     clearTimeout(pending.timer);
 
+    const flush = this.flushing.get(workspaceHash) ?? { done: Promise.resolve(), stopped: false };
+    const done = flush.done
+      .then(() => this.applyWorkspaceChanges(workspaceHash, pending.paths, flush))
+      .catch((error) => {
+        logger.warn('Code index watcher could not apply changes', {
+          workspaceHash,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      })
+      .finally(() => {
+        if (flush.done === done) this.flushing.delete(workspaceHash);
+      });
+    flush.done = done;
+    this.flushing.set(workspaceHash, flush);
+  }
+
+  private async applyWorkspaceChanges(
+    workspaceHash: WorkspaceHash,
+    paths: Set<string>,
+    flush: RunningFlush,
+  ): Promise<void> {
     const changedPaths: string[] = [];
-    for (const absoluteFilePath of [...pending.paths].sort()) {
+    for (const absoluteFilePath of [...paths].sort()) {
+      if (flush.stopped) break;
       const changedPath = await this.options.applyFileChange(workspaceHash, absoluteFilePath);
       if (changedPath) {
         changedPaths.push(changedPath);
@@ -316,9 +349,13 @@ export class CodeIndexWatcher {
       }
 
       scanning = true;
-      void this.scanWorkspaceSnapshot(absoluteWorkspacePath, workspaceHash, snapshot)
-        .then((nextSnapshot) => {
+      void this.scanWorkspaceSnapshot(absoluteWorkspacePath, snapshot)
+        .then(({ nextSnapshot, changedPaths }) => {
+          if (closed) return;
           snapshot = nextSnapshot;
+          for (const absoluteFilePath of changedPaths) {
+            this.queueWorkspacePath(workspaceHash, absoluteFilePath);
+          }
         })
         .catch((error) => {
           logger.warn('Polling code index watcher scan failed', {
@@ -363,9 +400,8 @@ export class CodeIndexWatcher {
 
   private async scanWorkspaceSnapshot(
     workspacePath: string,
-    workspaceHash: WorkspaceHash,
     previousSnapshot: Map<string, string>,
-  ): Promise<Map<string, string>> {
+  ): Promise<{ nextSnapshot: Map<string, string>; changedPaths: string[] }> {
     const nextSnapshot = await this.captureWorkspaceSnapshot(workspacePath);
     const changedPaths = new Set<string>();
 
@@ -381,11 +417,7 @@ export class CodeIndexWatcher {
       }
     }
 
-    for (const absoluteFilePath of [...changedPaths].sort()) {
-      this.queueWorkspacePath(workspaceHash, absoluteFilePath);
-    }
-
-    return nextSnapshot;
+    return { nextSnapshot, changedPaths: [...changedPaths].sort() };
   }
 
   private isRecoverableWatchError(error: unknown): boolean {
@@ -419,16 +451,20 @@ export class CodeIndexWatcher {
   }
 
   private async stopWorkspace(workspaceHash: WorkspaceHash): Promise<void> {
-    const watcher = this.watchers.get(workspaceHash);
-    if (watcher) {
-      await watcher.close();
-      this.watchers.delete(workspaceHash);
-    }
+    // A watcher queues nothing once asked to close, so what is waiting is dropped before anything is awaited.
+    const closed = this.watchers.get(workspaceHash)?.close();
+    this.watchers.delete(workspaceHash);
 
     const pending = this.pending.get(workspaceHash);
     if (pending) {
       clearTimeout(pending.timer);
       this.pending.delete(workspaceHash);
     }
+
+    const flush = this.flushing.get(workspaceHash);
+    if (flush) flush.stopped = true;
+
+    await closed;
+    await flush?.done;
   }
 }

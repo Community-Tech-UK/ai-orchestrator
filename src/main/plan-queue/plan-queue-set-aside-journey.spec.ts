@@ -28,6 +28,8 @@ const folders: string[] = [];
 /** What each project's agent does, turn by turn; with none left it ends its turn having done nothing. */
 let turns: Map<string, Turn[]>;
 let agentTurns: { folder: string; message: string }[];
+/** A test can finish while a stand-in agent's turn is still going: its late report must not reach the next test. */
+const unfinishedTurns: Promise<void>[] = [];
 let told: PlanQueueSetAsideProject[];
 /** A stand-in agent's failed expectation or refused call, which its session would otherwise swallow. */
 let agentFaults: unknown[];
@@ -42,8 +44,12 @@ function scripts(sessions: FakeInstances, worker: Script): void {
     // The shared stand-ins number their sessions; Harness stamps them with the time.
     if (instance.createdAt! < 1_000_000) instance.createdAt = Date.now();
     agentTurns.push({ folder, message });
-    try { await turns.get(folder)?.shift()?.(instance, tools, message); }
-    catch (error) { agentFaults.push(error); }
+    const turn = (async () => {
+      try { await turns.get(folder)?.shift()?.(instance, tools, message); }
+      catch (error) { agentFaults.push(error); }
+    })();
+    unfinishedTurns.push(turn);
+    return turn;
   };
   // Judges the work, and proves each original check a repair was for.
   sessions.scripts.verifier = (instance) => {
@@ -138,7 +144,12 @@ beforeEach(async () => {
   scripts(fake, implement);
   coordinator.on('set-aside-changed', (project: PlanQueueSetAsideProject) => told.push(project));
 });
-afterEach(() => { for (const folder of folders.splice(0)) rmSync(join(folder, '..'), { recursive: true, force: true }); });
+afterEach(async () => {
+  await Promise.all(unfinishedTurns.splice(0));
+  for (const folder of folders.splice(0)) rmSync(join(folder, '..'), { recursive: true, force: true });
+  // A turn that ended after the test's last wait has nobody else to tell. Soft, so the shared teardown still runs.
+  expect.soft(agentFaults).toEqual([]);
+});
 
 describe('one press, from start to finish', () => {
   it('accounts for all 40 documents through a failed start, a shared repair, a late failure, a restart and the last job', async () => {
