@@ -17,7 +17,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { signal, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { InputPanelComponent } from './input-panel.component';
-import type { NewSessionSubmitRequest } from './input-panel-new-session-submit';
+import { NOT_SENT_AFTER_MOVING, type NewSessionSubmitRequest } from './input-panel-new-session-submit';
 import { BUILT_IN_COMMANDS } from '../../../../shared/types/command.types';
 import { ComposerSubmissionService } from '../../core/services/composer-submission.service';
 import { MemoryComposerSubmissionStorage } from '../../core/services/composer-submission-store';
@@ -38,6 +38,8 @@ import { InstanceMessagingStore } from '../../core/state/instance/instance-messa
 import { PromptHistoryStore } from '../../core/state/prompt-history.store';
 import { VoiceConversationStore } from '../../core/voice/voice-conversation.store';
 import { LoopPanelOpenerService } from '../loop/loop-panel-opener.service';
+import { ToastService } from '../../core/services/toast.service';
+import { FileIpcService } from '../../core/services/ipc/file-ipc.service';
 
 function screenshot(index: number): File {
   const bytes = new Uint8Array(4096);
@@ -59,6 +61,8 @@ describe('InputPanelComponent new-session submission wiring', () => {
   let submissions: ComposerSubmissionService;
   let storage: MemoryComposerSubmissionStorage;
   let clearActiveComposer: Mock;
+  let clearSent: Mock;
+  let activeKey: ReturnType<typeof signal<string>>;
   let setPrompt: Mock;
   let sendMessageEmissions: string[];
   let submitRequests: NewSessionSubmitRequest[];
@@ -87,10 +91,12 @@ describe('InputPanelComponent new-session submission wiring', () => {
     const prompt = signal('');
     setPrompt = vi.fn((value: string) => prompt.set(value));
     clearActiveComposer = vi.fn(() => prompt.set(''));
+    activeKey = signal('project:/Users/suas/work/communitytech');
+    clearSent = vi.fn((key: string) => { if (key === activeKey()) prompt.set(''); return key; });
 
     const newSessionDraft = {
       revision: signal(0),
-      activeKey: signal('project:/Users/suas/work/communitytech'),
+      activeKey,
       prompt,
       provider: signal(null),
       model: signal(null),
@@ -114,6 +120,7 @@ describe('InputPanelComponent new-session submission wiring', () => {
       setLaunchMode: vi.fn(),
       setPrompt,
       clearActiveComposer,
+      clearSent,
     };
 
     TestBed.resetTestingModule();
@@ -190,7 +197,7 @@ describe('InputPanelComponent new-session submission wiring', () => {
 
     // Nothing cleared while the acknowledgement is outstanding.
     expect(component.message()).toBe(LONG_PROMPT);
-    expect(clearActiveComposer).not.toHaveBeenCalled();
+    expect(clearSent).not.toHaveBeenCalled();
     expect(component.submission.submitting()).toBe(true);
     expect(await storage.list()).toHaveLength(1);
 
@@ -198,8 +205,42 @@ describe('InputPanelComponent new-session submission wiring', () => {
     await sending;
 
     expect(component.message()).toBe('');
-    expect(clearActiveComposer).toHaveBeenCalledTimes(1);
+    expect(clearSent).toHaveBeenCalledTimes(1);
     expect(component.submission.submitting()).toBe(false);
+  });
+
+  it('clears the project it sent from, not the one opened while waiting', async () => {
+    const sending = component.onSend();
+    await flush();
+    activeKey.set('project:/Users/suas/work/other');
+    setPrompt('Half a thought');
+    component.message.set('Half a thought');
+
+    submitRequests[0].onResolved({ ok: true, instanceId: 'inst-42' });
+    await sending;
+
+    expect(clearSent).toHaveBeenCalledExactlyOnceWith('project:/Users/suas/work/communitytech', expect.objectContaining({ text: LONG_PROMPT }));
+    expect(clearActiveComposer).not.toHaveBeenCalled();
+    expect(component.message()).toBe('Half a thought');
+  });
+
+  it('does not start a loop in a project opened while its photo was being converted', async () => {
+    let finish!: () => void;
+    Object.assign(TestBed.inject(FileIpcService), { convertHeicToJpeg: () => new Promise<File>((resolve) => { finish = () => resolve(screenshot(1)); }) });
+    const loops: unknown[] = [];
+    component.loopStartRequested.subscribe((payload) => loops.push(payload));
+    fixture.componentRef.setInput('pendingFiles', [new File(['x'], 'IMG_1.HEIC', { type: 'image/heic' })]);
+    component.loopArmed.set(true);
+    component['latestLoopConfig'].set({ initialPrompt: 'Go', workspaceCwd: '/Users/suas/work/communitytech' });
+
+    const sending = component.onSend();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    activeKey.set('project:/Users/suas/work/other');
+    finish();
+    await sending;
+
+    expect(loops).toEqual([]);
+    expect(component.message()).toBe(LONG_PROMPT);
   });
 
   it('keeps the composition and surfaces the reason when the handler reports a failure', async () => {
@@ -211,7 +252,7 @@ describe('InputPanelComponent new-session submission wiring', () => {
     await Promise.resolve();
 
     expect(component.message()).toBe(LONG_PROMPT);
-    expect(clearActiveComposer).not.toHaveBeenCalled();
+    expect(clearSent).not.toHaveBeenCalled();
     expect(component.submission.error()).toBe('IPC validation failed');
 
     const recoverable = component.submission.recoverable();
@@ -261,6 +302,24 @@ describe('InputPanelComponent new-session submission wiring', () => {
       expect(submitRequests.map((request) => request.text)).toEqual(['/tidy notes']);
       submitRequests[0].onResolved({ ok: true, instanceId: 'inst-1' });
       await flush();
+    });
+
+    it('leaves a project opened during the lookup alone, and says the command was not sent', async () => {
+      const store = TestBed.inject(CommandStore);
+      const show = vi.spyOn(TestBed.inject(ToastService), 'show');
+      vi.mocked(store.resolveCommand).mockImplementation(async () => {
+        activeKey.set('project:/Users/suas/work/other');
+        component.message.set('Half a thought');
+        return { kind: 'exact', command: { ...goal, name: 'tidy' }, args: [], matchedBy: 'name' };
+      });
+      component.message.set('/tidy notes');
+
+      await component.onSend();
+      await flush();
+
+      expect(submitRequests).toEqual([]);
+      expect(component.message()).toBe('Half a thought');
+      expect(show).toHaveBeenCalledExactlyOnceWith(NOT_SENT_AFTER_MOVING, 'warning');
     });
 
     it('sends the full name when a half-typed command is picked from the list, once', async () => {

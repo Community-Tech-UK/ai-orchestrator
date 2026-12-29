@@ -337,7 +337,10 @@ describe('scheduled run settlement through provider communication', () => {
       }
       await expect(client.call('orchestrator_tools.update_automation', { id: created.id, model: 'opus', callerInstanceId: 'human' })).rejects.toThrow();
       caller.reasoningEffort = 'max';
-      await client.call('orchestrator_tools.update_automation', { id: created.id, reasoningEffort: 'workflow' });
+      await expect(client.call('orchestrator_tools.update_automation', { id: created.id, reasoningEffort: 'workflow' }))
+        .rejects.toThrow(/workflow.*Max/);
+      expect((await store.get(created.id))?.action.reasoningEffort).toBe('low');
+      await client.call('orchestrator_tools.update_automation', { id: created.id, reasoningEffort: 'max' });
       expect((await store.get(created.id))?.action.reasoningEffort).toBe('max');
       const existing = (await store.get(created.id))!;
       const human = AutomationUpdatePayloadSchema.shape.updates.parse({ action: { ...existing.action, model: 'opus', reasoningEffort: 'workflow', yoloMode: true } });

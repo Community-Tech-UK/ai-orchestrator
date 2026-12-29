@@ -74,5 +74,6 @@ function isPathInsideAllowedDirectory(resolvedPath: string, allowedDir: string):
   const [candidate, allowed] = process.platform === 'win32'
     ? [resolvedPath.toLowerCase(), allowedDir.toLowerCase()]
     : [resolvedPath, allowedDir];
-  return candidate === allowed || candidate.startsWith(allowed + path.sep);
+  // A whole drive (`D:\`) or `/` already ends with the separator.
+  return candidate === allowed || candidate.startsWith(allowed.endsWith(path.sep) ? allowed : allowed + path.sep);
 }

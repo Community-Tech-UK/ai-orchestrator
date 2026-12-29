@@ -16,6 +16,7 @@
 import { realpathSync } from 'fs';
 import { getLogger } from '../logging/logger';
 import {
+  expandAltPath,
   getInstallerMirrorDirs,
   isInstallerMirrorPath,
   type CliRegistryEntry,
@@ -62,6 +63,23 @@ export function isInstallerOwnedPath(
   ];
   return isInstallerMirrorPath(installPath, mirrorDirs, platform)
     || isInstallerMirrorPath(resolvePath(installPath), mirrorDirs, platform);
+}
+
+/**
+ * Whether `installPath` is inside an app bundle the CLI's own installer manages
+ * (see `CliRegistryEntry.ownAppBundleDirs`). Both sides are resolved, so a
+ * symlinked home or data folder still matches.
+ */
+export function isOwnAppBundlePath(
+  config: CliRegistryEntry,
+  installPath: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const resolvedInstall = resolvePath(installPath);
+  return (config.ownAppBundleDirs ?? []).some((template) => {
+    const dir = expandAltPath(template, env);
+    return dir !== null && resolvedInstall.startsWith(`${resolvePath(dir)}/`);
+  });
 }
 
 /**

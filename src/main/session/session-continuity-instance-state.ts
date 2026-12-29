@@ -1,4 +1,6 @@
 import type { Instance } from '../../shared/types/instance.types';
+import { isAutomationAttentionStatus } from '../../shared/types/instance-status-policy';
+import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
 import { CLAUDE_MODELS } from '../../shared/types/provider.types';
 import { normalizeOpenCodeAdditionalDirectories } from '../../shared/utils/opencode-additional-directories';
 import { isProjectRailHiddenSession } from '../../shared/utils/project-rail-hidden-session';
@@ -26,6 +28,8 @@ export function instanceToContinuityState(instance: Instance, config: Pick<Conti
     parentId: instance.parentId ?? null,
     ...(isProjectRailHiddenSession(instance.metadata) ? { hideFromProjectRail: true } : {}),
     ...(automation ? { automation } : {}),
+    ...(isThrowawayChat(instance.metadata) && isAutomationAttentionStatus(instance.status)
+      ? { throwawayAttentionStatus: instance.status } : {}),
     nativeResumeFailedAt: null,
     displayName: instance.displayName,
     isRenamed: instance.isRenamed,

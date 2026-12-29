@@ -204,7 +204,7 @@ describe('switching session while a loop start is under way', () => {
 
     expect(test.deps.setLoopArmed).not.toHaveBeenCalled();
     expect(test.deps.setLoopStartError).not.toHaveBeenCalledWith('SYNTHETIC_DIAGNOSTIC');
-    expect(test.deps.notify).toHaveBeenCalledWith(expect.stringContaining('session you left may not have started'), 'error');
+    expect(test.deps.notify).toHaveBeenCalledWith(expect.stringContaining('you left may not have started'), 'error');
   });
 
   it('tells the user, not the session switched to, when attachments fail after a switch', async () => {

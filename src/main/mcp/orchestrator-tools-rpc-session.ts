@@ -1,4 +1,11 @@
-import { SESSION_CLI_METHODS, SessionCliSetProviderPayloadSchema, SessionCliSetProviderResultSchema, type SessionCliOperations } from './session-cli';
+import {
+  SESSION_CLI_METHODS,
+  SessionCliSetAccountPayloadSchema,
+  SessionCliSetAccountResultSchema,
+  SessionCliSetProviderPayloadSchema,
+  SessionCliSetProviderResultSchema,
+  type SessionCliOperations,
+} from './session-cli';
 
 /** Built in the app step (`session-cli-operations.ts`), so the RPC server never imports the instance manager. */
 export type { SessionCliOperations } from './session-cli';
@@ -13,8 +20,12 @@ export async function dispatchSessionCliRpc(
   payload: Record<string, unknown>,
   operations: SessionCliOperations | null,
 ): Promise<unknown> {
-  if (method !== SESSION_CLI_METHODS.setProvider) throw new Error('Unknown session command');
+  if (!isSessionCliRpcMethod(method)) throw new Error('Unknown session command');
   if (!operations) throw new Error('Session commands are unavailable');
+  if (method === SESSION_CLI_METHODS.setAccount) {
+    const parsed = SessionCliSetAccountPayloadSchema.parse(payload);
+    return SessionCliSetAccountResultSchema.parse(await operations.setAccount(callerInstanceId, parsed));
+  }
   const parsed = SessionCliSetProviderPayloadSchema.parse(payload);
   return SessionCliSetProviderResultSchema.parse(await operations.setProvider(callerInstanceId, parsed));
 }

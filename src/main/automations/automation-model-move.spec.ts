@@ -66,6 +66,16 @@ describe('a job that keeps finding nothing moves to a cheaper model', () => {
   }
 
   describe('moving', () => {
+    it('keeps the model and effort approved through an agent on the next scheduled run', async () => {
+      const job = await seed(opusAction({ yoloMode: false, executionAuthority: {
+        provider: 'claude', model: 'opus', modelTier: 'powerful', reasoningEffort: 'high', yoloMode: false,
+      } }));
+      await quietRuns(job.id, 10);
+      expect(await model(job.id)).toEqual(['opus', 'high']);
+      expect(snapshotModel((await run(job.id)).id)).toEqual(['opus', 'high']);
+      expect(moveRow(job.id)).toBeUndefined();
+    });
+
     it('moves a pinned Opus job after ten small quiet runs, with one note and a record of what it had', async () => {
       const job = await seed();
       await quietRuns(job.id, 9);
@@ -263,6 +273,18 @@ describe('a job that keeps finding nothing moves to a cheaper model', () => {
   });
 
   describe('editing a moved job', () => {
+    it('closes an earlier move when an agent pins the cheaper model, so it cannot restore higher limits', async () => {
+      const job = await movedJob();
+      await quietRuns(job.id, 9);
+      const action = (await store.get(job.id))!.action;
+      await store.update(job.id, { action: { ...action, yoloMode: false, executionAuthority: {
+        provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'low', yoloMode: false,
+      } } }, undefined, clock);
+      expect(snapshotModel((await run(job.id, { reports: true })).id)).toEqual(['sonnet', 'low']);
+      expect(await model(job.id)).toEqual(['sonnet', 'low']);
+      expect(moveRow(job.id)?.state).toBe('returned');
+    });
+
     it('closes the move without restoring when the user changes the model or the effort', async () => {
       const byModel = await movedJob();
       await store.update(byModel.id, { action: { ...(await store.get(byModel.id))!.action, model: 'haiku' } }, undefined, clock);

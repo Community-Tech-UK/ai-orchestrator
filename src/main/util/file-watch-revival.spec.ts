@@ -102,6 +102,20 @@ describe('FileWatchRevival', () => {
     expect(revived).toHaveBeenCalledOnce();
   });
 
+  it.each([['could not be looked up', undefined], ['was not running', null]])('reports possibly missed changes when the service %s at the start', async (_case, atStart) => {
+    servicePid = atStart;
+    revival.start();
+    await seconds(0);
+    servicePid = '200';
+    await check(true);
+    expect(opened).toHaveLength(1);
+    expect(quiet).toHaveBeenCalledOnce();
+    expect(revived).toHaveBeenCalledOnce();
+
+    await check(true);
+    expect(quiet).toHaveBeenCalledOnce();
+  });
+
   it('still reopens when the service restarts just after answering a check', async () => {
     revival.start();
     await seconds(60);

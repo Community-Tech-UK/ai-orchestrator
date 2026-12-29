@@ -407,6 +407,21 @@ describe('retryNewSession — content fallback', () => {
     return harness.service.recoverableFor('project:/Users/suas/work/communitytech')!;
   }
 
+  it('sends its own message when another project is opened while the retry is being saved', async () => {
+    const harness = createHarness();
+    const recovered = await failedRecord(harness);
+
+    const retryPromise = harness.retry(recovered);
+    harness.composer = { text: 'Half a thought', files: [makeScreenshot(9)], folders: ['/work/b'] };
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.emitted.at(-1)).toMatchObject({
+      draftKey: 'project:/Users/suas/work/communitytech', text: LONG_PROMPT, files: recovered.files, pendingFolders: [],
+    });
+    harness.emitted.at(-1)!.onResolved({ ok: true, instanceId: 'inst-1' });
+    await retryPromise;
+  });
+
   it('keeps the journalled attachments when only the text survived the restart', async () => {
     const harness = createHarness();
     const recovered = await failedRecord(harness);

@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
+import { buildContinuityRecoveryMetadata } from '../session/continuity-recovery-metadata';
 import type { ConversationEntry, SessionState } from '../session/session-continuity.types';
 import type { ArchiveInstanceOptions } from './should-archive-instance';
 import type {
@@ -46,25 +47,7 @@ function continuityState(id: string, overrides: Partial<SessionState> = {}): Ses
 }
 
 function metadataFor(state: SessionState): ContinuityRecoveryMetadata {
-  const lastActivityAt = Math.max(...state.conversationHistory.map((item) => item.timestamp));
-  return {
-    recoveryKey: `history:${state.provider}:${state.historyThreadId}`,
-    sourceInstanceId: state.instanceId,
-    historyThreadId: state.historyThreadId,
-    sessionId: state.sessionId,
-    ...(state.parentId !== undefined ? { parentId: state.parentId } : {}),
-    ...(state.hideFromProjectRail === true ? { hideFromProjectRail: true } : {}),
-    provider: state.provider ?? 'claude',
-    modelId: state.modelId,
-    displayName: state.displayName,
-    workingDirectory: state.workingDirectory,
-    lastActivityAt,
-    modifiedAt: lastActivityAt,
-    messageCount: state.conversationHistory.length,
-    hasUserPrompt: state.conversationHistory.some((item) => item.role === 'user'),
-    hasAssistantOutput: state.conversationHistory.some((item) => item.role === 'assistant'),
-    nativeResumeAvailable: Boolean(state.sessionId),
-  };
+  return buildContinuityRecoveryMetadata(state, NOW);
 }
 
 function message(id: string, type: OutputMessage['type'], content: string, timestamp: number): OutputMessage {
@@ -516,6 +499,47 @@ describe('archiveRecoverableSessionsToHistory', () => {
     const byInstance = new Map(history.getEntries().map((item) => [item.originalInstanceId, item]));
     expect(byInstance.get('muted')?.watcherMuted).toBe(true);
     expect(byInstance.get('own')?.watcherMuted).toBeUndefined();
+  });
+
+  it('archives only the unattended temporary session after a crash', async () => {
+    const { automationProvenanceFromMetadata } = await import('../session/continuity-automation-provenance');
+    const workingDirectory = '/private/tmp/aio-review-check/one';
+    const { history, run } = await setup([
+      continuityState('quiet', { workingDirectory, automation: automationProvenanceFromMetadata({ automationHidden: true }) }),
+      continuityState('taken-over', { workingDirectory, automation: automationProvenanceFromMetadata({
+        automationHidden: true, automationRevealed: true,
+      }) }),
+      continuityState('own', { workingDirectory }),
+    ]);
+    expect(await run()).toMatchObject({ archived: 3, failed: [] });
+    const entries = history.getEntries();
+    expect(entries.filter(entry => entry.archivedAt).map(entry => entry.originalInstanceId)).toEqual(['quiet']);
+    expect(entries.some(entry => entry.isAutomation)).toBe(false);
+  });
+
+  it('keeps temporary chats visible after a crash if they failed or were waiting for a person', async () => {
+    const { createInstance } = await import('../../shared/types/instance.types');
+    const { instanceToContinuityState } = await import('../session/session-continuity-instance-state');
+    const { createInitialUserMessage } = await import('../instance/lifecycle/initial-user-message');
+    const statuses = ['failed', 'error', 'waiting_for_input', 'waiting_for_permission'] as const;
+    const states = statuses.map(status => {
+      const instance = createInstance({
+        workingDirectory: '/private/tmp/aio-review-check/one', metadata: { automationHidden: true },
+        historyThreadId: status, provider: 'claude',
+      });
+      instance.status = status;
+      const opening = createInitialUserMessage({
+        workingDirectory: instance.workingDirectory,
+        agentOpeningPrompt: { text: 'review', beforeDispatch: vi.fn(), onDelivery: vi.fn() },
+      })!;
+      expect(opening.type).toBe('system');
+      instance.outputBuffer = [opening];
+      return instanceToContinuityState(instance, { persistSessionContent: true, redactToolOutputs: false });
+    });
+    const { history, run } = await setup(states);
+    expect(await run()).toMatchObject({ archived: statuses.length, failed: [] });
+    expect(history.getEntries().filter(item => !item.archivedAt).map(item => item.historyThreadId).sort())
+      .toEqual([...statuses].sort());
   });
 
   it('files crash-recovered automation runs with the labels a clean shutdown would give them', async () => {

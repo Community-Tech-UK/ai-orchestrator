@@ -1,8 +1,10 @@
 import { accountFamilyName, providerName } from './display-names';
 import { isGitLockText } from './git-lock-text';
+import { unavailableModelName } from './unavailable-model';
 
 const CATEGORIES = [
   'quota', 'auth', 'network', 'provider-crash', 'concurrency', 'tool-server', 'cancelled', 'permission-refused',
+  'model-unavailable',
   'queue-lock', 'git', 'work-folder', 'file-not-found', 'timeout', 'explained', 'unknown',
 ] as const;
 
@@ -96,6 +98,11 @@ export function presentError(codeOrError: unknown, context: ErrorPresentationCon
       // No retry action: resending the same request is refused again.
       headline = 'This turn ended because a tool call was refused. Your message and the work above are kept.';
       advice = 'Tell the agent how to carry on another way.';
+      break;
+    case 'model-unavailable':
+      headline = `This session's ${accountOwner} account can't use ${unavailableModelName(rawDetail) ?? 'the model it is set to'}.`;
+      advice = 'Choose another model or account in the message box, then try again. Your message and the work above are kept.';
+      action = 'retry';
       break;
     case 'queue-lock':
       headline = 'Another Git step was using this project at the same moment.';

@@ -16,6 +16,10 @@ import { buildInstanceRecord } from '../instance/lifecycle/instance-create-build
 import { resolveSpawnReasoningEffort } from '../instance/lifecycle/reasoning-effort-resolution';
 import type { InstanceManager } from '../instance/instance-manager';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
+import { getUnifiedModelCatalog, UnifiedModelCatalogService } from '../providers/unified-model-catalog-service';
+import { listCodexModelsFromAppServer } from '../cli/adapters/codex/model-list';
+import { boundAutomationSpawnOptions } from './automation-execution-authority';
+import { WorkAdmission } from '../work-admission/work-admission';
 
 const settings = vi.hoisted(() => ({ automationDefaultCli: 'claude' as const, automationDefaultModel: 'sonnet', modelPickerFavorites: ['claude:sonnet'] }));
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => settings }) }));
@@ -42,7 +46,11 @@ describe('automation caller authority through MCP, persistence and real spawn de
     caller = { provider: 'claude', currentModel: 'sonnet', reasoningEffort: 'low', yoloMode: false };
     resetAutomationEventsForTesting();
   });
-  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); db.close(); });
+  afterEach(() => {
+    WorkAdmission._resetForTesting();
+    UnifiedModelCatalogService._resetForTesting();
+    vi.clearAllTimers(); vi.useRealTimers(); db.close();
+  });
   function tools(callerInstanceId: string | null = 'caller') {
     const impl = createAutomationToolImplementations({ store, scheduler: { schedule: vi.fn(), deactivate: vi.fn() },
       runner: { untrackInstances: vi.fn() }, events: getAutomationEvents(),
@@ -77,6 +85,184 @@ describe('automation caller authority through MCP, persistence and real spawn de
     await runner.fire(id, { trigger: 'manual' });
     return spawned!;
   }
+
+  it('runs an hourly Opus latest check at High from a live Codex Astra session after editing and reloading', async () => {
+    const model = 'gpt-6.3-astra';
+    const models = await listCodexModelsFromAppServer({ request: async () => ({ data: [{
+      model, id: model, displayName: 'GPT-6.3 Astra', description: '', hidden: false, isDefault: false,
+      defaultReasoningEffort: 'medium', supportedReasoningEfforts: [
+        { reasoningEffort: 'medium', description: '' }, { reasoningEffort: 'high', description: '' },
+      ],
+    }] }) });
+    const catalog = getUnifiedModelCatalog();
+    catalog.onCliDiscoveryRefreshed('codex', models);
+    vi.advanceTimersByTime(300);
+    caller = { provider: 'codex', currentModel: model, reasoningEffort: 'high', yoloMode: false };
+    await invoke('create_automation', { name: 'Monitor status', prompt: 'Check status', cron: '0 * * * *',
+      provider: 'claude', model: 'Opus latest', reasoningEffort: 'high' });
+    expect(catalog.getModelsByProvider('codex')).toContainEqual(expect.objectContaining({ id: model, tier: 'powerful' }));
+    const [job] = await store.list();
+    await invoke('update_automation', { id: job.id, prompt: 'Check status again' });
+    const expected = { provider: 'claude', model: 'opus', reasoningEffort: 'high', yoloMode: false };
+    const saved = (await store.get(job.id))!.action;
+    expect(saved).toMatchObject({ ...expected, prompt: 'Check status again',
+      executionAuthority: { ...expected, modelTier: 'powerful' } });
+    const instance = await spawn(job.id);
+    expect(instance).toMatchObject({ provider: 'claude', currentModel: 'opus', reasoningEffort: 'high', yoloMode: false });
+    expect(boundAutomationSpawnOptions(instance.automationAuthority, instance.provider, {
+      model: instance.currentModel, reasoningEffort: instance.reasoningEffort, yoloMode: instance.yoloMode,
+    })).toMatchObject({ model: 'opus', reasoningEffort: 'high', fallbackModel: 'opus' });
+    expect(caller.currentModel).toBe(model);
+  });
+
+  it('does not give a new GPT generation authority just because its name ends in Astra', async () => {
+    const model = 'gpt-99-astra';
+    const models = await listCodexModelsFromAppServer({ request: async () => ({ data: [{
+      model, id: model, displayName: 'Astra', description: '', hidden: false, isDefault: false,
+      defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'high', description: '' }],
+    }] }) });
+    getUnifiedModelCatalog().onCliDiscoveryRefreshed('codex', models);
+    caller = { provider: 'codex', currentModel: model, reasoningEffort: 'high', yoloMode: false };
+    await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+      provider: 'claude', model: 'opus' })).rejects.toThrow(/gpt-99-astra.*no verified tier/);
+    expect(await store.list()).toHaveLength(0);
+  });
+
+  it('directs an unlisted Claude version to a listed choice without promising a live refresh', async () => {
+    await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+      provider: 'claude', model: 'claude-opus-99' })).rejects.toThrow(/claude-opus-99.*built-in.*listed Claude/);
+    expect(await store.list()).toHaveLength(0);
+  });
+
+  it.each(['ultra', 'workflow'])('rejects explicit %s without silently saving Max', async reasoningEffort => {
+    caller = { provider: 'codex', currentModel: 'gpt-6-astra', reasoningEffort: 'ultra', yoloMode: false };
+    const args = { name: 'Report', prompt: 'Report', cron: '0 * * * *', provider: 'codex', model: 'gpt-6-astra' };
+    await expect(invoke('create_automation', { ...args, reasoningEffort })).rejects.toThrow(/Max/);
+    expect(await store.list()).toHaveLength(0);
+    await invoke('create_automation', args);
+    const [job] = await store.list();
+    expect(job.action.reasoningEffort).toBe('max');
+    await expect(invoke('update_automation', { id: job.id, reasoningEffort })).rejects.toThrow(/Max/);
+    expect((await store.get(job.id))?.action).toEqual(job.action);
+  });
+
+  it('keeps a newly discovered Codex target through an update and checks the latest tier at launch', async () => {
+    caller = { provider: 'claude', currentModel: 'opus', reasoningEffort: 'high', yoloMode: false };
+    const catalog = getUnifiedModelCatalog();
+    const model = 'gpt-future';
+    const entry = { id: model, name: 'New release', tier: 'balanced' } as const;
+    catalog.onCliDiscoveryRefreshed('codex', [entry]);
+    vi.advanceTimersByTime(300);
+    const job = await seed();
+    await invoke('update_automation', { id: job.id, provider: 'codex', model, reasoningEffort: 'medium' });
+    const instance = await spawn(job.id);
+    expect(instance).toMatchObject({ provider: 'codex', currentModel: model, reasoningEffort: 'medium',
+      automationAuthority: { model, modelTier: 'balanced', reasoningEffort: 'medium' } });
+    const launch = () => boundAutomationSpawnOptions(instance.automationAuthority, instance.provider, {
+      model: instance.currentModel, reasoningEffort: instance.reasoningEffort, yoloMode: instance.yoloMode,
+    });
+    expect(launch()).toMatchObject({ model, reasoningEffort: 'medium' });
+    catalog.onCliDiscoveryRefreshed('codex', [{ ...entry, tier: 'powerful' }]);
+    expect(launch).toThrow(/model tier/);
+    catalog.onCliDiscoveryRefreshed('codex', [{ ...entry, id: 'other' }]);
+    expect(launch).toThrow(/gpt-future/);
+  });
+
+  it.each([
+    { tier: 'balanced', patch: {}, reason: 'model' },
+    { tier: 'powerful', patch: { reasoningEffort: 'xhigh' }, reason: 'effort' },
+    { tier: 'powerful', patch: { yoloMode: true }, reason: 'auto-approval' },
+  ] as const)('keeps the separate limits of a discovered caller ($reason)', async ({ tier, patch, reason }) => {
+    const id = 'gpt-new-release';
+    getUnifiedModelCatalog().onCliDiscoveryRefreshed('codex', [{ id, name: id, tier }]);
+    caller = { provider: 'codex', currentModel: id, reasoningEffort: 'high', yoloMode: false };
+    await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+      provider: 'claude', model: 'opus', reasoningEffort: 'high', ...patch }))
+      .rejects.toThrow(`${reason} above the calling session`);
+    expect(await store.list()).toHaveLength(0);
+  });
+
+  it('rejects display-only, wrong-provider and estimated tiers even when a static alias looks similar', async () => {
+    const catalog = getUnifiedModelCatalog();
+    catalog.onCustomModelsChanged({ codex: ['gpt-9-astra'] });
+    catalog.onCatalogOverrideChanged([{ id: 'gpt-9-sol', provider: 'codex', tier: 'powerful',
+      source: 'catalog-override', origin: 'remote', discoveredAt: NOW }]);
+    catalog.onCliDiscoveryRefreshed('claude', [{ id: 'shared-id', name: 'Shared', tier: 'powerful' }]);
+    catalog.onCliDiscoveryRefreshed('codex', [{ id: 'gpt-5.5-preview', name: 'Preview', tier: 'balanced', tierIsEstimate: true }]);
+    vi.advanceTimersByTime(300);
+    for (const id of ['gpt-9-astra', 'gpt-9-sol', 'shared-id', 'gpt-5.5-preview']) {
+      caller = { provider: 'codex', currentModel: id, reasoningEffort: 'high', yoloMode: false };
+      await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+        provider: 'claude', model: 'sonnet' })).rejects.toThrow(`this session's model "${id}"`);
+    }
+    caller = { provider: 'claude', currentModel: 'opus', reasoningEffort: 'high', yoloMode: false };
+    await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+      provider: 'codex', model: 'gpt-5.5-preview' })).rejects.toThrow(/job's model "gpt-5.5-preview"/);
+    expect(await store.list()).toHaveLength(0);
+  });
+
+  it('resolves a requested tier from trusted live choices and saves the concrete model', async () => {
+    getUnifiedModelCatalog().onCliDiscoveryRefreshed('codex', [
+      { id: 'gpt-guess', name: 'Guess', tier: 'balanced', tierIsEstimate: true },
+      { id: 'gpt-next', name: 'Next', tier: 'balanced' },
+    ]);
+    await invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+      provider: 'codex', model: 'balanced', reasoningEffort: 'low' });
+    const [job] = await store.list();
+    expect(job.action).toMatchObject({ model: 'gpt-next', executionAuthority: { model: 'gpt-next', modelTier: 'balanced' } });
+    expect(await spawn(job.id)).toMatchObject({ currentModel: 'gpt-next', reasoningEffort: 'low' });
+    await expect(invoke('update_automation', { id: job.id, model: 'fast' })).rejects.toThrow(/fast/);
+    expect((await store.get(job.id))?.action).toEqual(job.action);
+  });
+
+  it('does not give a provider-decided Codex session High without a reported default', async () => {
+    const id = 'gpt-new-release';
+    getUnifiedModelCatalog().onCliDiscoveryRefreshed('codex', [{ id, name: id, tier: 'powerful' }]);
+    caller = { provider: 'codex', currentModel: id, yoloMode: false };
+    await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *',
+      provider: 'claude', model: 'opus', reasoningEffort: 'high' })).rejects.toThrow(/verify.*effort/);
+    expect(await store.list()).toHaveLength(0);
+  });
+
+  it('accepts an unambiguous live picker label for the job but never treats it as a caller id', async () => {
+    const catalog = getUnifiedModelCatalog();
+    const model = { id: 'gpt-next', name: 'Next release', tier: 'balanced' } as const;
+    catalog.onCliDiscoveryRefreshed('codex', [model]);
+    const args = { name: 'Report', prompt: 'Report', cron: '0 * * * *', provider: 'codex', model: model.name };
+    await invoke('create_automation', args);
+    const [job] = await store.list();
+    expect(job.action.model).toBe(model.id);
+    catalog.onCliDiscoveryRefreshed('codex', [model, { ...model, id: 'gpt-other' }]);
+    await expect(invoke('update_automation', { id: job.id, model: model.name })).rejects.toThrow(/Next release/);
+    caller = { provider: 'codex', currentModel: model.name, reasoningEffort: 'high', yoloMode: false };
+    await expect(invoke('update_automation', { id: job.id, model: model.id })).rejects.toThrow(/this session's model/);
+  });
+
+  it('reports a listed model with only a display estimate separately from a missing model', async () => {
+    const id = 'gpt-unclassified';
+    getUnifiedModelCatalog().onCliDiscoveryRefreshed('codex', [{ id, name: id, tier: 'balanced', tierIsEstimate: true }]);
+    caller = { provider: 'codex', currentModel: id, reasoningEffort: 'high', yoloMode: false };
+    await expect(invoke('create_automation', { name: 'Report', prompt: 'Report', cron: '0 * * * *' }))
+      .rejects.toThrow(/gpt-unclassified.*verified tier.*Automations/);
+  });
+
+  it('checks advertised efforts before saving and after discovery changes', async () => {
+    const catalog = getUnifiedModelCatalog();
+    const model = 'gpt-new-release';
+    const entry = { id: model, name: model, tier: 'balanced' } as const;
+    catalog.onCliDiscoveryRefreshed('codex', [{ ...entry, reasoning: { supportedEfforts: ['medium'], defaultEffort: 'medium' } }]);
+    caller = { provider: 'codex', currentModel: model, yoloMode: false };
+    const args = { name: 'Report', prompt: 'Report', cron: '0 * * * *' };
+    await expect(invoke('create_automation', { ...args, reasoningEffort: 'high' })).rejects.toThrow(/effort above/);
+    await invoke('create_automation', args);
+    const [job] = await store.list();
+    expect(job.action.reasoningEffort).toBe('medium');
+    catalog.onCliDiscoveryRefreshed('codex', [{ ...entry, reasoning: { supportedEfforts: ['low'] } }]);
+    expect(() => boundAutomationSpawnOptions(job.action.executionAuthority, 'codex', job.action)).toThrow(/"medium" effort/);
+    caller = { provider: 'claude', currentModel: 'opus', reasoningEffort: 'high', yoloMode: false };
+    await expect(invoke('update_automation', { id: job.id, reasoningEffort: 'high' })).rejects.toThrow(/"high" effort/);
+    expect((await store.get(job.id))?.action).toEqual(job.action);
+  });
 
   it('inherits an auto-approving caller when auto-approval is omitted, so unattended runs can use tools', async () => {
     caller = { provider: 'claude', currentModel: 'sonnet', reasoningEffort: 'low', yoloMode: true };

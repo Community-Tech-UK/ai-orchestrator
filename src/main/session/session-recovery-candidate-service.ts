@@ -34,6 +34,7 @@ export interface ContinuityRecoveryMetadata {
   modifiedAt: number;
   messageCount: number;
   hasUserPrompt: boolean;
+  keepThrowawayVisible?: boolean;
   hasAssistantOutput: boolean;
   nativeResumeAvailable: boolean;
   stateFileGeneration?: ContinuityStateFileGeneration;
@@ -300,7 +301,7 @@ export class SessionRecoveryCandidateService {
       // from it is not a loss.
       && typeof record.parentId !== 'string'
       && record.messageCount > 0
-      && (record.hasUserPrompt || record.hasAssistantOutput)
+      && (record.hasUserPrompt || record.hasAssistantOutput || record.keepThrowawayVisible)
       && this.isAvailable(record, liveKeys))
       .sort(compareMetadata);
     const visible = eligible.filter((record) => record.hideFromProjectRail !== true);

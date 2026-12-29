@@ -45,6 +45,7 @@ const ContinuityRecoveryMetadataSchema = z.object({
   messageCount: NonNegativeIntegerSchema,
   hasUserPrompt: z.boolean(),
   hasAssistantOutput: z.boolean(),
+  keepThrowawayVisible: z.boolean().optional(),
   nativeResumeAvailable: z.boolean(),
   stateFileGeneration: StateFileGenerationSchema.optional(),
 });
@@ -109,6 +110,9 @@ export function buildContinuityRecoveryMetadata(
     modifiedAt: Math.max(0, Math.floor(modifiedAt)),
     messageCount: state.conversationHistory.length,
     hasUserPrompt: state.conversationHistory.some((entry) => entry.role === 'user'),
+    // An agent's first prompt is a system message. A request for permission can precede any reply.
+    ...(state.automation && 'throwaway' in state.automation && (state.throwawayAttentionStatus || state.automation.revealed)
+      ? { keepThrowawayVisible: true } : {}),
     hasAssistantOutput: state.conversationHistory.some((entry) => entry.role === 'assistant'),
     nativeResumeAvailable: Boolean(state.sessionId || state.resumeCursor),
   };

@@ -4,6 +4,7 @@ import { resolveSoundMode, shouldBeSilent } from './notification-sound';
 import type {
   NotificationDelivery,
   NotificationRecord,
+  NotificationTarget,
   NotificationUrgency,
 } from '../../shared/types/notification.types';
 
@@ -49,6 +50,8 @@ export interface NotificationPolicy {
 
 interface PendingDigest {
   count: number;
+  /** Opens the newest notification folded into the digest that has somewhere to go. */
+  onClick?: () => void;
   timeout: ReturnType<typeof setTimeout>;
 }
 
@@ -56,6 +59,25 @@ const DEFAULT_COOLDOWN_MS = 30_000;
 const DEFAULT_DEDUPE_WINDOW_MS = 5 * 60_000;
 const MAX_RECORDS = 500;
 const MAX_FINGERPRINTS = 2_000;
+const MAX_CLICKABLE_NOTIFICATIONS = 200;
+
+/**
+ * Electron drops the click handler once the Notification object is garbage collected, which left a click
+ * only bringing Harness to the front. A macOS notification stays clickable in Notification Center for hours,
+ * so hold each one until it is clicked, dismissed or fails, or until newer ones push it out.
+ */
+const clickableNotifications = new Set<Notification>();
+
+function holdUntilHandled(notification: Notification): void {
+  clickableNotifications.add(notification);
+  const release = () => { clickableNotifications.delete(notification); };
+  notification.on('click', release);
+  notification.on('close', release);
+  notification.on('failed', release);
+  if (clickableNotifications.size <= MAX_CLICKABLE_NOTIFICATIONS) return;
+  const oldest = clickableNotifications.values().next().value;
+  if (oldest) clickableNotifications.delete(oldest);
+}
 
 const electronDesktopNotificationPort: DesktopNotificationPort = {
   isSupported: () => Notification.isSupported(),
@@ -75,7 +97,10 @@ const electronDesktopNotificationPort: DesktopNotificationPort = {
       urgency: urgency === 'critical' ? 'critical' : 'normal',
       silent,
     });
-    if (onClick) notification.on('click', onClick);
+    if (onClick) {
+      notification.on('click', onClick);
+      holdUntilHandled(notification);
+    }
     notification.show();
   },
 };
@@ -133,7 +158,8 @@ export class NotificationService {
   private readonly pendingDigests = new Map<string, PendingDigest>();
   private readonly listeners = new Set<(record: NotificationRecord) => void>();
   private sequence = 0;
-  private openTargetHandler?: (instanceId: string) => void;
+  private openTargetHandler?: (target: NotificationTarget) => void;
+  private leadResolver?: (instanceId: string) => string | undefined;
 
   constructor(options: NotificationServiceOptions = {}) {
     this.desktop = options.desktop ?? electronDesktopNotificationPort;
@@ -155,11 +181,14 @@ export class NotificationService {
     const existing = [...this.records].reverse().find(record => record.fingerprint === fingerprint && record.resolvedAt === undefined);
     // A problem that comes back is news again: the folded record drops its seen mark, so the unseen count rises.
     const { seenAt: _recurred, ...unseenExisting } = existing ?? {};
+    const instanceId = input.instanceId;
+    const leadInstanceId = instanceId ? this.leadResolver?.(instanceId) : undefined;
+    const target = instanceId ? { instanceId, ...(leadInstanceId ? { leadInstanceId } : {}) } : undefined;
     const record: NotificationRecord = {
       ...unseenExisting,
       id: existing?.id ?? `notification-${now}-${++this.sequence}`,
       kind: input.kind,
-      ...(input.instanceId ? { instanceId: input.instanceId } : {}),
+      ...target,
       title: input.title,
       body: input.body,
       urgency,
@@ -183,24 +212,28 @@ export class NotificationService {
       return this.retainRecord(record);
     }
 
+    const onClick = input.onClick ?? (target ? () => this.openTargetHandler?.(target) : undefined);
+
     const cooldownKey = input.cooldownKey ?? input.kind;
     const lastDeliveredAt = this.kindLastDesktopDelivery.get(cooldownKey);
     if (urgency !== 'critical' && lastDeliveredAt !== undefined && now - lastDeliveredAt < policy.cooldownMs) {
       record.delivery = 'cooldown-suppressed';
-      this.enqueueDigest(input.kind, policy.cooldownMs - (now - lastDeliveredAt));
+      this.enqueueDigest(input.kind, policy.cooldownMs - (now - lastDeliveredAt), onClick);
       return this.retainRecord(record);
     }
 
-    const instanceId = input.instanceId;
-    const onClick = input.onClick ?? (instanceId
-      ? () => this.openTargetHandler?.(instanceId) : undefined);
     record.delivery = this.showDesktop({ ...input, onClick }, urgency);
     if (record.delivery === 'desktop') this.kindLastDesktopDelivery.set(cooldownKey, now);
     return this.retainRecord(record);
   }
 
-  setOpenTargetHandler(handler: (instanceId: string) => void): void {
+  setOpenTargetHandler(handler: (target: NotificationTarget) => void): void {
     this.openTargetHandler = handler;
+  }
+
+  /** Read when a notice is raised: by the time it is clicked the helper may have closed and be unknown. */
+  setLeadResolver(resolver: (instanceId: string) => string | undefined): void {
+    this.leadResolver = resolver;
   }
 
   markSeen(selection: { ids?: string[]; instanceId?: string }): void {
@@ -297,10 +330,11 @@ export class NotificationService {
     }
   }
 
-  private enqueueDigest(kind: string, delayMs: number): void {
+  private enqueueDigest(kind: string, delayMs: number, onClick: (() => void) | undefined): void {
     const pending = this.pendingDigests.get(kind);
     if (pending) {
       pending.count++;
+      pending.onClick = onClick ?? pending.onClick;
       return;
     }
 
@@ -313,13 +347,18 @@ export class NotificationService {
       if (isWithinQuietHours(now, policy.quietHours)) return;
       try {
         if (!this.desktop.isSupported()) return;
-        this.desktop.show({ title: digestTitle(kind), body: digestBody(kind, digest.count), urgency: 'normal' });
+        this.desktop.show({
+          title: digestTitle(kind),
+          body: digestBody(kind, digest.count),
+          urgency: 'normal',
+          onClick: digest.onClick,
+        });
         this.kindLastDesktopDelivery.set(kind, now);
       } catch {
         // The in-app records already retain every event; desktop delivery is best effort.
       }
     }, delayMs);
-    this.pendingDigests.set(kind, { count: 1, timeout });
+    this.pendingDigests.set(kind, { count: 1, timeout, onClick });
   }
 
   dispose(): void {

@@ -25,6 +25,7 @@ describe('HistoryStore displayed history', () => {
   let store: HistoryStore;
   let rows: ConversationHistoryEntry[];
   const listHistory = vi.fn();
+  const loadHistoryEntry = vi.fn();
 
   beforeEach(() => {
     rows = [entry('Hidden sidechat archive', true), entry('Ordinary archived session')];
@@ -32,7 +33,7 @@ describe('HistoryStore displayed history', () => {
     TestBed.configureTestingModule({
       imports: [HistorySidebarComponent],
       providers: [
-        { provide: HistoryIpcService, useValue: { listHistory } },
+        { provide: HistoryIpcService, useValue: { listHistory, loadHistoryEntry } },
         { provide: InstanceStore, useValue: {} },
         { provide: SideChatStore, useValue: { attentionFor: () => null } },
         { provide: SessionShareIpcService, useValue: {} },
@@ -56,6 +57,25 @@ describe('HistoryStore displayed history', () => {
     expect(store.filteredEntries().map(row => row.id)).toEqual(['Ordinary archived session', 'Explicitly visible archive']);
     expect(store.entryCount()).toBe(2);
     expect(store.hasEntries()).toBe(true);
+  });
+
+  it.each([true, false])('keeps the newer preview when an earlier one replies late (success: %s)', async (success) => {
+    let finishSlow!: (reply: unknown) => void;
+    loadHistoryEntry.mockReset().mockImplementation((id: string) => id === 'slow'
+      ? new Promise(resolve => { finishSlow = resolve; })
+      : Promise.resolve({ success: true, data: { entry: entry(id), messages: [] } }));
+    const slow = store.loadConversation('slow', { selectForPreview: true });
+    await store.loadConversation('next', { selectForPreview: true });
+    finishSlow(success ? { success, data: { entry: entry('slow'), messages: [] } } : { success });
+    await slow;
+    expect(store.previewEntryId()).toBe('next');
+    expect(store.previewConversation()?.entry.id).toBe('next');
+
+    const closed = store.loadConversation('slow', { selectForPreview: true });
+    store.clearSelection();
+    finishSlow({ success: true, data: { entry: entry('slow'), messages: [] } });
+    await closed;
+    expect(store.previewConversation()).toBeNull();
   });
 
   it('never reveals a hidden archive through metadata search', async () => {

@@ -1,6 +1,7 @@
 import type { Instance } from "../../shared/types/instance.types";
 import { isProjectRailHiddenSession } from "../../shared/utils/project-rail-hidden-session";
 import { isHiddenAutomationSession } from "../../shared/utils/hidden-automation-sessions";
+import { isThrowawayChat } from "../../shared/utils/throwaway-chat";
 
 type SessionView = Pick<Instance, "status" | "parentId" | "metadata">;
 
@@ -25,13 +26,13 @@ export function isHiddenFromMobile(
 /**
  * True for a top-level session the operator started or took over. A turn
  * ending anywhere else (automation runs, Plan Queue workers, child agents,
- * reviewers, channel replies, repo jobs) is not waiting on the operator:
+ * reviewers, channel replies, repo jobs, an agent's throwaway chats) is not waiting on the operator:
  * those report success and failure through their own screens and pushes.
  */
 export function isOperatorSession(instance: SessionView): boolean {
   const metadata = instance.metadata ?? {};
   if (instance.parentId) return false;
-  if (isProjectRailHiddenSession(metadata)) return false;
+  if (isProjectRailHiddenSession(metadata) || isThrowawayChat(metadata)) return false;
   if (typeof metadata["planQueueRole"] === "string") return false;
   if (typeof metadata["automationId"] === "string") return metadata["automationRevealed"] === true;
   return !BACKGROUND_SPEND_PURPOSES.has(metadata["spendPurpose"]);

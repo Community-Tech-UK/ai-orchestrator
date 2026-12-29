@@ -146,6 +146,25 @@ describe('buildClaudeCliArgs', () => {
     expect(CLAUDE_READ_ONLY_REVIEW_TOOLS).not.toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write', 'Agent']));
   });
 
+  it.each([false, true])('blocks the Claude account’s Linear tools and keeps Harness Linear on resume=%s', resume => {
+    const connector = JSON.stringify({ mcpServers: { linear: { command: 'aio-mcp', args: ['connector', 'linear'] } } });
+    const args = buildClaudeCliArgs(baseInput({
+      spawnOptions: { mcpConfig: [connector], resume },
+      sessionId: resume ? 'stub-session' : null,
+      shouldUseNativeResume: resume,
+    }));
+    const denied = args[args.indexOf('--disallowedTools') + 1].split(',');
+    expect(denied).toContain('mcp__claude_ai_Linear');
+    expect(denied).not.toContain('mcp__linear');
+    expect(denied).not.toContain('mcp__claude-in-chrome');
+    expect(args[args.indexOf('--mcp-config') + 1]).toBe(connector);
+  });
+
+  it('never falls back to Claude’s Linear account when Harness supplies no connector', () => {
+    const args = buildClaudeCliArgs(baseInput());
+    expect(args[args.indexOf('--disallowedTools') + 1].split(',')).toContain('mcp__claude_ai_Linear');
+  });
+
   it('denies ScheduleWakeup as a whole tool only for queue roles', () => {
     const args = buildClaudeCliArgs(baseInput({ spawnOptions: { machineSession: 'plan-queue' } }));
     const tools = args[args.indexOf('--disallowedTools') + 1].split(',');

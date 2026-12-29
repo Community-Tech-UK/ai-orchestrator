@@ -1,5 +1,8 @@
 import type { ConversationData, ConversationHistoryEntry, HistoryIndex } from '../../shared/types/history.types';
+import type { Instance } from '../../shared/types/instance.types';
+import { isAutomationAttentionStatus } from '../../shared/types/instance-status-policy';
 import { KeyedSerialTaskQueue } from './history-archive-serialization';
+import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
 import { getSessionRecoveryCandidateServiceIfInitialized } from '../session/session-recovery-candidate-service';
 export interface HistoryArchiveStateDeps {
   index: HistoryIndex;
@@ -16,11 +19,17 @@ const LIVE_TEST_FOLDER = /^(?:\/private)?\/tmp\/aio-lt-/;
 /**
  * When a closing session goes straight to the archive. Live checks that need the everyday app run their
  * sessions in a throwaway /tmp/aio-lt-* folder, and agents cannot delete the saved conversation, so each one
- * left a dead project in the session list. A live-test copy keeps its own profile under the same prefix:
- * there the closed session is what the check looks at, so it stays listed.
+ * left a dead project in the session list. So did chats an agent opened in any other temporary folder.
+ * A live-test copy keeps its own profile under the same prefix: there the closed session is what the check
+ * looks at, so it stays listed.
  */
-export function archivedAtOnClose(workingDirectory: string, userDataDir: string): number | undefined {
-  return LIVE_TEST_FOLDER.test(workingDirectory) && !LIVE_TEST_FOLDER.test(userDataDir) ? Date.now() : undefined;
+export function archivedAtOnClose(
+  workingDirectory: string, userDataDir: string, { metadata, status }: Pick<Instance, 'metadata' | 'status'>,
+): number | undefined {
+  if (LIVE_TEST_FOLDER.test(userDataDir)) return undefined;
+  // Shutdown closes sessions too. Don't bury a failure or an unanswered request.
+  if (metadata?.['automationRevealed'] === true || isAutomationAttentionStatus(status)) return undefined;
+  return LIVE_TEST_FOLDER.test(workingDirectory) || isThrowawayChat(metadata) ? Date.now() : undefined;
 }
 const queues = new WeakMap<HistoryIndex, KeyedSerialTaskQueue>();
 function stateQueue(index: HistoryIndex): KeyedSerialTaskQueue {

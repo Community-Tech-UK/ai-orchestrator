@@ -1,14 +1,16 @@
 import type { ContinuityAutomationProvenance } from './session-continuity.types';
 
 /**
- * Read the automation provenance the runner stamps on `instance.metadata`
- * (automation-runner.ts, automation-hidden-outcome.ts). Undefined for any
- * session that no automation started.
+ * Save the origin and visibility of automated work. Keep a takeover explicit
+ * so the autosave can replace a previously hidden state.
  */
 export function automationProvenanceFromMetadata(
   metadata: Record<string, unknown> | undefined,
 ): ContinuityAutomationProvenance | undefined {
   const automationId = metadata?.['automationId'];
+  if (automationId === undefined && metadata?.['automationHidden'] === true) {
+    return { throwaway: true, ...(metadata['automationRevealed'] === true ? { revealed: true } : {}) };
+  }
   if (typeof automationId !== 'string' || !automationId.trim()) return undefined;
   const automationRunId = metadata?.['automationRunId'];
   const automationSourceRunId = metadata?.['automationSourceRunId'];
@@ -29,7 +31,11 @@ export function automationProvenanceFromMetadata(
 export function automationMetadataFromProvenance(
   provenance: ContinuityAutomationProvenance | undefined,
 ): Record<string, unknown> {
-  if (!provenance?.automationId) return {};
+  if (!provenance) return {};
+  if ('throwaway' in provenance) {
+    return { automationHidden: true, ...(provenance.revealed === true ? { automationRevealed: true } : {}) };
+  }
+  if (!provenance.automationId) return {};
   return {
     automationId: provenance.automationId,
     ...(provenance.automationRunId ? { automationRunId: provenance.automationRunId } : {}),

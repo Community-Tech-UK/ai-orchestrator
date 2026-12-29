@@ -71,7 +71,11 @@ describe('InstanceStore output and provider notices', () => {
     expect(store.liveActivities().get('session-a')).toBe('Reading files');
   });
 
+  const list = (...ids: string[]) => TestBed.inject(InstanceStateService).state.update(value => ({ ...value,
+    instances: new Map(ids.map(id => [id, { id, provider: 'claude', status: 'ready' } as Instance])) }));
+
   it('folds a failed queued model change by session and offers a working Show session action', () => {
+    list('session-a', 'session-b');
     const emit = (instanceId: string, text: string) => output.next({ instanceId,
       message: { id: text, timestamp: Date.now(), type: 'system', content: text, metadata: { kind: 'pending-model-change-failed' } } });
     emit('session-a', 'The queued model change failed.');
@@ -87,6 +91,7 @@ describe('InstanceStore output and provider notices', () => {
   });
 
   it('folds an unavailable model into one toast across every session that hit it', () => {
+    list('session-a', 'session-b', 'session-c', 'session-d');
     const emit = (instanceId: string, requestedModel: string, savedSettingsUpdated: boolean) => output.next({ instanceId,
       message: { id: `${instanceId}-${requestedModel}`, timestamp: Date.now(), type: 'system',
         content: savedSettingsUpdated ? `${instanceId} saved settings` : `${instanceId} fell back`,

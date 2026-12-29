@@ -25,8 +25,8 @@ function restoreKeptInstructions(db: SqliteDriver, automationId: string, previou
 
 /**
  * What an update of a job does to its notes and its model move, inside the update's transaction:
- * - a change of model or effort made by hand closes a move without restoring (a save that leaves both as stored,
- *   as the Automations page's whole-action save does, changes nothing);
+ * - a change of model or effort, or pinning the current settings under an agent's limits, closes a move
+ *   without restoring. An unchanged save from the Automations page leaves the move alone.
  * - an agent's change of the instructions with a `decisionNote` keeps the job as it was and adds one note;
  * - "Got it" dismisses a note, and "Put it back" first undoes what the note says Harness changed.
  */
@@ -40,7 +40,8 @@ export function applyUpdateEffects(db: SqliteDriver, input: {
   const { existing, updates, mergedAction, previousActionJson, now } = input;
   const id = existing.id;
   if (readModelMove(db, id)?.state === 'moved'
-    && (mergedAction.model !== existing.action.model || mergedAction.reasoningEffort !== existing.action.reasoningEffort)) {
+    && (updates.action?.executionAuthority || mergedAction.model !== existing.action.model
+      || mergedAction.reasoningEffort !== existing.action.reasoningEffort)) {
     closeModelMove(db, id, now);
   }
   if (updates.decisionNote && mergedAction.prompt !== existing.action.prompt

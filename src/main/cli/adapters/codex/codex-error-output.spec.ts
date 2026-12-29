@@ -9,13 +9,18 @@ import type { OutputMessage } from '../../../../shared/types/instance.types';
 const MODEL_NOT_FOUND = "The 'gpt-nonexistent-lt-probe' model is not supported when using Codex with a ChatGPT account. - [codex_error_info: modelNotFound]";
 
 describe('codexErrorOutput', () => {
-  it('shows a plain sentence, keeps the provider text under Details and offers Try again (LT-1227)', () => {
+  it('names the refused model in a plain sentence, keeps the provider text under Details and offers Try again (LT-1227)', () => {
     const row = codexErrorOutput(new Error(MODEL_NOT_FOUND));
     expect(row.type).toBe('error');
-    expect(row.content).toBe("Codex couldn't finish this request. What to do: Check Details, then try again. Your message and the work above are kept.");
+    expect(row.content).toBe("This session's Codex account can't use GPT Nonexistent Lt Probe. What to do: Choose another model or account in the message box, then try again. Your message and the work above are kept.");
     expect(row.content).not.toContain('codex_error_info');
-    expect(row.metadata?.['errorPresentation']).toMatchObject({ category: 'unknown', action: 'retry', rawDetail: MODEL_NOT_FOUND });
+    expect(row.metadata?.['errorPresentation']).toMatchObject({ category: 'model-unavailable', action: 'retry', rawDetail: MODEL_NOT_FOUND });
     expect(errorMessageText({ content: row.content ?? '', ...(row.metadata ? { metadata: row.metadata } : {}) })).toBe(MODEL_NOT_FOUND);
+  });
+
+  it('keeps the general sentence for a failure it does not recognise', () => {
+    const row = codexErrorOutput(new Error('Selected model is at capacity, not available right now'));
+    expect(row.content).toBe("Codex couldn't finish this request. What to do: Check Details, then try again. Your message and the work above are kept.");
   });
 
   it('passes the kept text through the secret screen', () => {

@@ -123,9 +123,11 @@ import { ComposerFilePreviews } from './composer-file-previews';
 import { ToastService } from '../../core/services/toast.service';
 import {
   NewSessionSubmissionController,
+  NOT_SENT_AFTER_MOVING,
   type NewSessionSubmitRequest,
 } from './input-panel-new-session-submit';
 import { ComposerSubmissionService } from '../../core/services/composer-submission.service';
+import type { ComposerSubmissionRecord } from '../../core/services/composer-submission.types';
 import { InterruptedContinuationComponent } from './interrupted-continuation.component';
 import { UserInputRequestRegistry } from './user-input-request.registry';
 import {
@@ -349,7 +351,7 @@ export class InputPanelComponent implements OnDestroy {
     currentText: () => this.message(),
     isDraftComposer: () => this.isDraftComposer(),
     emit: (request) => this.newSessionSubmit.emit(request),
-    clearComposer: () => this.clearSubmittedMessage(),
+    clearComposer: (sent) => this.clearSentDraft(sent),
   });
 
   loopArmed = signal(false);
@@ -408,8 +410,7 @@ export class InputPanelComponent implements OnDestroy {
    */
   private async tryStartLoopFromPanel(): Promise<boolean> {
     return tryStartLoopFromPanel({
-      // Hosts start the loop in this chat (or, with none, the session shown); a chat's live instance can change.
-      sessionId: () => this.loopChatId() ?? this.instanceId(),
+      sessionId: () => this.composerTarget(),
       notify: (message, kind = 'warning') => this.toast.show(message, kind),
       isLoopStarting: () => this.loopStarting(),
       panelConfig: () => this.latestLoopConfig(),
@@ -1479,8 +1480,7 @@ export class InputPanelComponent implements OnDestroy {
       this.recordPromptHistory(msg.trim(), true);
       void this.actionDispatch.dispatch(command.execution.actionId);
       this.executeCommand.emit({ commandId: command.id, args });
-      this.message.set('');
-      this.clearComposerDraft();
+      this.clearSubmittedMessage();
       return;
     }
 
@@ -1498,15 +1498,7 @@ export class InputPanelComponent implements OnDestroy {
     this.commandStore.executeCommand(command.id, this.instanceId(), args);
     this.executeCommand.emit({ commandId: command.id, args });
 
-    // Clear input and draft
-    this.message.set('');
-    this.clearComposerDraft();
-
-    // Reset textarea height
-    const textarea = this.textareaRef()?.nativeElement;
-    if (textarea) {
-      textarea.style.height = 'auto';
-    }
+    this.clearSubmittedMessage();
   }
 
   async onSend(): Promise<void> {
@@ -1565,7 +1557,12 @@ export class InputPanelComponent implements OnDestroy {
       return true;
     }
 
+    const target = this.composerTarget();
     const resolved = await this.commandStore.resolveCommand(text, this.draftFolder());
+    if (this.composerTarget() !== target) {
+      this.toast.show(NOT_SENT_AFTER_MOVING, 'warning');
+      return true;
+    }
     if (resolved?.kind === 'exact' || resolved?.kind === 'alias') {
       this.onSelectCommand(resolved.command as ExtendedCommand);
       return true;
@@ -1599,17 +1596,27 @@ export class InputPanelComponent implements OnDestroy {
     }, text);
   }
 
+  /** What the box is writing to: this chat (its live instance can change), the session shown, or one project's draft. */
+  private composerTarget(): string {
+    return this.loopChatId() ?? (this.isDraftComposer() ? `new:${this.newSessionDraft.activeKey()}` : this.instanceId());
+  }
+
+  /** The box keeps showing the open draft, which may be another project's or may have been rewritten since the send. */
+  private clearSentDraft(sent: ComposerSubmissionRecord): void {
+    this.newSessionDraft.clearSent(sent.draftKey, sent);
+    this.showInBox(this.newSessionDraft.prompt());
+  }
+
   private clearSubmittedMessage(): void {
-    this.message.set('');
+    this.clearComposerDraft();
+    this.showInBox('');
+  }
+
+  private showInBox(text: string): void {
+    if (text && this.message() === text) return;
+    this.message.set(text);
     this.showCommandSuggestions.set(false);
     this.slashResolution.set(null);
-    this.clearComposerDraft();
-
-    // Reset textarea height
-    const textarea = this.textareaRef()?.nativeElement;
-    if (textarea) {
-      textarea.style.height = 'auto';
-    }
   }
 
   // ============================================
@@ -1678,16 +1685,10 @@ export class InputPanelComponent implements OnDestroy {
       retryMode: 'transcript-only',
     });
 
-    this.message.set('');
     this.editMode.set(false);
     this.stashedDraft.set(null);
     this.editMessageIndex.set(null);
-    this.clearComposerDraft();
-
-    const textarea = this.textareaRef()?.nativeElement;
-    if (textarea) {
-      textarea.style.height = 'auto';
-    }
+    this.clearSubmittedMessage();
   }
 
   // ============================================

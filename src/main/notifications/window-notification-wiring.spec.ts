@@ -21,9 +21,27 @@ describe('WindowManager notification wiring', () => {
       restore: () => order.push('restore'), show: () => order.push('show'), focus: () => order.push('focus') };
     (manager as unknown as { mainWindow: unknown }).mainWindow = window;
     mocks.bus.emitRendererEvent.mockImplementation(() => order.push('send'));
-    mocks.service.setOpenTargetHandler.mock.calls[0][0]('session-1');
+    manager.openTarget.pageListening();
+    mocks.service.setOpenTargetHandler.mock.calls[0][0]({ instanceId: 'session-1' });
     expect(order).toEqual(['restore', 'show', 'focus', 'send']);
     expect(mocks.bus.emitRendererEvent).toHaveBeenCalledWith('notification:open-target', { instanceId: 'session-1' });
+  });
+  it('opens a closed window and sends the target once its page is listening', () => {
+    const manager = new WindowManager();
+    const click = mocks.service.setOpenTargetHandler.mock.calls[0][0] as (target: { instanceId: string; leadInstanceId?: string }) => void;
+    const openMainWindow = vi.spyOn(manager, 'openMainWindow').mockResolvedValue();
+    click({ instanceId: 'too-early' });
+    expect(openMainWindow).not.toHaveBeenCalled();
+    (manager as unknown as { firstWindowOpened: boolean }).firstWindowOpened = true;
+    manager.openTarget.pageListening();
+    mocks.bus.emitRendererEvent.mockClear();
+    click({ instanceId: 'session-1', leadInstanceId: 'lead' });
+    expect(openMainWindow).toHaveBeenCalledOnce();
+    expect(mocks.bus.emitRendererEvent).not.toHaveBeenCalled();
+    manager.openTarget.pageListening();
+    manager.openTarget.pageListening();
+    expect(mocks.bus.emitRendererEvent).toHaveBeenCalledExactlyOnceWith('notification:open-target',
+      { instanceId: 'session-1', leadInstanceId: 'lead' });
   });
   it('names user action requests, clips the body and separates cooldowns by session', () => {
     const manager = new WindowManager(); vi.spyOn(manager, 'drawAttention').mockImplementation(() => {});

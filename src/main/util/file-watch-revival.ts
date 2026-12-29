@@ -125,7 +125,8 @@ export class FileWatchRevival {
 
   private async settle(pidAtCheck: string | null | undefined): Promise<void> {
     if (this.answered) {
-      if (pidAtCheck && this.servicePid && pidAtCheck !== this.servicePid) {
+      // If the service was unknown until now, it may have restarted unseen, so that counts as a restart too.
+      if (pidAtCheck && pidAtCheck !== this.servicePid) {
         this.reportQuiet();
         this.answersNeeded = 1;
       }

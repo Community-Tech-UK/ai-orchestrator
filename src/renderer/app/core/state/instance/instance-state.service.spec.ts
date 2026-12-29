@@ -78,6 +78,20 @@ describe('InstanceStateService unread completion persistence', () => {
     expect(first.isThreadUnread('thread-removed')).toBe(true);
   });
 
+  it('remembers the conversation of a session that closed, and forgets the oldest past its limit', () => {
+    const service = new InstanceStateService();
+    for (let i = 0; i <= 1000; i++) {
+      service.addInstance(instance(`s${i}`));
+      service.removeInstance(`s${i}`);
+    }
+    expect(service.closedSession('s0')).toBeUndefined();
+    expect(service.closedSession('s1')).toMatchObject({ threadId: 'thread-s1' });
+    expect(service.closedSession('s1000')).toMatchObject({ threadId: 'thread-s1000' });
+    service.addInstance({ ...instance('helper'), parentId: 'lead' });
+    service.removeInstance('helper');
+    expect(service.closedSession('helper')).toEqual({ threadId: 'thread-helper', parentId: 'lead' });
+  });
+
   it('remembers a helper that leaves the list while its lead stays, and forgets the fan-out with the lead (LT-1199)', () => {
     const service = new InstanceStateService();
     service.addInstance(instance('lead'));

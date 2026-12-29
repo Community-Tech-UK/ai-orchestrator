@@ -57,6 +57,9 @@ const watcher = new GitStatusWatcher();
 watcher.on('status-changed', event => {
   transport.postMessage({ type: 'status-changed', event });
 });
+watcher.on('watched-repos-changed', () => {
+  transport.postMessage({ type: 'watched-repos', ...watcher.state() });
+});
 
 getFileWatchRevival().onQuiet(() => transport.postMessage({ type: 'watches-quiet', quiet: true }));
 getFileWatchRevival().onRevived(() => transport.postMessage({ type: 'watches-quiet', quiet: false }));
@@ -74,7 +77,7 @@ async function handleMessage(message: GitStatusWatcherWorkerInboundMsg): Promise
         type: 'response',
         id: message.id,
         ok: true,
-        watchedRepos: watcher.watchedRepos(),
+        ...watcher.state(),
       });
       return;
     }
@@ -85,7 +88,7 @@ async function handleMessage(message: GitStatusWatcherWorkerInboundMsg): Promise
       type: 'response',
       id: message.id,
       ok: true,
-      watchedRepos: watcher.watchedRepos(),
+      ...watcher.state(),
     });
   } catch (error) {
     transport.postMessage({

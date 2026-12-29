@@ -12,6 +12,8 @@ const dismissSchema = z.object({ id: z.string().min(1) });
 
 interface NotificationHandlerDependencies {
   windowManager: WindowManager;
+  /** The session that started this one, when it is a helper agent. */
+  getParentId: (instanceId: string) => string | null | undefined;
   notificationService?: NotificationService;
 }
 
@@ -20,6 +22,11 @@ let activeCleanup: (() => void) | null = null;
 export function registerNotificationHandlers(dependencies: NotificationHandlerDependencies): () => void {
   activeCleanup?.();
   const notificationService = dependencies.notificationService ?? getNotificationService();
+  notificationService.setLeadResolver((instanceId) => {
+    let lead: string | undefined;
+    for (let parent = dependencies.getParentId(instanceId); parent; parent = dependencies.getParentId(parent)) lead = parent;
+    return lead;
+  });
   let acceptingDeltas = true;
   const unsubscribe = notificationService.subscribe((record) => {
     if (!acceptingDeltas) return;
@@ -28,7 +35,11 @@ export function registerNotificationHandlers(dependencies: NotificationHandlerDe
 
   ipcMain.handle(
     IPC_CHANNELS.NOTIFICATION_LIST,
-    async (): Promise<IpcResponse> => ({ success: true, data: notificationService.list() }),
+    async (): Promise<IpcResponse> => {
+      // The page subscribes before it asks for the list, so a click that was waiting for a window can go out now.
+      dependencies.windowManager.openTarget.pageListening();
+      return { success: true, data: notificationService.list() };
+    },
   );
 
   ipcMain.handle(IPC_CHANNELS.NOTIFICATION_SET_BADGE,

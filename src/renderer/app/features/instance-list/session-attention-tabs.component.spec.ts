@@ -24,4 +24,22 @@ describe('SessionAttentionTabsComponent', () => {
     buttons[3].click(); expect(loadStatusFilter()).toBe('all');
     instances.set([]); fixture.detectChanges(); expect(buttons.some((b) => b.textContent?.includes('0'))).toBe(false);
   });
+  it('leaves out sessions the list hides, and counts them again when they are shown, open or in trouble', () => {
+    const instances = signal([
+      { id: 'mine', status: 'idle' }, { id: 'throwaway', status: 'idle', metadata: { automationHidden: true } },
+    ]);
+    TestBed.configureTestingModule({ imports: [SessionAttentionTabsComponent], providers: [
+      { provide: InstanceStore, useValue: { instances } },
+      { provide: NeedsYouStore, useValue: { sessionIds: signal(new Set<string>()) } },
+    ] });
+    const fixture = TestBed.createComponent(SessionAttentionTabsComponent);
+    const all = () => fixture.componentInstance.tabs().find((tab) => tab.value === 'all')!.count;
+    expect(all()).toBe(1);
+    fixture.componentRef.setInput('showHiddenAutomations', true); expect(all()).toBe(2);
+    fixture.componentRef.setInput('showHiddenAutomations', false); fixture.componentRef.setInput('selectedId', 'throwaway');
+    expect(all()).toBe(2);
+    fixture.componentRef.setInput('selectedId', null);
+    instances.set([{ id: 'mine', status: 'idle' }, { id: 'throwaway', status: 'waiting_for_permission', metadata: { automationHidden: true } }]);
+    expect(all()).toBe(2);
+  });
 });

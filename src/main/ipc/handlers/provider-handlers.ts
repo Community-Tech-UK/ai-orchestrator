@@ -271,6 +271,11 @@ export function registerProviderHandlers(
     (_event: IpcMainInvokeEvent, payload: unknown): IpcResponse => {
       try {
         const validated = validateIpcPayload(ModelsCLIPushPayloadSchema, payload, 'MODELS_CLI_PUSH');
+        // Only these two pickers publish lists. A renderer may never supply
+        // the main process with the model tiers used for scheduling.
+        if (validated.provider !== 'copilot' && validated.provider !== 'cursor') {
+          throw new Error('This provider does not accept model lists from the picker.');
+        }
         getUnifiedModelCatalog().onCliDiscoveryRefreshed(validated.provider, validated.models);
         return { success: true };
       } catch (error) {

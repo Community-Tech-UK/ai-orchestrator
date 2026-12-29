@@ -161,10 +161,12 @@ function toCodexModelDisplayInfo(
   }
 
   const known = CODEX_DEFAULT_MODELS.find((entry) => entry.id === id);
+  const tier = known?.tier ?? codexFamilyTier(id);
   return {
     id,
     name: known?.name ?? formatCodexDisplayName(readNonEmptyString(model.displayName) ?? id),
-    tier: known?.tier ?? classifyCodexModelTier(id),
+    tier: tier ?? (/-(mini|nano|lite|spark)\b/i.test(id) ? 'fast' : 'balanced'),
+    ...(!tier ? { tierIsEstimate: true } : {}),
     family: known?.family ?? classifyCodexModelFamily(id),
     pinned: known?.pinned || model.isDefault ? true : undefined,
     reasoning: toCodexReasoningCapabilities(model),
@@ -180,20 +182,19 @@ function toCodexReasoningCapabilities(model: ModelListModel): ModelDisplayInfo['
   return { supportedEfforts, ...(defaultEffort ? { defaultEffort } : {}) };
 }
 
-function classifyCodexModelTier(modelId: string): ModelDisplayInfo['tier'] {
-  const id = modelId.toLowerCase();
-  if (
-    id.includes('-mini')
-    || id.includes('-nano')
-    || id.includes('-lite')
-    || id.includes('-spark')
-  ) {
-    return 'fast';
-  }
-  if (id.includes('gpt-5.5') || id.includes('xhigh') || id.includes('max')) {
-    return 'powerful';
-  }
-  return 'balanced';
+// Codex publishes effort and service levels, not Harness tiers. Harness groups
+// minor releases of these named product lines within one GPT generation. Only
+// apply that policy to a runnable id returned by model/list. New generations,
+// unnamed models and extra variants (e.g. -astra-mini) need their own evidence.
+function codexFamilyTier(id: string): ModelDisplayInfo['tier'] | undefined {
+  const versioned = /^gpt-([1-9]\d*)(?:\.(?:0|[1-9]\d*))?-(astra|sol|terra|luna)$/;
+  const family = versioned.exec(id);
+  if (!family) return undefined;
+  const tiers = new Set(CODEX_DEFAULT_MODELS.filter(entry => {
+    const known = versioned.exec(entry.id);
+    return known && known[1] === family[1] && known[2] === family[2];
+  }).map(entry => entry.tier));
+  return tiers.size === 1 ? tiers.values().next().value : undefined;
 }
 
 function classifyCodexModelFamily(modelId: string): string {

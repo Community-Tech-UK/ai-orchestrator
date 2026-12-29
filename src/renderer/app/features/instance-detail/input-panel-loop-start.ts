@@ -2,9 +2,9 @@ import type { LoopStartConfigInput } from '../../core/services/ipc/loop-ipc.serv
 import { isCanonicalLoopPrompt } from '../loop/loop-prompt-history.service';
 import { readStagedFiles, StagedFileError, type HeicConverter } from '../../core/state/instance/instance-attachments';
 
-const SWITCHED_BEFORE_START = 'The loop was not started because you switched session while it was getting ready. '
-  + 'Your message and attachments are still in that session.';
-const SWITCHED_START_UNCONFIRMED = 'The loop in the session you left may not have started. Open that session to check.';
+const SWITCHED_BEFORE_START = 'The loop was not started because you switched session or project while it was getting ready. '
+  + 'Your message and attachments are still where you left them.';
+const SWITCHED_START_UNCONFIRMED = 'The loop in the session or project you left may not have started. Go back there to check.';
 
 export interface LoopStartRequestPayload {
   config: LoopStartConfigInput;
@@ -17,7 +17,7 @@ export interface LoopStartRequestPayload {
 
 export interface LoopPanelStartDeps {
   /**
-   * The session this composer is showing: the one its host starts the loop in. The composer is reused across
+   * The session (or new-session draft) this composer is showing: the one its host starts the loop in. The composer is reused across
    * sessions, and hosts pick the session shown when the request arrives, so a switch while attachments are
    * prepared must not reach them.
    */

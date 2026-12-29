@@ -14,7 +14,7 @@ export type StartProjectSession = (callerId: string, args: z.infer<typeof input>
 
 export const projectSessionSpec = {
   name: 'start_project_session',
-  description: 'Open chats in local project folders only when the user asks to start sessions they can continue. One visible chat per call. '
+  description: 'Open chats in local project folders only when the user asks to start sessions they can continue. One chat per call, listed under its project unless the folder is temporary. '
     + 'Group plans changing the same site in order. Report each folder separately. Only started confirms acceptance. '
     + 'For pending or lost replies, repeat the same request to check.',
   inputSchema: z.toJSONSchema(input),

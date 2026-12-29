@@ -58,7 +58,8 @@ export function moveToCheaperModel(db: SqliteDriver, automationId: string, runId
     .get<{ name: string; enabled: number; schedule_json: string; action_json: string }>(automationId);
   if (!job || job.enabled !== 1 || (JSON.parse(job.schedule_json) as { type: string }).type !== 'cron') return false;
   const action = JSON.parse(job.action_json) as AutomationAction;
-  if (!isDearerModel(action)) return false;
+  // An agent has pinned the model and effort against its session's limits.
+  if (action.executionAuthority || !isDearerModel(action)) return false;
   const average = averageQuietTokens(db, automationId, runId);
   if (average === null || average >= SMALL_QUIET_RUN_TOKENS) return false;
   db.prepare('UPDATE automations SET action_json = ?, updated_at = ? WHERE id = ?')

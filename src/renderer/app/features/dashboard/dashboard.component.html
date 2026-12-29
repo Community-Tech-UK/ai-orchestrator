@@ -1,6 +1,7 @@
 @if (showBrowserPreview()) {
   <app-browser-preview-notice />
-} @else if (cliStore.loading()) {
+} @else if (cliStore.loading() && !cliStore.hasAnyCli()) {
+  <!-- Only before any tool is known. Coming back to this page checks again, and must not redraw a message box in use. -->
   <div class="dashboard-skeleton" aria-busy="true" aria-label="Detecting available AI CLIs">
     <div class="skel-rail">
       <span class="skel-dot"></span>

@@ -1,7 +1,7 @@
 import type { RetrievedContextDeliveries, RetrievedContextMetadata } from '../../shared/types/input-context-delivery.types';
 import type { ExecutionLocation, NodePlacementPrefs } from '../../shared/types/worker-node.types';
 import type { AccountInvocationOrigin, AccountRouteSource } from '../../shared/types/provider-account.types';
-import type { AccountPreferences, CrossSessionMessageMetadata, InstanceProvider, ThinkingContent } from '../../shared/types/instance.types';
+import type { AccountPreferences, CrossSessionMessageMetadata, InstanceProvider, InstanceStatus, ThinkingContent } from '../../shared/types/instance.types';
 import type { CopilotRouteSource } from '../../shared/types/copilot-account.types';
 import type { InternalInputMetadata, PersonInputOrigin } from '../../shared/types/input-provenance.types';
 import type { RequestReceiptMetadata } from '../../shared/utils/request-receipt-message';
@@ -50,8 +50,8 @@ export interface ResumeCursor {
   configFingerprint?: string;
 }
 
-/** Mirrors the automation keys of `instance.metadata`; see continuity-automation-provenance.ts. */
-export interface ContinuityAutomationProvenance {
+/** Temporary agent sessions use the same visibility rules but have no owning automation. */
+export type ContinuityAutomationProvenance = { throwaway: true; revealed?: boolean } | {
   automationId: string;
   automationRunId?: string;
   /** Historical run after James takes over; does not confer engine ownership. */
@@ -62,7 +62,7 @@ export interface ContinuityAutomationProvenance {
   runSucceeded?: boolean;
   /** The operator took the session over, or hiding stopped being safe. */
   revealed?: boolean;
-}
+};
 
 export interface SessionState {
   instanceId: string;
@@ -83,11 +83,13 @@ export interface SessionState {
    */
   hideFromProjectRail?: boolean;
   /**
-   * Set when an automation started this session. Without it, an autosave filed
+   * Set for automation runs and temporary agent sessions. Without it, an autosave filed
    * into History after a crash loses its automation identity, and runs of a
    * hidden automation land in the project rail. Absent on older records.
    */
   automation?: ContinuityAutomationProvenance;
+  /** Preserve a failure or unanswered request for History without making a temporary chat permanently visible. */
+  throwawayAttentionStatus?: InstanceStatus;
   nativeResumeFailedAt?: number | null;
   displayName: string;
   isRenamed?: boolean;

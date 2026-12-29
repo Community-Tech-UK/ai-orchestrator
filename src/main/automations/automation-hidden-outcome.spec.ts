@@ -29,6 +29,7 @@ describe('revealHiddenAutomationSession', () => {
 
     expect(instance.metadata?.['automationRevealed']).toBe(true);
     expect(manager.queueInstanceUpdate).toHaveBeenCalledWith('i1', {});
+    expect(continuity.updateState).toHaveBeenCalledWith('i1', { automation: { throwaway: true, revealed: true } });
   });
 
   it('is idempotent, so repeated operator sends do not re-broadcast', () => {

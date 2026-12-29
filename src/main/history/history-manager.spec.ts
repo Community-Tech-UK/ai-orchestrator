@@ -1348,9 +1348,9 @@ describe('HistoryManager', () => {
   it('archives a live-test session from a throwaway folder as it closes and leaves every other session listed', async () => {
     const { HistoryManager } = await import('./history-manager');
     const manager = track(new HistoryManager());
-    const close = async (name: string, workingDirectory: string): Promise<ConversationData['entry']> => {
+    const close = async (name: string, workingDirectory: string, metadata?: Record<string, unknown>): Promise<ConversationData['entry']> => {
       await manager.archiveInstance(makeInstance({
-        id: name, historyThreadId: name, sessionId: name, workingDirectory,
+        id: name, historyThreadId: name, sessionId: name, workingDirectory, ...(metadata ? { metadata } : {}),
         outputBuffer: [message(`m-${name}`, 'user', 'run the check', 10)],
       }), 'completed');
       const listed = manager.getEntries().find((entry) => entry.historyThreadId === name);
@@ -1362,6 +1362,7 @@ describe('HistoryManager', () => {
     expect((await close('live-test', '/tmp/aio-lt-queue-1-owner')).archivedAt).toEqual(expect.any(Number));
     expect((await close('live-test-real-path', '/private/tmp/aio-lt-queue-1-owner')).archivedAt).toEqual(expect.any(Number));
     expect((await close('own-temp-folder', '/tmp/project')).archivedAt).toBeUndefined();
+    expect((await close('agent-temp-folder', '/tmp/project', { automationHidden: true })).archivedAt).toEqual(expect.any(Number));
     expect((await close('look-alike', '/Users/me/work/tmp/aio-lt-notes')).archivedAt).toBeUndefined();
   });
 

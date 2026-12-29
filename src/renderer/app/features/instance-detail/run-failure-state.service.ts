@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
 import { presentError, type ErrorCategory, type PresentedError } from '../../../../shared/present-error';
+import { isUnavailableModelText } from '../../../../shared/unavailable-model';
 import { InstanceEventsService } from '../../core/services/instance-events.service';
 import { IpcEventBusService } from '../../core/services/ipc/ipc-event-bus.service';
 
@@ -75,9 +76,10 @@ export class RunFailureStateService {
       this.clear(instanceId);
       return;
     }
-    const presentation = presentError(categoryForReason(reason), { provider: envelope.provider });
     const detail = this.detail.get(instanceId);
-    if (detail && (!turnId || !detail.turnId || detail.turnId === turnId)) presentation.rawDetail = detail.text;
+    const text = detail && (!turnId || !detail.turnId || detail.turnId === turnId) ? detail.text : undefined;
+    const category = text !== undefined && isUnavailableModelText(text) ? 'model-unavailable' : categoryForReason(reason);
+    const presentation = presentError(text === undefined ? category : { code: category, message: text }, { provider: envelope.provider });
     this.failures.update(previous => new Map(previous).set(instanceId, {
       id: envelope.eventId, turnId, at: envelope.timestamp, presentation,
     }));

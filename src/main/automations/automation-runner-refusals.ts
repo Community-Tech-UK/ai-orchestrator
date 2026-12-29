@@ -8,6 +8,8 @@ import type { AutomationAction, AutomationRun, ClaimedAutomationRun } from '../.
 import type { AutomationStore } from './automation-store';
 import { resolveAutomationSpawnTarget, type AutomationModelDefaults, type AutomationSpawnTarget } from './automation-model-defaults';
 import { checkContainedExecutionGate } from './automation-execution-profile-gate';
+import { isWaitingForNetwork } from './automation-network-gate';
+import { MISSED_WHILE_OFFLINE } from '../../shared/copy/automation-failure-copy';
 
 const logger = getLogger('AutomationRunner');
 
@@ -73,6 +75,16 @@ export function refuseExcludedAutomaticProvider(
   const skipped = host.store.terminalizeRun(runId, 'skipped', reason, undefined, host.now());
   if (skipped) host.handleTerminalRun(skipped, { retryable: false });
   return true;
+}
+
+/**
+ * Ends a run whose time limit passed before it had a session. One still waiting for the network never started, so it is
+ * recorded as missed and does not count as a failure.
+ */
+export function endRunAtTimeLimit(host: AutomationRefusalHost, run: AutomationRun, reason: string): void {
+  if (!isWaitingForNetwork(run)) return failRunWithoutRetry(host, run.id, reason);
+  const missed = host.store.terminalizeRun(run.id, 'skipped', MISSED_WHILE_OFFLINE, undefined, host.now());
+  if (missed) host.handleTerminalRun(missed, { retryable: false });
 }
 
 /** Fails a run with a plain reason and no retry. Used by `AutomationRunner.stopRun`. */

@@ -112,13 +112,13 @@
                   [checked]="showHiddenAutomations()"
                   (change)="onShowHiddenAutomationsChange($event)"
                 />
-                <span class="filter-select-label">Show hidden automation runs</span>
+                <span class="filter-select-label">Show hidden sessions</span>
               </label>
               <p class="filter-help">{{ copy('shell.hiddenAutomations') }}</p>
             </div>
           }
         </div>
-        <app-session-attention-tabs [value]="statusFilter()" (changed)="setStatusFilter($event)" />
+        <app-session-attention-tabs [value]="statusFilter()" [showHiddenAutomations]="showHiddenAutomations()" [selectedId]="selectedId()" (changed)="setStatusFilter($event)" />
       </div>
 
       <app-instance-list-load-failure (recovered)="railFilter.focus()" />

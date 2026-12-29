@@ -396,6 +396,8 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
     try {
       if (prev) {
         await this.ipc.getApi()?.ecosystemWatchStop({ workingDirectory: prev });
+        // The tab closed or moved to another folder meanwhile: starting now would leave a watch nobody stops.
+        if (this.destroyed || this.watchWorkingDirectory !== wd) return;
       }
       await this.ipc.getApi()?.ecosystemWatchStart({ workingDirectory: wd });
     } catch {

@@ -99,6 +99,13 @@ describe('presentFailure', () => {
     expect(failure.metadata['errorPresentation']).toMatchObject({ category });
   });
 
+  it('names a model the account cannot use when the first message is refused', () => {
+    const message = "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account. - [codex_error_info: modelNotFound]";
+    const failure = presentFailure({ error: new Error(message), message, instance: { provider: 'codex' }, lead: 'The first message could not be delivered.' });
+    expect(failure.content).toBe("The first message could not be delivered. This session's Codex account can't use GPT-6.3 Astra."
+      + ' What to do: Choose another model or account in the message box, then try again. Your message and the work above are kept.');
+  });
+
   it('adds the lead before a known cause as well', () => {
     const failure = presentFailure({
       error: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), message: 'read ECONNRESET', instance: claude, lead: 'This session could not start.',

@@ -517,6 +517,8 @@ export interface ModelDisplayInfo {
   id: string;
   name: string;
   tier: 'fast' | 'balanced' | 'powerful';
+  /** A display estimate cannot establish the permissions of a scheduled job. */
+  tierIsEstimate?: boolean;
   pinned?: boolean;
   family?: string;
   localModel?: LocalModelCatalogMetadata;

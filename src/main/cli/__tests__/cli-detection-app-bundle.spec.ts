@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 const { additionalPathsMock, existsSyncMock, realpathSyncMock, spawnMock } = vi.hoisted(() => ({
   additionalPathsMock: vi.fn<() => string[]>(),
   existsSyncMock: vi.fn(),
-  realpathSyncMock: vi.fn(),
+  realpathSyncMock: Object.assign(vi.fn(), { native: vi.fn() }),
   spawnMock: vi.fn(),
 }));
 
@@ -127,6 +127,51 @@ describe('CliDetectionService.scanAllCliInstalls — macOS app bundles', () => {
     expect(installs.map((install) => install.path)).toEqual([
       '/Users/test/.nvm/versions/node/v24.15.0/bin/codex',
     ]);
+  });
+
+  describe('Claude native install, shipped as its own app bundle', () => {
+    const link = '/Users/test/.local/bin/claude';
+    const bundled = 'claude/versions/bundles/2.1.358@2e91/claude.app/Contents/MacOS/claude';
+
+    async function scanClaude(realPath: string): Promise<string[]> {
+      additionalPathsMock.mockReturnValue(['/Users/test/.local/bin']);
+      existsSyncMock.mockImplementation((path: unknown) => String(path) === link);
+      realpathSyncMock.mockImplementation((path: unknown) =>
+        String(path) === link ? realPath : String(path));
+      realpathSyncMock.native.mockImplementation((path: unknown) =>
+        String(path).replace(/^\/Users\/linked\//, '/Users/test/').replace(/\/$/, ''));
+      spawnMock.mockImplementation(() => makeVersionProc('2.1.358'));
+      const { CliDetectionService } = await import('../cli-detection');
+      const installs = await CliDetectionService.getInstance().scanAllCliInstalls('claude');
+      return installs.map((install) => `${install.path} ${install.version}`);
+    }
+
+    beforeEach(() => {
+      vi.stubEnv('HOME', '/Users/test');
+      vi.stubEnv('XDG_DATA_HOME', '');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('reports the install', async () => {
+      expect(await scanClaude(`/Users/test/.local/share/${bundled}`)).toEqual([`${link} 2.1.358`]);
+    });
+
+    it('reports the install under a relocated data folder', async () => {
+      vi.stubEnv('XDG_DATA_HOME', '/Users/test/data');
+      expect(await scanClaude(`/Users/test/data/${bundled}`)).toEqual([`${link} 2.1.358`]);
+    });
+
+    it('reports the install when the home folder is a symlink', async () => {
+      vi.stubEnv('HOME', '/Users/linked');
+      expect(await scanClaude(`/Users/test/.local/share/${bundled}`)).toEqual([`${link} 2.1.358`]);
+    });
+
+    it('still excludes a copy owned by another app', async () => {
+      expect(await scanClaude('/Applications/Claude.app/Contents/MacOS/claude')).toEqual([]);
+    });
   });
 
   it('does not treat app-shaped paths as bundles on non-macOS platforms', async () => {

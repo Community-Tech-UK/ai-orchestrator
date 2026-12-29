@@ -3,6 +3,10 @@ import type { ComposerSubmissionService } from '../../core/services/composer-sub
 import type { ComposerSubmissionRecord } from '../../core/services/composer-submission.types';
 import { COMPOSER_SUBMISSION_ACK_TIMEOUT_MS } from '../../core/services/composer-submission.types';
 
+/** The message was still being prepared when the user opened something else, so sending it would send it there. */
+export const NOT_SENT_AFTER_MOVING = 'Not sent, because you switched session or project while it was getting ready. '
+  + 'Your message is still where you wrote it: go back there and send it again.';
+
 /**
  * Payload emitted by the new-session composer.
  *
@@ -14,6 +18,8 @@ import { COMPOSER_SUBMISSION_ACK_TIMEOUT_MS } from '../../core/services/composer
 export interface NewSessionSubmitRequest {
   /** Correlation id; also the create-with-message idempotency key. */
   submissionId: string;
+  /** The draft this was written in. Saving it takes a moment, so another project may be open by now. */
+  draftKey: string;
   text: string;
   /**
    * Attachments and folder references for THIS submission, taken from the
@@ -53,8 +59,8 @@ export interface NewSessionSubmitDeps {
   emit: (request: NewSessionSubmitRequest) => void;
   setSubmitting: (value: boolean) => void;
   setSubmitError: (value: string | null) => void;
-  /** Runs only after a confirmed acceptance. */
-  clearComposer: () => void;
+  /** Runs only after a confirmed acceptance, for the draft that was sent. */
+  clearComposer: (sent: ComposerSubmissionRecord) => void;
 }
 
 /**
@@ -109,7 +115,7 @@ export async function submitNewSession(
 
       if (result.ok) {
         void deps.accept(record.id, result.instanceId);
-        deps.clearComposer();
+        deps.clearComposer(record);
         resolve(true);
         return;
       }
@@ -122,6 +128,7 @@ export async function submitNewSession(
     let onTimeoutHandler: (() => void) | null = null;
     const request: NewSessionSubmitRequest = {
       submissionId: record.id,
+      draftKey: record.draftKey,
       text: record.text,
       files: record.files,
       pendingFolders: record.pendingFolders,
@@ -168,7 +175,7 @@ export interface NewSessionRetryDeps {
   emit: (request: NewSessionSubmitRequest) => void;
   setSubmitting: (value: boolean) => void;
   setSubmitError: (value: string | null) => void;
-  clearComposer: () => void;
+  clearComposer: (sent: ComposerSubmissionRecord) => void;
 }
 
 /**
@@ -190,6 +197,10 @@ export async function retryNewSession(
   // would otherwise start an overlapping submission on the same record.
   deps.setSubmitting(true);
 
+  // Read before the first await: the composer shows another project's content once the user has moved on.
+  const liveText = deps.currentText().trim();
+  const liveFiles = deps.currentFiles();
+  const liveFolders = deps.currentFolders();
   let retried: ComposerSubmissionRecord | null;
   let amended: ComposerSubmissionRecord | null;
   try {
@@ -206,9 +217,6 @@ export async function retryNewSession(
     // images away and send a text-only message, losing exactly what this fix
     // exists to protect. Live content wins per field so a post-failure edit is
     // honoured without discarding anything the composer no longer holds.
-    const liveText = deps.currentText().trim();
-    const liveFiles = deps.currentFiles();
-    const liveFolders = deps.currentFolders();
     const content = {
       text: liveText.length > 0 ? liveText : retried.text,
       files: liveFiles.length > 0 ? [...liveFiles] : retried.files,
@@ -258,8 +266,8 @@ export interface NewSessionSubmissionHost {
   currentText: () => string;
   isDraftComposer: () => boolean;
   emit: (request: NewSessionSubmitRequest) => void;
-  /** Runs only after a confirmed acceptance. */
-  clearComposer: () => void;
+  /** Runs only after a confirmed acceptance, for the draft that was sent. */
+  clearComposer: (sent: ComposerSubmissionRecord) => void;
 }
 
 /**
@@ -328,7 +336,7 @@ export class NewSessionSubmissionController {
       emit: (request) => this.host.emit(request),
       setSubmitting: (value) => this.submitting.set(value),
       setSubmitError: (value) => this.error.set(value),
-      clearComposer: () => this.host.clearComposer(),
+      clearComposer: (sent) => this.host.clearComposer(sent),
     };
   }
 }

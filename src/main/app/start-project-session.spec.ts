@@ -10,7 +10,9 @@ import { addAllowedRoot } from '../security/path-validator';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
 import { createProjectSessionStarter } from './start-project-session';
 
-const policy = vi.hoisted(() => ({ paused: false, limit: 0, deny: false, sessionDeny: false }));
+const policy = vi.hoisted(() => ({ paused: false, limit: 0, deny: false, sessionDeny: false, temporary: false }));
+// These folders are all made in the computer's temporary folder, so each test says which kind it means.
+vi.mock('../../shared/utils/throwaway-chat', () => ({ isInTemporaryFolder: () => policy.temporary }));
 vi.mock('../core/config/settings-manager', () => ({
   getSettingsManager: () => ({ get: () => policy.limit }),
 }));
@@ -59,7 +61,7 @@ beforeEach(() => {
   folder = join(root, 'allowed', 'site');
   mkdirSync(folder, { recursive: true });
   addAllowedRoot(join(root, 'allowed'));
-  Object.assign(policy, { paused: false, limit: 0, deny: false, sessionDeny: false });
+  Object.assign(policy, { paused: false, limit: 0, deny: false, sessionDeny: false, temporary: false });
   getWorkAdmission().setWorkloadLevel(5);
 });
 afterEach(() => {
@@ -88,6 +90,13 @@ describe('start_project_session', () => {
     for (const changed of [{ title: 'New' }, { prompt: 'New' }, { workingDirectory: folder }]) {
       await expect(start('caller', { ...input, ...changed })).rejects.toThrow(/request/i);
     }
+  });
+
+  it('keeps a chat in a temporary folder out of the project list', async () => {
+    const { start, instances } = fixture();
+    policy.temporary = true;
+    await expect(start('caller', request())).resolves.toMatchObject({ status: 'started' });
+    expect(instances.get('project-1')?.metadata).toMatchObject({ automationHidden: true });
   });
 
   it('waits for acceptance, keeps a delayed call pending and never replays an uncertain send', async () => {

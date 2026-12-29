@@ -15,7 +15,7 @@ describe('notification lifecycle contracts', () => {
   });
   it('accepts lifecycle updates in the strict notification delta', () => {
     expect(NotificationDeltaEventSchema.safeParse({
-      id: 'notice', kind: 'input-required', instanceId: 'session', title: 'Needs your answer',
+      id: 'notice', kind: 'input-required', instanceId: 'session', leadInstanceId: 'lead', title: 'Needs your answer',
       body: '', urgency: 'normal', fingerprint: 'request', createdAt: 1, delivery: 'desktop',
       seenAt: 2, resolvedAt: 3, updatedAt: 3, repeatCount: 2, resolveKey: 'input:request',
     }).success).toBe(true);
@@ -31,6 +31,7 @@ describe('notification lifecycle contracts', () => {
 
   it('bounds and validates the notification click target', () => {
     expect(NotificationOpenTargetEventSchema.safeParse({ instanceId: 'session' }).success).toBe(true);
+    expect(NotificationOpenTargetEventSchema.safeParse({ instanceId: 'helper', leadInstanceId: 'session' }).success).toBe(true);
     expect(NotificationOpenTargetEventSchema.safeParse({ instanceId: '' }).success).toBe(false);
     expect(NotificationOpenTargetEventSchema.safeParse({ instanceId: 'session', extra: true }).success).toBe(false);
   });

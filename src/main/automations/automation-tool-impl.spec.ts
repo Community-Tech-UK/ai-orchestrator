@@ -277,7 +277,10 @@ describe('createAutomationToolImplementations', () => {
     it('caps agent effort at max while leaving human updates unrestricted', async () => {
       const a = await seed({ action: { prompt: 'Check', workingDirectory: '/repo', provider: 'claude', model: 'opus', reasoningEffort: 'low' } });
       const guarded = makeImpls({ resolveCaller: () => ({ provider: 'claude', currentModel: 'opus', reasoningEffort: 'ultra', yoloMode: true }) });
-      await guarded.updateAutomation({ id: a.id, reasoningEffort: 'ultra' }, { callerInstanceId: 'caller' });
+      await expect(guarded.updateAutomation({ id: a.id, reasoningEffort: 'ultra' }, { callerInstanceId: 'caller' }))
+        .rejects.toThrow(/ultra.*Max/);
+      expect((await store.get(a.id))?.action).toEqual(a.action);
+      await guarded.updateAutomation({ id: a.id, reasoningEffort: 'max' }, { callerInstanceId: 'caller' });
       expect((await store.get(a.id))?.action.reasoningEffort).toBe('max');
       await guarded.updateAutomation({ id: a.id, reasoningEffort: 'ultra' });
       expect((await store.get(a.id))?.action.reasoningEffort).toBe('ultra');

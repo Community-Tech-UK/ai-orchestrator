@@ -325,7 +325,7 @@ export function registerVcsHandlers(deps?: {
       try {
         const validated = validateIpcPayload(VcsWatchReposPayloadSchema, payload, 'VCS_WATCH_REPOS');
         if (!(await isGitAvailableAsync())) {
-          return { success: true, data: { watchedCount: 0, gitAvailable: false } };
+          return { success: true, data: { watchedCount: 0, gitAvailable: false, watching: validated.repoPaths.length === 0 } };
         }
         const watcher = getGitStatusWatcher();
         await watcher.setRepos(validated.repoPaths);

@@ -81,7 +81,7 @@ export function buildParkFailoverOfferNotification(params: {
   resumeAt: number;
   offerAfterMinutes: number;
   now?: number;
-}): { kind: string; title: string; body: string; fingerprintFields: Record<string, unknown> } | null {
+}): { kind: string; instanceId?: string; title: string; body: string; fingerprintFields: Record<string, unknown> } | null {
   const fallbacks = params.instance?.failoverProviders?.filter(
     (p) => p !== params.instance?.provider,
   ) ?? [];
@@ -92,6 +92,7 @@ export function buildParkFailoverOfferNotification(params: {
   const name = params.instance?.displayName ?? params.instance?.id ?? 'session';
   return {
     kind: 'instance-failover-offer',
+    instanceId: params.instance?.id,
     title: `${params.provider} parked until ${new Date(params.resumeAt).toLocaleTimeString()}`,
     body: `"${name}" is waiting on a ${params.provider} limit. You can switch it to ${fallbacks[0]} now with the "Switch provider" button on the session.`,
     fingerprintFields: { instanceId: params.instance?.id, resumeAt: params.resumeAt },

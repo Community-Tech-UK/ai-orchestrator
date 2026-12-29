@@ -418,6 +418,9 @@ describe('InstanceDetailComponent history preview restore send', () => {
     expect(fixture.componentInstance.historyPreviewComposerProvider()).toBe('codex');
     expect(fixture.componentInstance.historyPreview()?.provider).toBe('claude');
     expect(instanceDetailTemplate).toContain('[provider]="historyPreviewComposerProvider()"');
+    // The archived account belongs to the archived provider, so another provider's picker is not given it.
+    expect(instanceDetailTemplate).toContain(
+      '[accountProfileId]="historyPreviewComposerProvider() === preview.provider ? preview.entry.accountProfileId : undefined"');
   });
 
   it('keeps history preview prompt and pagination probes off live instance storage', async () => {

@@ -17,7 +17,7 @@ describe('buildParkFailoverOfferNotification', () => {
     const offer = buildParkFailoverOfferNotification({
       instance, provider: 'claude', resumeAt: now + 31 * 60_000, offerAfterMinutes: 30, now,
     });
-    expect(offer).toMatchObject({ kind: 'instance-failover-offer' });
+    expect(offer).toMatchObject({ kind: 'instance-failover-offer', instanceId: 'inst-1' });
     expect(offer!.body).toContain('codex');
   });
 

@@ -5,6 +5,8 @@ import plistlib
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
@@ -19,6 +21,7 @@ class FakeMac:
         self.swap, self.top = swap, list(biggest)
         self.clock, self.cpu = 1_000_000.0, 100
         self.woken, self.messages = [], []
+        self.restart_limit, self.restarted = None, None
 
     def find(self, _executable):
         return [42] if self.present else []
@@ -39,8 +42,14 @@ class FakeMac:
     def biggest(self):
         return self.top
 
-    def notify(self, title, text, urgent):
-        self.messages.append((title, text, urgent))
+    def restart_limit_gb(self):
+        return self.restart_limit
+
+    def last_restart(self):
+        return self.restarted
+
+    def notify(self, title, text, stays_seconds=0):
+        self.messages.append((title, text, stays_seconds))
 
     def sleep(self, seconds):
         self.clock += seconds
@@ -137,6 +146,33 @@ class MemoryTests(unittest.TestCase):
         self.check(mac, state)
         self.assertEqual(len(mac.messages), 3)
 
+    def test_an_earlier_swap_warning_does_not_hide_fseventsd(self):
+        mac, state = FakeMac(swap=45, biggest=[('ollama', 30)]), {}
+        self.check(mac, state)
+        mac.clock += guard.MEMORY_CHECK_SECONDS
+        mac.top = [('ollama', 30), ('fseventsd', 9)]
+        for _ in range(2):
+            self.check(mac, state)
+            mac.clock += guard.MEMORY_CHECK_SECONDS
+        self.assertEqual(['fseventsd' in message[1] for message in mac.messages], [False, True])
+
+    def test_warns_again_when_fseventsd_regrows_while_swap_stays_high(self):
+        mac, state = FakeMac(swap=45), {}
+        for size in (9, 1, 9):
+            mac.top = [('fseventsd', size)]
+            self.check(mac, state)
+            mac.clock += guard.MEMORY_CHECK_SECONDS
+        self.assertEqual(sum('macOS file-change service' in text for _, text, _ in mac.messages), 2)
+
+    def test_leaves_fseventsd_to_the_restart_job_until_well_over_its_limit(self):
+        mac, state = FakeMac(biggest=[('fseventsd', 9)]), {}
+        mac.restart_limit = 8
+        self.assertIsNone(self.check(mac, state))
+        mac.top = [('fseventsd', 12)]
+        mac.clock += guard.MEMORY_CHECK_SECONDS
+        self.assertEqual(self.check(mac, state), 'warn')
+        self.assertIn('has not been restarted automatically', mac.messages[0][1])
+
     def test_warns_afresh_after_recovering(self):
         mac, state = FakeMac(swap=45), {}
         for swap in (45, 5, 45):
@@ -163,11 +199,49 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(readings, 2)
 
 
+class RestartTests(unittest.TestCase):
+    def test_tells_james_once_per_restart_and_what_to_reopen(self):
+        mac, state = FakeMac(), {}
+        guard.check_restart(mac, state, lambda _line: None)
+        self.assertEqual(mac.messages, [])
+        for at in (mac.clock - 30, mac.clock - 30, mac.clock - 10):
+            mac.restarted = (at, 8.2)
+            guard.check_restart(mac, state, lambda _line: None)
+        self.assertEqual(len(mac.messages), 2)
+        _, text, stays = mac.messages[0]
+        self.assertIn('8.2 GB', text)
+        self.assertIn('VS Code', text)
+        self.assertEqual(stays, 24 * 3600)
+
+    def test_says_nothing_about_an_old_restart(self):
+        mac = FakeMac()
+        mac.restarted = (mac.clock - 25 * 3600, 8.2)
+        guard.check_restart(mac, {}, lambda _line: None)
+        self.assertEqual(mac.messages, [])
+
+    def test_reads_the_restart_jobs_files(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(guard, 'RESTART_JOB', folder):
+            self.assertIsNone(guard.Mac.restart_limit_gb(None))
+            self.assertIsNone(guard.Mac.last_restart(None))
+            for name, text in (('limit-gb', '8\n'), ('last-restart', '1798000000 8.21\n')):
+                with open(os.path.join(folder, name), 'w', encoding='utf-8') as file:
+                    file.write(text)
+            self.assertEqual(guard.Mac.restart_limit_gb(None), 8)
+            self.assertEqual(guard.Mac.last_restart(None), (1798000000, 8.21))
+            with open(os.path.join(folder, 'limit-gb'), 'w', encoding='utf-8') as file:
+                file.write('8 GB\n')
+            self.assertIsNone(guard.Mac.restart_limit_gb(None))
+            for name in ('limit-gb', 'last-restart'):  # what a full disk leaves behind
+                open(os.path.join(folder, name), 'w', encoding='utf-8').close()
+            self.assertIsNone(guard.Mac.restart_limit_gb(None))
+            self.assertIsNone(guard.Mac.last_restart(None))
+
+
 class PlumbingTests(unittest.TestCase):
     def test_one_failing_check_does_not_stop_the_other(self):
         mac, lines = FakeMac(marked=True, running=False), []
         mac.swap_used_gb = lambda: (_ for _ in ()).throw(OSError('no'))
-        self.assertEqual(guard.run_checks(mac, {}, lines.append), {'freeze': 'woken', 'memory': 'failed'})
+        self.assertEqual(guard.run_checks(mac, {}, lines.append), {'freeze': 'woken', 'restart': None, 'memory': 'failed'})
         self.assertIn('memory check failed', lines[-1])
 
     def test_reads_real_top_output(self):
@@ -178,6 +252,15 @@ class PlumbingTests(unittest.TestCase):
         self.assertEqual([name for name, _ in rows], ['fseventsd', 'Finder', 'com.apple.Virtua', 'a b'])
         self.assertEqual(rows[0][1], 109)
         self.assertAlmostEqual(rows[1][1], 4.1, 1)
+
+    def test_finds_fseventsd_behind_many_bigger_programs(self):
+        def top(args, **_):
+            rows = [f'{pid}  12G  node' for pid in range(1, 41)] + ['99  9G  fseventsd']
+            limit = int(args[args.index('-n') + 1]) if '-n' in args else len(rows)
+            return SimpleNamespace(stdout='\n'.join(rows[:limit]))
+
+        with mock.patch.object(guard.subprocess, 'run', top):
+            self.assertIn(('fseventsd', 9), guard.Mac.biggest(None))
 
     def test_state_survives_a_damaged_file(self):
         with tempfile.TemporaryDirectory() as folder:

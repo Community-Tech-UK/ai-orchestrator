@@ -124,7 +124,7 @@ export class InstanceOrchestrationManager {
     this.fastPathRetriever = new FastPathRetriever({
       indexedCodebaseContext: deps.indexedCodebaseContext,
     });
-    this.orchestration = new OrchestrationHandler();
+    this.orchestration = new OrchestrationHandler(deps.getInstance);
   }
   /**
    * Get the orchestration handler

@@ -773,16 +773,22 @@ describe('ComposerToolbarComponent account chip', () => {
 
   async function renderToolbar(
     instanceId: string,
-    extras: { provider?: string; accountProfileId?: string } = {},
+    extras: {
+      provider?: string; accountProfileId?: string; currentModel?: string; runtimeSummary?: unknown;
+      picked?: { provider: 'opencode' | 'local-model'; model: string };
+      running?: { provider: string; currentModel?: string; runtimeSummary?: unknown };
+    } = {},
   ): Promise<HTMLElement> {
     await TestBed.configureTestingModule({
       imports: [ComposerToolbarComponent],
-      providers: toolbarProviders,
+      providers: [...toolbarProviders, { provide: InstanceStore, useValue: { getInstance: () => extras.running } }],
     }).compileComponents();
+    if (extras.picked) TestBed.inject(HistoryPreviewSessionService).select('history-a', { ...extras.picked, reasoning: null });
     const fixture = TestBed.createComponent(ComposerToolbarComponent);
     fixture.componentRef.setInput('instanceId', instanceId);
     fixture.componentRef.setInput('provider', extras.provider ?? 'claude');
-    fixture.componentRef.setInput('currentModel', 'claude-opus-4-5');
+    fixture.componentRef.setInput('currentModel', extras.currentModel ?? 'claude-opus-4-5');
+    fixture.componentRef.setInput('runtimeSummary', extras.runtimeSummary);
     fixture.componentRef.setInput('accountProfileId', extras.accountProfileId ?? 'legacy');
     fixture.componentRef.setInput('accountRoutingSource', 'persisted');
     fixture.detectChanges();
@@ -834,6 +840,36 @@ describe('ComposerToolbarComponent account chip', () => {
     expect(host.querySelector('select')?.getAttribute('aria-label')).toBe(
       'Switch this session to another account',
     );
+  });
+
+  it('shows a switched-off account only while the session uses it', async () => {
+    const profile = (id: string, label: string, enabled: boolean) => ({
+      id, provider: 'opencode', label, expectedIdentity: null, expectedAccountKey: null, planLabel: null, priority: 0,
+      enabled, automationPolicy: 'allow-routed', isLegacy: id === 'legacy', createdAt: 1, updatedAt: 1,
+    });
+    providerAccountIpcStub.list.mockResolvedValue({
+      profiles: [profile('legacy', 'MiMo A', false), profile('mimo-b', 'MiMo B', true)],
+      pools: { opencode: { acknowledgedOwnershipAt: 1 } },
+    });
+    const chipFor = async (extras: NonNullable<Parameters<typeof renderToolbar>[1]>) => {
+      TestBed.resetTestingModule();
+      const host = await renderToolbar(extras.picked ? 'history-preview:history-a' : 'inst-live', { provider: 'opencode', ...extras });
+      return host.querySelector('.provider-account-chip .text')?.textContent;
+    };
+    const mimo = 'xiaomi-token-plan-ams/mimo-v2.6-pro';
+    expect(await chipFor({ currentModel: mimo })).toBe('MiMo A (switched off)');
+    expect(await chipFor({ currentModel: 'opencode/free' })).toBeUndefined();
+    const local = { kind: 'local-model', label: 'Qwen' };
+    expect(await chipFor({ currentModel: mimo, runtimeSummary: local })).toBeUndefined();
+    // The running session comes before what the page passes: the Chats page passes its chat's own setup.
+    expect(await chipFor({ currentModel: mimo, running: { provider: 'opencode', currentModel: 'opencode/free' } })).toBeUndefined();
+    expect(await chipFor({ currentModel: mimo, running: { provider: 'opencode', currentModel: mimo, runtimeSummary: local } })).toBeUndefined();
+    expect(await chipFor({ currentModel: mimo, running: { provider: 'copilot' } })).toBeUndefined();
+    expect(await chipFor({ provider: 'claude', running: { provider: 'opencode', currentModel: mimo } })).toBe('MiMo A (switched off)');
+    // A history preview goes by the model picked to continue on, not the archived one.
+    expect(await chipFor({ currentModel: mimo, picked: { provider: 'opencode', model: 'opencode/free' } })).toBeUndefined();
+    expect(await chipFor({ currentModel: mimo, picked: { provider: 'local-model', model: 'qwen' } })).toBeUndefined();
+    expect(await chipFor({ currentModel: 'qwen', runtimeSummary: local, picked: { provider: 'opencode', model: mimo } })).toBe('MiMo A (switched off)');
   });
 
   it('offers the archived account on a history preview and remembers a different choice', async () => {

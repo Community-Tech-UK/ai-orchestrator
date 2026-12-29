@@ -11,8 +11,10 @@
  *    emits the account to continue on; nothing is switched until restore.
  *
  * Renders nothing for other providers, or while fewer than two accounts can be
- * chosen. A second account that is off only because ownership is not confirmed
- * yet is still listed: picking it asks for that confirmation and turns it on.
+ * chosen, unless the conversation is on an account that can no longer be
+ * chosen: then the chip stays, so the conversation can be moved off it. A
+ * second account that is off only because ownership is not confirmed yet is
+ * still listed: picking it asks for that confirmation and turns it on.
  * Hosts embed the chip unconditionally.
  */
 
@@ -40,7 +42,7 @@ import type {
   PooledProvider,
   ProviderAccountPools,
 } from '../../../../shared/types/provider-account.types';
-import { isPooledProvider, pooledProviderLabel } from '../../../../shared/types/provider-account.types';
+import { isLogicalMiMoModel, isPooledProvider, pooledProviderLabel } from '../../../../shared/types/provider-account.types';
 import { isModelSwitchAllowedStatus } from '../../../../shared/types/instance-status-policy';
 import { AioTooltipDirective } from '../tooltip/aio-tooltip.directive';
 
@@ -72,6 +74,9 @@ const OWNERSHIP_COPY: Record<PooledProvider, { subscription: string; vendor: str
           }
           @for (account of selectableAccounts(); track account.id) {
             <option [value]="account.id" [selected]="selectedValue() === account.id">{{ account.label }}</option>
+          }
+          @if (unavailableAccount(); as account) {
+            <option [value]="account.id" [selected]="selectedValue() === account.id" disabled>{{ labelFor(account.id) }}</option>
           }
         </select>
       </div>
@@ -107,6 +112,8 @@ export class ProviderAccountChipComponent {
   readonly provider = input<string | null>(null);
   readonly mode = input<'draft' | 'session' | 'continuation'>('draft');
   readonly model = input<string | null>(null);
+  /** The conversation runs on a local model, so the account recorded on it is not in use. */
+  readonly localModel = input(false);
   /** Draft placement: the worker node the session will run on (null = this machine). */
   readonly executionNodeId = input<string | null>(null);
   /** Session placement: the live instance and its stamped account. */
@@ -158,7 +165,18 @@ export class ProviderAccountChipComponent {
         && (account.enabled || includeUnconfirmed))
       .sort((a, b) => a.priority - b.priority);
   });
-  readonly poolActive = computed(() => this.selectableAccounts().length > 1);
+  /**
+   * The account recorded on this conversation, when it can no longer be chosen. With none recorded, the conversation has
+   * not started on one yet. One can stay recorded after its last use: a local model uses none, and OpenCode has accounts
+   * for MiMo models only.
+   */
+  readonly unavailableAccount = computed(() => {
+    const recorded = this.accountProfileId();
+    if (!recorded || this.localModel() || (this.pooled() === 'opencode' && !isLogicalMiMoModel(this.model()))) return null;
+    if (this.selectableAccounts().some((account) => account.id === recorded)) return null;
+    return this.accountsSignal().find((account) => account.id === recorded) ?? null;
+  });
+  readonly poolActive = computed(() => this.selectableAccounts().length + (this.unavailableAccount() ? 1 : 0) > 1);
   readonly selectedValue = computed(() => {
     if (this.mode() === 'session') return this.pendingProfileId() ?? this.currentProfileId();
     if (this.mode() === 'continuation') return this.chosenProfileId() || this.currentProfileId();
@@ -182,7 +200,8 @@ export class ProviderAccountChipComponent {
   readonly accountAriaLabel = computed(() => {
     const pending = this.pendingProfileId();
     if (pending) {
-      return `Moving from ${this.labelFor(this.currentProfileId())} to ${this.labelFor(pending)} once the session is free. Pick ${this.labelFor(this.currentProfileId())} to stay`;
+      const current = this.labelFor(this.currentProfileId());
+      return `Moving from ${current} to ${this.labelFor(pending)} once the session is free${this.unavailableAccount() ? '' : `. Pick ${current} to stay`}`;
     }
     if (this.mode() === 'session') return 'Switch this session to another account';
     if (this.mode() === 'continuation') return 'Account to continue this session on';
@@ -220,6 +239,8 @@ export class ProviderAccountChipComponent {
       return 'The account this conversation runs on. Pick another to move it there once the session is free.';
     }
     if (this.mode() === 'continuation') {
+      // It continues there only if the provider can reopen it; a rebuilt conversation starts on an account that is on.
+      if (this.unavailableAccount() && !this.chosenProfileId()) return 'The account this conversation was last on. Pick another to continue there.';
       return 'The account this conversation will continue on. Pick another to continue there.';
     }
     return 'The account a new session will use. Harness moves to the next account if this one hits its limit.';
@@ -351,8 +372,11 @@ export class ProviderAccountChipComponent {
       && status !== 'initializing' && status !== 'respawning';
   }
 
-  private labelFor(profileId: string): string {
-    return this.accountsSignal().find((account) => account.id === profileId)?.label ?? profileId;
+  protected labelFor(profileId: string): string {
+    const label = this.accountsSignal().find((account) => account.id === profileId)?.label ?? profileId;
+    const unavailable = this.unavailableAccount();
+    if (unavailable?.id !== profileId) return label;
+    return `${label} (${unavailable.enabled ? 'automatic use: never' : 'switched off'})`;
   }
 
   private sourceLabel(source: AccountRouteSource): string {
@@ -386,8 +410,8 @@ export class ProviderAccountChipComponent {
       this.accountsSignal.set(profiles);
       this.poolsSignal.set(pools);
       this.errorSignal.set(null);
-      if (mode !== 'session' && override && !profiles.some((profile) => profile.id === override)) {
-        // A choice made for another provider (or a removed account) must not ride along.
+      if (mode !== 'session' && override && !this.selectableAccounts().some((account) => account.id === override)) {
+        // A choice made for another provider, or an account since removed or switched off, must not ride along.
         this.accountChosen.emit(null);
         return;
       }

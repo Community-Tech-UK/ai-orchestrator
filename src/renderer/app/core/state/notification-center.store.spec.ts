@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NotificationRecord } from '../../../../shared/types/notification.types';
+import type { NotificationRecord, NotificationTarget } from '../../../../shared/types/notification.types';
 import { ElectronIpcService } from '../services/ipc/electron-ipc.service';
 import { SessionNavigator } from '../services/session-navigator.service';
 import { NotificationCenterStore } from './notification-center.store';
@@ -26,7 +26,7 @@ const LATEST: NotificationRecord = {
 
 describe('NotificationCenterStore', () => {
   const openSession = vi.fn();
-  let targetCallback: ((target: { instanceId: string }) => void) | null;
+  let targetCallback: ((target: NotificationTarget) => void) | null;
   let deltaCallback: ((record: NotificationRecord) => void) | null;
   const api = {
     notificationList: vi.fn(),
@@ -122,10 +122,12 @@ describe('NotificationCenterStore', () => {
     expect(store.records()).toHaveLength(3);
   });
 
-  it('opens push targets and removes its listener on dispose', () => {
+  it('opens push targets, marks them seen and removes its listener on dispose', () => {
     const store = TestBed.inject(NotificationCenterStore); store.init();
-    targetCallback?.({ instanceId: 'a' });
-    expect(openSession).toHaveBeenCalledWith('a');
+    deltaCallback?.({ ...FIRST, instanceId: 'a' });
+    targetCallback?.({ instanceId: 'a', leadInstanceId: 'lead' });
+    expect(openSession).toHaveBeenCalledWith('a', 'lead');
+    expect(api.notificationMarkSeen).toHaveBeenCalledWith({ instanceId: 'a' });
     store.dispose(); expect(targetCallback).toBeNull();
   });
 

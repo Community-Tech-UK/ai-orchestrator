@@ -17,6 +17,10 @@ import { _setSettingsReaderForTesting } from '../cli/adapters/claude-env-pack';
 import { attemptInstanceFailover } from '../instance/instance-failover';
 import { AutomationRunSchema, AutomationSchema } from '@contracts/schemas/automation';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
+import { CodexCliDiscoveryService } from '../providers/codex-cli-discovery-service';
+import { UnifiedModelCatalogService } from '../providers/unified-model-catalog-service';
+import { listCodexModelsFromAppServer } from '../cli/adapters/codex/model-list';
+import { WorkAdmission } from '../work-admission/work-admission';
 
 const detection = vi.hoisted(() => ({ available: ['claude', 'codex'] }));
 vi.mock('../cli/cli-detection', async importOriginal => ({
@@ -59,7 +63,11 @@ describe('one-shot MCP authority through persistence, actual lifecycle and actua
       listForAutomation: async () => [] } as unknown as AutomationAttachmentService);
     harness = makeHarness(); resetAutomationEventsForTesting();
   });
-  afterEach(() => { _setSettingsReaderForTesting(null); harness.manager.destroy(); db.close(); });
+  afterEach(() => {
+    WorkAdmission._resetForTesting();
+    UnifiedModelCatalogService._resetForTesting();
+    _setSettingsReaderForTesting(null); harness.manager.destroy(); db.close();
+  });
   async function invoke(name: string, args: Record<string, unknown>) {
     const impl = createAutomationToolImplementations({ store,
       scheduler: { schedule: vi.fn(), deactivate: vi.fn() }, runner: { untrackInstances: vi.fn() }, events: getAutomationEvents(),
@@ -88,6 +96,44 @@ describe('one-shot MCP authority through persistence, actual lifecycle and actua
     await startup?.catch(() => undefined);
     return store.listRuns({ automationId: id })[0];
   }
+
+  it('launches the saved Opus latest job at High after the Codex caller and its live listing are gone', async () => {
+    const model = 'gpt-6.3-astra';
+    const discovery = new CodexCliDiscoveryService({
+      lister: () => listCodexModelsFromAppServer({ request: async () => ({ data: [{
+        id: model, model, displayName: 'GPT-6.3 Astra', hidden: false, isDefault: false, description: '',
+        defaultReasoningEffort: 'medium', supportedReasoningEfforts: [
+          { reasoningEffort: 'medium', description: '' }, { reasoningEffort: 'high', description: '' },
+        ],
+      }] }) }),
+    });
+    await discovery.refreshOnce();
+    caller = { provider: 'codex', currentModel: model, reasoningEffort: 'high', yoloMode: false };
+    await invoke('create_automation', { name: 'Hourly check', prompt: 'Check status', cron: '0 * * * *',
+      provider: 'claude', model: 'Opus latest', reasoningEffort: 'high' });
+    const [job] = await store.list();
+    await invoke('update_automation', { id: job.id, prompt: 'Check the updated status' });
+    expect(caller.currentModel).toBe(model);
+    caller = undefined;
+    UnifiedModelCatalogService._resetForTesting();
+    store = new AutomationStore(db, { prepare: async () => [], replacePrepared: () => undefined,
+      listForAutomation: async () => [] } as unknown as AutomationAttachmentService);
+    const run = await fire(job.id);
+    expect(run.status).toBe('running');
+    expect(run.configSnapshot?.action).toMatchObject({ prompt: 'Check the updated status',
+      executionAuthority: { provider: 'claude', model: 'opus', modelTier: 'powerful', reasoningEffort: 'high', yoloMode: false } });
+    const input = mocks.createAdapter.mock.calls[0][0];
+    expect(input).toMatchObject({ cliType: 'claude', options: { model: 'opus', reasoningEffort: 'high', yoloMode: false } });
+    const factory = await vi.importActual<typeof import('../cli/adapters/adapter-factory')>('../cli/adapters/adapter-factory');
+    const native = factory.createClaudeAdapter(input.options);
+    const args = Reflect.get(native, 'buildArgs').call(native) as string[];
+    expect(args).toContain('--model');
+    expect(args[args.indexOf('--model') + 1]).toBe('opus');
+    expect(args).toContain('--effort');
+    expect(args[args.indexOf('--effort') + 1]).toBe('high');
+    expect(args).not.toContain('--fallback-model');
+    expect(args).not.toContain('--dangerously-skip-permissions');
+  });
 
   it('refuses actual Codex/powerful fallback when approved Sonnet becomes unavailable before dispatch', async () => {
     const job = await createJob();

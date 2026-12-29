@@ -57,7 +57,7 @@ describe('notifyLoopPaused runtime retention', () => {
     vi.clearAllMocks();
     ports.notify.mockReset();
     ports.setting.mockReturnValue(true);
-    ports.summary.mockReturnValue({ initialPrompt: 'Controlled loop goal', status: 'paused' });
+    ports.summary.mockReturnValue({ initialPrompt: 'Controlled loop goal', chatId: 'session-1', status: 'paused' });
     vi.spyOn(Date, 'now').mockReturnValue(10_000);
     _setLoopPauseWindowFocusReaderForTesting(() => false);
   });
@@ -110,7 +110,7 @@ describe('notifyLoopPaused runtime retention', () => {
 
   it('keeps the goal, normal urgency and fingerprint, with no duplicate before an hour', () => {
     notifyLoopPaused('pause-runtime-policy', 'Blocked file');
-    expect(ports.notify).toHaveBeenCalledWith({ kind: 'loop-paused', title: 'Loop paused',
+    expect(ports.notify).toHaveBeenCalledWith({ kind: 'loop-paused', instanceId: 'session-1', title: 'Loop paused',
       body: '“Controlled loop goal” paused: Blocked file', urgency: 'normal',
       fingerprintFields: { loopRunId: 'pause-runtime-policy', cause: 'paused' } });
     vi.mocked(Date.now).mockReturnValue(10_000 + LOOP_PAUSE_NOTICE_INTERVAL_MS - 1);
@@ -145,6 +145,7 @@ describe('notifyLoopPaused runtime retention', () => {
     flushDeferredLoopPauseNotices();
     expect(ports.notify).toHaveBeenCalledTimes(1);
     expect(ports.notify.mock.calls[0][0]).toMatchObject({
+      instanceId: 'session-1',
       body: '“Controlled loop goal” paused: Blocked file',
       fingerprintFields: { loopRunId: 'pause-runtime-focus', cause: 'paused' },
     });

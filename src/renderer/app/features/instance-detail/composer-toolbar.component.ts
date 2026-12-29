@@ -148,7 +148,9 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 8;
            picker. A history preview picks the account to continue on. -->
       <app-provider-account-chip
         [mode]="historyEntryId() ? 'continuation' : 'session'"
-        [provider]="provider()"
+        [provider]="accountRuntime().provider"
+        [model]="accountRuntime().model"
+        [localModel]="accountRuntime().local"
         [instanceId]="historyEntryId() ? null : instanceId()"
         [accountProfileId]="accountProfileId()"
         [accountRoutingSource]="accountRoutingSource()"
@@ -540,6 +542,19 @@ export class ComposerToolbarComponent {
   readonly continuationAccountId = computed(() => {
     const entryId = this.historyEntryId();
     return entryId ? this.historySessions.accountChoice(entryId) : null;
+  });
+  /**
+   * What the account picker goes by: the model picked to continue a history preview on, otherwise the one in use. The
+   * running session comes first, because the Chats page passes the provider and model its chat was set up with.
+   */
+  protected readonly accountRuntime = computed(() => {
+    const entryId = this.historyEntryId();
+    const picked = entryId ? this.historySessions.selection(entryId) : null;
+    if (picked) return { provider: this.provider(), model: picked.model, local: picked.provider === 'local-model' };
+    const running = this.instances.getInstance(this.instanceId());
+    return running
+      ? { provider: running.provider, model: running.currentModel ?? null, local: running.runtimeSummary?.kind === 'local-model' }
+      : { provider: this.provider(), model: this.currentModel() ?? null, local: this.runtimeSummary()?.kind === 'local-model' };
   });
   readonly pickerSelection = computed<PendingSelection | null>(() => {
     const entryId = this.historyEntryId();

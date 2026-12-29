@@ -55,10 +55,10 @@ describe('LoopAccountFailover', () => {
   it('tracks the account an iteration adapter ran on and switches away, recycling the persistent adapter', () => {
     const h = setup();
     expect(h.failover.currentProfileId('loop-1', 'codex')).toBe('legacy');
-    expect(h.failover.trySwitch({ loopRunId: 'loop-1', provider: 'codex', model: null, iteration: 3, reason: 'limit' })).toBe(true);
+    expect(h.failover.trySwitch({ loopRunId: 'loop-1', chatId: 'session-1', provider: 'codex', model: null, iteration: 3, reason: 'limit' })).toBe(true);
     expect(h.recycle).toHaveBeenCalledTimes(1);
     expect(h.failover.currentProfileId('loop-1', 'codex')).toBe('pro-b');
-    expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'account-switched' }));
+    expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'account-switched', instanceId: 'session-1' }));
   });
 
   it('does not switch in ask mode, without acknowledgement, or past the per-iteration cap', () => {

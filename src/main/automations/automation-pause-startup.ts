@@ -1,4 +1,5 @@
 import { AutomationStopAttempts } from './automation-stop-attempts';
+import { stopWaitingForNetwork } from './automation-network-gate';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { getLogger } from '../logging/logger';
 import { settleOnDispatch } from '../runtime/settle-on-dispatch';
@@ -57,6 +58,7 @@ export class AutomationPauseStartup {
     if (this.paused.has(runId)) return Promise.resolve();
     const existing = this.pending.get(runId);
     if (existing) return existing;
+    stopWaitingForNetwork(runId);
     let signal: AbortSignal | undefined;
     const abort = new AbortController();
     let stop: (() => Promise<void>) | undefined;

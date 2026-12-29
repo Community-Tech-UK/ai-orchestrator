@@ -97,6 +97,88 @@ describe('ProviderAccountChipComponent', () => {
     expect(fixture.nativeElement.querySelector('.provider-account-chip')).toBeNull();
   });
 
+  describe('when the account a conversation is on was switched off', () => {
+    beforeEach(() => {
+      acknowledgePools();
+      profiles = [account(), account({ id: 'max-b-1a2b', label: 'Max B', priority: 1, isLegacy: false, enabled: false })];
+    });
+
+    it.each(['session', 'continuation'] as const)('stays in %s mode and says so', async (mode) => {
+      const fixture = await render({ provider: 'claude', mode, instanceId: 'inst-1', accountProfileId: 'max-b-1a2b' });
+      expect(fixture.nativeElement.querySelector('.text').textContent).toBe('Max B (switched off)');
+      const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+      expect(select.value).toBe('max-b-1a2b');
+      expect([...select.options].map((option) => [option.textContent, option.disabled]))
+        .toEqual([['Max A', false], ['Max B (switched off)', true]]);
+    });
+
+    it('does not promise that an old conversation continues on that account', async () => {
+      const inputs = { provider: 'claude', mode: 'continuation', accountProfileId: 'max-b-1a2b' };
+      expect((await render(inputs)).componentInstance.title()).toBe('The account this conversation was last on. Pick another to continue there.');
+      expect((await render({ ...inputs, chosenProfileId: 'legacy' })).componentInstance.title()).toContain('will continue on');
+    });
+
+    it('says when the account is on but set to never be used automatically', async () => {
+      profiles = [account(), account({ id: 'max-b-1a2b', label: 'Max B', priority: 1, isLegacy: false, automationPolicy: 'disabled' })];
+      const fixture = await render({ provider: 'claude', mode: 'session', instanceId: 'inst-1', accountProfileId: 'max-b-1a2b' });
+      expect(fixture.nativeElement.querySelector('.text').textContent).toBe('Max B (automatic use: never)');
+    });
+
+    it('moves the conversation to the account that is still on', async () => {
+      vi.spyOn(TestBed.inject(ConfirmService), 'confirm').mockResolvedValue(true);
+      const fixture = await render({ provider: 'claude', mode: 'session', instanceId: 'inst-1', accountProfileId: 'max-b-1a2b' });
+      const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+      select.value = 'legacy';
+      await fixture.componentInstance.onSelect({ target: select } as unknown as Event);
+      expect(ipc.switchSession).toHaveBeenCalledWith('inst-1', 'legacy');
+    });
+
+    it('stays while that move waits for the session to be free', async () => {
+      TestBed.inject(InstanceStateService).addInstance({
+        id: 'inst-1', provider: 'claude', status: 'busy', accountProfileId: 'max-b-1a2b', desiredRuntime: { provider: 'claude', accountProfileId: 'legacy' },
+      } as unknown as Instance);
+      const fixture = await render({ provider: 'claude', mode: 'session', instanceId: 'inst-1', accountProfileId: 'max-b-1a2b' });
+      expect(fixture.nativeElement.querySelector('.text').textContent).toBe('Max B (switched off) → Max A');
+      expect(fixture.nativeElement.querySelector('select').getAttribute('aria-label')).not.toContain('to stay');
+    });
+
+    it.each(['session', 'continuation'] as const)('stays hidden in %s mode for a conversation on a local model', async (mode) => {
+      const fixture = await render({ provider: 'claude', mode, instanceId: 'inst-1', accountProfileId: 'max-b-1a2b', localModel: true });
+      expect(fixture.nativeElement.querySelector('.provider-account-chip')).toBeNull();
+    });
+
+    it.each(['session', 'continuation'] as const)('stays hidden in %s mode while no account is recorded', async (mode) => {
+      profiles = [account({ enabled: false }), account({ id: 'max-b-1a2b', label: 'Max B', priority: 1, isLegacy: false })];
+      const unrecorded = await render({ provider: 'claude', mode, instanceId: 'inst-1' });
+      expect(unrecorded.nativeElement.querySelector('.provider-account-chip')).toBeNull();
+      const recorded = await render({ provider: 'claude', mode, instanceId: 'inst-1', accountProfileId: 'legacy' });
+      expect(recorded.nativeElement.querySelector('.text').textContent).toBe('Max A (switched off)');
+    });
+
+    it('shows an OpenCode conversation only while it is on a MiMo model', async () => {
+      profiles = [
+        account({ provider: 'opencode', label: 'MiMo A', enabled: false }),
+        account({ provider: 'opencode', id: 'mimo-b', label: 'MiMo B', priority: 1, isLegacy: false }),
+      ];
+      const inputs = { provider: 'opencode', mode: 'session', instanceId: 'inst-1', accountProfileId: 'legacy' };
+      const free = await render({ ...inputs, model: 'opencode/free' });
+      expect(free.nativeElement.querySelector('.provider-account-chip')).toBeNull();
+      const mimo = await render({ ...inputs, model: 'xiaomi-token-plan-ams/mimo-v2.6-pro' });
+      expect(mimo.nativeElement.querySelector('.text').textContent).toBe('MiMo A (switched off)');
+    });
+
+    it('drops the choice a new session remembered, so it starts on an account that is on', async () => {
+      const chosen: (string | null)[] = [];
+      const fixture = TestBed.createComponent(ProviderAccountChipComponent);
+      fixture.componentInstance.accountChosen.subscribe((value) => chosen.push(value));
+      fixture.componentRef.setInput('provider', 'claude');
+      fixture.componentRef.setInput('chosenProfileId', 'max-b-1a2b');
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(chosen).toEqual([null]));
+      expect(ipc.previewRoute).not.toHaveBeenCalled();
+    });
+  });
+
   it('offers a MiMo account that is off only because ownership is not confirmed yet', async () => {
     profiles = [
       account({ provider: 'opencode', label: 'SuasMimo', region: 'ams' }),

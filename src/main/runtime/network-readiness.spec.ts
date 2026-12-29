@@ -81,4 +81,15 @@ describe('waitForNetworkReady', () => {
     // The last sleep is trimmed so the wait never overshoots the cap.
     expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([10_000, 10_000, 5_000]);
   });
+
+  it('does not count time this computer spent asleep towards the maximum wait', async () => {
+    // 2026-12-28: each poll slept through about 15 minutes of real sleep, between wakes of a few seconds with no network.
+    let now = 0;
+    let polls = 0;
+    const sleep = vi.fn(async () => { polls += 1; now += 15 * 60_000; });
+    const resolver = () => (polls >= 6 ? Promise.resolve({}) : offline());
+    await expect(waitForNetworkReady({
+      resolver, hosts: ['a.test'], pollMs: 10_000, probeTimeoutMs: 5_000, maxWaitMs: 10 * 60_000, now: () => now, sleep,
+    })).resolves.toEqual({ ready: true, waitedMs: 90 * 60_000 });
+  });
 });

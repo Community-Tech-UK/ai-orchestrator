@@ -23,6 +23,7 @@ import { ScratchDirectoryService } from './scratch-directory.service';
 import { seedProviderModelIntoKnownCatalog } from './provider-model-snapshot-seeding';
 import { notifySkippedAttachments, splitNewAttachments } from './attachment-identity';
 import { ToastService } from './toast.service';
+import { findSentDraft, type SentComposition } from './new-session-draft-sent';
 import type {
   NewSessionDraftState,
   NewSessionDraftStoreState,
@@ -121,39 +122,17 @@ export class NewSessionDraftService {
         !this.draftHasContent(nextDraft)
       ) {
         nextDrafts[nextKey] = {
-          ...nextDraft,
-          prompt: currentDraft.prompt,
-          provider: currentDraft.provider,
+          ...currentDraft,
+          workingDirectory: nextDraft.workingDirectory,
           model: currentDraft.modelRuntimeTarget?.kind === 'local-model'
             ? currentDraft.modelRuntimeTarget.modelId
             : this.normalizeDraftModel(currentDraft.provider, currentDraft.model),
-          modelRuntimeTarget: currentDraft.modelRuntimeTarget,
-          reasoningEffort: currentDraft.reasoningEffort,
-          nodeId: currentDraft.nodeId,
-          yoloMode: currentDraft.yoloMode,
-          hardened: currentDraft.hardened,
-      copilotAccountProfileId: currentDraft.copilotAccountProfileId ?? null,
-          accountProfileId: currentDraft.accountProfileId ?? null,
-          launchMode: currentDraft.launchMode,
-          agentId: currentDraft.agentId,
           pendingFolders: [...currentDraft.pendingFolders],
           updatedAt: Date.now(),
         };
         nextDrafts[this.defaultDraftKey] = {
-          ...currentDraft,
-          prompt: '',
-          provider: null,
-          model: null,
-          modelRuntimeTarget: null,
-          reasoningEffort: null,
-          nodeId: null,
-          yoloMode: null,
-          hardened: null,
-          copilotAccountProfileId: null,
-          accountProfileId: null,
-          launchMode: null,
-          agentId: getDefaultAgent().id,
-          pendingFolders: [],
+          ...this.createEmptyDraft(currentDraft.workingDirectory),
+          updatedAt: currentDraft.updatedAt,
         };
         this.pendingFilesByKey.update((filesByKey) => {
           const currentFiles = filesByKey[this.defaultDraftKey] ?? [];
@@ -310,8 +289,8 @@ export class NewSessionDraftService {
     });
   }
 
-  setNodeId(nodeId: string | null): void {
-    this.updateActiveDraft((draft) => {
+  setNodeId(nodeId: string | null, key = this.activeKey()): void {
+    this.updateDraft(key, (draft) => {
       const localModelTarget = draft.modelRuntimeTarget?.kind === 'local-model'
         ? draft.modelRuntimeTarget
         : null;
@@ -348,8 +327,7 @@ export class NewSessionDraftService {
     }));
   }
 
-  setSignalFenceOff(off: boolean): void {
-    const key = this.activeKey();
+  setSignalFenceOff(off: boolean, key = this.activeKey()): void {
     this.signalFenceOffKeys.update((keys) => {
       const next = new Set(keys);
       if (off) next.add(key); else next.delete(key);
@@ -490,21 +468,37 @@ export class NewSessionDraftService {
   }
 
   clearActiveComposer(): void {
-    const activeKey = this.state().activeKey;
-    this.setSignalFenceOff(false);
-    this.updateActiveDraft((draft) => ({
+    this.removeContent(this.activeKey(), this.pendingFiles(), this.pendingFolders());
+  }
+
+  /**
+   * Takes a sent message out of the draft it was sent from, which the user may have left, rewritten or added to since.
+   * Returns the draft it was taken from, or null when that draft now holds different text and was left alone.
+   */
+  clearSent(key: string, sent: SentComposition): string | null {
+    const target = findSentDraft(key, sent, {
+      activeKey: this.activeKey(),
+      noFolderKey: this.defaultDraftKey,
+      promptOf: (draftKey) => this.getDraftForKey(draftKey).prompt.trim(),
+      filesOf: (draftKey) => this.pendingFilesByKey()[draftKey] ?? [],
+    });
+    if (target !== null) this.removeContent(target, sent.files, sent.pendingFolders);
+    return target;
+  }
+
+  private removeContent(key: string, files: File[], pendingFolders: string[]): void {
+    this.setSignalFenceOff(false, key);
+    this.updateDraft(key, (draft) => ({
       ...draft,
       prompt: '',
-      pendingFolders: [],
+      pendingFolders: draft.pendingFolders.filter((folder) => !pendingFolders.includes(folder)),
       agentId: getDefaultAgent().id,
       updatedAt: Date.now(),
     }));
-    const hadFiles = (this.pendingFilesByKey()[activeKey] ?? []).length > 0;
-    if (hadFiles) {
-      this.pendingFilesByKey.update((current) => ({
-        ...current,
-        [activeKey]: [],
-      }));
+    const current = this.pendingFilesByKey()[key] ?? [];
+    const kept = current.filter((file) => !files.includes(file));
+    if (kept.length !== current.length) {
+      this.pendingFilesByKey.update((filesByKey) => ({ ...filesByKey, [key]: kept }));
       this.bumpRevision();
     }
   }
@@ -662,8 +656,15 @@ export class NewSessionDraftService {
   private updateActiveDraft(
     updater: (draft: NewSessionDraftState) => NewSessionDraftState
   ): void {
+    this.updateDraft(this.state().activeKey, updater);
+  }
+
+  private updateDraft(
+    key: string,
+    updater: (draft: NewSessionDraftState) => NewSessionDraftState
+  ): void {
     this.patchState((current) => {
-      const draft = this.getDraftForState(current, current.activeKey);
+      const draft = this.getDraftForState(current, key);
       const nextDraft = updater(draft);
       if (nextDraft === draft) {
         return current;
@@ -673,7 +674,7 @@ export class NewSessionDraftService {
         ...current,
         drafts: {
           ...current.drafts,
-          [current.activeKey]: nextDraft,
+          [key]: nextDraft,
         },
         revision: current.revision + 1,
       };

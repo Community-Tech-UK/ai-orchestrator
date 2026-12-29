@@ -462,7 +462,8 @@
     "id": "b2ea7f675e09a012",
     "owner": "src/renderer/app/features/instance-list/instance-list.component.ts",
     "text": "Hidden automations stay out of the rail while they are working normally. A run that fails, or stops for permission, is always shown.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "The filter now covers temporary agent sessions as well as hidden automation runs. The new help keeps the warning about failures and permission requests."
   },
   {
     "id": "f26b5f812a07e7af",
@@ -3412,5 +3413,17 @@
     "owner": "src/renderer/app/features/loop/loop-control.component.ts",
     "text": "The work is finished. Accept it, ask for more, or stop.",
     "why": "consequence"
+  },
+  {
+    "id": "968448a81898e8b4",
+    "owner": "src/renderer/app/features/instance-list/instance-list.component.ts",
+    "text": "This includes hidden automation runs and sessions agents start in temporary folders. They always appear if they fail or need your input or permission.",
+    "why": "long"
+  },
+  {
+    "id": "8bbe145d98ab08e3",
+    "owner": "src/renderer/app/shared/components/provider-account-chip.component.ts",
+    "text": "The account this conversation was last on. Pick another to continue there.",
+    "why": "long"
   }
 ]

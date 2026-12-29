@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { presentError } from './present-error';
 
 describe('presentError', () => {
-  it.each(['quota', 'auth', 'network', 'provider-crash', 'concurrency', 'tool-server', 'cancelled', 'permission-refused', 'unknown'] as const)(
+  it.each(['quota', 'auth', 'network', 'provider-crash', 'concurrency', 'tool-server', 'cancelled', 'permission-refused', 'model-unavailable', 'unknown'] as const)(
     'gives %s a safe headline and a next step', category => {
       const result = presentError(category, { provider: 'codex', account: 'Work' });
       expect(result.category).toBe(category);
@@ -16,6 +16,18 @@ describe('presentError', () => {
     expect(result.headline).toBe('This turn ended because a tool call was refused. Your message and the work above are kept.');
     expect(result.whatToDo).toBe('What to do: Tell the agent how to carry on another way.');
     expect(result.action).toBeUndefined();
+  });
+
+  it.each([
+    ["The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.", 'GPT-6.3 Astra'],
+    ["The 'opus[1m]' model is not supported when using Codex with a ChatGPT account.", 'opus[1m]'],
+    ["The 'PRIVATE text with spaces' model is not supported when using Codex.", 'the model it is set to'],
+    ['refused - [codex_error_info: modelNotFound]', 'the model it is set to'],
+  ])('names the model an account cannot use: %s', (message, model) => {
+    const result = presentError({ code: 'model-unavailable', message }, { provider: 'codex' });
+    expect(result.headline).toBe(`This session's Codex account can't use ${model}.`);
+    expect(result.whatToDo).toContain('Choose another model or account');
+    expect(result.rawDetail).toBe(message);
   });
 
   it('keeps arbitrary provider text out of visible sentences', () => {

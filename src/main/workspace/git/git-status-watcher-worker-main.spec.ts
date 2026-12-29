@@ -72,6 +72,18 @@ describe('git-status-watcher-worker-main', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  it('passes on that a repo has stopped being watched', async () => {
+    const { GitStatusWatcher } = await import('./git-status-watcher');
+    const on = vi.spyOn(GitStatusWatcher.prototype, 'on');
+    const state = { watchedRepos: ['/still-watched'], failedRepos: ['/stopped'] };
+    vi.spyOn(GitStatusWatcher.prototype, 'state').mockReturnValue(state);
+    const parentPort = installParentPort();
+    await import('./git-status-watcher-worker-main');
+
+    on.mock.calls.find(([event]) => event === 'watched-repos-changed')?.[1]();
+    expect(parentPort.postMessage).toHaveBeenCalledWith({ type: 'watched-repos', ...state });
+  });
+
   it('receives set-repos and shutdown over Electron utilityProcess parentPort', async () => {
     const parentPort = installParentPort();
     await import('./git-status-watcher-worker-main');
@@ -90,6 +102,7 @@ describe('git-status-watcher-worker-main', () => {
       id: 1,
       ok: true,
       watchedRepos: [],
+      failedRepos: [],
     } satisfies GitStatusWatcherWorkerOutboundMsg);
 
     const shutdownMessage: GitStatusWatcherWorkerInboundMsg = {
@@ -104,6 +117,7 @@ describe('git-status-watcher-worker-main', () => {
       id: 2,
       ok: true,
       watchedRepos: [],
+      failedRepos: [],
     } satisfies GitStatusWatcherWorkerOutboundMsg);
   });
 });

@@ -1,3 +1,5 @@
+import { CLAUDE_ACCOUNT_LINEAR_SERVER, claudeServerDenyRule } from './claude-linear-denials';
+
 /**
  * Host-CLI tool policy — tool names that Harness must always deny on spawned Claude
  * Code instances, independent of agent permissions or spawn path.
@@ -24,4 +26,7 @@
  */
 export const DEFAULT_DISALLOWED_TOOLS: readonly string[] = [
   'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'RemoteTrigger',
+  // A shared Claude login can post as somebody else. Keep Harness's own Linear
+  // connector separate and never fall back to the one on the Claude account.
+  claudeServerDenyRule(CLAUDE_ACCOUNT_LINEAR_SERVER),
 ];

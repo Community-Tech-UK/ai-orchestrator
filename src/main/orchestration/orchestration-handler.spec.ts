@@ -55,7 +55,9 @@ vi.mock('../session/session-admission-service', () => ({
 }));
 
 import { OrchestrationHandler } from './orchestration-handler';
-import { CLAUDE_MODELS } from '../../shared/types/provider.types';
+import { InstanceOrchestrationManager } from '../instance/instance-orchestration';
+import { createInstance, type Instance } from '../../shared/types/instance.types';
+import { CLAUDE_MODELS, OPENAI_MODELS } from '../../shared/types/provider.types';
 import { OrchestrationMessageFormatter } from '../instance/orchestration/orchestration-message-formatter';
 import { LINEAR_SESSION_NO_SCHEDULED_JOBS } from '../automations/automation-agent-authority';
 import { _resetLinearRunScopingForTesting, setInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
@@ -75,6 +77,11 @@ function responseData(response: string): Record<string, unknown> {
   }
   return JSON.parse(jsonMatch[0]) as Record<string, unknown>;
 }
+
+const automationCaller = {
+  ...createInstance({ workingDirectory: '/repo/current' }),
+  provider: 'claude', currentModel: CLAUDE_MODELS.SONNET, reasoningEffort: 'medium', yoloMode: false,
+} as const;
 
 describe('OrchestrationHandler.processOutput (streaming markers)', () => {
   beforeEach(() => {
@@ -494,7 +501,7 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
   });
 
   it('creates a native automation from an orchestration command', async () => {
-    const orchestration = new OrchestrationHandler();
+    const orchestration = new OrchestrationHandler(() => automationCaller);
     orchestration.registerInstance('i-auto', '/repo/current', null);
 
     const injectedResponses: string[] = [];
@@ -502,28 +509,9 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
       injectedResponses.push(response);
     });
 
-    automationMocks.createAutomationWithScheduling.mockResolvedValueOnce({
-      id: 'automation-1',
-      name: 'Daily repo check',
-      enabled: true,
-      active: true,
-      schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' },
-      missedRunPolicy: 'notify',
-      concurrencyPolicy: 'skip',
-      destination: { kind: 'newInstance' },
-      action: {
-        prompt: 'Check the repo status and summarize issues.',
-        workingDirectory: '/repo/current',
-        provider: 'claude',
-        model: CLAUDE_MODELS.OPUS,
-      },
-      nextFireAt: 1_000,
-      lastFiredAt: null,
-      lastRunId: null,
-      createdAt: 100,
-      updatedAt: 100,
-      unreadRunCount: 0,
-    });
+    automationMocks.createAutomationWithScheduling.mockImplementationOnce(async (input) => ({
+      ...input, id: 'automation-1',
+    }));
 
     orchestration.processOutput('i-auto', commandBlock({
       action: 'create_automation',
@@ -551,7 +539,12 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
         prompt: 'Check the repo status and summarize issues.',
         workingDirectory: '/repo/current',
         provider: 'claude',
-        model: CLAUDE_MODELS.OPUS,
+        model: CLAUDE_MODELS.SONNET,
+        reasoningEffort: 'medium',
+        yoloMode: false,
+        executionAuthority: {
+          provider: 'claude', model: CLAUDE_MODELS.SONNET, modelTier: 'balanced', reasoningEffort: 'medium', yoloMode: false,
+        },
       },
     });
 
@@ -571,14 +564,18 @@ describe('OrchestrationHandler marker create_automation guards (8b item 9, 8f)',
     action: { prompt: 'Check the mailbox and summarise anything new.' },
   };
 
-  function run(command: Record<string, unknown>): Promise<{ injected: string[]; failure: Record<string, unknown> | null }> {
-    const orchestration = new OrchestrationHandler();
-    orchestration.registerInstance('i-guard', '/repo/current', null);
+  function run(command: Record<string, unknown>, caller: Instance | null = automationCaller): Promise<{ injected: string[]; failure: Record<string, unknown> | null }> {
+    const manager = new InstanceOrchestrationManager({
+      getInstance: id => id === 'i-guard' ? caller ?? undefined : undefined,
+      getInstanceCount: () => 1, getAdapter: () => undefined, sendInput: vi.fn(),
+      recordTaskOutcome: vi.fn(), terminateInstance: vi.fn(), createChildInstance: vi.fn(),
+    });
+    manager.registerInstance('i-guard', '/repo/current', null);
     const injected: string[] = [];
-    orchestration.on('inject-response', (_instanceId, response) => {
+    manager.getOrchestrationHandler().on('inject-response', (_instanceId, response) => {
       injected.push(response);
     });
-    orchestration.processOutput('i-guard', commandBlock({ action: 'create_automation', ...command }));
+    manager.processOrchestrationOutput('i-guard', commandBlock({ action: 'create_automation', ...command }));
     return new Promise((resolve) => setTimeout(() => {
       const response = injected.find((item) => item.includes('Action: create_automation'));
       resolve({ injected, failure: response && response.includes('Status: FAILED') ? responseData(response) : null });
@@ -589,6 +586,43 @@ describe('OrchestrationHandler marker create_automation guards (8b item 9, 8f)',
     _resetLinearRunScopingForTesting();
     automationMocks.createAutomationWithScheduling.mockReset();
     automationMocks.createAutomationWithScheduling.mockResolvedValue({ id: 'automation-g', name: 'Mail check' });
+  });
+
+  it('keeps an explicit Opus choice from a powerful Codex session and ignores supplied authority', async () => {
+    const caller = { ...automationCaller, provider: 'codex', currentModel: OPENAI_MODELS.GPT56_SOL } as const;
+    const choice = { provider: 'claude', model: CLAUDE_MODELS.OPUS, reasoningEffort: 'low', yoloMode: false };
+    await run({ automation: {
+      ...baseAutomation, action: { ...baseAutomation.action, ...choice, executionAuthority: { yoloMode: true } },
+    } }, caller);
+    expect(automationMocks.createAutomationWithScheduling.mock.calls[0]?.[0].action).toMatchObject({
+      ...choice, executionAuthority: { ...choice, modelTier: 'powerful' },
+    });
+  });
+
+  it.each([
+    [{ model: CLAUDE_MODELS.OPUS }, 'model'],
+    [{ reasoningEffort: 'high' }, 'effort'],
+    [{ yoloMode: true }, 'auto-approval'],
+  ] as const)('refuses marker choices above the calling session %j', async (overrides, field) => {
+    const { failure } = await run({
+      automation: { ...baseAutomation, action: { ...baseAutomation.action, ...overrides } },
+    });
+    expect(failure?.['error']).toContain(field);
+    expect(automationMocks.createAutomationWithScheduling).not.toHaveBeenCalled();
+  });
+
+  it('refuses a marker when the emitting session has gone away', async () => {
+    const { failure } = await run({ automation: baseAutomation }, null);
+    expect(failure?.['error']).toContain('calling session could not be resolved');
+    expect(automationMocks.createAutomationWithScheduling).not.toHaveBeenCalled();
+  });
+
+  it('refuses destinations that cannot enforce the session limits', async () => {
+    const { failure } = await run({
+      automation: { ...baseAutomation, destination: { kind: 'thread', instanceId: 'other' } },
+    });
+    expect(failure?.['error']).toContain('existing threads');
+    expect(automationMocks.createAutomationWithScheduling).not.toHaveBeenCalled();
   });
 
   it('refuses a session working on a Linear ticket with the sentence the MCP route gives, and creates nothing', { timeout: 30_000 }, async () => {
@@ -652,7 +686,7 @@ describe('OrchestrationHandler marker create_automation guards (8b item 9, 8f)',
   it('creates the schedule when the confirmed retry follows a refusal on the SAME handler inside the dedup window', { timeout: 30_000 }, async () => {
     // R2C S6: dedup is recorded before the handler runs, so a signature that ignored
     // confirmedByUser dropped the confirmed retry silently (no response at all).
-    const orchestration = new OrchestrationHandler();
+    const orchestration = new OrchestrationHandler(() => automationCaller);
     orchestration.registerInstance('i-retry', '/repo/current', null);
     const injected: string[] = [];
     orchestration.on('inject-response', (_instanceId, response) => {
@@ -674,7 +708,7 @@ describe('OrchestrationHandler marker create_automation guards (8b item 9, 8f)',
   });
 
   it('still suppresses an identical create_automation repeat on the same handler', { timeout: 30_000 }, async () => {
-    const orchestration = new OrchestrationHandler();
+    const orchestration = new OrchestrationHandler(() => automationCaller);
     orchestration.registerInstance('i-repeat', '/repo/current', null);
     const injected: string[] = [];
     orchestration.on('inject-response', (_instanceId, response) => {
@@ -694,7 +728,7 @@ describe('OrchestrationHandler marker create_automation guards (8b item 9, 8f)',
     loggerMocks.warn.mockClear();
     const longPrompt = `Check the mailbox. ${'Summarise anything new and unusual in the inbox. '.repeat(40)}END_OF_PROMPT`;
     const automation = { ...baseAutomation, action: { prompt: longPrompt } };
-    const orchestration = new OrchestrationHandler();
+    const orchestration = new OrchestrationHandler(() => automationCaller);
     orchestration.registerInstance('i-dup-log', '/repo/current', null);
 
     orchestration.processOutput('i-dup-log', commandBlock({ action: 'create_automation', automation }));

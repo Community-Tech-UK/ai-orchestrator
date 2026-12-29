@@ -1197,7 +1197,7 @@ export class InstanceDetailComponent {
         request.text,
         (creating) => this.isCreatingInstance.set(creating),
         request.submissionId,
-        { files: request.files, pendingFolders: request.pendingFolders },
+        request,
       );
       // Only a confirmed success keeps the "Starting conversation…" view up —
       // an effect swaps it out once the instance lands. Any other outcome must

@@ -65,6 +65,7 @@ export function startPendingApprovalWatcher(options: PendingApprovalWatcherOptio
       }
       getNotificationService().notify({
         kind: 'pending-approvals',
+        instanceId: digest.oldestInstanceId,
         resolveKey: 'pending-approvals',
         title: digest.title,
         body: digest.body,

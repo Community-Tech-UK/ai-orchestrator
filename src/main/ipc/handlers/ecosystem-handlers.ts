@@ -21,14 +21,21 @@ import { getToolRegistry } from '../../tools/tool-registry';
 import { getOrchestratorPluginManager } from '../../plugins/plugin-manager';
 import { getOutputStyleRegistry } from '../../instance/output-style-registry';
 import { listOutputStyles } from '../../instance/output-style';
-import chokidar from 'chokidar';
+import chokidar, { type FSWatcher } from 'chokidar';
 import { getLogger } from '../../logging/logger';
 import { getMainEventBus } from '../../event-bus/main-event-bus';
 
 const logger = getLogger('EcosystemHandlers');
 
+interface FolderWatch {
+  /** Settles once the watcher is open; every start for the folder gets this same answer. */
+  opening?: Promise<{ watching: boolean; dirs?: string[] }>;
+  watcher?: FSWatcher;
+}
+
 export function registerEcosystemHandlers(instanceManager: InstanceManager): void {
-  const watchers = new Map<string, import('chokidar').FSWatcher>();
+  /** One entry per watched folder, added before its watcher opens so that a stop in between cancels it. */
+  const watches = new Map<string, FolderWatch>();
 
   async function buildWatchDirs(workingDirectory: string): Promise<string[]> {
     const commands = await getMarkdownCommandRegistry().listCommands(workingDirectory);
@@ -55,6 +62,48 @@ export function registerEcosystemHandlers(instanceManager: InstanceManager): voi
       out.push(d);
     }
     return out;
+  }
+
+  function openWatcher(wd: string, dirs: string[]): FSWatcher {
+    const watcher = chokidar.watch(dirs, {
+      ignoreInitial: true,
+      ignored: ['**/node_modules/**', '**/.git/**'],
+      persistent: true,
+    });
+
+    const emitChanged = (event: string, filePath: string) => {
+      try {
+        getMainEventBus().emitRendererEvent(IPC_CHANNELS.ECOSYSTEM_CHANGED, {
+          workingDirectory: wd,
+          event,
+          path: filePath,
+          timestamp: Date.now(),
+        });
+      } catch (error) {
+        logger.warn('Failed to send ecosystem changed event to renderer window', { event, filePath, error: error instanceof Error ? error.message : String(error) });
+      }
+    };
+
+    watcher.on('add', (p) => emitChanged('add', p));
+    watcher.on('change', (p) => emitChanged('change', p));
+    watcher.on('unlink', (p) => emitChanged('unlink', p));
+    // One unreadable folder ends up here; the others are still watched, so the watch stays open.
+    watcher.on('error', (error) => {
+      logger.warn('Could not watch an extension folder', { workingDirectory: wd, error: error instanceof Error ? error.message : String(error) });
+    });
+    return watcher;
+  }
+
+  async function openWatch(wd: string, watch: FolderWatch): Promise<{ watching: boolean; dirs?: string[] }> {
+    try {
+      const dirs = await buildWatchDirs(wd);
+      if (watches.get(wd) !== watch) return { watching: false };
+      watch.watcher = openWatcher(wd, dirs);
+      return { watching: true, dirs };
+    } catch (error) {
+      if (watches.get(wd) === watch) watches.delete(wd);
+      throw error;
+    }
   }
 
   ipcMain.handle(
@@ -127,34 +176,13 @@ export function registerEcosystemHandlers(instanceManager: InstanceManager): voi
         const validated = validateIpcPayload(EcosystemListPayloadSchema, payload, 'ECOSYSTEM_WATCH_START');
         const wd = validated.workingDirectory;
         if (!wd) return { success: true, data: { watching: false } };
-        if (watchers.has(wd)) return { success: true, data: { watching: true } };
-
-        const dirs = await buildWatchDirs(wd);
-        const watcher = chokidar.watch(dirs, {
-          ignoreInitial: true,
-          ignored: ['**/node_modules/**', '**/.git/**'],
-          persistent: true,
-        });
-
-        const emitChanged = (event: string, filePath: string) => {
-          try {
-            getMainEventBus().emitRendererEvent(IPC_CHANNELS.ECOSYSTEM_CHANGED, {
-              workingDirectory: wd,
-              event,
-              path: filePath,
-              timestamp: Date.now(),
-            });
-          } catch (error) {
-            logger.warn('Failed to send ecosystem changed event to renderer window', { event, filePath, error: error instanceof Error ? error.message : String(error) });
-          }
-        };
-
-        watcher.on('add', (p) => emitChanged('add', p));
-        watcher.on('change', (p) => emitChanged('change', p));
-        watcher.on('unlink', (p) => emitChanged('unlink', p));
-
-        watchers.set(wd, watcher);
-        return { success: true, data: { watching: true, dirs } };
+        let watch = watches.get(wd);
+        if (!watch) {
+          watch = {};
+          watches.set(wd, watch);
+          watch.opening = openWatch(wd, watch);
+        }
+        return { success: true, data: await watch.opening };
       } catch (error) {
         return {
           success: false,
@@ -177,10 +205,10 @@ export function registerEcosystemHandlers(instanceManager: InstanceManager): voi
       try {
         const validated = validateIpcPayload(EcosystemListPayloadSchema, payload, 'ECOSYSTEM_WATCH_STOP');
         const wd = validated.workingDirectory;
-        const watcher = wd ? watchers.get(wd) : null;
-        if (!watcher) return { success: true, data: { watching: false } };
-        watchers.delete(wd);
-        await watcher.close();
+        const watch = wd ? watches.get(wd) : null;
+        if (!watch) return { success: true, data: { watching: false } };
+        watches.delete(wd);
+        await watch.watcher?.close();
         return { success: true, data: { watching: false } };
       } catch (error) {
         return {

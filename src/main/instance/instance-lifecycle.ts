@@ -713,6 +713,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         try {
           getNotificationService().notify({
             kind: 'instance-failover',
+            instanceId: instance.id,
             title: input.title,
             body: input.body,
             urgency: 'normal',

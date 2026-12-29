@@ -379,7 +379,7 @@ export class IpcMainHandler {
     registerUsageInsightHandlers({ instanceManager: this.instanceManager, ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerStorageHandlers({ getLiveIds: () => new Set(this.instanceManager.getAllInstances().flatMap(instance => [instance.id, instance.providerSessionId, instance.sessionId])), ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerWorktreeLeftoverHandlers({ getLiveSessions: () => this.instanceManager.getAllInstances().filter(instance => instance.executionLocation?.type !== 'remote').map(instance => ({ id: instance.id, cwd: instance.workingDirectory, status: instance.status })), ensureTrustedSender: this.ensureTrustedSender.bind(this) });
-    registerNotificationHandlers({ windowManager: this.windowManager });
+    registerNotificationHandlers({ windowManager: this.windowManager, getParentId: id => this.instanceManager.getInstance(id)?.parentId });
     registerSinceLastLookedHandlers({ windowManager: this.windowManager, ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerSkillAttributionHandlers({
       windowManager: this.windowManager,

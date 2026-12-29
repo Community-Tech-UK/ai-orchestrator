@@ -87,7 +87,7 @@ export function buildArchiveInstanceFromRecovery(
   instance.id = state.instanceId;
   instance.executionLocation = executionLocation ?? { type: 'local' };
   instance.nodePlacement = normalizeRecoveryNodePlacement(state.nodePlacement);
-  instance.status = 'idle';
+  instance.status = state.throwawayAttentionStatus ?? 'idle';
   instance.outputBuffer = initialOutputBuffer;
   instance.createdAt = initialOutputBuffer.reduce(
     (earliest, message) => Math.min(earliest, message.timestamp),

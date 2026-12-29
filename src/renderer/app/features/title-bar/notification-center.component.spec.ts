@@ -76,14 +76,14 @@ describe('NotificationCenterComponent', () => {
   });
 
   it('marks only the first ten rendered rows seen and opens a session row', () => {
-    records.set(Array.from({ length: 12 }, (_, i) => ({ ...RECORD, id: `n-${i}`, instanceId: 'a', resolvedAt: 2, repeatCount: 3 })));
+    records.set(Array.from({ length: 12 }, (_, i) => ({ ...RECORD, id: `n-${i}`, instanceId: 'a', leadInstanceId: 'lead', resolvedAt: 2, repeatCount: 3 })));
     fixture.nativeElement.querySelector('.notification-center-trigger').click(); fixture.detectChanges();
     expect(store.markSeen).toHaveBeenLastCalledWith({ ids: Array.from({ length: 10 }, (_, i) => `n-${i}`) });
     expect(fixture.nativeElement.querySelectorAll('li')).toHaveLength(10);
     expect(fixture.nativeElement.textContent).toContain('Resolved');
     expect(fixture.nativeElement.textContent).toContain('×3');
     fixture.nativeElement.querySelector('button.notification-session').click();
-    expect(openSession).toHaveBeenCalledWith('a');
+    expect(openSession).toHaveBeenCalledWith('a', 'lead');
   });
 
   it('dismisses a single record and clears the whole center from the panel', () => {

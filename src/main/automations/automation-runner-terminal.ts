@@ -8,7 +8,7 @@
 
 import { getLogger } from '../logging/logger';
 import { getNotificationService } from '../notifications/notification-service';
-import { isProviderLimitRunError, presentAutomationFailure } from '../../shared/copy/automation-failure-copy';
+import { MISSED_WHILE_OFFLINE, isProviderLimitRunError, presentAutomationFailure } from '../../shared/copy/automation-failure-copy';
 import { renderUserMessage } from '../../shared/copy/user-message';
 import type {
   Automation,
@@ -121,14 +121,16 @@ export function isEarlyProviderLimitResumeRun(host: AutomationTerminalRunHost, r
  * Ends a final run of a one-time provider-limit resume job, once no retry is coming. The job is deleted when the run
  * succeeded, or when it did not and the job's own time has passed. An early run that did not succeed leaves the job in place
  * and arms it again for its own time: a final run of a one-time job clears its next time and the scheduler drops its
- * timer, so without this the session would never be resumed and nothing on the page would show the job.
+ * timer, so without this the session would never be resumed and nothing on the page would show the job. A run missed
+ * while this computer was asleep or offline never tried, so the job stays too and waits for the network again.
  */
 export function settleProviderLimitResumeRun(host: AutomationTerminalRunHost, run: AutomationRun): void {
   const runAt = providerLimitResumeRunAt(host, run);
   if (runAt === null) return;
   const succeeded = run.status === 'succeeded';
-  if (!succeeded && runAt > host.now()) {
-    host.store.setNextFireAt(run.automationId, runAt, host.now());
+  const missed = run.status === 'skipped' && run.error === MISSED_WHILE_OFFLINE;
+  if (missed || (!succeeded && runAt > host.now())) {
+    host.store.setNextFireAt(run.automationId, Math.max(runAt, host.now()), host.now());
     host.emitAutomationState(run.automationId);
     return;
   }

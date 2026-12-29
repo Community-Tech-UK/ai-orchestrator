@@ -18,11 +18,13 @@ import {
   WINDOWS_EXECUTABLE_EXTENSIONS,
   getCliCandidatePaths,
   expandInstallerMirrorDirs,
+  isMacAppBundlePath,
   type CliRegistryEntry,
   type CliType,
 } from './cli-registry';
 import {
   buildShadowReport,
+  isOwnAppBundlePath,
   tagInstallerMirrors,
   type CliInstall,
   type CliShadowReport,
@@ -39,11 +41,6 @@ const logger = getLogger('CliDetection');
 
 function quoteWindowsShellCommand(command: string): string {
   return `"${command.replace(/"/g, '""')}"`;
-}
-
-function isMacAppBundlePath(candidatePath: string): boolean {
-  return process.platform === 'darwin'
-    && /(?:^|\/)[^/]+\.app\/Contents(?:\/|$)/i.test(candidatePath);
 }
 
 /**
@@ -612,7 +609,10 @@ export class CliDetectionService {
       // updated by that application. It is not a user-managed installation and
       // must never be presented as a stale copy to remove from PATH. Check the
       // resolved target too, so a symlink to an app resource remains excluded.
-      if (isMacAppBundlePath(candidate) || isMacAppBundlePath(real)) continue;
+      // Claude's native installer ships each version as its own bundle; that one
+      // is the user's install.
+      const inAppBundle = isMacAppBundlePath(candidate) || isMacAppBundlePath(real);
+      if (inAppBundle && !isOwnAppBundlePath(config, real)) continue;
       if (seenReal.has(real)) continue;
       seenReal.add(real);
       candidates.push(candidate);

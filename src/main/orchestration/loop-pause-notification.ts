@@ -94,9 +94,15 @@ const lastNotifiedAtByLoop = new Map<string, number>();
 // Far beyond normal concurrent loop counts, with a fixed process-memory bound.
 const MAX_RETAINED_LOOP_NOTICES = 4096;
 
+/** The paused run's goal, and the session its notice opens when clicked. */
+interface PausedRun {
+  goal?: string;
+  chatId?: string;
+}
+
 interface DeferredPause {
   reason?: string;
-  goal?: string;
+  run: PausedRun;
 }
 /** Pauses held back only because their loop was on screen, awaiting a flush. */
 const deferredByLoop = new Map<string, DeferredPause>();
@@ -136,14 +142,14 @@ function pruneExpiredNotices(now: number): void {
 }
 
 /** Deliver one pause notice now, honouring settings and the hourly throttle. */
-function deliverLoopPauseNotice(loopRunId: string, reason: string | undefined, goal: string | undefined, now: number): void {
+function deliverLoopPauseNotice(loopRunId: string, reason: string | undefined, run: PausedRun, now: number): void {
   // Never evict an active throttle to make room: that would permit a second
   // notice inside its hour. At saturation, suppress new notices until expiry.
   if (lastNotifiedAtByLoop.size >= MAX_RETAINED_LOOP_NOTICES) return;
   const notice = loopPauseNotice({
     loopRunId,
     reason,
-    goal,
+    goal: run.goal,
     notifyEnabled: getSettingsManager().get('notifyOnLoopTerminal') !== false,
     windowFocused: readWindowFocused(),
     focusedLoopRunId: getLoopViewFocus(),
@@ -154,6 +160,7 @@ function deliverLoopPauseNotice(loopRunId: string, reason: string | undefined, g
   lastNotifiedAtByLoop.set(loopRunId, now);
   getNotificationService().notify({
     kind: notice.kind,
+    ...(run.chatId ? { instanceId: run.chatId } : {}),
     title: notice.title,
     body: notice.body,
     urgency: notice.urgency,
@@ -173,7 +180,7 @@ export function notifyLoopPaused(loopRunId: string, reason?: string): void {
   try {
     const now = Date.now();
     pruneExpiredNotices(now);
-    const goal = goalFor(loopRunId);
+    const run = pausedRun(loopRunId);
     if (focusedOnThisLoop(loopRunId)) {
       // Bounded: evict the least recently deferred entry at saturation, but
       // never for a loop whose entry this call only refreshes.
@@ -181,11 +188,11 @@ export function notifyLoopPaused(loopRunId: string, reason?: string): void {
         const oldest = deferredByLoop.keys().next();
         if (!oldest.done) deferredByLoop.delete(oldest.value);
       }
-      deferredByLoop.set(loopRunId, { reason, goal });
+      deferredByLoop.set(loopRunId, { reason, run });
       wireWindowBlurFlush();
       return;
     }
-    deliverLoopPauseNotice(loopRunId, reason, goal, now);
+    deliverLoopPauseNotice(loopRunId, reason, run, now);
   } catch {
     // Deliberately swallowed: see above.
   }
@@ -207,7 +214,7 @@ export function flushDeferredLoopPauseNotices(): void {
       if (focusedOnThisLoop(loopRunId)) continue;
       deferredByLoop.delete(loopRunId);
       if (!deferredRunStillPaused(loopRunId)) continue;
-      deliverLoopPauseNotice(loopRunId, entry.reason, entry.goal, now);
+      deliverLoopPauseNotice(loopRunId, entry.reason, entry.run, now);
     }
   } catch {
     // Deliberately swallowed: see above.
@@ -233,11 +240,12 @@ function deferredRunStillPaused(loopRunId: string): boolean {
   }
 }
 
-function goalFor(loopRunId: string): string | undefined {
+function pausedRun(loopRunId: string): PausedRun {
   try {
-    return getLoopStoreService().store.getRunSummary(loopRunId)?.initialPrompt;
+    const summary = getLoopStoreService().store.getRunSummary(loopRunId);
+    return { goal: summary?.initialPrompt, chatId: summary?.chatId };
   } catch {
-    return undefined;
+    return {};
   }
 }
 

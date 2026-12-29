@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { attentionLevelForInstanceStatus } from '../../../../shared/attention/attention-level';
 import { InstanceStore } from '../../core/state/instance.store';
 import { NeedsYouStore } from '../workboard/needs-you.store';
+import { getHiddenAutomationSessionIds } from '../../../../shared/utils/hidden-automation-sessions';
 import { isProjectRailHiddenSession } from '../../../../shared/utils/project-rail-hidden-session';
 
 @Component({
@@ -17,11 +18,15 @@ import { isProjectRailHiddenSession } from '../../../../shared/utils/project-rai
 })
 export class SessionAttentionTabsComponent {
   readonly value = input('all');
+  readonly showHiddenAutomations = input(false);
+  readonly selectedId = input<string | null>(null);
   readonly changed = output<string>();
   private readonly instances = inject(InstanceStore);
   private readonly needsYou = inject(NeedsYouStore);
   readonly tabs = computed(() => {
-    const instances = this.instances.instances().filter(instance => !isProjectRailHiddenSession(instance.metadata));
+    const all = this.instances.instances();
+    const hiddenIds = getHiddenAutomationSessionIds(all, this.showHiddenAutomations(), this.selectedId());
+    const instances = all.filter(instance => !isProjectRailHiddenSession(instance.metadata) && !hiddenIds.has(instance.id));
     const levels = instances.map((item) => attentionLevelForInstanceStatus(item.status));
     return [
       { value: 'attn:needs-you', label: 'Needs you', count: instances.filter((item) => this.needsYou.sessionIds().has(item.id)).length },

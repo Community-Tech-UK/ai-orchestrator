@@ -1,3 +1,6 @@
+/** The session a notification opens. */
+export type NotificationTarget = Required<Pick<NotificationRecord, 'instanceId'>> & Pick<NotificationRecord, 'leadInstanceId'>;
+
 /** A notification retained in the in-app notification center. */
 export type NotificationUrgency = 'normal' | 'critical';
 
@@ -41,6 +44,8 @@ export interface NotificationRecord {
   id: string;
   kind: string;
   instanceId?: string;
+  /** The session a helper agent works for: where to go once the helper has closed, as History never keeps one. */
+  leadInstanceId?: string;
   title: string;
   body: string;
   urgency: NotificationUrgency;

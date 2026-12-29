@@ -23,6 +23,7 @@ import { EventEmitter } from 'events';
 import { getLogger } from '../logging/logger';
 import {
   PROVIDER_MODEL_LIST,
+  isModelTier,
   RETIRED_PROVIDER_MODELS,
   clearKnownModelCatalogSnapshotForTesting,
   replaceKnownModelCatalogSnapshot,
@@ -151,10 +152,6 @@ export class UnifiedModelCatalogService extends EventEmitter {
     clearKnownModelCatalogSnapshotForTesting();
   }
 
-  // ============================================================
-  // Public read API
-  // ============================================================
-
   /** All entries across every provider. */
   getAllModels(): UnifiedModelEntry[] {
     return Array.from(this.catalog.values());
@@ -166,13 +163,42 @@ export class UnifiedModelCatalogService extends EventEmitter {
     return Array.from(this.catalog.values()).filter((e) => e.provider === norm);
   }
 
-  /**
-   * Look up a model by its canonical `id` (provider-namespaced lookup is not
-   * required — the id is unique within the catalog because ids already embed
-   * the provider context in practice, and each provider namespace is kept in
-   * a separate bucket).  When the same id appears under multiple providers,
-   * this returns the highest-priority entry.
-   */
+  /** Read before debounce and display overlays. Other providers' lists can
+   * contain renderer input or tiers inferred only for display. */
+  private authorityModels(provider: string): ModelDisplayInfo[] | undefined {
+    return provider === 'codex' || provider === 'claude' ? this.cliModels.get(provider) : undefined;
+  }
+
+  /** An explicit id can still refer to a curated model in a saved job.
+   * A live entry for that id always wins, including a refusal to assign a tier. */
+  getVerifiedModel(provider: string, id: string): ModelDisplayInfo | undefined {
+    const live = this.authorityModels(provider)?.find(model => model.id === id);
+    const model = live ?? PROVIDER_MODEL_LIST[provider]?.find(entry => entry.id === id);
+    return model && !model.tierIsEstimate && isModelTier(model.tier) ? model : undefined;
+  }
+
+  /** Resolve a requested tier or picker label. A caller's actual model
+   * must never be inferred from one of these choices. */
+  getVerifiedSelection(provider: string, selection: string): ModelDisplayInfo | undefined {
+    const choices = this.authorityModels(provider) ?? PROVIDER_MODEL_LIST[provider];
+    const tier = selection.toLowerCase();
+    if (isModelTier(tier)) {
+      return choices?.find(model => !model.tierIsEstimate && model.tier === tier
+        && resolveModelReplacementForProvider(provider, model.id) === model.id);
+    }
+    if (this.hasListedModel(provider, selection)) return undefined;
+    const matches = choices?.filter(model => model.name.toLowerCase() === selection.toLowerCase());
+    if (matches?.length !== 1) return undefined;
+    const id = resolveModelReplacementForProvider(provider, matches[0].id);
+    return id ? this.getVerifiedModel(provider, id) : undefined;
+  }
+
+  hasListedModel(provider: string, id: string): boolean {
+    const live = this.cliModels.get(provider);
+    return live?.some(model => model.id === id) || this.catalog.has(catalogKey(provider, id));
+  }
+
+  /** Highest-priority entry across providers, for display only. */
   getModel(id: string): UnifiedModelEntry | undefined {
     // Direct map lookup by composite key isn't possible without knowing the
     // provider; scan is O(n) but catalog sizes are small (< 200 entries).
@@ -195,25 +221,14 @@ export class UnifiedModelCatalogService extends EventEmitter {
     };
   }
 
-  // ============================================================
-  // Source-refresh callbacks — call these from background jobs
-  // ============================================================
-
-  /**
-   * Notify the catalog that models.dev has been refreshed.
-   * Rebuilds the catalog and schedules a debounced `catalog-updated` event.
-   * Should be called after a successful `ModelsDevService.refresh()`.
-   */
+  /** Called after a successful ModelsDevService.refresh(). */
   onModelsDevRefreshed(): void {
     this.modelsDevLastRefreshedAt = Date.now();
     logger.debug('models.dev refresh notified; scheduling catalog rebuild');
     this.scheduleRebuild('models-dev');
   }
 
-  /**
-   * Notify the catalog that CLI discovery has completed for a provider.
-   * `models` is the fresh list from the CLI (e.g. from `cursor-agent --list-models`).
-   */
+  /** Replace the provider’s last successful CLI listing. */
   onCliDiscoveryRefreshed(provider: string, models: ModelDisplayInfo[]): void {
     const norm = provider.trim().toLowerCase();
     if (models.length === 0) {
@@ -324,10 +339,6 @@ export class UnifiedModelCatalogService extends EventEmitter {
     }
     this.scheduleRebuild('local-model');
   }
-
-  // ============================================================
-  // Internal: debounce + rebuild
-  // ============================================================
 
   private scheduleRebuild(source: CatalogSource): void {
     this.pendingSources.add(source);
@@ -608,10 +619,6 @@ export class UnifiedModelCatalogService extends EventEmitter {
     }
   }
 
-  // ============================================================
-  // Helpers
-  // ============================================================
-
   private buildStaticEntry(
     m: ModelDisplayInfo,
     provider: string,
@@ -684,10 +691,6 @@ export class UnifiedModelCatalogService extends EventEmitter {
     }
   }
 }
-
-// ============================================================
-// Module-level singleton accessors
-// ============================================================
 
 export function getUnifiedModelCatalog(): UnifiedModelCatalogService {
   return UnifiedModelCatalogService.getInstance();

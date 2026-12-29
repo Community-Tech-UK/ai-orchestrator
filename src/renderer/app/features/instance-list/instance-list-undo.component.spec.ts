@@ -48,14 +48,15 @@ describe('Session list actions', () => {
     TestBed.overrideComponent(InstanceListComponent, { set: { template, templateUrl: undefined,
       imports: [NgTemplateOutlet, DragDropModule, AioTooltipDirective, ContextMenuComponent], styles: [], styleUrl: undefined,
       styleUrls: [], schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
+    const previewEntryId = signal<string | null>(null);
     TestBed.configureTestingModule({ providers: [
       { provide: CrossSessionMessagingStore, useValue: {} },
       { provide: TerminateConfirmStore, useValue: {} },
       { provide: ChatStore, useValue: { deselect: vi.fn() } },
       { provide: InstanceStore, useValue: { selectedInstanceId: signal(null), selectedInstance: signal(null),
         instances: signal([]), rootInstances: signal([]), setSelectedInstance: vi.fn() } },
-      { provide: HistoryStore, useValue: { entries: signal([entry]), previewEntryId: signal(null), loadHistory: vi.fn(), archiveEntry, unarchiveEntry,
-        clearSelection: vi.fn(), loadConversation: vi.fn(async () => ({ entry, messages: [] })) } },
+      { provide: HistoryStore, useValue: { entries: signal([entry]), previewEntryId, loadHistory: vi.fn(), archiveEntry, unarchiveEntry,
+        clearSelection: vi.fn(), loadConversation: vi.fn(async (id: string) => { previewEntryId.set(id); return { entry, messages: [] }; }) } },
       { provide: LoopStore, useValue: { runningChatIds: signal(new Set()), ensureWired: vi.fn() } },
       { provide: RemoteNodeStore, useValue: { hasNodes: signal(false) } },
       { provide: NewSessionDraftService, useValue: { revision: signal(0), open: vi.fn() } },
@@ -210,6 +211,14 @@ describe('Session list actions', () => {
       const fixture = TestBed.createComponent(InstanceListComponent); fixture.detectChanges();
       await fixture.componentInstance.onPreviewHistory('history-1');
       expect(pending()).toEqual({ target: 'history-preview:history-1' });
+    });
+    it('leaves a session opened while a past one loads on screen', async () => {
+      const fixture = TestBed.createComponent(InstanceListComponent); fixture.detectChanges();
+      vi.mocked(TestBed.inject(HistoryStore).loadConversation).mockResolvedValueOnce({ entry, messages: [] });
+      fixture.componentInstance.onSelectInstance('live-1');
+      await fixture.componentInstance.onPreviewHistory('history-1');
+      expect(TestBed.inject(InstanceStore).setSelectedInstance).toHaveBeenCalledExactlyOnceWith('live-1');
+      expect(pending()).toEqual({ target: 'live-1' });
     });
     it('leaves focus alone when a session is right-clicked', async () => {
       const fixture = TestBed.createComponent(InstanceListComponent);

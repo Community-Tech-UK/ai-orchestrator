@@ -47,9 +47,9 @@ import type {
 import { emitPluginHook } from '../plugins/hook-emitter';
 import { evaluateOrchestrationCapability, inferRoleFromContext } from './role-capability-policy';
 import { createAutomationWithScheduling } from '../automations/automation-create-service';
-import { LINEAR_SESSION_NO_SCHEDULED_JOBS } from '../automations/automation-agent-authority';
+import { enforceAutomationAuthority, LINEAR_SESSION_NO_SCHEDULED_JOBS, type AutomationCallerAuthority } from '../automations/automation-agent-authority';
+import { assertBoundedAutomationDestination } from '../automations/automation-execution-authority';
 import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
-import { resolveNewAutomationModelSelection } from '../../shared/automations/new-automation-model-default';
 import { assertAgentCadenceAllowed } from '../../shared/automations/automation-cadence';
 import type {
   OrchestrationContext,
@@ -120,7 +120,7 @@ export class OrchestrationHandler extends EventEmitter {
   private static readonly COMMAND_DEDUP_WINDOW_MS = 30_000;
   private static readonly MAX_COMMANDS_PER_WINDOW = 10;
   private readonly responseDelivery: OrchestrationResponseDelivery;
-  constructor() {
+  constructor(private readonly resolveCaller: (instanceId: string) => AutomationCallerAuthority | undefined = () => undefined) {
     super();
     this.responseDelivery = new OrchestrationResponseDelivery({
       emit: (instanceId, response, confirm) => {
@@ -811,20 +811,17 @@ export class OrchestrationHandler extends EventEmitter {
     const ctx = this.contexts.get(instanceId);
     if (!ctx) return;
 
-    // The MCP route stops a session working on a Linear ticket in `enforceAutomationAuthority`; this route has no caller
-    // authority, so it asks the same question of the session's own registry entry before anything is created.
+    // Check the spawn registry as well as the caller metadata checked by enforceAutomationAuthority.
     if (isInstanceLinearRun(instanceId)) {
       this.injectResponse(instanceId, 'create_automation', false, { error: LINEAR_SESSION_NO_SCHEDULED_JOBS });
       return;
     }
 
     try {
-      const modelSelection = resolveNewAutomationModelSelection(command.automation.action);
       const payload = {
         ...command.automation,
         action: {
           ...command.automation.action,
-          ...modelSelection,
           workingDirectory: command.automation.action.workingDirectory?.trim() || ctx.workingDirectory,
         },
       };
@@ -846,7 +843,9 @@ export class OrchestrationHandler extends EventEmitter {
       assertAgentCadenceAllowed(parsed.data.schedule, command.confirmedByUser,
         'In the command, put "confirmedByUser": true next to "automation".');
 
-      const automation = await createAutomationWithScheduling(parsed.data);
+      const action = enforceAutomationAuthority(parsed.data.action, this.resolveCaller(instanceId));
+      assertBoundedAutomationDestination(action, parsed.data.destination);
+      const automation = await createAutomationWithScheduling({ ...parsed.data, action });
       if (!automation) {
         this.injectResponse(instanceId, 'create_automation', false, {
           error: 'Automation was not created',

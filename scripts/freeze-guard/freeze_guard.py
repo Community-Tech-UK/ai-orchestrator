@@ -8,6 +8,7 @@ outside it. `fseventsd`, the macOS file-change service, had grown to 109 GB.
 launchd runs one short check every minute (see --install):
 - Freeze: the kernel marks a process it paused this way (PROC_FLAG_PA_SUSP). The mark stays after the process carries
   on, so a freeze is the mark plus no processor time at all over a few seconds. SIGCONT wakes it; no work is lost.
+- Restarts: when the root job in scripts/fseventsd-restart has restarted fseventsd, it says so and names what to reopen.
 - Memory, every five minutes: how much swap is used, and how big fseventsd is. Free swap is no guide, because macOS
   adds swap files as it needs them. One reading an hour goes in the log, to show when growth starts.
 
@@ -34,6 +35,7 @@ HOME = os.path.expanduser('~')
 FOLDER = os.path.join(HOME, '.orchestrator', 'freeze-guard')
 STATE = os.path.join(FOLDER, 'state.json')
 LOG = os.path.join(HOME, 'Library', 'Logs', 'harness-freeze-guard.log')
+RESTART_JOB = '/Library/Application Support/com.harness.fseventsd-restart'
 PLIST = os.path.join(HOME, 'Library', 'LaunchAgents', LABEL + '.plist')
 
 CHECK_SECONDS = 60
@@ -49,6 +51,10 @@ GB = 1024 ** 3
 # Swap stood at about 76 GB when Harness was paused. fseventsd normally uses well under 1 GB.
 SWAP_GB = {'warn': 40, 'urgent': 60}
 FSEVENTSD_GB = {'warn': 8, 'urgent': 40}
+# With the restart job installed, a warning means it has not kept the size down.
+FSEVENTSD_OVER_RESTART_LIMIT_GB = 4
+URGENT_STAYS_SECONDS = 3600
+RESTART_STAYS_SECONDS = 24 * 3600
 RANK = {None: 0, 'warn': 1, 'urgent': 2}
 
 PROC_PIDTBSDINFO, PROC_PIDTASKINFO = 3, 4
@@ -100,14 +106,30 @@ class Mac:
         return struct.unpack_from('QQQ', data.raw, 0)[2] / GB
 
     def biggest(self):
-        text = subprocess.run(['/usr/bin/top', '-l', '1', '-o', 'mem', '-n', '15', '-stats', 'pid,mem,command'],
+        """Every program, biggest first, so fseventsd is found however many are bigger."""
+        text = subprocess.run(['/usr/bin/top', '-l', '1', '-o', 'mem', '-stats', 'pid,mem,command'],
                               capture_output=True, text=True, errors='replace', timeout=30, check=True).stdout
         return parse_top(text)
 
-    def notify(self, title, text, urgent):
-        """Urgent messages use a dialog that stays up for an hour; the rest use an ordinary notification."""
+    def restart_limit_gb(self):
+        """The size at which the root job restarts fseventsd, or None when that job is not installed or cannot work."""
+        try:
+            return float(read_text(os.path.join(RESTART_JOB, 'limit-gb')) or '')
+        except ValueError:  # the job does nothing without a proper limit either, so the usual warning applies
+            return None
+
+    def last_restart(self):
+        """The root job's last restart of fseventsd as (time, GB), or None."""
+        text = read_text(os.path.join(RESTART_JOB, 'last-restart'))
+        if not text:
+            return None
+        at, size = text.split()
+        return float(at), float(size)
+
+    def notify(self, title, text, stays_seconds=0):
+        """Shows a dialog that stays up for that long, or an ordinary notification."""
         script = ('on run argv\n display dialog (item 2 of argv) with title (item 1 of argv) buttons {"OK"} '
-                  'default button 1 with icon caution giving up after 3600\nend run' if urgent else
+                  f'default button 1 with icon caution giving up after {stays_seconds}\nend run' if stays_seconds else
                   'on run argv\n display notification (item 2 of argv) with title (item 1 of argv)\nend run')
         subprocess.Popen(['/usr/bin/osascript', '-e', script, title, text], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -117,6 +139,15 @@ class Mac:
 
     def now(self):
         return time.time()
+
+
+def read_text(path):
+    """The file's text, or None when there is no such file."""
+    try:
+        with open(path, encoding='utf-8') as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
 
 
 def parse_top(text):
@@ -168,13 +199,32 @@ def check_freeze(mac, state, log, executable=HARNESS, name='Harness'):
             log(f'{name} ({pid}) was paused by macOS and has been woken')
             mac.notify(f'{name} was frozen and is running again',
                        'macOS paused it because memory ran out. No work was lost, but it can happen again until '
-                       'memory is freed.', False)
+                       'memory is freed.')
         else:
             result = 'still-frozen'
             log(f'{name} ({pid}) was paused by macOS and did not wake')
             alert(mac, state, 'still-frozen', 'urgent', f'{name} is frozen',
                   f'macOS paused {name} because memory ran out, and waking it did not work. Restart the Mac.')
     return result
+
+
+def check_restart(mac, state, log):
+    """Tells James once about each restart by the root job. Returns 'told' or None."""
+    last = mac.last_restart()
+    if last is None or last[0] == state.get('restartSeen'):
+        return None
+    at, size = last
+    state['restartSeen'] = at
+    if mac.now() - at > RESTART_STAYS_SECONDS:
+        return None
+    log(f'fseventsd was restarted at {size:.1f} GB')
+    when = time.strftime('%H:%M', time.localtime(at))
+    mac.notify('The macOS file-change service was restarted',
+               f'It had grown to {size:.1f} GB, so it was restarted at {when} to free the memory.\n\n'
+               'Please close and reopen VS Code, and restart any "ng serve", or they will not notice file changes. '
+               'Harness recovers by itself in about a minute, but can miss changes made meanwhile in folders on other computers.',
+               RESTART_STAYS_SECONDS)
+    return 'told'
 
 
 def check_memory(mac, state, log):
@@ -186,24 +236,34 @@ def check_memory(mac, state, log):
     swap = mac.swap_used_gb()
     biggest = mac.biggest()
     events = max((size for name, size in biggest if name == 'fseventsd'), default=0)
-    found = max(level(swap, SWAP_GB), level(events, FSEVENTSD_GB), key=RANK.get)
+    restart_at = mac.restart_limit_gb()
+    limits = dict(FSEVENTSD_GB)
+    if restart_at is not None:
+        limits['warn'] = restart_at + FSEVENTSD_OVER_RESTART_LIMIT_GB
+    found = max(level(swap, SWAP_GB), level(events, limits), key=RANK.get)
     state['memoryLevel'] = found
     name, size = biggest[0] if biggest else ('unknown', 0)
     reading = f'swap used {swap:.1f} GB, fseventsd {events:.1f} GB, biggest {name} {size:.1f} GB'
     if not 0 <= now - state.get('readingLoggedAt', 0) < HISTORY_SECONDS:
         state['readingLoggedAt'] = now
         log(f'Reading: {reading}')
+    # fseventsd has its own alert, so that an earlier warning about something else cannot hide it.
+    alerts = state.get('alerts', {})
+    key = 'fseventsd' if level(events, limits) else 'memory'
+    if key == 'memory':
+        alerts.pop('fseventsd', None)
     if found is None:
-        state.get('alerts', {}).pop('memory', None)
+        alerts.pop('memory', None)
         return None
-    if level(events, FSEVENTSD_GB):
-        cause = (f'fseventsd, the macOS file-change service, has grown to {events:.0f} GB. '
+    if key == 'fseventsd':
+        failed = '' if restart_at is None else ' and has not been restarted automatically'
+        cause = (f'fseventsd, the macOS file-change service, has grown to {events:.0f} GB{failed}. '
                  'Restarting the Mac clears it.')
     else:
         cause = f'The biggest program is {name} at {size:.0f} GB. Closing it or restarting the Mac frees memory.'
     title = 'Memory is nearly out' if found == 'urgent' else 'Memory is getting low'
     advice = ' macOS may pause Harness. Use "Pause for restart" in Harness first.' if found == 'urgent' else ''
-    if alert(mac, state, 'memory', found, title, f'{cause}{advice}'):
+    if alert(mac, state, key, found, title, f'{cause}{advice}'):
         log(f'{title}: {reading}')
     return found
 
@@ -216,14 +276,14 @@ def alert(mac, state, key, severity, title, text):
     if last and RANK[severity] <= RANK[last['level']] and 0 <= now - last['at'] < REPEAT_SECONDS[severity]:
         return False
     alerts[key] = {'level': severity, 'at': now}
-    mac.notify(title, text, severity == 'urgent')
+    mac.notify(title, text, URGENT_STAYS_SECONDS if severity == 'urgent' else 0)
     return True
 
 
 def run_checks(mac, state, log):
     """One failing check must not stop the other: the freeze check matters most when memory tools are failing."""
     results = {}
-    for name, check in (('freeze', check_freeze), ('memory', check_memory)):
+    for name, check in (('freeze', check_freeze), ('restart', check_restart), ('memory', check_memory)):
         try:
             results[name] = check(mac, state, log)
         except Exception as error:  # noqa: BLE001 - logged, and tried again in a minute

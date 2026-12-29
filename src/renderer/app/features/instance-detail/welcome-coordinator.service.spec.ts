@@ -87,7 +87,8 @@ describe('WelcomeCoordinatorService workflow launch', () => {
     updatedAt: ReturnType<typeof signal<number>>;
     hasActiveContent: ReturnType<typeof signal<boolean>>;
     setNodeId: ReturnType<typeof vi.fn>;
-    clearActiveComposer: ReturnType<typeof vi.fn>;
+    activeKey: ReturnType<typeof signal<string>>;
+    clearSent: ReturnType<typeof vi.fn>;
   };
   let recentDirs: {
     addDirectory: ReturnType<typeof vi.fn>;
@@ -137,7 +138,8 @@ describe('WelcomeCoordinatorService workflow launch', () => {
       setNodeId: vi.fn((nodeId: string | null) => {
         newSessionDraft.nodeId.set(nodeId);
       }),
-      clearActiveComposer: vi.fn(),
+      activeKey: signal('project:/repo'),
+      clearSent: vi.fn((key: string) => key),
     };
     recentDirs = {
       addDirectory: vi.fn().mockResolvedValue(undefined),
@@ -211,7 +213,7 @@ describe('WelcomeCoordinatorService workflow launch', () => {
       templateId: 'pr-review',
       source: 'nl-suggestion',
     });
-    expect(newSessionDraft.clearActiveComposer).toHaveBeenCalled();
+    expect(newSessionDraft.clearSent).toHaveBeenCalledWith('project:/repo', expect.anything());
     expect(recentDirs.addDirectory).toHaveBeenCalledWith('/repo', undefined);
     expect(creatingStates).toEqual([true]);
     expect(TestBed.inject(ComposerFocusService).pending()).toEqual({ target: 'inst-new' });
@@ -260,7 +262,7 @@ describe('WelcomeCoordinatorService workflow launch', () => {
       provider: 'claude',
       contextStrategy: 'fresh-child',
     });
-    expect(newSessionDraft.clearActiveComposer).toHaveBeenCalled();
+    expect(newSessionDraft.clearSent).toHaveBeenCalledWith('project:/repo', expect.anything());
     expect(recentDirs.addDirectory).toHaveBeenCalledWith('/repo', undefined);
     expect(creatingStates).toEqual([true]);
     expect(TestBed.inject(ComposerFocusService).pending()).toEqual({ target: 'inst-new' });
@@ -606,7 +608,7 @@ describe('WelcomeCoordinatorService workflow launch', () => {
       'recovered prompt',
       vi.fn(),
       'sub-42',
-      { files: [journalled], pendingFolders: ['plans'] },
+      { draftKey: 'project:/repo', files: [journalled], pendingFolders: ['plans'] },
     );
 
     expect(result.ok).toBe(true);

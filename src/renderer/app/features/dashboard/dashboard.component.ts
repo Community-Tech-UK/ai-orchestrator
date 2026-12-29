@@ -260,7 +260,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
     effect(() => {
       const request = this.sideChatStore.openRequest();
       if (request) {
-        untracked(() => this.openSideChatFor(request.parent, request.chatId));
+        untracked(() => {
+          this.openSideChatFor(request.parent, request.chatId);
+          this.sideChatStore.openRequestHandled();
+        });
       }
     });
 

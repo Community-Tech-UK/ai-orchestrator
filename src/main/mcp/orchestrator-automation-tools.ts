@@ -62,7 +62,7 @@ export const CreateAutomationArgsSchema = z
     workingDirectory: WorkingDirectorySchema.optional(),
     /** Optional human-readable description. */
     description: z.string().max(2000).optional(),
-    /** CLI provider to run with (defaults to standard Claude Opus latest). */
+    /** Inherit the caller's provider unless the check-job preference applies. */
     provider: z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
     /** Explicit choices are retained, subject to the calling session's limits. */
     model: ModelIdSchema.refine(value => value.length > 0, {
@@ -405,8 +405,8 @@ export function createAutomationToolDefinitions(
               'Omit to inherit the calling provider. For default/Claude check jobs with no model, the default is Sonnet at low effort unless the caller uses a fast model.',
           },
           model: { type: 'string', description: 'Model for every run. An explicit choice is retained even for a check or monitor, within this session\'s model limits.' },
-          reasoningEffort: { type: 'string', enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'workflow'],
-            description: 'Reasoning effort for every run, within this session\'s effort limit. An explicit choice overrides the check-job default.' },
+          reasoningEffort: { type: 'string', enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+            description: 'Effort for every run, up to Max and within this session\'s limit. Overrides the check-job default.' },
           yoloMode: { type: 'boolean', description: 'Auto-approve each run. Cannot be enabled if this session cannot auto-approve.' },
           agentId: { type: 'string', maxLength: 100, description: 'Agent to use for each run.' },
           missedRunPolicy: { type: 'string', enum: ['skip', 'notify', 'runOnce'], description: 'What to do when a scheduled run was missed.' },
@@ -538,12 +538,12 @@ export function createAutomationToolDefinitions(
           model: {
             type: 'string',
             description:
-              'New model override for the spawned agent. Omit to leave unchanged. Leaving an automation with no pinned model is a supported state, not a trap: it then follows the user\'s favourite model for its provider, resolved at fire time (reordering favourites redirects it on its next run). Pin a model only when the user wants that exact model every run.',
+              'Omit to keep the saved model. When switching providers, give the new model ID. Its tier must be verified and within this session\'s limits.',
           },
           reasoningEffort: {
             type: 'string',
-            enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'workflow'],
-            description: 'New reasoning-effort level for the spawned agent. Omit to leave unchanged.',
+            enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+            description: 'Effort up to Max within this session\'s limit. Omit to keep the saved effort.',
           },
           yoloMode: {
             type: 'boolean',

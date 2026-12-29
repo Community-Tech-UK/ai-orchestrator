@@ -18,4 +18,8 @@ describe('validateWorkerSpawnDirectories', () => {
   it('accepts a folder inside an allowed one', () => {
     expect(() => validateWorkerSpawnDirectories(params('/Users/me/work/app'), ['/Users/me/work'])).not.toThrow();
   });
+
+  it('accepts a folder inside a shared folder that ends with a slash, such as a whole drive', () => {
+    expect(() => validateWorkerSpawnDirectories(params('/work/app'), ['/'])).not.toThrow();
+  });
 });

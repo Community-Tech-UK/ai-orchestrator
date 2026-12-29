@@ -6,6 +6,10 @@
  *
  * Only a session whose parent is the calling session can be moved. A Plan Queue worker, checker or triage session is
  * refused, because its run chose its provider.
+ *
+ * `aio-mcp session set-account <session-id> <account>` moves a session to another account of the provider it is on, as
+ * the account picker does (James, 29 December 2026: "cant you swap the account yourself using CLI or something"). It
+ * also takes a session James named by its id in a message he typed in the calling session.
  */
 import { z } from 'zod';
 import { InstanceChangeProviderSchema } from '@contracts/schemas/instance';
@@ -14,6 +18,7 @@ import { OrchestratorToolsRpcClient, type OrchestratorToolsRpcClientLike } from 
 
 export const SESSION_CLI_METHODS = {
   setProvider: 'orchestrator_tools.session.set_provider',
+  setAccount: 'orchestrator_tools.session.set_account',
 } as const;
 
 export const SessionCliSetProviderPayloadSchema = z.object({
@@ -29,20 +34,40 @@ export const SessionCliSetProviderResultSchema = z.object({
   waitsForTurn: z.boolean(),
 }).strict();
 
+export const SessionCliSetAccountPayloadSchema = z.object({
+  sessionId: z.string().min(1).max(200),
+  /** The account's name on the Accounts page, or its id. */
+  account: z.string().trim().min(1).max(200),
+}).strict();
+
+export const SessionCliSetAccountResultSchema = z.object({
+  sessionId: z.string(),
+  /** The account's name on the Accounts page. */
+  account: z.string(),
+  /** True when the session is busy, asleep or used by a loop, so the move waits until it is free. */
+  waits: z.boolean(),
+}).strict();
+
 export type SessionCliSetProviderPayload = z.infer<typeof SessionCliSetProviderPayloadSchema>;
 export type SessionCliSetProviderResult = z.infer<typeof SessionCliSetProviderResultSchema>;
+export type SessionCliSetAccountPayload = z.infer<typeof SessionCliSetAccountPayloadSchema>;
+export type SessionCliSetAccountResult = z.infer<typeof SessionCliSetAccountResultSchema>;
 
 /** Parent-process side, injected into the RPC server so the CLI bundle never imports the instance manager. */
 export interface SessionCliOperations {
   setProvider(callerInstanceId: string, payload: SessionCliSetProviderPayload): Promise<SessionCliSetProviderResult>;
+  setAccount(callerInstanceId: string, payload: SessionCliSetAccountPayload): Promise<SessionCliSetAccountResult>;
 }
 
-/** Moving an idle session restarts its CLI on the new provider before the answer comes back. */
-const SET_PROVIDER_TIMEOUT_MS = 300_000;
+/** Moving an idle session restarts its CLI on the new provider or account before the answer comes back. */
+const MOVE_TIMEOUT_MS = 300_000;
 
 const USAGE = 'Usage: aio-mcp session set-provider <session-id> <provider> [--model <model>] [--json]\n'
-  + 'Moves a session this session started to another provider, as the provider picker in its message box does.\n'
-  + 'A busy session moves when its turn ends. Plan Queue sessions are refused: change the run\'s providers instead.\n'
+  + '       aio-mcp session set-account <session-id> <account> [--json]\n'
+  + 'set-provider moves a session this session started to another provider, as the provider picker in its message box does.\n'
+  + 'set-account moves a session to another account of the same provider, as the account picker does. It works on a session\n'
+  + 'this session started, or one the user named by its id in a message here. <account> is its name in Settings > Accounts.\n'
+  + 'A busy session moves when its turn ends. Plan Queue sessions are refused: change the run\'s routing instead.\n'
   + `Providers: ${InstanceChangeProviderSchema.options.join(', ')}.\n`;
 
 export async function runSessionCli(argv: readonly string[], deps: {
@@ -54,17 +79,34 @@ export async function runSessionCli(argv: readonly string[], deps: {
     stdout(USAGE);
     return;
   }
-  if (command !== 'set-provider') throw new Error(`Unknown session command: ${command}. ${USAGE}`);
+  if (command !== 'set-provider' && command !== 'set-account') throw new Error(`Unknown session command: ${command}. ${USAGE}`);
   if (argv.includes('--help') || argv.includes('-h')) {
     stdout(USAGE);
     return;
   }
+  const connect = (): OrchestratorToolsRpcClientLike => deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: MOVE_TIMEOUT_MS });
+  if (command === 'set-account') {
+    const { json, payload } = parseSetAccountArgs(argv.slice(1));
+    const result = SessionCliSetAccountResultSchema.parse(await connect().call(SESSION_CLI_METHODS.setAccount, payload));
+    stdout(json ? `${JSON.stringify(result, null, 2)}\n` : `${result.waits
+      ? `Session ${result.sessionId} hasn't moved yet. It is set to move to ${result.account} once it is free, or after it next wakes if it is asleep. `
+        + 'If it can\'t start again on its current account first, the move is dropped.'
+      : `Session ${result.sessionId} is now on ${result.account}.`}\n`);
+    return;
+  }
   const { json, payload } = parseSetProviderArgs(argv.slice(1));
-  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: SET_PROVIDER_TIMEOUT_MS });
-  const result = SessionCliSetProviderResultSchema.parse(await client.call(SESSION_CLI_METHODS.setProvider, payload));
+  const result = SessionCliSetProviderResultSchema.parse(await connect().call(SESSION_CLI_METHODS.setProvider, payload));
   stdout(json ? `${JSON.stringify(result, null, 2)}\n` : `${result.waitsForTurn
     ? `Session ${result.sessionId} is busy; it moves to ${result.provider} when its turn ends.`
     : `Session ${result.sessionId} now runs on ${result.provider}.`}\n`);
+}
+
+function parseSetAccountArgs(argv: readonly string[]): { json: boolean; payload: SessionCliSetAccountPayload } {
+  const positional = argv.filter((arg) => arg !== '--json');
+  const option = positional.find((arg) => arg.startsWith('-'));
+  if (option) throw new Error(`Unknown session set-account option: ${option}`);
+  if (positional.length !== 2) throw new Error(USAGE);
+  return { json: argv.includes('--json'), payload: SessionCliSetAccountPayloadSchema.parse({ sessionId: positional[0], account: positional[1] }) };
 }
 
 function parseSetProviderArgs(argv: readonly string[]): { json: boolean; payload: SessionCliSetProviderPayload } {

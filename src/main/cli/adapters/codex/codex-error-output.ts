@@ -1,5 +1,6 @@
 import { presentError } from '../../../../shared/present-error';
 import type { OutputMessage } from '../../../../shared/types/instance.types';
+import { isUnavailableModelText } from '../../../../shared/unavailable-model';
 import { generateId } from '../../../../shared/utils/id-generator';
 import { detectAuthFailureSignal } from '../../../instance/instance-auth-failure-detection';
 import { redactSecrets } from '../../../security/secret-detector';
@@ -32,8 +33,9 @@ function isSignedOut(error: Error): boolean {
 export function codexErrorOutput(error: Error): Pick<OutputMessage, 'id' | 'timestamp' | 'type' | 'content' | 'metadata'> {
   const base = { id: generateId(), timestamp: Date.now(), type: 'error' as const };
   if (hasOwnNotice(error)) return { ...base, content: `Codex error: ${error.message}` };
+  const code = isSignedOut(error) ? 'auth' : isUnavailableModelText(error.message) ? 'model-unavailable' : undefined;
   const presentation = presentError(
-    { ...(isSignedOut(error) ? { code: 'auth' } : {}), message: error.message },
+    { ...(code ? { code } : {}), message: error.message },
     { provider: 'codex' },
   );
   presentation.rawDetail = redactSecrets(presentation.rawDetail);

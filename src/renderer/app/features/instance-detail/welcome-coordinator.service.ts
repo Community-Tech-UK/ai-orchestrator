@@ -12,16 +12,19 @@ import { ProviderStateService } from '../../core/services/provider-state.service
 import { UndoService } from '../../core/services/undo.service';
 import { snapshotActiveComposer, restoreComposerSnapshot } from '../../core/services/new-session-draft-undo';
 import { NewSessionDraftService } from '../../core/services/new-session-draft.service';
+import type { SentComposition } from '../../core/services/new-session-draft-sent';
 import { ComposerFocusService } from '../../core/services/composer-focus.service';
 import { FileAttachmentService } from './file-attachment.service';
 import { normalizeModelForProvider } from '../../../../shared/types/provider.types';
 import { hardenedProviderName, isHardenedModeSupported } from '../../../../shared/hardened-mode-support';
+import { normalizeCrossPlatformPath } from '../../../../shared/utils/cross-platform-path';
 import type { ReasoningEffort } from '../../../../shared/types/provider.types';
 import type { RecentDirectoryEntry } from '../../../../shared/types/recent-directories.types';
 import type { InstanceLaunchMode } from '../../../../shared/types/instance.types';
 import type { ModelRuntimeTarget } from '../../../../shared/types/local-model-runtime.types';
 import type { LoopStartConfigInput } from '../../core/services/ipc/loop-ipc.service';
 import { startsWithLikelyPath } from './input-panel-formatters';
+import { NOT_SENT_AFTER_MOVING, type NewSessionSubmitRequest } from './input-panel-new-session-submit';
 
 export interface WelcomeProjectContext {
   branch: string | null;
@@ -54,8 +57,13 @@ interface WelcomeLaunchConfig {
   preferOtherComputer?: boolean;
 }
 
+type SubmittedContent = Pick<NewSessionSubmitRequest, 'draftKey' | 'files' | 'pendingFolders'>;
+
 interface WelcomeLaunchPlan {
   config: WelcomeLaunchConfig;
+  /** The draft being sent. The user may open another project before the session is confirmed. */
+  draftKey: string;
+  sent: SentComposition;
   effectiveWorkingDir: string;
   forceNodeId?: string;
 }
@@ -208,7 +216,7 @@ export class WelcomeCoordinatorService {
     message: string,
     onCreatingChange: (creating: boolean) => void,
     submissionId?: string,
-    content?: { files: File[]; pendingFolders: string[] },
+    content?: SubmittedContent,
   ): Promise<{ ok: true; instanceId: string } | { ok: false; error: string }> {
     const plan = this.prepareWelcomeLaunch(message, content);
     if (!plan) {
@@ -278,7 +286,7 @@ export class WelcomeCoordinatorService {
     });
     if (!instanceId) {
       onCreatingChange(false);
-      this.clearWelcomeNodeSelection();
+      this.clearWelcomeNodeSelection(plan.draftKey);
       return false;
     }
 
@@ -313,7 +321,7 @@ export class WelcomeCoordinatorService {
     const instanceId = await this.store.createInstanceWithMessageAndReturnId({ ...plan.config, typedByPerson: true });
     if (!instanceId) {
       onCreatingChange(false);
-      this.clearWelcomeNodeSelection();
+      this.clearWelcomeNodeSelection(plan.draftKey);
       return false;
     }
 
@@ -362,9 +370,12 @@ export class WelcomeCoordinatorService {
    */
   private prepareWelcomeLaunch(
     message: string,
-    content?: { files: File[]; pendingFolders: string[] },
+    content?: SubmittedContent,
   ): WelcomeLaunchPlan | null {
     this.lastPreparationError = null;
+    const draftKey = this.newSessionDraft.activeKey();
+    // Everything below reads the open draft, so a message from another one would start in the wrong project.
+    if (content && content.draftKey !== draftKey) return this.failPreparation(NOT_SENT_AFTER_MOVING);
     const workingDir = this.workingDirectory() || '.';
     const modelRuntimeTarget = this.newSessionDraft.modelRuntimeTarget() ?? undefined;
     const localModelTarget = modelRuntimeTarget?.kind === 'local-model'
@@ -407,6 +418,7 @@ export class WelcomeCoordinatorService {
     const copilotAccountProfileId = this.newSessionDraft.copilotAccountProfileId();
     const accountProfileId = this.newSessionDraft.accountProfileId();
     const pendingFolders = content?.pendingFolders ?? this.pendingFolders();
+    const files = content?.files ?? this.pendingFiles();
     // A command must stay first in the message to be recognised, so its folders follow it.
     const folderRefs = this.fileAttachment.prependPendingFolders('', pendingFolders);
     const finalMessage = folderRefs && message.startsWith('/') && !startsWithLikelyPath(message)
@@ -428,14 +440,17 @@ export class WelcomeCoordinatorService {
 
       // If the working directory is a local path that doesn't exist on the
       // remote node, fall back to the first browsable root from that node.
+      // Drafts keep every folder with forward slashes; a Windows computer reports its own with backslashes.
       const allowedDirs = node.capabilities?.workingDirectories ?? [];
-      const isWorkingDirOnNode = allowedDirs.some(
-        (d) =>
-          workingDir === d ||
-          workingDir.startsWith(d + '/') ||
-          workingDir.startsWith(d + '\\'),
-      );
-      if (!isWorkingDirOnNode && allowedDirs.length > 0) {
+      const folder = normalizeCrossPlatformPath(workingDir);
+      const isWorkingDirOnNode = allowedDirs.some((dir) => {
+        const root = normalizeCrossPlatformPath(dir);
+        return folder === root || folder.startsWith(`${root}/`);
+      });
+      if (isWorkingDirOnNode && node.platform === 'win32') {
+        // Projects are grouped by the exact folder text, so use the form that computer uses.
+        effectiveWorkingDir = workingDir.replace(/\//g, '\\');
+      } else if (!isWorkingDirOnNode && allowedDirs.length > 0) {
         effectiveWorkingDir = allowedDirs[0];
       } else if (!isWorkingDirOnNode) {
         return this.failPreparation(
@@ -447,7 +462,7 @@ export class WelcomeCoordinatorService {
     return {
       config: {
         message: finalMessage,
-        files: content?.files ?? this.pendingFiles(),
+        files,
         workingDirectory: effectiveWorkingDir,
         agentId: this.newSessionDraft.agentId(),
         provider,
@@ -463,6 +478,8 @@ export class WelcomeCoordinatorService {
         forceNodeId,
         ...(preferOtherComputer ? { preferOtherComputer: true } : {}),
       },
+      draftKey,
+      sent: { text: message, files, pendingFolders },
       effectiveWorkingDir,
       forceNodeId,
     };
@@ -472,9 +489,8 @@ export class WelcomeCoordinatorService {
     config: LoopStartConfigInput,
     plan: WelcomeLaunchPlan,
   ): LoopStartConfigInput {
-    const folders = this.pendingFolders();
     const prependFolders = (prompt: string) =>
-      this.fileAttachment.prependPendingFolders(prompt, folders);
+      this.fileAttachment.prependPendingFolders(prompt, plan.sent.pendingFolders);
 
     return {
       ...config,
@@ -487,18 +503,20 @@ export class WelcomeCoordinatorService {
   }
 
   private async finalizeWelcomeLaunch(plan: WelcomeLaunchPlan): Promise<void> {
-    this.clearWelcomeNodeSelection();
-    this.newSessionDraft.clearActiveComposer();
+    const clearedKey = this.newSessionDraft.clearSent(plan.draftKey, plan.sent);
+    if (clearedKey !== null) this.clearWelcomeNodeSelection(clearedKey);
     await this.recentDirsService.addDirectory(
       plan.effectiveWorkingDir,
       plan.forceNodeId ? { nodeId: plan.forceNodeId } : undefined,
     );
   }
 
-  private clearWelcomeNodeSelection(): void {
+  private clearWelcomeNodeSelection(draftKey: string): void {
+    this.newSessionDraft.setNodeId(null, draftKey);
+    // The computer menu shows the open draft's choice, which is another project's once the user has moved on.
+    if (this.newSessionDraft.activeKey() !== draftKey) return;
     this.choseThisMac = false;
     this.welcomeSelectedNodeId.set(null);
-    this.newSessionDraft.setNodeId(null);
   }
 
   // ---------------------------------------------------------------------------

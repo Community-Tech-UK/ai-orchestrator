@@ -2205,6 +2205,7 @@ describe('MobileGatewayServer', () => {
   it.each([
     ['an automation run', { metadata: { automationId: 'auto-1', automationHidden: true } }],
     ['a visible automation run', { metadata: { automationId: 'auto-2', spendPurpose: 'automation' } }],
+    ['a chat an agent opened in a temporary folder', { metadata: { automationHidden: true } }],
     ['a Plan Queue worker', { metadata: { planQueueRunId: 'run-1', planQueueRole: 'worker' } }],
     ['a child agent', { parentId: 'parent' }],
     ['an internal reviewer', { metadata: { spendPurpose: 'review', hideFromProjectRail: true } }],

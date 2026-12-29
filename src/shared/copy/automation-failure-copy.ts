@@ -4,6 +4,9 @@ import type { UserMessage } from './user-message';
 /** Stored run error for a run whose session moved account but could not send its turn on there. */
 export const ACCOUNT_RESEND_FAILED = 'The job moved to another AI account but could not continue there';
 
+/** Stored run error for a run whose time limit passed while it was still waiting for the network, so it never started. */
+export const MISSED_WHILE_OFFLINE = 'Automation run was missed while this computer was asleep or offline';
+
 /** Stored run error for a run whose last reply only reported that its call to the AI service failed. */
 export const AI_SERVICE_FAILED = 'The AI service failed or could not be reached';
 
@@ -24,6 +27,7 @@ const FAILURE_COPY = {
   [AI_SERVICE_FAILED]: { text: 'The AI service failed or could not be reached, so the run did not finish.', next: 'Check the work already done before running the automation again.' },
   'Previous automation run is still active': { text: 'The previous run was still going, so this one was skipped.' },
   'Automation run was missed while the app was unavailable': { text: 'Harness was not running at the scheduled time, so this run was missed.' },
+  [MISSED_WHILE_OFFLINE]: { text: 'The computer running Harness was asleep or offline, so this run was missed.' },
   'Automation run was skipped by missed-run policy': { text: 'The scheduled time was missed, and this job is set to skip missed runs.' },
   'The check could not run, so this run stopped.': { text: 'The check this job makes first could not run, so the run stopped.', next: 'Fix the check on the Automations page.' },
   [ACCOUNT_RESEND_FAILED]: { text: 'The job moved to another AI account, but it could not carry on there.', next: 'Open the session to see what was done.' },

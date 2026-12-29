@@ -210,6 +210,7 @@ function runCoordinatorFailoverAttempt(
       try {
         getNotificationService().notify({
           kind: 'loop-failover',
+          instanceId: args.state.chatId,
           title: input.title,
           body: input.body,
           urgency: 'normal',

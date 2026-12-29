@@ -24,7 +24,7 @@ export type HostResolver = (host: string) => Promise<unknown>;
 export const NETWORK_PROBE_HOSTS: readonly string[] = ['chatgpt.com', 'api.anthropic.com', 'api.github.com'];
 export const NETWORK_PROBE_TIMEOUT_MS = 5_000;
 export const NETWORK_READY_POLL_MS = 10_000;
-/** After this, callers proceed anyway and rely on their normal failure handling. */
+/** After this long awake and offline, callers proceed anyway and rely on their normal failure handling. */
 export const NETWORK_READY_MAX_WAIT_MS = 10 * 60_000;
 
 export interface NetworkReadyResult {
@@ -100,25 +100,33 @@ const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => {
 });
 
 /**
- * Poll until DNS works or `maxWaitMs` elapses. Never throws. `ready: false`
+ * Poll until DNS works or this computer has been awake and offline for `maxWaitMs`. Never throws. `ready: false`
  * means the wait gave up, not that the caller must stop.
+ *
+ * Sleep does not count: a sleeping Mac wakes for a few seconds every quarter of an hour, with no network, so by the
+ * clock one nap used up the whole wait and the caller went ahead offline (2026-12-28). One poll takes at most
+ * `pollMs + probeTimeoutMs`; anything beyond that was sleep.
  */
 export async function waitForNetworkReady(options: NetworkReadinessOptions = {}): Promise<NetworkReadyResult> {
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
   const pollMs = options.pollMs ?? NETWORK_READY_POLL_MS;
   const maxWaitMs = options.maxWaitMs ?? NETWORK_READY_MAX_WAIT_MS;
+  const longestPollMs = pollMs + (options.probeTimeoutMs ?? NETWORK_PROBE_TIMEOUT_MS);
   const startedAt = now();
+  let awakeMs = 0;
   for (;;) {
+    const pollStartedAt = now();
     if (await isNetworkReachable(options)) {
       return { ready: true, waitedMs: now() - startedAt };
     }
-    const elapsed = now() - startedAt;
-    if (elapsed >= maxWaitMs) {
-      logger.warn('Network still unreachable; giving up the readiness wait', { waitedMs: elapsed });
-      return { ready: false, waitedMs: elapsed };
+    if (awakeMs >= maxWaitMs) {
+      const waitedMs = now() - startedAt;
+      logger.warn('Network still unreachable; giving up the readiness wait', { waitedMs, awakeMs });
+      return { ready: false, waitedMs };
     }
-    await sleep(Math.min(pollMs, maxWaitMs - elapsed));
+    await sleep(Math.min(pollMs, maxWaitMs - awakeMs));
+    awakeMs += Math.min(now() - pollStartedAt, longestPollMs);
   }
 }
 

@@ -14,11 +14,13 @@
  *      module and a mock native worktree watcher so we can drive events
  *      synchronously and assert on the emitted `status-changed` events.
  *
- * No real filesystem, no real chokidar, no real git.
+ * No real chokidar and no real file watches. Some tests run git on this checkout or a temporary folder.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'events';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import * as path from 'path';
 
 // ---------------------------------------------------------------------------
@@ -66,6 +68,7 @@ class MockWorkTreeWatcher {
   constructor(
     readonly repoPath: string,
     private readonly onChange: (changedPath: string) => void,
+    readonly stopByItself: () => void,
   ) {}
 
   fireChange(changedPath = path.join(this.repoPath, 'src', 'file.ts')): void {
@@ -82,8 +85,9 @@ function workPath(...segments: string[]): string {
 function createMockWorkTreeWatcher(
   repoPath: string,
   onChange: (changedPath: string) => void,
+  onStopped: () => void,
 ): MockWorkTreeWatcher {
-  const watcher = new MockWorkTreeWatcher(repoPath, onChange);
+  const watcher = new MockWorkTreeWatcher(repoPath, onChange, onStopped);
   createdWorkTreeWatchers.push(watcher);
   return watcher;
 }
@@ -165,9 +169,14 @@ describe('resolveGitDirs', () => {
   });
 
   it('returns null when git fails (e.g. path is not a repo)', async () => {
-    const fakeExec = vi.fn().mockRejectedValue(new Error('not a git repository'));
+    const fakeExec = vi.fn().mockRejectedValue(Object.assign(new Error('not a git repository'), { code: 128 }));
     const result = await resolveGitDirs(path.join(path.sep, 'tmp', 'not-a-repo'), fakeExec as never);
     expect(result).toBeNull();
+  });
+
+  it.each(['EBADF', null])('throws when git could not start or was killed (code %s), which says nothing about the repo', async code => {
+    const fakeExec = vi.fn().mockRejectedValue(Object.assign(new Error('no answer'), { code }));
+    await expect(resolveGitDirs(workPath('repo'), fakeExec as never)).rejects.toThrow('no answer');
   });
 
   // Phase 2 plan: "git rev-parse --git-dir and --git-common-dir can
@@ -256,6 +265,66 @@ describe('GitStatusWatcher', () => {
     expect(createdWatchers.length).toBe(watchersAfterA);
     expect(createdWorkTreeWatchers.length).toBe(worktreeWatchersAfterA);
     expect(watcher.watchedRepos()).toEqual([repoA]);
+  });
+
+  const gitDirsIn = async (repoPath: string) => ({
+    gitDir: path.join(repoPath, '.git'),
+    commonDir: path.join(repoPath, '.git'),
+  });
+  // Folders that exist, because a deleted one does not count as a failure.
+  const existing = [path.resolve('src'), path.resolve('scripts')];
+
+  it('reports a repo whose files cannot be watched, and tries it again when asked', async () => {
+    let failing = true;
+    watcher = new GitStatusWatcher({
+      createWorkTreeWatcher: (...args) => (failing && args[0] === existing[1] ? null : createMockWorkTreeWatcher(...args)),
+      resolveGitDirs: gitDirsIn,
+    });
+
+    await watcher.setRepos(existing);
+    expect(watcher.state()).toEqual({ watchedRepos: [existing[0]], failedRepos: [existing[1]] });
+
+    failing = false;
+    await watcher.setRepos(existing);
+    expect(watcher.state()).toEqual({ watchedRepos: existing, failedRepos: [] });
+    expect(createdWorkTreeWatchers.map(w => w.repoPath)).toEqual(existing);
+    // The failed repo's first pair of git-folder watches was closed, not left behind.
+    expect(createdWatchers.map(w => w.close.mock.calls.length)).toEqual([0, 0, 1, 1, 0, 0]);
+  });
+
+  it('reports a repo when git could not be started, and tries it again when asked', async () => {
+    const resolve = vi.fn(gitDirsIn).mockRejectedValueOnce(new Error('spawn git EBADF'));
+    watcher = new GitStatusWatcher({ createWorkTreeWatcher: createMockWorkTreeWatcher, resolveGitDirs: resolve });
+    await watcher.setRepos([existing[0]]);
+    expect(watcher.state()).toEqual({ watchedRepos: [], failedRepos: [existing[0]] });
+    await watcher.setRepos([existing[0]]);
+    expect(watcher.state()).toEqual({ watchedRepos: [existing[0]], failedRepos: [] });
+  });
+
+  it('reports a repo whose file watch stops by itself, and says so', async () => {
+    watcher = new GitStatusWatcher({ createWorkTreeWatcher: createMockWorkTreeWatcher, resolveGitDirs: gitDirsIn });
+    const changed = vi.fn();
+    watcher.on('watched-repos-changed', changed);
+    await watcher.setRepos([existing[0]]);
+
+    createdWorkTreeWatchers[0].stopByItself();
+    expect(watcher.state()).toEqual({ watchedRepos: [], failedRepos: [existing[0]] });
+    expect(changed).toHaveBeenCalledOnce();
+
+    await watcher.setRepos([existing[0]]);
+    expect(watcher.state()).toEqual({ watchedRepos: [existing[0]], failedRepos: [] });
+  });
+
+  it('does not count a deleted folder, or a leftover checkout git cannot open, as a failure', async () => {
+    const leftover = mkdtempSync(path.join(tmpdir(), 'leftover-checkout-'));
+    writeFileSync(path.join(leftover, '.git'), 'gitdir: /no/such/place\n');
+    try {
+      watcher = new GitStatusWatcher({ createWorkTreeWatcher: createMockWorkTreeWatcher });
+      await watcher.setRepos([leftover, workPath('deleted')]);
+      expect(watcher.state()).toEqual({ watchedRepos: [], failedRepos: [] });
+    } finally {
+      rmSync(leftover, { recursive: true });
+    }
   });
 
   it('emits status-changed with reason="worktree" when the native worktree watcher fires', async () => {
@@ -515,7 +584,7 @@ describe('WorkerBackedGitStatusWatcher', () => {
     acknowledge(): void {
       const message = this.messages[this.messages.length - 1];
       if (message.type !== 'set-repos') throw new Error('Nothing to acknowledge');
-      this.reply({ type: 'response', id: message.id, ok: true, watchedRepos: message.repoPaths });
+      this.reply({ type: 'response', id: message.id, ok: true, watchedRepos: message.repoPaths, failedRepos: [] });
     }
   }
 
@@ -548,6 +617,7 @@ describe('WorkerBackedGitStatusWatcher', () => {
       id: message.id,
       ok: true,
       watchedRepos: [workPath('A')],
+      failedRepos: [],
     });
     await pending;
 
@@ -567,6 +637,7 @@ describe('WorkerBackedGitStatusWatcher', () => {
       id: message.id,
       ok: true,
       watchedRepos: [workPath('A')],
+      failedRepos: [],
     });
     await pending;
 
@@ -579,6 +650,74 @@ describe('WorkerBackedGitStatusWatcher', () => {
 
     expect(events).toEqual([event]);
     await watcher.stop();
+  });
+
+  describe('when only some of the repos can be watched', () => {
+    const [repoA, repoB] = [workPath('A'), workPath('B')];
+
+    async function withAnswer(watchedRepos: string[], failedRepos: string[]) {
+      const { watcher, workers } = setupWorkerBackedWatcher();
+      const states: boolean[] = [];
+      watcher.on('watching-changed', state => states.push(state));
+      const ask = async (watched: string[], failed: string[]) => {
+        const pending = watcher.setRepos([...watched, ...failed]);
+        workers[0].reply({
+          type: 'response', id: workers[0].messages.length, ok: true, watchedRepos: watched, failedRepos: failed,
+        });
+        await pending;
+      };
+      await ask(watchedRepos, failedRepos);
+      return { watcher, workers, states, ask };
+    }
+
+    it('says it is not watching until a later request has no failures', async () => {
+      const { watcher, workers, states, ask } = await withAnswer([repoA], [repoB]);
+      expect(watcher.isWatching()).toBe(false);
+      await ask([repoA, repoB], []);
+      expect(states).toEqual([false, true]);
+      expect(workers).toHaveLength(1);
+      expect(workers[0].terminate).not.toHaveBeenCalled();
+      await watcher.stop();
+    });
+
+    it('stays not watching when quiet watches come back but a repo is still failing', async () => {
+      const { watcher, workers } = await withAnswer([repoA], [repoB]);
+      workers[0].reply({ type: 'watches-quiet', quiet: true });
+      workers[0].reply({ type: 'watches-quiet', quiet: false });
+      expect(watcher.isWatching()).toBe(false);
+      await watcher.stop();
+    });
+
+    it('is watching when a requested repo had nothing to watch', async () => {
+      const { watcher, workers } = await withAnswer([repoA], []);
+      const pending = watcher.setRepos([repoA, workPath('deleted')]);
+      workers[0].reply({ type: 'response', id: 2, ok: true, watchedRepos: [repoA], failedRepos: [] });
+      await pending;
+      expect(watcher.isWatching()).toBe(true);
+      await watcher.stop();
+    });
+
+    it('says so when a repo stops being watched later', async () => {
+      const { watcher, workers } = await withAnswer([repoA, repoB], []);
+      expect(watcher.isWatching()).toBe(true);
+      workers[0].reply({ type: 'watched-repos', watchedRepos: [repoB], failedRepos: [repoA] });
+      expect(watcher.isWatching()).toBe(false);
+      expect(watcher.watchedRepos()).toEqual([repoB]);
+      await watcher.stop();
+    });
+
+    it('does not judge the newest request by the answer to an older one', async () => {
+      const { watcher, workers, states } = await withAnswer([repoA], []);
+      const older = watcher.setRepos([repoB]);
+      const newer = watcher.setRepos([repoA]);
+      workers[0].reply({ type: 'response', id: 2, ok: true, watchedRepos: [], failedRepos: [repoB] });
+      await older;
+      workers[0].reply({ type: 'response', id: 3, ok: true, watchedRepos: [repoA], failedRepos: [] });
+      await newer;
+      expect(states).toEqual([]);
+      expect(watcher.watchedRepos()).toEqual([repoA]);
+      await watcher.stop();
+    });
   });
 
   it('terminates a stuck worker on setRepos timeout', async () => {

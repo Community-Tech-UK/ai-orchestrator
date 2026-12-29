@@ -751,9 +751,11 @@ export class SessionContinuityManager extends EventEmitter {
     this.appendSessionEvent(instanceId, 'state_updated', normalizedUpdates as Record<string, unknown>);
 
     this.emit('state:updated', { instanceId, updates: normalizedUpdates });
-    // Adoption and detachment change whether History owns this transcript.
-    // Write through even if a save of the old parent is already in flight.
-    if (normalizedUpdates.parentId !== undefined) await this.saveStateAsync(instanceId);
+    // A crash before the next autosave must not change History ownership or hide a request for help.
+    if (normalizedUpdates.parentId !== undefined || 'throwawayAttentionStatus' in normalizedUpdates
+      || (normalizedUpdates.automation && 'throwaway' in normalizedUpdates.automation)) {
+      await this.saveStateAsync(instanceId);
+    }
   }
 
   /** Content loss is permanent for this capture; a shorter retained tail cannot prove completeness. */

@@ -96,7 +96,7 @@ describe('Session list tooltip DOM', () => {
   });
   it('exposes the whole hidden-automation explanation beside its checkbox', () => {
     const fixture = TestBed.createComponent(InstanceListComponent); fixture.componentInstance.filtersOpen.set(true); fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.filter-help').textContent).toBe('Hidden automations stay out of the rail while they are working normally. A run that fails, or stops for permission, is always shown.');
+    expect(fixture.nativeElement.querySelector('.filter-help').textContent).toBe('This includes hidden automation runs and sessions agents start in temporary folders. They always appear if they fail or need your input or permission.');
   });
   it('keeps restricted reorder handles focusable, styled as disabled, and guarded against activation', () => {
     const fixture = TestBed.createComponent(InstanceListComponent); fixture.componentInstance.filterInput.set('find'); fixture.detectChanges();

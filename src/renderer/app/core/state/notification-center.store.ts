@@ -25,7 +25,10 @@ export class NotificationCenterStore {
     this.initialized = true;
     const api = this.ipc.getApi();
     if (!api?.notificationList || !api.onNotificationDelta) return;
-    this.openTargetCleanup = api.onNotificationOpenTarget?.(({ instanceId }) => this.navigator.openSession(instanceId)) ?? null;
+    this.openTargetCleanup = api.onNotificationOpenTarget?.(({ instanceId, leadInstanceId }) => {
+      this.navigator.openSession(instanceId, leadInstanceId);
+      this.markSessionSeen(instanceId);
+    }) ?? null;
 
     this.unsubscribe = api.onNotificationDelta((record) => {
       this._records.set(this.mergeRecords(this._records(), [record]));

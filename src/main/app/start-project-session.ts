@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, parse, sep } from 'node:path';
 import type { Instance, InstanceCreateConfig } from '../../shared/types/instance.types';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
+import { isInTemporaryFolder } from '../../shared/utils/throwaway-chat';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { resolveSpendPurpose } from '../core/system/spend-purpose';
 import { describePersonTurnRefusal, getInputTurnRegistry } from '../instance/input-turn-registry';
@@ -152,6 +154,7 @@ export function createProjectSessionStarter(manager: Manager) {
       try {
         instance = await manager.createInstance({
           workingDirectory: folder.resolved, displayName: title, isRenamed: true, yoloMode: false,
+          ...(isInTemporaryFolder(folder.resolved, tmpdir()) ? { metadata: { automationHidden: true } } : {}),
           agentOpeningPrompt: {
             text: prompt,
             beforeDispatch: () => {

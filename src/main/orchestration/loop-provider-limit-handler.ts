@@ -484,7 +484,7 @@ export class LoopProviderLimitHandler {
     let switched = false;
     try {
       switched = this.accounts().trySwitch({
-        loopRunId: state.id,
+        loopRunId: state.id, chatId: state.chatId,
         provider,
         model: provider === 'opencode' ? scope.model : null,
         iteration: state.totalIterations,

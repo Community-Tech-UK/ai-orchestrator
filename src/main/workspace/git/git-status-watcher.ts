@@ -44,11 +44,13 @@ import {
   type IsolatedWorkerProcess,
 } from '../../runtime/isolated-worker-process';
 import { isPathPrunedByDefault } from '../watcher/watch-ignore';
+import { createNativeWorkTreeWatcher, type WorkTreeWatchFactory, type WorkTreeWatcher } from './work-tree-watch';
 import type {
   GitStatusChangedEvent,
   GitStatusWatcherWorkerInboundMsg,
   GitStatusWatcherWorkerOutboundMsg,
   StatusChangeReason,
+  WatchedReposState,
 } from './git-status-watcher-protocol';
 
 export type { GitStatusChangedEvent, StatusChangeReason } from './git-status-watcher-protocol';
@@ -69,15 +71,6 @@ interface RepoWatch {
   commonDirWatcher: chokidar.FSWatcher | null;
   workTreeWatcher: WorkTreeWatcher | null;
 }
-
-interface WorkTreeWatcher {
-  close: () => void | Promise<void>;
-}
-
-type WorkTreeWatchFactory = (
-  repoPath: string,
-  onChange: (changedPath: string) => void,
-) => WorkTreeWatcher | null;
 
 /**
  * Default debounce — coalesces rapid-fire events from the same repo +
@@ -127,7 +120,8 @@ export interface GitStatusWatcherPort extends EventEmitter {
  * for linked worktrees the gitdir is `<main>/.git/worktrees/<name>`
  * and the common dir is `<main>/.git`.
  *
- * Returns `null` if git is unavailable or the path isn't a repo.
+ * Returns `null` if git says the path isn't a repo it can open. Throws if
+ * git gave no answer, which says nothing about the repo.
  */
 export async function resolveGitDirs(
   repoPath: string,
@@ -143,12 +137,15 @@ export async function resolveGitDirs(
     return { gitDir, commonDir };
   } catch (err) {
     logger.warn('resolveGitDirs failed', { repoPath, error: (err as Error).message });
+    // Only a numeric exit code means git ran and refused. One that could not start, or was killed, has no number.
+    if (typeof (err as { code?: unknown }).code !== 'number') throw err;
     return null;
   }
 }
 
 export class GitStatusWatcher extends EventEmitter {
   private repoWatches = new Map<string, RepoWatch>();
+  private readonly failedRepos = new Set<string>();
   private debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly debounceMs: number;
   private readonly createWorkTreeWatcher: WorkTreeWatchFactory;
@@ -176,7 +173,8 @@ export class GitStatusWatcher extends EventEmitter {
    * not already being watched get a fresh watcher; repos being watched
    * that are no longer in the set get torn down. Existing watches for
    * repos in both sets are left alone (no churn on a refresh that
-   * doesn't change the topology).
+   * doesn't change the topology), unless their files are not being
+   * watched: those are tried again.
    */
   async setRepos(repoPaths: string[]): Promise<void> {
     // Serialize so concurrent calls don't race on `repoWatches`.
@@ -190,12 +188,13 @@ export class GitStatusWatcher extends EventEmitter {
   private async doSetRepos(repoPaths: string[]): Promise<void> {
     const incoming = new Set(repoPaths);
 
-    // Tear down removed
+    // Tear down removed ones, and any whose files are not being watched
     const toRemove: string[] = [];
-    for (const repoPath of this.repoWatches.keys()) {
-      if (!incoming.has(repoPath)) toRemove.push(repoPath);
+    for (const [repoPath, watch] of this.repoWatches) {
+      if (!incoming.has(repoPath) || !watch.workTreeWatcher) toRemove.push(repoPath);
     }
     await Promise.all(toRemove.map(p => this.stopWatch(p)));
+    this.failedRepos.clear();
 
     // Bring up new ones
     const toAdd = repoPaths.filter(p => !this.repoWatches.has(p));
@@ -224,17 +223,30 @@ export class GitStatusWatcher extends EventEmitter {
     this.debounceTimers.clear();
   }
 
-  /** Currently-watched repo paths (test introspection). */
+  /** Repos whose files are being watched. Emits `watched-repos-changed` when one stops by itself. */
   watchedRepos(): string[] {
-    return Array.from(this.repoWatches.keys());
+    return Array.from(this.repoWatches.values()).filter(watch => watch.workTreeWatcher).map(watch => watch.repoPath);
+  }
+
+  state(): WatchedReposState {
+    return { watchedRepos: this.watchedRepos(), failedRepos: [...this.failedRepos] };
   }
 
   // ---------------------------------------------------------------------
   // Private
   // ---------------------------------------------------------------------
 
+  /** A folder deleted since it was requested has nothing to watch, so it is not a failure. */
+  private markFailed(repoPath: string): void {
+    if (fs.existsSync(repoPath)) this.failedRepos.add(repoPath);
+  }
+
   private async startWatch(repoPath: string): Promise<void> {
-    const dirs = await this.resolveGitDirsFn(repoPath);
+    const dirs = await this.resolveGitDirsFn(repoPath).catch(() => 'failed' as const); // it has logged why
+    if (dirs === 'failed') {
+      this.markFailed(repoPath);
+      return;
+    }
     if (!dirs) {
       logger.debug('startWatch: skipping non-repo', { repoPath });
       return;
@@ -310,6 +322,12 @@ export class GitStatusWatcher extends EventEmitter {
       if (!isPathPrunedByDefault(repoPath, changedPath)) {
         this.emitDebounced(repoPath, 'worktree');
       }
+    }, () => {
+      const watch = this.repoWatches.get(repoPath);
+      if (!watch) return;
+      watch.workTreeWatcher = null;
+      this.markFailed(repoPath);
+      this.emit('watched-repos-changed');
     });
 
     this.repoWatches.set(repoPath, {
@@ -320,6 +338,8 @@ export class GitStatusWatcher extends EventEmitter {
       commonDirWatcher,
       workTreeWatcher,
     });
+
+    if (!workTreeWatcher) this.markFailed(repoPath);
 
     logger.debug('startWatch: now watching', { repoPath, gitDir, commonDir });
   }
@@ -374,8 +394,10 @@ export class GitStatusWatcher extends EventEmitter {
 type GitStatusWatcherWorkerProcess =
   IsolatedWorkerProcess<GitStatusWatcherWorkerInboundMsg, GitStatusWatcherWorkerOutboundMsg>;
 
+const NO_REPOS: WatchedReposState = { watchedRepos: [], failedRepos: [] };
+
 interface PendingWorkerRpc {
-  resolve: (watchedRepos: string[]) => void;
+  resolve: (state: WatchedReposState) => void;
   reject: (error: Error) => void;
   timeout: NodeJS.Timeout;
 }
@@ -401,7 +423,7 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
   private readonly rpcTimeoutMs: number;
   private readonly workerFactory: () => GitStatusWatcherWorkerProcess;
   private readonly desiredRepos = new Set<string>();
-  private currentRepos: string[] = [];
+  private repoState: WatchedReposState = NO_REPOS;
   private stopping = false;
   private watching = true;
   /** The worker is running, but its watches have stopped reporting changes. */
@@ -437,7 +459,7 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
     this.stopping = true;
     this.clearStartTimer();
     this.failAllPending(new Error('git status watcher stopped'));
-    this.currentRepos = [];
+    this.repoState = NO_REPOS;
     this.desiredRepos.clear();
     const worker = this.worker;
     this.worker = null;
@@ -447,7 +469,7 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
   }
 
   watchedRepos(): string[] {
-    return [...this.currentRepos];
+    return [...this.repoState.watchedRepos];
   }
 
   isWatching(): boolean {
@@ -456,13 +478,11 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
 
   private async syncWorker(): Promise<void> {
     let worker: GitStatusWatcherWorkerProcess | null = null;
+    const id = this.nextId();
+    let state: WatchedReposState;
     try {
       worker = this.worker ?? this.startWorker();
-      this.currentRepos = await this.postRpc(worker, {
-        type: 'set-repos',
-        id: this.nextId(),
-        repoPaths: [...this.desiredRepos],
-      });
+      state = await this.postRpc(worker, { type: 'set-repos', id, repoPaths: [...this.desiredRepos] });
     } catch (error) {
       // Several requests can be waiting on one worker. The first failure retires it; the rest find it already replaced.
       if (this.worker === worker) {
@@ -471,7 +491,9 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
       return;
     }
     if (!this.watchesQuiet) this.healthySince ??= Date.now();
-    this.setWatching(!this.watchesQuiet || this.desiredRepos.size === 0);
+    // An answer to an older request says nothing about the repos wanted now.
+    if (id !== this.rpcId) return;
+    this.updateRepoState(state);
   }
 
   private startWorker(): GitStatusWatcherWorkerProcess {
@@ -509,7 +531,7 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
 
     const worker = this.worker;
     this.worker = null;
-    this.currentRepos = [];
+    this.repoState = NO_REPOS;
     this.failAllPending(new Error('git status watcher worker restarting'));
     if (worker) {
       void this.retire(worker);
@@ -553,6 +575,18 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
     this.startTimer = null;
   }
 
+  private updateRepoState({ watchedRepos, failedRepos }: WatchedReposState): void {
+    this.repoState = { watchedRepos, failedRepos };
+    if (failedRepos.length > 0) logger.warn('some repos could not be watched', { failedRepos });
+    this.updateWatching();
+  }
+
+  /** Watching means no requested repo failed to be watched, and the watches are reporting changes. */
+  private updateWatching(): void {
+    const healthy = this.repoState.failedRepos.length === 0 && !this.watchesQuiet;
+    this.setWatching(this.desiredRepos.size === 0 || healthy);
+  }
+
   private setWatching(watching: boolean): void {
     if (this.watching === watching) return;
     this.watching = watching;
@@ -577,7 +611,12 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
       this.watchesQuiet = message.quiet;
       if (message.quiet) this.endHealthySpell(Date.now());
       else this.healthySince ??= Date.now();
-      this.setWatching(!message.quiet || this.desiredRepos.size === 0);
+      this.updateWatching();
+      return;
+    }
+
+    if (message.type === 'watched-repos') {
+      this.updateRepoState(message);
       return;
     }
 
@@ -588,7 +627,7 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
     clearTimeout(pending.timeout);
     this.pending.delete(message.id);
     if (message.ok) {
-      pending.resolve(message.watchedRepos);
+      pending.resolve(message);
     } else {
       pending.reject(new Error(message.error));
     }
@@ -597,8 +636,8 @@ export class WorkerBackedGitStatusWatcher extends EventEmitter implements GitSta
   private postRpc(
     worker: GitStatusWatcherWorkerProcess,
     message: GitStatusWatcherWorkerInboundMsg,
-  ): Promise<string[]> {
-    return new Promise<string[]>((resolve, reject) => {
+  ): Promise<WatchedReposState> {
+    return new Promise<WatchedReposState>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(message.id);
         reject(new Error(`git status watcher worker RPC timed out after ${this.rpcTimeoutMs}ms`));
@@ -658,35 +697,4 @@ function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === 'string') return err;
   return String(err);
-}
-
-function createNativeWorkTreeWatcher(
-  repoPath: string,
-  onChange: (changedPath: string) => void,
-): WorkTreeWatcher | null {
-  try {
-    const watcher = fs.watch(
-      repoPath,
-      { recursive: true, persistent: true },
-      (_eventType, filename) => {
-        const changedPath = filename
-          ? path.resolve(repoPath, filename.toString())
-          : repoPath;
-        onChange(changedPath);
-      },
-    );
-
-    watcher.on('error', err =>
-      logger.warn('worktree watcher error', { repoPath, error: errorMessage(err) }),
-    );
-
-    return { close: () => watcher.close() };
-  } catch (err) {
-    logger.warn('worktree watcher unavailable', {
-      repoPath,
-      platform: process.platform,
-      error: errorMessage(err),
-    });
-    return null;
-  }
 }

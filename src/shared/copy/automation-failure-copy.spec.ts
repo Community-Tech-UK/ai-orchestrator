@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCOUNT_RESEND_FAILED, ACCOUNT_RULES_REFUSED_PREFIX, automationRunLabel, isProviderLimitRunError, presentAutomationFailure } from './automation-failure-copy';
+import { ACCOUNT_RESEND_FAILED, ACCOUNT_RULES_REFUSED_PREFIX, MISSED_WHILE_OFFLINE, automationRunLabel, isProviderLimitRunError, presentAutomationFailure } from './automation-failure-copy';
 import { renderUserMessage } from './user-message';
 
 describe('automation failure copy', () => {
@@ -19,6 +19,7 @@ describe('automation failure copy', () => {
     ['Stopped after 20 minutes', /reached its 20-minute limit/],
     ['Previous automation run is still active', /previous run was still going/],
     ['Automation run was missed while the app was unavailable', /not running at the scheduled time/],
+    [MISSED_WHILE_OFFLINE, /computer running Harness was asleep or offline/],
     ['Automation run was skipped by missed-run policy', /set to skip missed runs/],
     ['The check could not run, so this run stopped.', /check this job makes first/],
     ['Checked at 14:05: nothing changed, so the AI was not started.', /nothing changed/],

@@ -46,6 +46,7 @@ class FakeBrowserWindow extends EventEmitter {
   isVisible = (): boolean => this.visible;
   isMinimized = (): boolean => this.minimized;
   show = vi.fn(() => { this.visible = true; });
+  focus = vi.fn();
   restore = vi.fn(() => { this.minimized = false; });
   isFocused = (): boolean => true;
   getBounds = () => ({ x: 0, y: 0, width: 100, height: 100 });
@@ -167,6 +168,17 @@ describe('WindowManager window recovery', () => {
     expect(window.loadFile).toHaveBeenCalledTimes(2);
     expect(window.loadFile).toHaveBeenLastCalledWith(INDEX_PATH);
     expect(window.webContents.reload).not.toHaveBeenCalled();
+  });
+
+  it('holds a notification clicked after the page crashed until the recovered page is listening', async () => {
+    const { manager, window } = await createWindow();
+    const send = vi.spyOn(manager, 'sendToRenderer').mockImplementation(() => undefined);
+    manager.openTarget.pageListening();
+    window.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 5 });
+    manager.openTarget.open({ instanceId: 'session-1' });
+    expect(send).not.toHaveBeenCalled();
+    manager.openTarget.pageListening();
+    expect(send).toHaveBeenCalledExactlyOnceWith('notification:open-target', { instanceId: 'session-1' });
   });
 
   it('does not reload after a clean renderer exit', async () => {

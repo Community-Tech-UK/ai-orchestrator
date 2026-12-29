@@ -16,6 +16,7 @@ import { getMainEventBus, type MainEventBus } from './event-bus/main-event-bus';
 import { userActionNoticeTitle } from './notifications/attention-notices';
 import { USER_ACTION_DEFAULT_BODY } from './notifications/user-action-notification';
 import type { UserActionRequest } from './orchestration/orchestration-handler.types';
+import { NotificationOpenTarget } from './notifications/notification-open-target';
 import { getNotificationService } from './notifications/notification-service';
 import { isAppDocumentNavigation } from './window-navigation-policy';
 import { getRendererHeartbeatMonitor, HIDDEN_HEARTBEAT_STALL_THRESHOLD_MS } from './logging/renderer-heartbeat-monitor';
@@ -46,6 +47,11 @@ export class WindowManager {
   private mainWindow: BrowserWindow | null = null;
   /** Start-up opens the first window after every other start-up step; until then nothing else may open one. */
   private firstWindowOpened = false;
+  readonly openTarget = new NotificationOpenTarget({
+    getWindow: () => this.mainWindow,
+    openWindow: async () => { if (this.firstWindowOpened) await this.openMainWindow(); },
+    send: (target) => this.sendToRenderer(IPC_CHANNELS.NOTIFICATION_OPEN_TARGET, target),
+  });
   private isDev: boolean;
   private sampleCaptureInFlight = new Set<number>();
   private readonly mainEventBus: MainEventBus;
@@ -85,13 +91,7 @@ export class WindowManager {
     this.mainEventBus = getMainEventBus();
     this.electronWindowTransport = new ElectronWindowTransport(() => this.mainWindow?.webContents);
     this.mainEventBus.addTransport(this.electronWindowTransport);
-    getNotificationService().setOpenTargetHandler(instanceId => {
-      if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
-      if (this.mainWindow.isMinimized()) this.mainWindow.restore();
-      this.mainWindow.show();
-      this.mainWindow.focus();
-      this.sendToRenderer(IPC_CHANNELS.NOTIFICATION_OPEN_TARGET, { instanceId });
-    });
+    getNotificationService().setOpenTargetHandler(target => this.openTarget.open(target));
   }
 
   async createMainWindow(): Promise<BrowserWindow> {
@@ -298,6 +298,7 @@ export class WindowManager {
   }
 
   private loadAppDocument(window: BrowserWindow): Promise<void> {
+    this.openTarget.pageGone();
     return this.appDocument.kind === 'url' ? window.loadURL(this.appDocument.url) : window.loadFile(this.appDocument.indexPath);
   }
 
@@ -400,6 +401,7 @@ export class WindowManager {
         exitCode: details.exitCode,
       });
       if (window !== this.mainWindow) return;
+      this.openTarget.pageGone();
 
       // "clean-exit" is the only intentional exit reason: record it, don't reload.
       if (details.reason === 'clean-exit') {

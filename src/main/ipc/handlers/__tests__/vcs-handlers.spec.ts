@@ -278,7 +278,7 @@ describe('vcs-handlers — stage / unstage (Phase 2d)', () => {
       expect((await invoke(IPC_CHANNELS.VCS_FIND_REPOS, { rootPath: '/work' })).data)
         .toEqual({ repositories: [], gitAvailable: false });
       expect((await invoke(IPC_CHANNELS.VCS_WATCH_REPOS, { repoPaths: ['/work'] })).data)
-        .toEqual({ watchedCount: 0, gitAvailable: false });
+        .toEqual({ watchedCount: 0, gitAvailable: false, watching: false });
       expect(fakeManager.findGitRootAsync).not.toHaveBeenCalled();
       expect(VcsManager.findRepositoriesAsync).not.toHaveBeenCalled();
       expect(fakeWatcher.setRepos).not.toHaveBeenCalled();

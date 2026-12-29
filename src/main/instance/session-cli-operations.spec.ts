@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Instance } from '../../shared/types/instance.types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DesiredRuntime, Instance, OutputMessage, RuntimeChangeRequest } from '../../shared/types/instance.types';
+import type { ProviderAccountProfile } from '../../shared/types/provider-account.types';
+import { DesiredRuntimeQueue } from './lifecycle/desired-runtime-queue';
 import { LINEAR_SESSION_PROVIDER_FIXED, assertSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
-import { createSessionCliOperations, SESSION_CLI_NOT_FOUND, SESSION_CLI_NOT_YOURS, SESSION_CLI_QUEUE_SESSION } from './session-cli-operations';
+import {
+  createSessionCliOperations, SESSION_CLI_ACCOUNT_NOT_YOURS, SESSION_CLI_ACCOUNT_QUEUE_SESSION, SESSION_CLI_CHANGE_WAITING, SESSION_CLI_LOCAL_MODEL, SESSION_CLI_NOT_FOUND,
+  SESSION_CLI_NOT_POOLED, SESSION_CLI_NOT_YOURS, SESSION_CLI_QUEUE_SESSION, SESSION_CLI_ENDED, SESSION_CLI_NO_ACCOUNT, SESSION_CLI_STARTING,
+} from './session-cli-operations';
 
 function world(sessions: Record<string, Partial<Instance>>, apply: (instance: Instance) => Partial<Instance> = () => ({})) {
   const getInstance = (id: string) => sessions[id] as Instance | undefined;
@@ -57,5 +62,257 @@ describe('aio-mcp session set-provider, in the app', () => {
     await expect(operations.setProvider('caller', { sessionId: 'worker', provider: 'codex' })).rejects.toThrow(LINEAR_SESSION_PROVIDER_FIXED);
     await expect(operations.setProvider('caller', { sessionId: 'worker', provider: 'claude', model: 'opus' })).rejects.toThrow(SESSION_CLI_QUEUE_SESSION);
     expect(requestModelChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('aio-mcp session set-account, in the app', () => {
+  const account = (id: string, label: string, over: Partial<ProviderAccountProfile> = {}) =>
+    ({ id, provider: 'codex', label, enabled: true, automationPolicy: 'allow-routed', ...over }) as ProviderAccountProfile;
+  const accounts = [
+    account('legacy', 'CodexSUAS'),
+    account('comtech-1', 'ChatGPTComTech', { enabled: false }),
+    account('mine-1', 'CodexMine', { automationPolicy: 'manual-only' }),
+  ];
+  const said = (content: string, person = true): OutputMessage => ({
+    id: content, type: 'user', content, timestamp: 1, ...(person ? { metadata: { inputOrigin: { kind: 'person', typedAt: 1 } } } : {}),
+  }) as OutputMessage;
+  const chat: Partial<Instance> = { id: 'chat', parentId: null, provider: 'codex', status: 'error', accountProfileId: 'comtech-1' };
+
+  /** The real step stamps the account the session was started on. */
+  const moves = (target: Partial<Instance>, landsOn?: string) =>
+    vi.fn(async (_id: string, request: RuntimeChangeRequest) => ({ ...target, accountProfileId: landsOn ?? request.accountProfileId ?? target.accountProfileId }) as Instance);
+
+  function world(target: Partial<Instance>, messages: OutputMessage[] = [], requestModelChange = moves(target), listed = accounts) {
+    const sessions: Record<string, Partial<Instance>> = { caller: { id: 'caller' }, chat: target };
+    const operations = createSessionCliOperations(
+      { getInstance: (id) => sessions[id] as Instance | undefined, requestModelChange },
+      { listAccounts: () => listed, getMessages: async () => messages },
+    );
+    return { move: (name: string, sessionId = 'chat') => operations.setAccount('caller', { sessionId, account: name }), requestModelChange };
+  }
+
+  it('moves a failed chat the user named by its id, as the account picker does', async () => {
+    const { move, requestModelChange } = world(chat, [said('chat - why wont codex start?')]);
+    await expect(move('codexsuas')).resolves.toEqual({ sessionId: 'chat', account: 'CodexSUAS', waits: false });
+    expect(requestModelChange).toHaveBeenCalledWith('chat', {
+      provider: 'codex', accountProfileId: 'legacy', accountHandoffKind: 'explicit', accountHandoffConfirmed: true,
+      accountHandoffReason: 'moved by another session',
+    });
+  });
+
+  it('refuses a chat nobody named, or that only Harness or another agent named', async () => {
+    for (const messages of [[], [said('look at chat', false)], [said('look at chat-2')]]) {
+      const { move, requestModelChange } = world(chat, messages);
+      await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_ACCOUNT_NOT_YOURS);
+      expect(requestModelChange).not.toHaveBeenCalled();
+    }
+  });
+
+  it('moves its own child, but to a manual-only account only when the user named the child', async () => {
+    const child = { ...chat, parentId: 'caller' };
+    await expect(world(child).move('CodexSUAS')).resolves.toMatchObject({ account: 'CodexSUAS' });
+    const own = world(child);
+    await expect(own.move('CodexMine')).rejects.toThrow('kept out of automatic work');
+    expect(own.requestModelChange).not.toHaveBeenCalled();
+    await expect(world(child, [said('move chat to CodexMine')]).move('CodexMine')).resolves.toMatchObject({ account: 'CodexMine' });
+  });
+
+  it('says why an account cannot be used, without changing anything', async () => {
+    const { move, requestModelChange } = world(chat, [said('chat')]);
+    await expect(move('ChatGPTComTech')).rejects.toThrow('The ChatGPTComTech account is switched off.');
+    await expect(move('Nope')).rejects.toThrow('There is no Codex account called "Nope". Accounts that can be used: CodexSUAS, CodexMine.');
+    await expect(move('CodexSUAS', 'gone')).rejects.toThrow(SESSION_CLI_NOT_FOUND('gone'));
+    expect(requestModelChange).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Plan Queue session and a provider without account pools', async () => {
+    const named = [said('chat')];
+    await expect(world({ ...chat, metadata: { planQueueRunId: 'run-1' } }, named).move('CodexSUAS')).rejects.toThrow(SESSION_CLI_ACCOUNT_QUEUE_SESSION);
+    await expect(world({ ...chat, provider: 'copilot' }, named).move('CodexSUAS')).rejects.toThrow(SESSION_CLI_NOT_POOLED);
+    await expect(world({ ...chat, provider: 'opencode', currentModel: 'opencode/free' }, named).move('CodexSUAS')).rejects.toThrow(SESSION_CLI_NOT_POOLED);
+    await expect(world({ ...chat, provider: 'opencode', currentModel: 'xiaomi-token-plan-ams/mimo-v2.6-pro' }, named).move('CodexSUAS'))
+      .resolves.toMatchObject({ waits: false });
+  });
+
+  it('never takes a chat off a local model', async () => {
+    const local = { ...chat, modelRuntimeTarget: { kind: 'local-model', modelId: 'qwen' } } as unknown as Partial<Instance>;
+    const { move, requestModelChange } = world(local, [said('chat')]);
+    await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_LOCAL_MODEL);
+    expect(requestModelChange).not.toHaveBeenCalled();
+  });
+
+  it.each(['error', 'busy'] as const)('refuses an account on the session\'s never-use list (%s)', async (status) => {
+    const { move, requestModelChange } = world({ ...chat, status, accountPreferences: { avoid: ['legacy'], last: [] } }, [said('chat')]);
+    await expect(move('CodexSUAS')).rejects.toThrow('is on your never-use list');
+    expect(requestModelChange).not.toHaveBeenCalled();
+  });
+
+  it('does not blame another session when a chat moves itself', async () => {
+    const own = { ...chat, id: 'caller', status: 'busy' } as Instance;
+    const requestModelChange = moves(own);
+    const operations = createSessionCliOperations(
+      { getInstance: () => own, requestModelChange }, { listAccounts: () => accounts, getMessages: async () => [said('move caller to CodexSUAS')] },
+    );
+    await operations.setAccount('caller', { sessionId: 'caller', account: 'CodexSUAS' });
+    expect(requestModelChange).toHaveBeenCalledWith('caller', expect.objectContaining({ accountHandoffReason: 'requested in this session' }));
+  });
+
+  it('does not claim an account for a chat that never started on one', async () => {
+    const { move, requestModelChange } = world({ ...chat, accountProfileId: undefined }, [said('chat')]);
+    await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_NO_ACCOUNT);
+    expect(requestModelChange).not.toHaveBeenCalled();
+    await expect(move('CodexMine')).resolves.toEqual({ sessionId: 'chat', account: 'CodexMine', waits: false });
+    // Harness records no account at all while a provider has only its original one.
+    const single = world({ ...chat, accountProfileId: undefined }, [said('chat')], undefined, accounts.slice(0, 1));
+    await expect(single.move('CodexSUAS')).rejects.toThrow('CodexSUAS is the only Codex account, so there is nothing to change.');
+  });
+
+  it('says where the session landed when Harness started it on another account', async () => {
+    await expect(world(chat, [said('chat')], moves(chat, 'mine-1')).move('CodexSUAS'))
+      .rejects.toThrow('Harness could not use CodexSUAS for that session. It is on CodexMine.');
+  });
+
+  it('names only accounts it would accept when the name is wrong', async () => {
+    accounts.push(account('off-1', 'CodexOff', { automationPolicy: 'disabled' }));
+    try {
+      await expect(world(chat, [said('chat')]).move('Nope')).rejects.toThrow(/Accounts that can be used: CodexSUAS, CodexMine\.$/);
+      await expect(world(chat, [said('chat')]).move('CodexOff')).rejects.toThrow('The CodexOff account\'s automatic use is set to Never.');
+    } finally {
+      accounts.pop();
+    }
+    const usable = async (target: Partial<Instance>, messages: OutputMessage[]) => {
+      const error: Error = await world(target, messages).move('Nope').then(() => { throw new Error('moved'); }, (reason: Error) => reason);
+      return error.message.split('Accounts that can be used: ')[1];
+    };
+    expect(await usable({ ...chat, parentId: 'caller' }, [])).toBe('CodexSUAS.');
+    expect(await usable({ ...chat, accountPreferences: { avoid: ['legacy'], last: [] } }, [said('chat')])).toBe('CodexMine.');
+    expect(await usable({ ...chat, allowedAccountProfileIds: ['legacy'] }, [said('chat')])).toBe('CodexSUAS.');
+  });
+
+  describe('when the move cannot happen at once', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const never = () => vi.fn((_id: string, _request: RuntimeChangeRequest) => new Promise<Instance>(() => undefined));
+
+    it.each(['busy', 'hibernated'] as const)('says a %s chat moves later, without waiting for it', async (status) => {
+      const answer = world({ ...chat, status }, [said('chat')], never()).move('CodexSUAS');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(answer).resolves.toEqual({ sessionId: 'chat', account: 'CodexSUAS', waits: true });
+    });
+
+    it('says the same for an idle chat a loop is using, before the command gives up', async () => {
+      const answer = world({ ...chat, status: 'idle' }, [said('chat')], never()).move('CodexSUAS');
+      await vi.advanceTimersByTimeAsync(299_000);
+      await expect(answer).resolves.toMatchObject({ waits: true });
+    });
+
+    it('does not leave a later failure of a waiting move unhandled', async () => {
+      let fail!: (error: Error) => void;
+      const later = vi.fn((_id: string, _request: RuntimeChangeRequest) => new Promise<Instance>((_resolve, reject) => { fail = reject; }));
+      const answer = world({ ...chat, status: 'busy' }, [said('chat')], later).move('CodexSUAS');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(answer).resolves.toMatchObject({ waits: true });
+      fail(new Error('Signed out of CodexSUAS.'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  });
+
+  it.each(['error', 'busy'] as const)('passes on a refusal for a chat in status %s', async (status) => {
+    const refused = vi.fn(async (_id: string, _request: RuntimeChangeRequest): Promise<Instance> => { throw new Error('Signed out of CodexSUAS.'); });
+    await expect(world({ ...chat, status }, [said('chat')], refused).move('CodexSUAS')).rejects.toThrow('Signed out of CodexSUAS.');
+  });
+
+  it('refuses an account outside the ones the session is limited to', async () => {
+    const { move, requestModelChange } = world({ ...chat, allowedAccountProfileIds: ['mine-1'] }, [said('chat')]);
+    await expect(move('CodexSUAS')).rejects.toThrow('limited to certain accounts, and CodexSUAS is not one of them');
+    expect(requestModelChange).not.toHaveBeenCalled();
+    await expect(move('CodexMine')).resolves.toMatchObject({ account: 'CodexMine' });
+  });
+
+  /** A session on the real queue that applies a runtime change waits in. */
+  function queued(target: Instance) {
+    const queue = new DesiredRuntimeQueue({
+      getInstance: () => target, isAdapterOnLoan: () => false, applyChange: vi.fn(), publishPendingState: vi.fn(), notifyApplyFailure: vi.fn(),
+    });
+    return world(target, [said('chat')], vi.fn((id: string, change: RuntimeChangeRequest) => queue.requestChange(id, change as DesiredRuntime)));
+  }
+
+  describe('when another change is already waiting on a busy chat', () => {
+    const newModel: DesiredRuntime = { provider: 'codex', model: 'gpt-new', reasoningEffort: 'high' };
+    const busy = (desiredRuntime: DesiredRuntime): Instance => ({ ...chat, status: 'busy', desiredRuntime }) as Instance;
+
+    it('keeps a waiting model change alongside the move', async () => {
+      const target = busy(newModel);
+      await expect(queued(target).move('CodexSUAS')).resolves.toMatchObject({ waits: true });
+      expect(target.desiredRuntime).toMatchObject({ ...newModel, accountProfileId: 'legacy', accountHandoffConfirmed: true });
+    });
+
+    it('leaves it alone when the chat is already on that account', async () => {
+      const target = { ...busy(newModel), accountProfileId: 'legacy' };
+      await expect(queued(target).move('CodexSUAS')).resolves.toMatchObject({ waits: false });
+      expect(target.desiredRuntime).toBe(newModel);
+    });
+
+    it.each<DesiredRuntime>([
+      { provider: 'claude' },
+      { ...newModel, accountProfileId: 'mine-1', accountHandoffConfirmed: true },
+      { ...newModel, accountProfileId: 'legacy', accountHandoffConfirmed: true },
+      { provider: 'codex', modelRuntimeTarget: { kind: 'local-model', modelId: 'qwen' } } as unknown as DesiredRuntime,
+    ])('refuses rather than cancel a move to %j', async (change) => {
+      const target = busy(change);
+      await expect(queued(target).move('CodexSUAS')).rejects.toThrow(SESSION_CLI_CHANGE_WAITING);
+      expect(target.desiredRuntime).toBe(change);
+    });
+  });
+
+  it.each([undefined, 'legacy'])('refuses a chat that is not on a MiMo model yet, with account %s recorded', async (accountProfileId) => {
+    const target = {
+      ...chat, provider: 'opencode', currentModel: 'opencode/free', status: 'busy', accountProfileId,
+      desiredRuntime: { provider: 'opencode', model: 'xiaomi-token-plan-ams/mimo-v2.6-pro' },
+    } as Instance;
+    await expect(queued(target).move('CodexSUAS')).rejects.toThrow(SESSION_CLI_NOT_POOLED);
+  });
+
+  it('refuses a MiMo chat that is waiting to change to a model without accounts', async () => {
+    const target = {
+      ...chat, provider: 'opencode', currentModel: 'xiaomi-token-plan-ams/mimo-v2.6-pro', status: 'busy',
+      desiredRuntime: { provider: 'opencode', model: 'opencode/free' },
+    } as Instance;
+    await expect(queued(target).move('CodexSUAS')).rejects.toThrow(SESSION_CLI_NOT_POOLED);
+    expect(target.desiredRuntime).toEqual({ provider: 'opencode', model: 'opencode/free' });
+  });
+
+  it.each(['legacy', 'comtech-1'])('gives no answer it cannot be sure of while the chat is starting (on %s)', async (accountProfileId) => {
+    for (const status of ['initializing', 'respawning'] as const) {
+      const { move, requestModelChange } = world({ ...chat, status, accountProfileId }, [said('chat')]);
+      await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_STARTING);
+      expect(requestModelChange).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses a second move while the first is being applied, then says where the first one landed', async () => {
+    const target = { ...chat, status: 'idle', accountProfileId: 'legacy' } as Instance;
+    let finish!: () => void;
+    const queue = new DesiredRuntimeQueue({
+      getInstance: () => target, isAdapterOnLoan: () => false, publishPendingState: vi.fn(), notifyApplyFailure: vi.fn(),
+      applyChange: (_id, desired) => new Promise((resolve) => {
+        finish = () => { target.accountProfileId = desired.accountProfileId; resolve(target); };
+      }),
+    });
+    const { move } = world(target, [said('chat')], vi.fn((id: string, change: RuntimeChangeRequest) => queue.requestChange(id, change as DesiredRuntime)));
+    const first = move('CodexMine');
+    await vi.waitFor(() => expect(target.desiredRuntime?.accountProfileId).toBe('mine-1'));
+    await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_CHANGE_WAITING);
+    await expect(move('CodexMine')).rejects.toThrow(SESSION_CLI_CHANGE_WAITING);
+    finish();
+    await expect(first).resolves.toEqual({ sessionId: 'chat', account: 'CodexMine', waits: false });
+  });
+
+  it.each(['failed', 'terminated', 'superseded'] as const)('refuses a %s chat, even for the account it is already on', async (status) => {
+    for (const accountProfileId of ['legacy', 'comtech-1']) {
+      const { move, requestModelChange } = world({ ...chat, status, accountProfileId }, [said('chat')]);
+      await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_ENDED);
+      expect(requestModelChange).not.toHaveBeenCalled();
+    }
   });
 });

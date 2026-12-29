@@ -253,6 +253,20 @@ describe('EcosystemSettingsTabComponent', () => {
     expect(api.writeTextFile).not.toHaveBeenCalled();
   });
 
+  it('does not start watching a folder after the tab has closed', async () => {
+    fixture = render();
+    await settle(fixture);
+    let stopped!: () => void;
+    api.ecosystemWatchStop.mockImplementationOnce(() => new Promise<void>((resolve) => { stopped = resolve; }));
+    fixture.componentInstance.workingDirectory.set('/other');
+    await settle(fixture);
+    fixture.destroy();
+    stopped();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(api.ecosystemWatchStart).not.toHaveBeenCalledWith({ workingDirectory: '/other' });
+  });
+
   it('changes the working directory and reloads the catalog', async () => {
     fixture = render();
     await settle(fixture);

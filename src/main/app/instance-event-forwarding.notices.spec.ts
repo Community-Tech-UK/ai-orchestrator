@@ -39,6 +39,7 @@ const {
     bufferMessage: vi.fn(),
     onInstanceIdle: vi.fn().mockResolvedValue(undefined),
     cancelPendingReviews: vi.fn(),
+    abortSupersededReviews: vi.fn(),
     on: vi.fn(),
   },
 }));
@@ -113,6 +114,32 @@ describe('user-action notification forwarding', () => {
       title: 'Question', message: 'Choose a mode', createdAt: 1 };
     orchestration.emit('user-action-request', request);
     expect(notifyUserActionRequest).toHaveBeenCalledWith(request, 'Fix login');
+  });
+});
+
+describe('temporary chat recovery', () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => _resetContextEngineForTesting());
+  it('saves attention changes once and clears the request when the agent resumes', async () => {
+    const manager = buildManager({
+      temp: { metadata: { automationHidden: true } },
+      own: {},
+      run: { metadata: { automationHidden: true, automationId: 'scheduled' } },
+    });
+    setupInstanceEventForwarding({ instanceManager: manager,
+      windowManager: { sendToRenderer: mockSendToRenderer } as never,
+      isStatelessExecProvider: () => false, getNodeLatencyForInstance: () => undefined });
+    for (const status of ['waiting_for_permission', 'waiting_for_permission', 'busy', 'failed']) {
+      manager.emit('instance:batch-update', {
+        updates: ['temp', 'own', 'run'].map(instanceId => ({ instanceId, status })),
+      });
+    }
+    await vi.waitFor(() => expect(mockContinuity.updateState).toHaveBeenCalledTimes(3));
+    expect(mockContinuity.updateState.mock.calls).toStrictEqual([
+      ['temp', { throwawayAttentionStatus: 'waiting_for_permission' }],
+      ['temp', { throwawayAttentionStatus: undefined }],
+      ['temp', { throwawayAttentionStatus: 'failed' }],
+    ]);
   });
 });
 

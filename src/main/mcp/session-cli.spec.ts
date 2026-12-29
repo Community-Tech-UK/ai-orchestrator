@@ -3,6 +3,7 @@ import { runSessionCli } from './session-cli';
 import { dispatchSessionCliRpc, isSessionCliRpcMethod } from './orchestrator-tools-rpc-session';
 
 const METHOD = 'orchestrator_tools.session.set_provider';
+const ACCOUNT_METHOD = 'orchestrator_tools.session.set_account';
 
 describe('aio-mcp session', () => {
   it('sends set-provider to Harness and prints the plain answer', async () => {
@@ -22,6 +23,21 @@ describe('aio-mcp session', () => {
     expect(JSON.parse(stdout.mock.calls[1]![0] as string)).toEqual({ sessionId: 'child', provider: 'codex', waitsForTurn: true });
   });
 
+  it('sends set-account to Harness and prints the account\'s name', async () => {
+    const call = vi.fn(async () => ({ sessionId: 'chat', account: 'CodexSUAS', waits: false }));
+    const stdout = vi.fn();
+    await runSessionCli(['set-account', 'chat', 'codexsuas'], { client: { call }, stdout });
+    expect(call).toHaveBeenCalledWith(ACCOUNT_METHOD, { sessionId: 'chat', account: 'codexsuas' });
+    expect(stdout).toHaveBeenCalledWith('Session chat is now on CodexSUAS.\n');
+    await runSessionCli(['set-account', 'chat', 'codexsuas', '--json'], { client: { call }, stdout });
+    expect(JSON.parse(stdout.mock.calls[1]![0] as string)).toEqual({ sessionId: 'chat', account: 'CodexSUAS', waits: false });
+    await runSessionCli(['set-account', 'chat', 'codexsuas'], {
+      client: { call: vi.fn(async () => ({ sessionId: 'chat', account: 'CodexSUAS', waits: true })) }, stdout,
+    });
+    expect(stdout).toHaveBeenLastCalledWith('Session chat hasn\'t moved yet. It is set to move to CodexSUAS once it is free, or after it next wakes if it is asleep. '
+      + 'If it can\'t start again on its current account first, the move is dropped.\n');
+  });
+
   it('passes Harness\'s refusal on unchanged', async () => {
     const call = vi.fn(async () => { throw new Error('This session works on a Linear ticket, so its provider can\'t be changed while it runs.'); });
     await expect(runSessionCli(['set-provider', 'worker', 'codex'], { client: { call }, stdout: vi.fn() }))
@@ -34,6 +50,9 @@ describe('aio-mcp session', () => {
     [['set-provider', 'child', 'not-a-provider']],
     [['set-provider', 'child', 'codex', '--model']],
     [['set-provider', 'child', 'codex', '--force']],
+    [['set-account', 'child']],
+    [['set-account', 'child', 'Codex', 'SUAS']],
+    [['set-account', 'child', 'CodexSUAS', '--force']],
   ])('refuses %j before asking Harness', async (argv) => {
     const call = vi.fn();
     await expect(runSessionCli(argv, { client: { call }, stdout: vi.fn() })).rejects.toThrow();
@@ -55,15 +74,27 @@ describe('the session RPC method', () => {
   it('runs as the authenticated caller with a checked payload', async () => {
     expect(isSessionCliRpcMethod(METHOD)).toBe(true);
     const setProvider = vi.fn(async () => ({ sessionId: 'child', provider: 'codex', waitsForTurn: false }));
-    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex' }, { setProvider }))
+    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex' }, { setProvider, setAccount: vi.fn() }))
       .resolves.toEqual({ sessionId: 'child', provider: 'codex', waitsForTurn: false });
     expect(setProvider).toHaveBeenCalledWith('caller', { sessionId: 'child', provider: 'codex' });
   });
 
+  it('runs set-account as the authenticated caller with a checked payload', async () => {
+    expect(isSessionCliRpcMethod(ACCOUNT_METHOD)).toBe(true);
+    const setAccount = vi.fn(async () => ({ sessionId: 'chat', account: 'CodexSUAS', waits: false }));
+    const operations = { setProvider: vi.fn(), setAccount };
+    await expect(dispatchSessionCliRpc(ACCOUNT_METHOD, 'caller', { sessionId: 'chat', account: 'CodexSUAS' }, operations))
+      .resolves.toEqual({ sessionId: 'chat', account: 'CodexSUAS', waits: false });
+    expect(setAccount).toHaveBeenCalledWith('caller', { sessionId: 'chat', account: 'CodexSUAS' });
+    await expect(dispatchSessionCliRpc(ACCOUNT_METHOD, 'caller', { sessionId: 'chat', account: 'CodexSUAS', named: true }, operations)).rejects.toThrow();
+    expect(setAccount).toHaveBeenCalledTimes(1);
+    expect(operations.setProvider).not.toHaveBeenCalled();
+  });
+
   it('refuses extra fields, an unknown provider and a missing app side', async () => {
     const setProvider = vi.fn();
-    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex', parentId: 'x' }, { setProvider })).rejects.toThrow();
-    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'nope' }, { setProvider })).rejects.toThrow();
+    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex', parentId: 'x' }, { setProvider, setAccount: vi.fn() })).rejects.toThrow();
+    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'nope' }, { setProvider, setAccount: vi.fn() })).rejects.toThrow();
     await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex' }, null)).rejects.toThrow('Session commands are unavailable');
     expect(setProvider).not.toHaveBeenCalled();
   });

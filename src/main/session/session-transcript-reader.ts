@@ -39,6 +39,32 @@ export type SessionReadResult =
   | { outcome: 'not-allowed'; reason: string }
   | { outcome: 'rate-limited'; retryAfterSeconds: number };
 
+/**
+ * The sessions a person pointed at in their own messages, by exact id or `[session: title · id]`.
+ * Shared by `read_session` and `aio-mcp session set-account`.
+ */
+export function sessionsNamedByPerson(messages: readonly OutputMessage[], knownIds: ReadonlySet<string>): Map<string, ReferenceScope> {
+  const named = new Map<string, ReferenceScope>();
+  for (const message of messages) {
+    // Only words a person typed in this session can point at a session.
+    // Harness prompts, automations, agent-written spawn prompts, relays and
+    // messages copied from a parent never carry the marker. The relay
+    // wrapper is refused as well, in case a relay reached the buffer
+    // through a path that kept a marker it should not have.
+    if (message.type !== 'user' || message.metadata?.inputOrigin?.kind !== 'person'
+      || message.metadata.internalInput || message.metadata.crossSessionMessage
+      || isCrossSessionMessageText(message.content)) continue;
+    // Whole tokens accept pasted IDs and legacy UUIDs without granting a
+    // shorter ID embedded in another identifier. Only known IDs count;
+    // ordinary words here never grant a title match.
+    for (const match of message.content.matchAll(/[\p{L}\p{N}\p{M}_-]+/gu)) {
+      if (knownIds.has(match[0]) && !named.has(match[0])) named.set(match[0], 'id-reference');
+    }
+    for (const match of message.content.matchAll(/\[session: [^\]\r\n]* · ([^\]\s]+)\]/g)) named.set(match[1], 'chip');
+  }
+  return named;
+}
+
 function pathKey(path: string): string { return normalize(resolve(path)); }
 
 /** Serialized per caller so concurrent RPC requests cannot outrun the read budget. */
@@ -97,24 +123,7 @@ export class SessionTranscriptReader {
       const ownMessages = await this.deps.getCompleteInstanceMessages(caller);
       const targets = this.targets();
       const targetIds = new Set(targets.flatMap((item) => item.originalId ? [item.id, item.originalId] : [item.id]));
-      const grants = new Map<string, ReferenceScope>();
-      for (const message of ownMessages) {
-        // Only words a person typed in this session can point at a session.
-        // Harness prompts, automations, agent-written spawn prompts, relays and
-        // messages copied from a parent never carry the marker. The relay
-        // wrapper is refused as well, in case a relay reached the buffer
-        // through a path that kept a marker it should not have.
-        if (message.type !== 'user' || message.metadata?.inputOrigin?.kind !== 'person'
-          || message.metadata.internalInput || message.metadata.crossSessionMessage
-          || isCrossSessionMessageText(message.content)) continue;
-        // Whole tokens accept pasted IDs and legacy UUIDs without granting a
-        // shorter ID embedded in another identifier. Only target IDs are used
-        // by scope(); ordinary words here never grant a title match.
-        for (const match of message.content.matchAll(/[\p{L}\p{N}\p{M}_-]+/gu)) {
-          if (targetIds.has(match[0]) && !grants.has(match[0])) grants.set(match[0], 'id-reference');
-        }
-        for (const match of message.content.matchAll(/\[session: [^\]\r\n]* · ([^\]\s]+)\]/g)) grants.set(match[1], 'chip');
-      }
+      const grants = sessionsNamedByPerson(ownMessages, targetIds);
       target = request.session === 'self' ? targets.find((item) => item.id === callerId)
         : targets.find((item) => item.id === request.session || item.originalId === request.session);
       if (!target) {

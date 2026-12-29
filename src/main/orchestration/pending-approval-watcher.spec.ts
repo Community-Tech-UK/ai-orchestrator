@@ -153,7 +153,7 @@ describe('startPendingApprovalWatcher (N9)', () => {
     let pending: PendingApprovalLike[] = [blocked(10 * 60_000)];
     startPendingApprovalWatcher({ listPending: () => pending, pollMs: 10, now });
     vi.advanceTimersByTime(10);
-    expect(notices.notify).toHaveBeenCalledWith(expect.objectContaining({ resolveKey: 'pending-approvals' }));
+    expect(notices.notify).toHaveBeenCalledWith(expect.objectContaining({ resolveKey: 'pending-approvals', instanceId: pending[0].instanceId }));
     pending = []; vi.advanceTimersByTime(10);
     expect(notices.resolve).toHaveBeenCalledWith('pending-approvals');
   });

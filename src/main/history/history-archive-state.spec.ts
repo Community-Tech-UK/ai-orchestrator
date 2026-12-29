@@ -87,8 +87,23 @@ describe('history archive state', () => {
     expect(f.index.entries[0].archivedAt).toBeGreaterThan(0);
   });
   it('keeps a closed session listed inside a live-test copy, where the check looks at it', () => {
-    expect(archivedAtOnClose('/tmp/aio-lt-run1/workspace', '/tmp/aio-lt-run1/conversation-history')).toBeUndefined();
-    expect(archivedAtOnClose('/tmp/aio-lt-run1/workspace', '/private/tmp/aio-lt-run1/conversation-history')).toBeUndefined();
-    expect(archivedAtOnClose('/tmp/aio-lt-run1', '/Users/me/Library/harness/conversation-history')).toEqual(expect.any(Number));
+    const session = { status: 'idle' as const };
+    expect(archivedAtOnClose('/tmp/aio-lt-run1/workspace', '/tmp/aio-lt-run1/conversation-history', session)).toBeUndefined();
+    expect(archivedAtOnClose('/tmp/aio-lt-run1/workspace', '/private/tmp/aio-lt-run1/conversation-history', session)).toBeUndefined();
+    expect(archivedAtOnClose('/tmp/aio-lt-run1', '/Users/me/Library/harness/conversation-history', session)).toEqual(expect.any(Number));
   });
+  it('archives a chat an agent opened in a temporary folder, unless the person took it over', () => {
+    const close = (metadata?: Record<string, unknown>) =>
+      archivedAtOnClose('/private/tmp/review-check/one', '/Users/me/Library/harness/conversation-history', { metadata, status: 'idle' });
+    expect(close({ automationHidden: true })).toEqual(expect.any(Number));
+    expect(close({ automationHidden: true, automationRevealed: true })).toBeUndefined();
+    expect(close({ automationHidden: true, automationId: 'health-check' })).toBeUndefined();
+    expect(close()).toBeUndefined();
+  });
+  it.each(['failed', 'error', 'waiting_for_input', 'waiting_for_permission'] as const)(
+    'keeps a temporary session listed when Harness quits with it %s', status => {
+      expect(archivedAtOnClose('/private/tmp/aio-review-check/one', '/profile', {
+        metadata: { automationHidden: true }, status,
+      })).toBeUndefined();
+    });
 });

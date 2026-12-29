@@ -7,7 +7,7 @@ export const RESUME_SHELL_COPY = {
   "shell.closeAllSessions": { label: "Close all sessions", meaning: "Close all sessions" },
   "shell.historyVisibility": { label: "History", meaning: "Choose how much imported history appears in the project rail" },
   "shell.historyActivity": { label: "Activity", meaning: "Limit projects and sessions by recent activity" },
-  "shell.hiddenAutomations": { label: "Show hidden automation runs", meaning: "Hidden automations stay out of the rail while they are working normally. A run that fails, or stops for permission, is always shown." },
+  "shell.hiddenAutomations": { label: "Show hidden sessions", meaning: "This includes hidden automation runs and sessions agents start in temporary folders. They always appear if they fail or need your input or permission." },
   "shell.resumeDraft": { label: "Resume draft", meaning: "Resume draft in this project" },
   "shell.startProjectConversation": { label: "New conversation", meaning: "Start a new conversation in this project" },
   "shell.completedHistory": { label: "Completed", meaning: "Completed — click to view" },

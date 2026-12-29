@@ -1120,6 +1120,8 @@ export class InstanceListComponent implements OnDestroy {
       console.error('Failed to load history entry for preview:', entryId);
       return;
     }
+    // Something else was opened while this loaded.
+    if (this.historyStore.previewEntryId() !== entryId) return;
 
     if (entry) {
       this.historyRail.clearThreadUnread(entry);

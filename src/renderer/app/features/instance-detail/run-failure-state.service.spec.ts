@@ -35,6 +35,15 @@ describe('RunFailureStateService', () => {
     expect(failure?.presentation.headline).not.toContain('PRIVATE_PROVIDER_DIAGNOSTIC');
   });
 
+  it('says which model the account refused', () => {
+    const { service, emit } = setup();
+    const message = "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account. - [codex_error_info: modelNotFound]";
+    emit({ kind: 'error', message, recoverable: false });
+    expect(service.forInstance('session')?.presentation).toMatchObject({
+      category: 'model-unavailable', headline: "This session's Codex account can't use GPT-6.3 Astra.", rawDetail: message,
+    });
+  });
+
   it('clears a failure on a successful turn and rejects a stale adapter generation', () => {
     const { service, emit } = setup();
     emit({ kind: 'complete', turnErrored: true });

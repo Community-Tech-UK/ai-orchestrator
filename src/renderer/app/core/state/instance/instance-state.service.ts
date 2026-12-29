@@ -32,6 +32,8 @@ const UNREAD_COMPLETIONS_FIELD: StorageField<string[]> = {
     Array.isArray(value) && value.every((id) => typeof id === 'string'),
 };
 
+const MAX_CLOSED_SESSIONS = 1000;
+
 @Injectable({ providedIn: 'root' })
 export class InstanceStateService {
   private readonly unreadThreadIds = new Set<string>(readStorage(UNREAD_COMPLETIONS_FIELD));
@@ -39,6 +41,22 @@ export class InstanceStateService {
   private readonly repairedTranscripts = new Map<string, { revision: number; createdAt: number }>();
   /** Helpers that finished and left the list while their lead is still listed (LT-1199). */
   readonly finishedHelpers = new FinishedHelpers();
+  /**
+   * What a notice about a session that left the list needs to find it. History keeps a conversation only under its
+   * newest session's id, and never keeps a helper's, whose lead is the place to go.
+   */
+  private readonly closedSessions = new Map<string, { threadId: string; parentId: string | null }>();
+
+  closedSession(instanceId: string): { threadId: string; parentId: string | null } | undefined {
+    return this.closedSessions.get(instanceId);
+  }
+
+  private rememberClosed(instance: Instance): void {
+    this.closedSessions.set(instance.id, { threadId: getInstanceThreadId(instance), parentId: instance.parentId });
+    if (this.closedSessions.size <= MAX_CLOSED_SESSIONS) return;
+    const [oldest] = this.closedSessions.keys();
+    this.closedSessions.delete(oldest);
+  }
 
   captureTranscriptRevision(): number { return this.transcriptRevision; }
 
@@ -233,6 +251,7 @@ export class InstanceStateService {
   removeInstance(instanceId: string): void {
     this.repairedTranscripts.delete(instanceId);
     const leaving = this.getInstance(instanceId);
+    if (leaving) this.rememberClosed(leaving);
     // Remember a leaving helper only while something above it is still listed; a record kept after
     // its lead is gone would never be cleaned up.
     const leadStillShown = !!leaving?.parentId

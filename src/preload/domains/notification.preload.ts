@@ -1,5 +1,5 @@
 import { IpcRenderer, IpcRendererEvent } from 'electron';
-import type { NotificationRecord } from '../../shared/types/notification.types';
+import type { NotificationRecord, NotificationTarget } from '../../shared/types/notification.types';
 import { IPC_CHANNELS } from '../generated/channels';
 import type { IpcResponse } from './types';
 
@@ -8,8 +8,8 @@ export function createNotificationDomain(ipcRenderer: IpcRenderer, ch: typeof IP
     setAttentionBadge: (count: number): Promise<IpcResponse> => ipcRenderer.invoke(ch.NOTIFICATION_SET_BADGE, { count }),
     notificationMarkSeen: (selection: { ids?: string[]; instanceId?: string }): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.NOTIFICATION_MARK_SEEN, selection),
-    onNotificationOpenTarget: (callback: (target: { instanceId: string }) => void): (() => void) => {
-      const listener = (_event: IpcRendererEvent, target: { instanceId: string }) => callback(target);
+    onNotificationOpenTarget: (callback: (target: NotificationTarget) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, target: NotificationTarget) => callback(target);
       ipcRenderer.on(ch.NOTIFICATION_OPEN_TARGET, listener);
       return () => ipcRenderer.removeListener(ch.NOTIFICATION_OPEN_TARGET, listener);
     },

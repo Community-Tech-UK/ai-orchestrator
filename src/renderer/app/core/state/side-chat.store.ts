@@ -8,7 +8,7 @@ import type {
   SideChatSummary,
 } from '../../../../shared/types/side-chat.types';
 import { sideChatParentKey } from '../../../../shared/types/side-chat.types';
-import type { ChatDetail, ChatEvent } from '../../../../shared/types/chat.types';
+import type { ChatDetail, ChatEvent, ChatRecord } from '../../../../shared/types/chat.types';
 import { ChatIpcService } from '../services/ipc/chat-ipc.service';
 import { ChatStore } from './chat.store';
 
@@ -77,6 +77,7 @@ export class SideChatStore {
   private readonly deletedChatIds = new Set<string>();
   private readonly listGeneration = new Map<string, number>();
   private unsubscribe: (() => void) | null = null;
+  private initialization: Promise<void> | null = null;
   private attentionLoadGeneration = 0;
   private openRequestId = 0;
 
@@ -100,14 +101,12 @@ export class SideChatStore {
 
   /**
    * Subscribe to attention deltas and load attention for every parent, so
-   * badges are correct without any panel mounted. Idempotent.
+   * badges are correct without any panel mounted. Idempotent: every caller
+   * waits for the one load.
    */
-  async initialize(): Promise<void> {
-    if (this.unsubscribe) {
-      return;
-    }
-    this.unsubscribe = this.ipc.onChatEvent((event) => this.onChatEvent(event));
-    await this.loadAttentionSnapshot();
+  initialize(): Promise<void> {
+    this.unsubscribe ??= this.ipc.onChatEvent((event) => this.onChatEvent(event));
+    return this.initialization ??= this.loadAttentionSnapshot();
   }
 
   /** Retry the all-parent attention snapshot; only meaningful after a failed load. */
@@ -155,6 +154,7 @@ export class SideChatStore {
   disposeForTesting(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.initialization = null;
     // Invalidate a snapshot still in flight so it cannot land after teardown.
     this.attentionLoadGeneration += 1;
     this._attentionLoadState.set('idle');
@@ -234,10 +234,22 @@ export class SideChatStore {
     this._openRequest.set({ parent, chatId, id: this.openRequestId });
   }
 
+  /** The host showed the request. Left set, a host built later would open it again over a newer choice. */
+  openRequestHandled(): void { this._openRequest.set(null); }
+
   /** Resolve a runtime-addressed approval or question back to its owning panel. */
   requestOpenForRuntime(instanceId: string): boolean {
-    const chat = this.chatStore.chats().find((record) => record.currentInstanceId === instanceId)
-      ?? [...this.chatStore.details().values()].find((detail) => detail.chat.currentInstanceId === instanceId)?.chat;
+    return this.requestOpenWhere((chat) => chat.currentInstanceId === instanceId);
+  }
+
+  /** The same for a runtime the sidechat has since replaced: its conversation stays the same. */
+  requestOpenForThread(threadId: string): boolean {
+    return this.requestOpenWhere((chat) => chat.ledgerThreadId === threadId);
+  }
+
+  private requestOpenWhere(matches: (chat: ChatRecord) => boolean): boolean {
+    const chat = this.chatStore.chats().find(matches)
+      ?? [...this.chatStore.details().values()].find((detail) => matches(detail.chat))?.chat;
     if (!chat?.sideChatParentKey) return false;
     const parent = this._attention().get(chat.sideChatParentKey)?.parent
       ?? this._summaries().get(chat.sideChatParentKey)?.find((summary) => summary.chat.id === chat.id)?.link.parent;

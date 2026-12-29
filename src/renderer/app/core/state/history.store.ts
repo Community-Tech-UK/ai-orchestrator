@@ -209,8 +209,8 @@ export class HistoryStore {
           ...s,
           loading: false,
           selectedConversation: selectForPreview ? s.selectedConversation : normalizedConversation,
-          previewEntryId: selectForPreview ? entryId : s.previewEntryId,
-          previewConversation: selectForPreview ? normalizedConversation : s.previewConversation,
+          // Opening something else while this loaded wins: a late reply must not take the screen back.
+          previewConversation: selectForPreview && s.previewEntryId === entryId ? normalizedConversation : s.previewConversation,
         }));
         return normalizedConversation;
       } else {
@@ -218,8 +218,8 @@ export class HistoryStore {
           ...s,
           loading: false,
           error: response.error?.message || 'Failed to load conversation',
-          previewEntryId: selectForPreview ? null : s.previewEntryId,
-          previewConversation: selectForPreview ? null : s.previewConversation,
+          previewEntryId: selectForPreview && s.previewEntryId === entryId ? null : s.previewEntryId,
+          previewConversation: selectForPreview && s.previewEntryId === entryId ? null : s.previewConversation,
         }));
         return null;
       }
@@ -228,8 +228,8 @@ export class HistoryStore {
         ...s,
         loading: false,
         error: 'Failed to load conversation',
-        previewEntryId: selectForPreview ? null : s.previewEntryId,
-        previewConversation: selectForPreview ? null : s.previewConversation,
+        previewEntryId: selectForPreview && s.previewEntryId === entryId ? null : s.previewEntryId,
+        previewConversation: selectForPreview && s.previewEntryId === entryId ? null : s.previewConversation,
       }));
       return null;
     }

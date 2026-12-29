@@ -243,7 +243,7 @@ export class NotificationCenterComponent implements OnInit {
 
   protected openSession(record: NotificationRecord): void {
     if (!record.instanceId) return;
-    this.navigator.openSession(record.instanceId);
+    this.navigator.openSession(record.instanceId, record.leadInstanceId);
     this.store.markSessionSeen(record.instanceId);
     this.open.set(false);
   }

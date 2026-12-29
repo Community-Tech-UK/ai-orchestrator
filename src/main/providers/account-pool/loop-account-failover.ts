@@ -118,6 +118,8 @@ export class LoopAccountFailover {
    */
   trySwitch(params: {
     loopRunId: string;
+    /** The session the loop belongs to, opened by the switch notice. */
+    chatId?: string;
     provider: string;
     model: string | null;
     iteration: number;
@@ -207,6 +209,7 @@ export class LoopAccountFailover {
     try {
       (this.deps.notify ?? ((input) => getNotificationService().notify({ ...input, urgency: 'normal' })))({
         kind: 'account-switched',
+        ...(params.chatId ? { instanceId: params.chatId } : {}),
         title: 'Loop account switched',
         body: `${from?.label ?? current.profileId} → ${to?.label ?? selection.profileId} (${pooledProviderLabel(params.provider)} usage limit). The loop continues on the next iteration.`,
       });

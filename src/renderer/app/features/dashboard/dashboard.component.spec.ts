@@ -62,6 +62,8 @@ describe('DashboardComponent', () => {
   const draftWorkingDirectory = signal<string | null>(null);
   const draftNodeId = signal<string | null>(null);
   const activePreset = signal(null);
+  const cliLoading = signal(false);
+  const hasAnyCli = signal(true);
   const controlPlanePinned = signal(false);
   const totalChangeCount = signal(0);
   const registeredActions: UiActionRegistration[] = [];
@@ -69,7 +71,8 @@ describe('DashboardComponent', () => {
     displayName: 'Autosaved session', recoveredMessageCount: 2, reason: 'unarchived' as const,
     lastActivityAt: 1 }]);
   const sideChatOpenRequest = signal<{ parent: unknown; chatId: string | null; id: number } | null>(null);
-  const sideChatStore = { initialize: vi.fn(), openRequest: sideChatOpenRequest.asReadonly() };
+  const sideChatStore = { initialize: vi.fn(), openRequest: sideChatOpenRequest.asReadonly(),
+    openRequestHandled: vi.fn(() => sideChatOpenRequest.set(null)) };
   const resumePickerController = {
     focusRecoveryContent: vi.fn(),
     resetTransientFocus: vi.fn(),
@@ -87,6 +90,8 @@ describe('DashboardComponent', () => {
     chatDetails.set(new Map());
     draftWorkingDirectory.set(null);
     draftNodeId.set(null);
+    cliLoading.set(false);
+    hasAnyCli.set(true);
     registeredActions.length = 0;
     sideChatOpenRequest.set(null);
 
@@ -137,7 +142,8 @@ describe('DashboardComponent', () => {
           useValue: {
             initialize: vi.fn(),
             refresh: vi.fn(),
-            loading: signal(false),
+            loading: cliLoading.asReadonly(),
+            hasAnyCli: hasAnyCli.asReadonly(),
             noClisError: signal(null),
           },
         },
@@ -242,6 +248,24 @@ describe('DashboardComponent', () => {
     const unpin = fixture.debugElement.query(By.css('.control-plane-pin'));
     expect(unpin.injector.get(AioTooltipDirective).appTooltip()).toBe('Unpin the Tools menu');
     controlPlanePinned.set(false);
+    fixture.destroy();
+  });
+  it('keeps the same session screen while it checks for AI tools again, so a message box in use is not redrawn', () => {
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const session = fixture.nativeElement.querySelector('app-instance-detail');
+    expect(session).not.toBeNull();
+    cliLoading.set(true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-instance-detail')).toBe(session);
+    expect(fixture.nativeElement.querySelector('.dashboard-skeleton')).toBeNull();
+    fixture.destroy();
+  });
+  it('shows the loading screen while no AI tool is known yet', () => {
+    cliLoading.set(true); hasAnyCli.set(false);
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.dashboard-skeleton')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-instance-detail')).toBeNull();
     fixture.destroy();
   });
   it('returns focus to the migrated sidechat rail toggle on close', async () => {
@@ -385,6 +409,13 @@ describe('DashboardComponent', () => {
     expect(component.sideChatPreferredChatId()).toBe('side-7');
     expect(sideChatStore.initialize).toHaveBeenCalled();
     fixture.destroy();
+
+    // Coming back to this page must not open the old request over a newer choice.
+    vi.mocked(TestBed.inject(InstanceStore).setSelectedInstance).mockClear();
+    const returned = TestBed.createComponent(DashboardComponent);
+    returned.detectChanges();
+    expect(TestBed.inject(InstanceStore).setSelectedInstance).not.toHaveBeenCalled();
+    returned.destroy();
   });
 
   it('records the side-chat feature when the rail opens it and does not record a close', () => {

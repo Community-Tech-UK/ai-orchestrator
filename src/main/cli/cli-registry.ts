@@ -59,6 +59,13 @@ export interface CliRegistryEntry {
    * but these are directories.
    */
   installerMirrorDirs?: string[];
+  /**
+   * Directories where the CLI's own installer keeps its versions as macOS app
+   * bundles. The install scan skips binaries inside a `.app` because they
+   * belong to a host application, but a bundle under one of these is the
+   * user's real install. Same placeholder syntax as `alternativePaths`.
+   */
+  ownAppBundleDirs?: string[];
 }
 
 /**
@@ -89,6 +96,12 @@ export const CLI_REGISTRY: Record<CliType, CliRegistryEntry> = {
       '/usr/local/bin/claude',
       '/usr/bin/claude',
       '~/.local/bin/claude'
+    ],
+    // `~/.local/bin/claude` links to `<version>`, which links to
+    // `bundles/<version>@<hash>/claude.app/Contents/MacOS/claude`.
+    ownAppBundleDirs: [
+      '%XDG_DATA_HOME%/claude/versions',
+      '~/.local/share/claude/versions',
     ]
   },
   codex: {
@@ -407,4 +420,10 @@ export function isInstallerMirrorPath(
   if (lastSeparator < 0) return false;
   const parentDir = normalized.slice(0, lastSeparator);
   return mirrorDirs.includes(parentDir);
+}
+
+/** True when a path is inside a macOS `.app` bundle. */
+export function isMacAppBundlePath(candidatePath: string): boolean {
+  return process.platform === 'darwin'
+    && /(?:^|\/)[^/]+\.app\/Contents(?:\/|$)/i.test(candidatePath);
 }

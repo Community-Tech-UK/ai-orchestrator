@@ -10,6 +10,7 @@
 
 import type { Instance } from '../../shared/types/instance.types';
 import { presentError, type PresentedError } from '../../shared/present-error';
+import { isUnavailableModelText } from '../../shared/unavailable-model';
 import { isProviderAuthenticationError } from '../cli/adapters/provider-authentication-error';
 import { isSessionNotFoundText } from '../cli/adapters/resume-error-classifier';
 import { ProviderConcurrencyTimeoutError } from '../cli/provider-concurrency-limiter';
@@ -47,11 +48,12 @@ export interface UserFacingFailure {
  */
 const LOST_SESSION = 'That session does not exist any more.';
 
-/** What the presenter can tell from the error itself: a stop, a signed-out provider, or a code it knows. */
+/** What the presenter can tell from the error itself: a stop, a signed-out provider, a refused model, or a code it knows. */
 function codeOf(error: unknown, detail: string): string | undefined {
   if (isAbortError(error)) return 'cancelled';
   // Read from the words, not the error's class: the text also arrives from a worker computer.
   if (isProviderAuthenticationError(error) || detectAuthFailureSignal(detail)) return 'auth';
+  if (isUnavailableModelText(detail)) return 'model-unavailable';
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' ? code : undefined;
 }

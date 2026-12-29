@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NotificationService,
   stableNotificationFingerprint,
@@ -274,8 +274,56 @@ describe('NotificationService', () => {
     const calls = vi.mocked(desktop.show).mock.calls;
     calls[0][0].onClick?.();
     calls[1][0].onClick?.();
-    expect(open).toHaveBeenCalledWith('a');
+    expect(open).toHaveBeenCalledWith({ instanceId: 'a' });
     expect(explicit).toHaveBeenCalledOnce();
+    service.dispose();
+  });
+});
+
+it('keeps the lead of a helper that has closed by the time its notice is clicked', () => {
+  const { desktop, service } = createHarness();
+  const open = vi.fn();
+  const leads = new Map([['helper', 'lead']]);
+  service.setOpenTargetHandler(open);
+  service.setLeadResolver(id => leads.get(id));
+  const record = service.notify({ kind: 'agent-finished', instanceId: 'helper', title: 'Finished', body: 'Done' });
+  leads.clear();
+  vi.mocked(desktop.show).mock.calls[0][0].onClick?.();
+  expect(open).toHaveBeenCalledExactlyOnceWith({ instanceId: 'helper', leadInstanceId: 'lead' });
+  expect(record).toMatchObject({ instanceId: 'helper', leadInstanceId: 'lead' });
+  service.dispose();
+});
+
+describe('clicking a grouped notification', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('opens the newest session folded into it', async () => {
+    const { desktop, service } = createHarness();
+    const open = vi.fn();
+    service.setOpenTargetHandler(open);
+    for (const instanceId of ['one', 'two', 'three']) {
+      service.notify({ kind: 'agent-finished', instanceId, title: 'Finished', body: instanceId });
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(desktop.show).toHaveBeenCalledTimes(2);
+    vi.mocked(desktop.show).mock.calls[1][0].onClick?.();
+    expect(open).toHaveBeenCalledExactlyOnceWith({ instanceId: 'three' });
+    service.dispose();
+  });
+
+  it('keeps the last session when a later one names none, and has no click when none do', async () => {
+    const { desktop, service } = createHarness();
+    const open = vi.fn();
+    service.setOpenTargetHandler(open);
+    const send = (kind: string, body: string, instanceId?: string) => service.notify({ kind, instanceId, title: 'Notice', body });
+    send('mixed', 'a'); send('mixed', 'b', 'two'); send('mixed', 'c');
+    send('plain', 'a'); send('plain', 'b');
+    await vi.advanceTimersByTimeAsync(30_000);
+    const [mixed, plain] = vi.mocked(desktop.show).mock.calls.slice(2).map(([shown]) => shown);
+    mixed.onClick?.();
+    expect(open).toHaveBeenCalledExactlyOnceWith({ instanceId: 'two' });
+    expect(plain.onClick).toBeUndefined();
     service.dispose();
   });
 });

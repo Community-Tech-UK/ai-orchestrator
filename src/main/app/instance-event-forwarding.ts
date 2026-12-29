@@ -1,4 +1,6 @@
 import type { InstanceInputContextDeliveredEvent } from '../../shared/types/input-context-delivery.types';
+import { isAutomationAttentionStatus } from '../../shared/types/instance-status-policy';
+import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
 import { applyInputContextDelivery } from '../../shared/utils/input-context-delivery';
 import { getOutputStorageManager } from '../memory/output-storage';
 import { forwardCrossModelReviewEvents } from './cross-model-review-event-forwarding';
@@ -95,7 +97,7 @@ export function setupInstanceEventForwarding(options: InstanceEventForwardingOpt
   const traceSink = getProviderRuntimeTraceSink();
 
   // Track previous statuses so we can detect active → idle transitions.
-  const previousStatus = new Map<string, string>();
+  const previousStatus = new Map<string, InstanceStatus>();
   const lastTokenOwnerEntryId = new Map<string, string>();
   const toolNamesByCallIdByInstance = new Map<string, Map<string, string>>();
   const providerCompactionUsage = new ProviderCompactionUsageTracker();
@@ -642,7 +644,7 @@ export function setupInstanceEventForwarding(options: InstanceEventForwardingOpt
   });
 
   instanceManager.on('instance:batch-update', (payload: {
-    updates?: { instanceId: string; status?: string; contextUsage?: { used: number; total: number; percentage: number } }[]
+    updates?: { instanceId: string; status?: InstanceStatus; contextUsage?: { used: number; total: number; percentage: number } }[]
   }) => {
     if (!payload.updates) return;
     for (const update of payload.updates) {
@@ -651,10 +653,18 @@ export function setupInstanceEventForwarding(options: InstanceEventForwardingOpt
       // (startup) to avoid spurious notifications.
       if (update.status) {
         const prev = previousStatus.get(update.instanceId);
+        const attention = isAutomationAttentionStatus(update.status);
+        if (prev !== update.status && (attention || isAutomationAttentionStatus(prev))
+          && isThrowawayChat(instanceManager.getInstance(update.instanceId)?.metadata)) {
+          continuityQueue.enqueue({
+            kind: 'state', instanceId: update.instanceId,
+            update: { throwawayAttentionStatus: attention ? update.status : undefined },
+          });
+        }
         if (prev && ACTIVE_STATUSES.has(prev) && update.status === 'idle') {
           const instance = instanceManager.getInstance(update.instanceId);
           if (instance) {
-            getContextEngine().afterTurn({ instance, status: update.status as InstanceStatus });
+            getContextEngine().afterTurn({ instance, status: update.status });
           }
           const displayName = instance?.displayName ?? update.instanceId;
           routeFinishedNotice(update.instanceId, {

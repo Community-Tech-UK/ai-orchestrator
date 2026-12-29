@@ -163,6 +163,7 @@ export const NotificationDeltaEventSchema = z.object({
   id: z.string().min(1).max(500),
   kind: z.string().min(1).max(200),
   instanceId: z.string().min(1).max(200).optional(),
+  leadInstanceId: z.string().min(1).max(200).optional(),
   title: z.string().min(1).max(1_000),
   body: z.string().max(10_000),
   urgency: z.enum(['normal', 'critical']),
@@ -191,6 +192,7 @@ export const NotificationMarkSeenPayloadSchema = z.object({
 
 export const NotificationOpenTargetEventSchema = z.object({
   instanceId: z.string().min(1).max(200),
+  leadInstanceId: z.string().min(1).max(200).optional(),
 }).strict();
 
 export const NotificationSetBadgePayloadSchema = z.object({

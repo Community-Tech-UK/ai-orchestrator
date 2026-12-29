@@ -240,7 +240,7 @@ export class HistoryManager {
         // whose live instance never re-ran auto-titling.
         aiTitle: instance.aiTitle ?? previousEntries.find((e) => e.aiTitle)?.aiTitle,
         createdAt,
-        endedAt: Date.now(), archivedAt: archivedAtOnClose(workingDirectory, this.storageDir),
+        endedAt: Date.now(), archivedAt: archivedAtOnClose(workingDirectory, this.storageDir, instance),
         historyThreadId: instance.historyThreadId,
         workingDirectory,
         additionalDirectories: (isLocalFallbackOverRemote ? previousRemoteEntry.additionalDirectories : instance.additionalDirectories)?.slice(),

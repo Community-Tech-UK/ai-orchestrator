@@ -118,6 +118,17 @@ describe('Codex app-server model/list discovery', () => {
   });
 
 
+  it('inherits a named family tier only within the same generation and marks display guesses as estimates', async () => {
+    const ids = ['gpt-6.3-astra', 'gpt-6.4-sol', 'gpt-5.7-terra', 'gpt-5.7-luna',
+      'gpt-7-sol', 'gpt-7-terra', 'gpt-7-luna', 'gpt-6.3-astra-mini', 'gpt-7-max', 'gpt-5.5-preview'];
+    const models = await listCodexModelsFromAppServer(makeClient([{ data: ids.map(model => codexModel({ model })) }]));
+    expect(models.map(({ tier, tierIsEstimate }) => [tier, !!tierIsEstimate])).toEqual([
+      ['powerful', false], ['powerful', false], ['balanced', false], ['fast', false],
+      ['balanced', true], ['balanced', true], ['balanced', true],
+      ['fast', true], ['balanced', true], ['balanced', true],
+    ]);
+  });
+
   it('preserves each model effort list and native default without conflating max and xhigh', async () => {
     const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
     const client = makeClient([{ data: [

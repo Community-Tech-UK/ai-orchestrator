@@ -43,6 +43,19 @@ export type AutomationNetworkGate = (
   dispatch: () => Promise<void>,
 ) => Promise<void>;
 
+/** Runs waiting here for the network, so a run whose time limit passes meanwhile is recorded as missed. */
+const heldRuns = new Set<string>();
+
+/** True for a run's first attempt that is still waiting for the network: nothing of it has started. */
+export function isWaitingForNetwork(run: AutomationRun): boolean {
+  return run.attempt === 1 && heldRuns.has(run.id);
+}
+
+/** A start has begun. Resume after "Pause everything" begins one without waiting for the gate. */
+export function stopWaitingForNetwork(runId: string): void {
+  heldRuns.delete(runId);
+}
+
 export function needsNetworkGate(run: AutomationRun): boolean {
   // A pinned worker node runs the CLI on its own network. System actions are
   // still gated: both provider-limit resumes re-send a turn to the provider,
@@ -72,10 +85,16 @@ export function createAutomationNetworkGate(deps: AutomationNetworkGateDeps = {}
   return async (run, store, dispatch) => {
     const resolver = needsNetworkGate(run) ? resolveResolver() : null;
     if (!resolver) return dispatch();
+    heldRuns.add(run.id);
+    // Released only after the dispatch has made its own check of the time limit, so a limit that passed while the run
+    // was held here still counts as missed.
+    const release = (): Promise<void> => {
+      try { return dispatch(); } finally { stopWaitingForNetwork(run.id); }
+    };
     let pendingOutage = outage;
     if (!pendingOutage) {
       inFlightProbe ??= probe(resolver).finally(() => { inFlightProbe = null; });
-      if (await inFlightProbe) return dispatch();
+      if (await inFlightProbe) return release();
       pendingOutage = outage ??= wait(resolver).finally(() => { outage = null; });
     }
 
@@ -88,6 +107,7 @@ export function createAutomationNetworkGate(deps: AutomationNetworkGateDeps = {}
       .then(async (result) => {
         const current = store.getRun(run.id);
         if (current?.status !== 'running') {
+          stopWaitingForNetwork(run.id);
           logger.info('Deferred automation run ended while waiting for the network; not dispatching', {
             automationId: run.automationId,
             runId: run.id,
@@ -101,7 +121,7 @@ export function createAutomationNetworkGate(deps: AutomationNetworkGateDeps = {}
           networkReady: result.ready,
           waitedMs: result.waitedMs,
         });
-        await dispatch();
+        await release();
       })
       .catch((error: unknown) => {
         logger.error(

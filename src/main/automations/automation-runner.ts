@@ -59,6 +59,7 @@ import {
 import { AutomationLoopRunDispatcher, defaultLoopRunExists, recoverLoopLinkedRuns } from './automation-loop-run';
 import {
   automaticProviderExclusionReason,
+  endRunAtTimeLimit,
   failRunWithoutRetry,
   refuseExcludedAutomaticProvider,
   refuseUnsupportedContainedShape,
@@ -153,8 +154,7 @@ export class AutomationRunner {
     this.dispatchDeadline = new AutomationDispatchDeadline(this.now, (run, reason) => {
       if (this.store.getRun(run.id)?.status !== 'running') return;
       this.pauseStartup.cancel(run.id);
-      const failed = this.store.terminalizeRun(run.id, 'failed', reason, undefined, this.now());
-      if (failed) this.handleTerminalRun(failed, { retryable: false });
+      endRunAtTimeLimit(this.refusalHost(), run, reason);
     });
     this.limits = new AutomationRunLimits(instanceManager, this.now, (id, reason) => this.failTrackedInstance(id, reason, { retryable: false }),
       (runId, instanceId, source, tokens) => this.store.addProcessedUsage(runId, instanceId, source, tokens), id => this.reportStopFailure(id), id => this.finishCompletedTurn(id));

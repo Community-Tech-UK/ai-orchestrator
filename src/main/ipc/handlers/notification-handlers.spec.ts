@@ -44,6 +44,7 @@ describe('registerNotificationHandlers', () => {
     markSeen: vi.fn(),
     dismiss: vi.fn(() => true),
     clear: vi.fn(() => 3),
+    setLeadResolver: vi.fn(),
     subscribe: vi.fn((listener: (record: unknown) => void) => {
       emit = listener;
       return () => {
@@ -51,7 +52,9 @@ describe('registerNotificationHandlers', () => {
       };
     }),
   };
-  const windowManager = { sendToRenderer: vi.fn() };
+  const parents: Record<string, string | null> = { helper: 'middle', middle: 'lead', lead: null };
+  const getParentId = (id: string) => parents[id];
+  const windowManager = { sendToRenderer: vi.fn(), openTarget: { pageListening: vi.fn() } };
 
   beforeEach(() => {
     emit = null;
@@ -67,19 +70,26 @@ describe('registerNotificationHandlers', () => {
   it('serves a snapshot and forwards resolved notification deltas to the renderer', async () => {
     registerNotificationHandlers({
       notificationService: service as never,
-      windowManager: windowManager as never,
+      getParentId, windowManager: windowManager as never,
     });
 
     await expect(invoke('notification:list')).resolves.toEqual({ success: true, data: records });
+    expect(windowManager.openTarget.pageListening).toHaveBeenCalledOnce();
 
     emit?.(records[0]);
     expect(windowManager.sendToRenderer).toHaveBeenCalledWith('notification:delta', records[0]);
   });
 
+  it('names the top session a helper works for, and none for an ordinary session', () => {
+    registerNotificationHandlers({ notificationService: service as never, getParentId, windowManager: windowManager as never });
+    const leadOf = service.setLeadResolver.mock.calls[0][0] as (id: string) => string | undefined;
+    expect(['helper', 'middle', 'lead', 'unknown'].map(leadOf)).toEqual(['lead', 'lead', undefined, undefined]);
+  });
+
   it('dismisses a validated record id and clears the whole center', async () => {
     registerNotificationHandlers({
       notificationService: service as never,
-      windowManager: windowManager as never,
+      getParentId, windowManager: windowManager as never,
     });
 
     await expect(invoke('notification:dismiss', { id: 'notification-1' }))
@@ -94,7 +104,7 @@ describe('registerNotificationHandlers', () => {
   it('rejects a dismiss payload that omits a valid id', async () => {
     registerNotificationHandlers({
       notificationService: service as never,
-      windowManager: windowManager as never,
+      getParentId, windowManager: windowManager as never,
     });
 
     const response = await invoke('notification:dismiss', { id: '' }) as { success: boolean };
@@ -103,7 +113,7 @@ describe('registerNotificationHandlers', () => {
   });
 
   it('marks only a validated selection seen', async () => {
-    registerNotificationHandlers({ notificationService: service as never, windowManager: windowManager as never });
+    registerNotificationHandlers({ notificationService: service as never, getParentId, windowManager: windowManager as never });
     for (const selection of [{}, { ids: [] }, { ids: Array.from({ length: 101 }, () => 'n') }, { instanceId: '' }]) {
       expect(await invoke('notification:mark-seen', selection)).toMatchObject({ success: false });
     }
@@ -113,7 +123,7 @@ describe('registerNotificationHandlers', () => {
   });
 
   it('rejects invalid badge counts and sends a validated count to the badge service', async () => {
-    registerNotificationHandlers({ notificationService: service as never, windowManager: windowManager as never });
+    registerNotificationHandlers({ notificationService: service as never, getParentId, windowManager: windowManager as never });
     for (const count of [-1, 0.5, 10000, '3']) {
       expect(await invoke('notification:set-badge', { count })).toMatchObject({ success: false });
     }
@@ -125,7 +135,7 @@ describe('registerNotificationHandlers', () => {
   it('stops forwarding deltas and removes every handler during cleanup', () => {
     registerNotificationHandlers({
       notificationService: service as never,
-      windowManager: windowManager as never,
+      getParentId, windowManager: windowManager as never,
     });
 
     mocks.cleanup?.();
