@@ -154,8 +154,9 @@ describe('LoopCoordinator degraded iteration retry', () => {
     });
 
     try {
-      await waitForCondition(() => invokeCount >= 2, 5000);
-      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 5000);
+      // Longer waits: this test ran past 5 s on a busy Windows PC (the final wrap-up round was slow), not a loop fault.
+      await waitForCondition(() => invokeCount >= 2, 9000);
+      await waitForCondition(() => coordinator.getLoop(state.id)?.status !== 'running', 9000);
       expect(seqs[0]).toBe(0);
       expect(seqs[1]).toBe(0);
       expect(invokeCount).toBeGreaterThanOrEqual(2);

@@ -75,6 +75,7 @@
     "audit:turn-totals": "node scripts/turn-total-audit.mjs",
     "audit:token-leaks": "node scripts/token-leak-count.mjs",
     "audit:plan-reads": "node scripts/plan-read-count.mjs",
+    "audit:spare-week": "node scripts/spare-week-report.mjs",
     "register:archive": "tsx scripts/archive-register.ts",
     "verify:architecture": "node scripts/check-import-boundaries.js && node scripts/check-loop-cwd-discipline.js && node scripts/generate-architecture-inventory.js --check",
     "verify:boundaries": "node scripts/check-import-boundaries.js",
