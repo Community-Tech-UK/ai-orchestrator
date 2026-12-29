@@ -63,12 +63,10 @@ Leftover-folder removal is an ask-first action: review one folder, then get Jame
 
 ### Which AI accounts a test copy may use
 
-James chose these on 27 and 28 December 2026. Treat the choice as answered instead of asking again:
+James chose these between 27 and 29 December 2026. Treat the choice as answered instead of asking again:
 
 - **Claude:** any account except the SUAS one.
-- **Codex:** any account, including the Community Tech OpenAI one (James allowed it again on 28 December 2026). That account is
-  on OpenAI's free plan with a small monthly allowance, so use another Codex account first. If OpenAI asks it for a phone
-  number, stop and use another account; never add one.
+- **Codex:** any account except the Community Tech OpenAI one, which James switched off again on 28 December 2026.
 - **Copilot:** James's personal account only, never the enterprise (EBRD work) seat.
 
 This says which accounts may be used, nothing more. It does not approve a new sign-in, copying a login, paid extra usage,
