@@ -74,15 +74,33 @@ export function releaseHeldCapabilityRepairs(host: PlanQueueFlowHost, itemId: st
 }
 
 /**
- * A resumed job: an active repair again if it is one, and the release for any held repair it waits on. The Sort
- * out agent's resume also lets a repair it waited on that was cancelled before `reopenCancelledBefore` be built again,
- * as at the press: a repair can be cancelled while the agent works, such as when it discards the repair's own job. One
- * James cancelled after his press stays cancelled until he presses again.
+ * A resumed job: an active repair again if it is one, the release for any held repair it waits on, and a recheck of what
+ * it waited for (`recheckWaiting`). The Sort out agent's resume also lets a repair it waited on that was cancelled before
+ * `reopenCancelledBefore` be built again, as at the press: a repair can be cancelled while the agent works, such as when
+ * it discards the repair's own job. One James cancelled after his press stays cancelled until he presses again.
  */
 export function noteResumedCapabilityItem(host: PlanQueueFlowHost, runId: string, itemId: string, reopenCancelledBefore: number | null): void {
   noteCapabilityControl(host, runId, 'resume-item', itemId);
   releaseHeldCapabilityRepairs(host, itemId);
   if (reopenCancelledBefore !== null) reopenCancelledRepairs(host, itemId, reopenCancelledBefore);
+  recheckWaiting(host, itemId);
+}
+
+/**
+ * A resume checks the job again, whether or not its repairs have merged: left waiting, a job whose worker then finished
+ * would be set aside at the end of that turn instead of reviewed. It passes only with its checker's evidence for each
+ * original check (`assertCanPass`). A gap reported again (`reportGap`), or being set aside again for any reason before
+ * the repair merged (`reconcileOne`), makes it wait again.
+ */
+function recheckWaiting(host: PlanQueueFlowHost, itemId: string): void {
+  const store = host.store.capabilities;
+  for (const repair of store.forOrigin(itemId)) {
+    if (repair.gap.classification !== 'capability' && repair.gap.classification !== 'setup') continue;
+    const merged = repair.state !== 'cancelled' && !!repair.repairItemId && host.store.getItem(repair.repairItemId)?.state === 'landed';
+    for (const origin of store.origins(repair.id)) {
+      if (origin.itemId === itemId && (origin.state === 'waiting' || origin.state === 'rechecking')) store.setOriginState(origin, merged ? 'retrying' : 'rechecking');
+    }
+  }
 }
 
 /** The job stops waiting on its cancelled repairs, and the gap it reports again starts a fresh repair (`attach`). */
@@ -158,7 +176,7 @@ export async function authoriseSetAsideRepairs(host: PlanQueueFlowHost, itemIds:
       // A repair this job still waits on that has not started, and that its first reporter's authority would start.
       if (repair.repository !== root || repair.sourceRunId === runId || !buildableHere(repair)) continue;
       if ((repair.state !== 'waiting' && repair.state !== 'planned') || (repair.repairRunId && host.store.getRun(repair.repairRunId))) continue;
-      if (!store.origins(repair.id).some(origin => origin.itemId === item.id && origin.state === 'waiting')) continue;
+      if (!store.origins(repair.id).some(origin => origin.itemId === item.id && (origin.state === 'waiting' || origin.state === 'rechecking'))) continue;
       grant(repair.sourceRunId, item.id);
       sources.add(repair.sourceRunId);
       pending.push(repair.sourceRunId);

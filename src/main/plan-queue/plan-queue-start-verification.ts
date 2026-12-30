@@ -3,6 +3,7 @@ import { NO_CHANGE_LANDED } from './plan-queue-history-store';
 import { gitExec } from '../workspace/git/git-exec';
 import { branchHoldsNoChange } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
+import { mayPass } from './plan-queue-setup-landing';
 import { sinceWorkerRan } from './plan-queue-check-timeouts';
 import { hasCheckout } from './plan-queue-orphan-checkout';
 import { workSourceFor } from './plan-queue-work-sources';
@@ -52,11 +53,12 @@ async function checksCouldNotStart(ctx: StartVerificationContext, stale: PlanQue
  * A step job whose worker said everything was already on the base branch and whose branch adds nothing lands without
  * checks or a reviewer. The report is needed as well as the clean branch: a worker that stopped on a "check first" box
  * leaves the branch clean too, and landing it would tick a step that was never built. A whole-plan job keeps its
- * reviewer, a job with an earlier review keeps its checks, and a job on another computer is not looked at here.
+ * reviewer, a job with an earlier review keeps its checks, and a job on another computer is not looked at here. So does a
+ * job with a check a repair was for: only a reviewer can prove that one.
  */
 async function holdsNothingToLand(host: PlanQueueFlowHost, item: PlanQueueItem, run: PlanQueueRun, baseBranch: string): Promise<boolean> {
   if (run.kind !== 'plans' || item.section == null || item.closeIt || item.remote) return false;
-  if (item.workerReport?.nothingToChange !== true || !item.worktreePath || host.history.listVerdicts(item.id).length) return false;
+  if (item.workerReport?.nothingToChange !== true || !item.worktreePath || host.history.listVerdicts(item.id).length || !mayPass(host, item)) return false;
   return branchHoldsNoChange(item.worktreePath, baseBranch);
 }
 

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import type { PlanQueueAccountRules, PlanQueueCapabilityGap, PlanQueueReportCapabilityGapArgs,
   PlanQueueReportCapabilityProbeArgs, PlanQueueReportCapabilityCheckArgs } from '@contracts/schemas/plan-queue';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { FAILED_RERUN, heldForOwner, landedInOwnerRun, REPAIR_NEEDS_AUTHORITY, type CapabilityRepair, type CapabilityOrigin } from './plan-queue-capability-store';
+import { FAILED_RERUN, heldForOwner, landedInOwnerRun, onlyMergeLeft, REPAIR_NEEDS_AUTHORITY, type CapabilityRepair, type CapabilityOrigin } from './plan-queue-capability-store';
 import { correctiveCircle } from './plan-queue-set-aside-prerequisites';
 import { personCancelledRun } from './plan-queue-state';
 import { launchCapabilityRun } from './plan-queue-capability-launch';
@@ -35,9 +35,13 @@ const abandoned = (item: PlanQueueItem, run: PlanQueueRun): boolean => run.statu
 /** A job that landed without this check passing: "Land anyway", or a landing the checker never reviewed. A job waiting for its repair that reaches
  * `landing` was released by the owner; a `retrying` one in `landing` is the normal checked landing and is left alone. */
 const landedAnyway = (origin: CapabilityOrigin, item: PlanQueueItem): boolean => item.state === 'landed' || (origin.state === 'waiting' && item.state === 'landing');
-/** The one landing that passes a check: it was retried, landed on the checkpoint its checker reviewed, and that checker passed it. */
-const passedAndLanded = (origin: CapabilityOrigin, item: PlanQueueItem): boolean => origin.state === 'retrying'
+/** Being run again, on the merged repair or because the job was resumed: its checker has to prove it. */
+const underRecheck = (origin: CapabilityOrigin): boolean => origin.state === 'retrying' || origin.state === 'rechecking';
+/** The one landing that passes a check: it was run again, landed on the checkpoint its checker reviewed, and that checker passed it. */
+const passedAndLanded = (origin: CapabilityOrigin, item: PlanQueueItem): boolean => underRecheck(origin)
   && origin.verification?.checkpoint === item.checkpointCommit && item.state === 'landed' && item.verdict?.verdict === 'PASS';
+/** An agent's turn on the job is still going. */
+const midTurn = (item: PlanQueueItem): boolean => item.state === 'working' || item.state === 'fixing' || item.state === 'verifying';
 
 /** Durable orchestration only. Existing queue scheduling, ownership, worktrees, gates and landing do all execution. */
 export class PlanQueueCapabilityService {
@@ -96,7 +100,10 @@ export class PlanQueueCapabilityService {
       accountRules: this.hooks.accountRules(), planDirectory: 'docs/plans',
       reportedBy: { instanceId: caller, role: this.host.roleOf(caller)!.role, round: item.round, at: this.now() } });
     // Any check of this item being rerun on this repair counts, however the new report words it.
-    const retried = this.host.store.capabilities.origins(repair.id).filter(origin => origin.itemId === item.id && origin.state === 'retrying');
+    const own = this.host.store.capabilities.origins(repair.id).filter(origin => origin.itemId === item.id);
+    // One rechecked before the repair merged says nothing about the repair, even if it has merged since.
+    if (technical(gap)) for (const origin of own) if (origin.state === 'rechecking') this.host.store.capabilities.setOriginState(origin, 'waiting');
+    const retried = own.filter(origin => origin.state === 'retrying');
     if (retried.length && technical(gap)) {
       for (const origin of retried) this.host.store.capabilities.setOriginState(origin, 'waiting');
       const detail = `${FAILED_RERUN} Its owner must investigate the new evidence and arrange a corrective plan; the landed repair is not retried blindly. ${RELEASE}`;
@@ -174,7 +181,7 @@ export class PlanQueueCapabilityService {
   assertCanPass(item: PlanQueueItem): void {
     if (this.waitingForRepair(item.id)) throw new Error('This item still has an unverified capability gap. Keep its acceptance check open.');
     const pendingChecks = this.host.store.capabilities.forOrigin(item.id).flatMap(repair => this.host.store.capabilities.origins(repair.id))
-      .filter(origin => origin.itemId === item.id && origin.state === 'retrying');
+      .filter(origin => origin.itemId === item.id && underRecheck(origin));
     if (pendingChecks.some(origin => !item.checkpointCommit || origin.verification?.checkpoint !== item.checkpointCommit)) {
       throw new Error('Report independent evidence for every retried original check at this checkpoint before PASS.');
     }
@@ -213,7 +220,7 @@ export class PlanQueueCapabilityService {
     const item = this.authenticate(caller, args);
     if (item.state !== 'verifying' || item.verifierInstanceId !== caller || !item.checkpointCommit) throw new Error('Only the current independent checker may report the original check passed.');
     const origin = this.host.store.capabilities.origins(args.repair_id).find(origin => origin.itemId === item.id && origin.check === args.check);
-    if (!origin || origin.state !== 'retrying') throw new Error('This check is not awaiting verification after a capability repair.');
+    if (!origin || !underRecheck(origin)) throw new Error('This check is not awaiting verification after a capability repair.');
     if (redactValue(args.evidence, { homeDir: '' }) !== args.evidence) throw new Error('Original-check evidence must be redacted before it is retained.');
     this.host.store.capabilities.recordCheck(origin, { checkpoint: item.checkpointCommit, evidence: args.evidence });
     return { accepted: true, message: 'This check’s evidence is retained; it resolves after this checkpoint receives PASS and lands. Other checks remain open.' };
@@ -328,6 +335,8 @@ export class PlanQueueCapabilityService {
       if (activeOrigin(origin) && abandoned(item, run)) store.setOriginState(origin, 'withdrawn');
       else if (passedAndLanded(origin, item)) store.setOriginState(origin, 'passed');
       else if (activeOrigin(origin) && landedAnyway(origin, item)) store.setOriginState(origin, 'withdrawn');
+      // Set aside again before it passed: it waits for the repair, as before the resume.
+      else if (origin.state === 'rechecking' && item.state === 'parked' && !onlyMergeLeft(origin, item)) store.setOriginState(origin, 'waiting');
     }
     const origins = store.origins(repair.id), active = origins.filter(activeOrigin);
     if (!active.length) {
@@ -340,6 +349,8 @@ export class PlanQueueCapabilityService {
     if (!repair.repairRunId || !this.host.store.getRun(repair.repairRunId)) {
       if (!runnable.length || !technical(repair.gap)) return;
       if (active.some(origin => this.host.getItem(origin.itemId).state !== 'parked' || !this.hooks.sourceSettled(origin.itemId))) return;
+      // Each job left passed without the repair and has only its merge left, so nothing needs it built.
+      if (!active.some(origin => origin.state === 'waiting')) return;
       if (repair.gap.repairRepository && repair.gap.repairRepository !== repair.repository) {
         this.handoff(repair, `The repair belongs to ${repair.gap.repairRepository}. Its owner must take the linked plan; this source repository was not authorised to implement it.`); return;
       }
@@ -388,6 +399,10 @@ export class PlanQueueCapabilityService {
       // the item/run saves; the control path recognises an already resumed item.
       const pending = linked.flatMap(other => store.origins(other.id))
         .filter(origin => origin.itemId === itemId && origin.state === 'waiting');
+      // Someone resumed this job while an earlier one in this pass was being resumed.
+      if (!pending.length) continue;
+      // A gap reported in a turn that is still going: the turn ends first, and the job then starts again on the merged repair.
+      if (midTurn(this.host.getItem(itemId)) && !pending.some(origin => origin.retryIntent)) continue;
       store.atomic(() => { for (const origin of pending) store.recordRetryIntent(origin); });
       if (!await this.hooks.retryOrigin(itemId)) continue;
       const original = this.host.getItem(itemId);

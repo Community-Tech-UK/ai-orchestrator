@@ -25,8 +25,8 @@ import { gitExec } from '../workspace/git/git-exec';
 import { hermeticGitEnv } from '../workspace/git/git-env';
 import { setAsideAgentBrief } from './plan-queue-set-aside-brief';
 import { workSourceFor } from './plan-queue-work-sources';
-import type { CapabilityLink } from './plan-queue-capability-links';
-import type { PlanQueueCapabilityStore } from './plan-queue-capability-store';
+import { openOrigin, type CapabilityLink } from './plan-queue-capability-links';
+import { onlyMergeLeft, type PlanQueueCapabilityStore } from './plan-queue-capability-store';
 import type { PlanQueueInstancePort } from './plan-queue-host';
 import { needsAgent, type SetAsideJobFacts } from './plan-queue-set-aside-progress';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -277,7 +277,7 @@ export class PlanQueueSetAsideAgents {
       ...(followed && last ? { unhandled: unhandled.slice(0, MAX_UNHANDLED), unhandledTotal: unhandled.length } : {}),
       jobs: await Promise.all(page.map(async ({ item, landedLater }) => {
         const work = await inspectSetAsideWork(item, this.deps.getRun(item.runId));
-        const repair = this.repairOf(item.id);
+        const repair = this.repairOf(item);
         return {
           itemId: item.id,
           runId: item.runId,
@@ -296,7 +296,7 @@ export class PlanQueueSetAsideAgents {
           setAsideAt: new Date(item.updatedAt).toISOString(),
           repair: repair ? {
             state: repair.state, plan: repair.planPath, repository: repair.gap.repairRepository ?? repair.repository,
-            jobWaits: this.waitsOn(item.id, repair.id), job: repair.repairItemId, detail: repair.detail.slice(0, DETAIL_CHARS),
+            jobWaits: this.waitsOn(item, repair.id), job: repair.repairItemId, detail: repair.detail.slice(0, DETAIL_CHARS),
           } : null,
           repairs: repairRows(facts.get(item.id)?.links ?? this.deps.store.linksOf(item.id)),
         };
@@ -380,13 +380,13 @@ export class PlanQueueSetAsideAgents {
   }
 
   /** The newest repair the job still waits on, else the newest it ever waited on (one cancelled with its run, say). */
-  private repairOf(itemId: string) {
-    const linked = this.deps.store.capabilities.forOrigin(itemId).sort((a, b) => b.createdAt - a.createdAt);
-    return linked.find(repair => this.waitsOn(itemId, repair.id)) ?? linked[0];
+  private repairOf(item: PlanQueueItem) {
+    const linked = this.deps.store.capabilities.forOrigin(item.id).sort((a, b) => b.createdAt - a.createdAt);
+    return linked.find(repair => this.waitsOn(item, repair.id)) ?? linked[0];
   }
 
-  private waitsOn(itemId: string, repairId: string): boolean {
-    return this.deps.store.capabilities.origins(repairId).some(origin => origin.itemId === itemId && origin.state !== 'withdrawn' && origin.state !== 'passed');
+  private waitsOn(item: PlanQueueItem, repairId: string): boolean {
+    return this.deps.store.capabilities.origins(repairId).some(origin => origin.itemId === item.id && openOrigin(origin) && !onlyMergeLeft(origin, item));
   }
 
   private jobs(folder: string) {

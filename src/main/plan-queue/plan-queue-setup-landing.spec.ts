@@ -114,6 +114,7 @@ describe('a live-check job whose findings all need James', () => {
     ['a code finding too', { ...live, verdict: fail([human('a', 'A'), code('A bug.')]) }],
     ['an environment finding too', { ...live, verdict: fail([human('a', 'A'), environment('b', 'B')]) }],
     ['a machine problem', { ...live, verdict: needs, machineProblem: 'The source document changed while the checker was reviewing it.' }],
+    ['a check a repair was for, still unproved', { ...live, verdict: needs, throwsCanPass: true }],
   ])('returns null for %s', (_label, over) => {
     expect(landOnNeedsYou(input(over as Parameters<typeof input>[0]))).toBeNull();
   });

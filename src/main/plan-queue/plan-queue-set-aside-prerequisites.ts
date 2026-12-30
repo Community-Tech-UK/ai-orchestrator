@@ -45,7 +45,7 @@ export function correctiveCircle(store: Store, run: PlanQueueRun, repository: st
     if ((repair.id !== config.correctsRepairId && repair.sharedCorrectiveRunId !== id) || seen.has(repair.id) || repair.state === 'cancelled' || repair.state === 'resolved') return false;
     seen.add(repair.id);
     return identity(repair.repository, repair.gap) === need || store.capabilities.origins(repair.id).some((origin) => {
-      const item = origin.state === 'waiting' || origin.state === 'retrying' ? store.getItem(origin.itemId) : null, above = item && store.getRun(item.runId);
+      const item = origin.state !== 'passed' && origin.state !== 'withdrawn' ? store.getItem(origin.itemId) : null, above = item && store.getRun(item.runId);
       return !!above && waitsOn(above);
     });
   });

@@ -29,6 +29,11 @@ export interface SetupLandingInput {
   checksLeftOut: boolean;
 }
 
+/** Whether a reviewer's PASS would be accepted now. Whatever lands a job without one must meet the same test. */
+export function mayPass(host: Pick<PlanQueueFlowHost, 'assertCanPass'>, item: PlanQueueItem): boolean {
+  try { host.assertCanPass(item); return true; } catch { return false; }
+}
+
 type Finding = PlanQueueVerdict['findings'][number];
 
 function onlyOfKind(verdict: PlanQueueVerdict, kind: 'environment' | 'needs-human'): boolean {
@@ -41,9 +46,7 @@ function setupFindingsOnly({ host, run, item, verdict }: SetupLandingInput): boo
   // A repair plan's own job keeps its live test and is set aside.
   if (run.config.capabilityRepairId || host.store.capabilities.forRepairItem(item.id)) return false;
   if (!run.config.verifierGates.length) return false;
-  // The reviewer's PASS is refused while the job still waits for a repair; the PASS built here must meet the same test.
-  try { host.assertCanPass(item); } catch { return false; }
-  return true;
+  return mayPass(host, item);
 }
 
 /** A job that would land on setup findings if its checks had run: the full set is run first (list line 114). */
@@ -95,7 +98,7 @@ export function landOnSetupFindings(input: SetupLandingInput): PlanQueueVerdict 
  * and `documentComplete` is false whatever the reviewer's FAIL said, so the file is never renamed `_completed` while checks wait.
  */
 export function landOnNeedsYou(input: SetupLandingInput): PlanQueueVerdict | null {
-  if (input.run.kind !== 'livetests' || input.machineProblem !== null || !onlyOfKind(input.verdict, 'needs-human')) return null;
+  if (input.run.kind !== 'livetests' || input.machineProblem !== null || !onlyOfKind(input.verdict, 'needs-human') || !mayPass(input.host, input.item)) return null;
   const { deferredChecks: _deferred, criteriaTotal: _total, ...rest } = input.verdict;
   return { ...rest, verdict: 'PASS', documentComplete: false };
 }

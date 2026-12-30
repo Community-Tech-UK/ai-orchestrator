@@ -293,7 +293,7 @@ describe('capability reporting and authority', () => {
       park();
       await coordinator.control({ action: 'resume-item', itemId: 'origin' });
       expect(store.capabilities.get(repairId)?.reopenOnReport).toBeUndefined();
-      expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['waiting']);
+      expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['rechecking']);
       park();
       await coordinator.control({ action: 'resume-item', itemId: 'origin' }, agent.id);
       expect(store.capabilities.get(repairId)).toMatchObject({ state: 'cancelled', reopenOnReport: true });
@@ -345,7 +345,7 @@ describe('capability reporting and authority', () => {
     store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'cancelled' });
     noteResumedCapabilityItem(coordinator, 'source', 'origin', null);
     expect(store.capabilities.get(repairId)?.reopenOnReport).toBeUndefined();
-    expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['waiting']);
+    expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['rechecking']);
     noteResumedCapabilityItem(coordinator, 'source', 'origin', Infinity);
     expect(store.capabilities.get(repairId)).toMatchObject({ state: 'cancelled', reopenOnReport: true });
     expect(store.capabilities.origins(repairId).map(origin => origin.state)).toEqual(['withdrawn']);

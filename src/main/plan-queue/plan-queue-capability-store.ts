@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import type { SqliteDriver } from '../db/sqlite-driver';
 import type { PlanQueueAccountRules, PlanQueueCapabilityGap, PlanQueueCapabilityProbe, PlanQueueCapabilityState, PlanQueueRunConfig } from '@contracts/schemas/plan-queue';
+import type { PlanQueueItem } from './plan-queue.types';
 
 export interface CapabilityRepair {
   id: string;
@@ -46,7 +47,8 @@ export interface CapabilityOrigin {
   itemId: string;
   checkKey: string;
   check: string;
-  state: 'waiting' | 'retrying' | 'passed' | 'withdrawn';
+  /** `retrying`: run again on the merged repair. `rechecking`: run again because the job was resumed before its repair merged. */
+  state: 'waiting' | 'rechecking' | 'retrying' | 'passed' | 'withdrawn';
   gap: PlanQueueCapabilityGap;
   verification?: { checkpoint: string; evidence: string };
   /** Durable handoff written before resuming the original item. */
@@ -63,6 +65,12 @@ export const heldForOwner = (repair: CapabilityRepair): boolean =>
 /** The owner's item for this repair already landed: pausing or cancelling the owner's run afterwards does not undo it. */
 export const landedInOwnerRun = (repair: CapabilityRepair, repairItemState: string | undefined): boolean =>
   repair.ownerRun === true && repairItemState === 'landed';
+/**
+ * The job was set aside after its checker proved this check and passed it, so it no longer needs the repair. Its checkpoint
+ * can be newer than the proof: landing merges the base branch in first.
+ */
+export const onlyMergeLeft = (origin: CapabilityOrigin, item: PlanQueueItem): boolean => !!origin.verification && item.state === 'parked' && item.verdict?.verdict === 'PASS'
+  && (item.parkReason === 'land-blocked' || item.parkReason === 'merge-conflict' || item.parkReason === 'undoes-direct-change');
 interface AttachInput {
   repository: string;
   sourceRunId: string;

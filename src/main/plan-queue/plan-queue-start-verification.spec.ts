@@ -125,7 +125,7 @@ describe('a step job whose worker found nothing to change', () => {
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-  const start = async (patch: Partial<PlanQueueItem> = {}, verdicts: unknown[] = [], kind = 'plans') => {
+  const start = async (patch: Partial<PlanQueueItem> = {}, verdicts: unknown[] = [], kind = 'plans', assertCanPass = () => undefined as void) => {
     const base = newPlanQueueItem('job', 'run', join(repo, 'step_plan.md'), 1, { state: 'verifying', branchName: 'queue/step', worktreePath: repo, section: 2 });
     const item = { ...base, workerReport: { summary: 's', asBuilt: 'a', checksRun: [], deferredChecks: [], followUps: [], nothingToChange: true }, ...patch } as PlanQueueItem;
     const events: { reason: string; tokens: number }[] = [];
@@ -134,7 +134,7 @@ describe('a step job whose worker found nothing to change', () => {
     const prepared = vi.fn(async () => ({ kind: 'ready' as const }));
     const verification = { prepareGrouped: vi.fn(async () => ({ kind: 'ready' as const })), prepare: prepared };
     await startQueueVerification({
-      host: { getItem: () => item, getRun: () => ({ id: 'run', kind, status: 'running', workspaceCwd: repo, config: { baseBranch: 'main' } }), transition,
+      host: { getItem: () => item, getRun: () => ({ id: 'run', kind, status: 'running', workspaceCwd: repo, config: { baseBranch: 'main' } }), transition, assertCanPass,
         history: { listVerdicts: () => verdicts, recordEvent: (event: { reason: string; tokens: number }) => events.push(event) } } as never,
       verification: verification as never, ...ctx,
     }, item.id);
@@ -167,6 +167,10 @@ describe('a step job whose worker found nothing to change', () => {
     checkedAsBefore(await start({ workerReport: { summary: 's', asBuilt: 'a', checksRun: [], deferredChecks: [], followUps: [] } }));
     checkedAsBefore(await start({ workerReport: null }));
     checkedAsBefore(await start({ workerReport: { summary: 's', asBuilt: 'a', checksRun: [], deferredChecks: [], followUps: [], nothingToChange: false } }));
+  });
+
+  it('goes to its checks and reviewer while a check a repair was for is unproved', async () => {
+    checkedAsBefore(await start({}, [], 'plans', () => { throw new Error('Report independent evidence'); }));
   });
 
   it('goes to its checks and reviewer when the branch holds a change', async () => {

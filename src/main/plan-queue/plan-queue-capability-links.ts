@@ -4,7 +4,7 @@
  * they can't disagree about what a job is waiting for. Read only.
  */
 import type { PlanQueueCapabilityGap } from '@contracts/schemas/plan-queue';
-import { heldForOwner, wasLiveAt, type CapabilityOrigin, type CapabilityRepair } from './plan-queue-capability-store';
+import { heldForOwner, onlyMergeLeft, wasLiveAt, type CapabilityOrigin, type CapabilityRepair } from './plan-queue-capability-store';
 import { repairAsk } from './plan-queue-james-answers-store';
 import { runHoldOf } from './plan-queue-run-breaker';
 import { usageHoldOf } from './plan-queue-run-hold';
@@ -98,7 +98,7 @@ export interface CapabilityLink {
   nextAction: 'wait' | 'authorise' | 'hand-over' | 'build-prerequisite' | 'resume-repair' | 'correct-repair' | 'recheck' | 'ask-james' | 'none';
 }
 
-export const openOrigin = (origin: CapabilityOrigin): boolean => origin.state === 'waiting' || origin.state === 'retrying';
+export const openOrigin = (origin: CapabilityOrigin): boolean => origin.state !== 'passed' && origin.state !== 'withdrawn';
 
 /** Of the corrective runs made for a repair, those that have not had their turn, oldest first, one shared with another repair last. */
 const unusedRuns = (repair: CapabilityRepair, made: readonly PlanQueueRun[], shared: PlanQueueRun | null | undefined): PlanQueueRun[] =>
@@ -151,6 +151,7 @@ export type CapabilityLinkStore = CorrectiveWorkStore & Pick<PlanQueueStore, 'ge
 /** Every link of each job, oldest repair first. Passed and withdrawn checks stay in, marked closed. */
 export function capabilityLinks(store: CapabilityLinkStore, itemIds: readonly string[]): Map<string, CapabilityLink[]> {
   const found = store.capabilities.linkedTo(itemIds);
+  const items = new Map(store.getItems(itemIds).map((item) => [item.id, item]));
   const jobs = new Map(store.getItems(found.flatMap(({ repair }) => repair.repairItemId ? [repair.repairItemId] : [])).map((item) => [item.id, item]));
   const runs = new Map(store.getRuns([...new Set([...jobs.values()].map((item) => item.runId))]).map((run) => [run.id, run]));
   const waiting = found.filter(({ repair }) => repair.state === 'waiting').map(({ repair }) => repair);
@@ -176,7 +177,11 @@ export function capabilityLinks(store: CapabilityLinkStore, itemIds: readonly st
     // Clearing away what is left of a repair that did its work, or had already been cancelled, stops nothing.
     const cancelledAt = cancelled.length && repair.state !== 'resolved' ? Math.max(...cancelled) : null;
     const link = (role: CapabilityLink['role'], own: CapabilityOrigin[]): CapabilityLink => {
-      const open = own.some(openOrigin) && repair.state !== 'cancelled' && repair.state !== 'resolved';
+      const needed = (origin: CapabilityOrigin): boolean => {
+        const waiting = role === 'origin' ? items.get(origin.itemId) : undefined;
+        return openOrigin(origin) && !(waiting && onlyMergeLeft(origin, waiting));
+      };
+      const open = own.some(needed) && repair.state !== 'cancelled' && repair.state !== 'resolved';
       const { prerequisite } = repair, forRepair = prerequisite !== undefined && isHumanGap(prerequisite.gap);
       const need = forRepair ? { gap: prerequisite.gap, askedAt: prerequisite.reportedAt }
         : isHumanGap(repair.gap) ? { gap: own[0]?.gap ?? repair.gap, askedAt: Math.max(repair.createdAt, ...own.map((origin) => origin.reportedBy.at)) } : null;

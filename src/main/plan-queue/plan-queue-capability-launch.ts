@@ -68,7 +68,7 @@ export async function launchCapabilityRun(host: PlanQueueFlowHost, repair: Capab
   if (await fs.realpath(await repositoryRoot(host.getRun(source.id).workspaceCwd)) !== repair.repository) throw new Error('The authorised repository changed during repair preflight.');
   const current = host.store.capabilities.get(repair.id)!;
   if (host.liveParentId(host.getRun(source.id)) !== parent) throw new Error('The source owner changed during repair preflight; its current owner must retry the existing plan.');
-  if (host.store.capabilities.origins(repair.id).some(origin => origin.state === 'waiting' && host.getItem(origin.itemId).state !== 'parked')) return;
+  if (host.store.capabilities.origins(repair.id).some(origin => (origin.state === 'waiting' || origin.state === 'rechecking') && host.getItem(origin.itemId).state !== 'parked')) return;
   if (!sourcesSettled() || current.state === 'cancelled' || !host.store.capabilities.origins(repair.id).some(origin => {
     const item = host.store.getItem(origin.itemId);
     const run = item && host.store.getRun(item.runId);
