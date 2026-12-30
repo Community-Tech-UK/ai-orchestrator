@@ -7,6 +7,7 @@
 import { getLogger } from '../logging/logger';
 import { gitExec } from '../workspace/git/git-exec';
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
+import { removeCheckLog } from './plan-queue-check-log';
 import { isOwnCheckout } from './plan-queue-git';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { quarantineOrphanCheckout, retainedQueuePathExists } from './plan-queue-orphan-checkout';
@@ -77,6 +78,7 @@ async function clearAway(host: DiscardHost, parked: PlanQueueItem, allowed: () =
   const discardRefExpiresAt = await keepDiscardedWork(cleared, run, Date.now());
   if (!allowed()) return undefined;
   if (cleared.branchName) await host.worktrees.deleteBranchWithProof(cleared, run.workspaceCwd, { discardRequested: true });
+  await removeCheckLog(run.workspaceCwd, cleared.id);
   return discardRefExpiresAt;
 }
 

@@ -47,7 +47,10 @@ import {
   SessionContinuityManager,
   getSessionContinuityManagerIfInitialized,
 } from './session-continuity';
-import { _resetSessionPersistenceQueueForTesting } from './session-persistence-queue';
+import {
+  _resetSessionPersistenceQueueForTesting,
+  getSessionPersistenceQueue,
+} from './session-persistence-queue';
 import * as continuityModule from './session-continuity';
 
 const BASE_TIME = Date.UTC(2026, 7, 30, 12);
@@ -205,6 +208,8 @@ describe('abrupt restart recovery integration', () => {
     HistoryManager._resetForTesting();
     GracefulShutdownManager._resetForTesting();
     for (const manager of managers.splice(0)) manager.shutdown();
+    // Shutdown leaves its last event-log write running; it would refill the folder removed below.
+    await getSessionPersistenceQueue().shutdown({ drain: true });
     vi.useRealTimers();
     for (const root of tempRoots.splice(0)) {
       await fs.promises.rm(root, { recursive: true, force: true });

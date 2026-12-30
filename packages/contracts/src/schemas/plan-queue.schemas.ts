@@ -168,6 +168,14 @@ export const PlanQueueVerdictSchema = z.object({
   stalePlanText: StalePlanTextListSchema,
 });
 
+/**
+ * A spec file inside the project, by its path from the project's top: never an option, a full path, or a path with a
+ * `.`, `..` or empty step, so the text checked here is the text that runs.
+ */
+const RerunSpecPathSchema = z.string().max(500).regex(
+  /^(?!-)(?!(?:.*\/)?\.{0,2}(?:\/|$))[^\\:\0\r\n]+\.(?:spec|test)\.[cm]?[jt]sx?$/,
+  'each entry must be a spec file path relative to the project, such as src/main/example.spec.ts');
+
 /** What a worker says it did when it reports its work ready (`plan_queue_report_ready`). */
 export const PlanQueueWorkerReportSchema = z.object({
   capabilityGaps: z.array(PlanQueueCapabilityGapSchema).max(8).optional(),
@@ -189,6 +197,8 @@ export const PlanQueueWorkerReportSchema = z.object({
   /** Everything the step asks for is already on the base branch and nothing was changed. Optional: reports stored before it still parse. */
   nothingToChange: z.boolean().optional(),
   stalePlanText: StalePlanTextListSchema,
+  /** Spec files Harness is asked to run, before checking the work, on the computer where the post-merge check failed. */
+  rerunSpecs: z.array(RerunSpecPathSchema).max(20).optional(),
 });
 
 /**
@@ -567,6 +577,7 @@ export const PlanQueueReportReadyArgsSchema = z.object({
   follow_ups: PlanQueueWorkerReportSchema.shape.followUps,
   nothing_to_change: PlanQueueWorkerReportSchema.shape.nothingToChange,
   stale_plan_text: StalePlanTextListSchema,
+  rerun_specs: PlanQueueWorkerReportSchema.shape.rerunSpecs,
 });
 
 export const PlanQueueReportTriageArgsSchema = z.object({

@@ -106,9 +106,12 @@ const BUDGET = {
   // 28 Dec 2026 (merge): the planQueueJobs sentence was shortened to fit under 109,568 with those two tools.
   // 29 Dec 2026 (merge): those plus `codex_test_profile` (1,482 bytes) measure 111,048 bytes; next 1 KiB ceiling is
   // 111,616.
+  // 29 Dec 2026 (merge): `rerun_specs` on plan_queue_report_ready (spec files a worker asks Harness to run on the computer
+  // where a check failed; one description) adds 292 bytes: 111,124 measured (110,832 without it), so the ceiling stays.
   // 29 Dec 2026 (central email watching): six mail tools (wait, its status and cancel, matches, read one, acknowledge) add
   // 4,276 bytes with their patterns left out: 115,324 measured; next 1 KiB ceiling is 115,712. None is a core tool, so the
   // deferred and stable lists did not move.
+  // 30 Dec 2026 (merge): `rerun_specs` and the six mail tools together: 115,630 measured, so the ceiling stays 115,712.
   orchestratorFull: { bytes: 115712, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },

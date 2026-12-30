@@ -20,7 +20,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { QueueRelativePathSchema, type QueueDocument } from '../../remote-node/queue-job-rpc-schemas';
+import { QUEUE_SEND_ONLY_DIR, QueueRelativePathSchema, type QueueDocument } from '../../remote-node/queue-job-rpc-schemas';
 import { assertDocumentFileUnchanged, changeDocumentFile, documentFileIdentity } from '../plan-queue-document-mutation';
 import { linkedSpecPaths } from '../plan-queue-document-review';
 import { PLAN_CHANGED_HOLD_PREFIX } from '../plan-queue-state';
@@ -226,8 +226,11 @@ export async function applyReturnedDocuments(args: ApplyReturnedArgs): Promise<A
     result.sent[file] = { sha256: digest(bytes), contentBase64: bytes.toString('base64') };
   };
   const isSafe = (file: string): boolean => QueueRelativePathSchema.safeParse(file).success && !file.split('/').includes('.git');
+  /** Sent only to workers that keep these to themselves, but a worker can be put back to an older build during a turn. */
+  const isSendOnly = (file: string): boolean => file.startsWith(`${QUEUE_SEND_ONLY_DIR}/`);
 
   for (const returned of args.documents) {
+    if (isSendOnly(returned.path)) continue;
     if (!isSafe(returned.path)) { result.rejected.push({ path: returned.path, reason: 'not a path inside the project' }); continue; }
     const bytes = Buffer.from(returned.contentBase64, 'base64');
     if (bytes.length > MAX_PLANNING_DOCUMENT_BYTES) { result.rejected.push({ path: returned.path, reason: 'too large' }); continue; }
@@ -243,6 +246,7 @@ export async function applyReturnedDocuments(args: ApplyReturnedArgs): Promise<A
   if (unsent.length) await relocateUnsent(args, unsent, result, remember);
 
   for (const file of args.deleted) {
+    if (isSendOnly(file)) continue;
     if (isSafe(file)) result.deletedFarSide.push(file);
     else result.rejected.push({ path: file, reason: 'not a path inside the project' });
   }

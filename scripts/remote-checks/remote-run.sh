@@ -7,6 +7,8 @@
 #   related <id>                             take a JSON list of source files on stdin; the run tests only what relates to them
 #   checks <id>                              take check commands on stdin, one a line; the run does those instead of tests
 #   argv <id>                                take a JSON list of the runner's own arguments on stdin; the run passes them on
+#   reporter <id>                            take a Vitest reporter file on stdin; the run writes its report with that one
+#   redactor <id>                            take redact-output.js on stdin; the run's output goes through it, and that reporter uses it
 #   run <id> <commit> <ci> <no-cache>        run the suite, streaming output; last line is the result
 #   fetch <id>                               send the JSON report, gzipped, then tidy up
 #   devapp-start <port> <commit> [mode] [unlock] [fake-keys] [queue owner|none] [codex-pin]
@@ -244,6 +246,31 @@ build_dist() {
   printf '%s %s\n' "$tree_stamp" "$stamp" > "$tree_stamp_file"
 }
 
+# The tests of a run, by what it was given, in the checkout: run_vitest <run folder> <reporter> <no-cache> <arguments for a whole suite...>
+run_vitest() {
+  local dir="$1" reporter="$2" no_cache="$3"
+  shift 3
+  if [ -f "$dir/related.json" ]; then
+    LANG=C.UTF-8 node scripts/run-related-tests.mjs "$dir/results.json" "$reporter" < "$dir/related.json"
+  elif [ -f "$dir/argv.json" ]; then
+    # The arguments stay a list from end to end: no shell here ever reads them.
+    LANG=C.UTF-8 node -e '
+      const { spawnSync } = require("child_process");
+      const [file, noCache, results, reporter] = process.argv.slice(1);
+      const list = readArgv(file);
+      const args = ["node_modules/vitest/vitest.mjs", "run", ...list, ...(noCache === "1" ? ["--no-cache"] : []),
+        "--reporter=default", `--reporter=${reporter}`, `--outputFile.json=${results}`];
+      const run = spawnSync(process.execPath, args, { stdio: "inherit" });
+      process.exit(run.status ?? 1);
+      '"$READ_ARGV_JS" "$dir/argv.json" "$no_cache" "$dir/results.json" "$reporter"
+  else
+    # Same arguments as runVitest() in scripts/run-tests-quiet.js. The worker count is chosen once, so a whole suite
+    # started beside another one needs a minimum: on a single worker it can't finish in the Plan Queue's 45 minutes.
+    AIO_TEST_MIN_FORKS=3 LANG=C.UTF-8 node node_modules/vitest/vitest.mjs "$@" \
+      --reporter=default "--reporter=$reporter" "--outputFile.json=$dir/results.json"
+  fi
+}
+
 # Runs inside a held slot. Output goes to the run's log, which `run` streams back.
 cmd_slot_job() {
   local slot="$1" dir="$2" commit="$3" ci="$4" no_cache="$5" waited="$6"
@@ -305,26 +332,13 @@ cmd_slot_job() {
   # suite below sets a minimum, so a run of named or related files started from inside one (as this script's own spec
   # is, in a whole suite here) doesn't inherit that suite's.
   unset AIO_TEST_MIN_FORKS
-  if [ -f "$dir/related.json" ]; then
-    LANG=C.UTF-8 node scripts/run-related-tests.mjs "$dir/results.json" < "$dir/related.json"
-    code=$?
-  elif [ -f "$dir/argv.json" ]; then
-    # The arguments stay a list from end to end: no shell here ever reads them.
-    LANG=C.UTF-8 node -e '
-      const { spawnSync } = require("child_process");
-      const [file, noCache, results] = process.argv.slice(1);
-      const list = readArgv(file);
-      const args = ["node_modules/vitest/vitest.mjs", "run", ...list, ...(noCache === "1" ? ["--no-cache"] : []),
-        "--reporter=default", "--reporter=json", `--outputFile.json=${results}`];
-      const run = spawnSync(process.execPath, args, { stdio: "inherit" });
-      process.exit(run.status ?? 1);
-      '"$READ_ARGV_JS" "$dir/argv.json" "$no_cache" "$dir/results.json"
-    code=$?
+  local reporter=json
+  [ -f "$dir/reporter.mjs" ] && reporter="$dir/reporter.mjs"
+  if [ -f "$dir/redact-output.js" ]; then
+    run_vitest "$dir" "$reporter" "$no_cache" "${args[@]}" 2>&1 | node "$dir/redact-output.js"
+    code="${PIPESTATUS[0]}"
   else
-    # Same arguments as runVitest() in scripts/run-tests-quiet.js. The worker count is chosen once, so a whole suite
-    # started beside another one needs a minimum: on a single worker it can't finish in the Plan Queue's 45 minutes.
-    AIO_TEST_MIN_FORKS=3 LANG=C.UTF-8 node node_modules/vitest/vitest.mjs "${args[@]}" \
-      --reporter=default --reporter=json "--outputFile.json=$dir/results.json"
+    run_vitest "$dir" "$reporter" "$no_cache" "${args[@]}"
     code=$?
   fi
   write_result "$dir" ok '' "$code" "$tree" "$(node -v)" "$lock" "$work" "$waited"
@@ -344,14 +358,18 @@ checks_job() {
     printf '%s %s\n' "$code" "$(($(now_ms) - started))" > "$dir/check-$index.status"
     [ "$first_failure" -ne 0 ] || [ "$code" -eq 0 ] || first_failure="$code"
   done < "$dir/checks.list"
-  # Up to 256 KB of each check's output: what the Mac keeps from a check run there.
+  # The last 1,000,000 characters of each check's output, under the note saved-output.js has when there was more: what the
+  # Mac keeps from a check run there. No character takes more than four bytes.
   node -e '
     const fs = require("fs");
     const dir = process.argv[1];
     const checks = fs.readFileSync(dir + "/checks.list", "utf8").split("\n").filter(Boolean);
     process.stdout.write(JSON.stringify(checks.map((command, at) => {
       const [exitCode, durationMs] = fs.readFileSync(`${dir}/check-${at + 1}.status`, "utf8").trim().split(" ").map(Number);
-      const output = fs.readFileSync(`${dir}/check-${at + 1}.log`).subarray(-256000).toString("utf8");
+      const log = fs.readFileSync(`${dir}/check-${at + 1}.log`);
+      const end = log.subarray(-4000000).toString("utf8");
+      const cut = log.length > 4000000 || end.length > 1000000;
+      const output = `${cut ? "[Part of this was too long to keep.]\n" : ""}${end.slice(-1000000)}`;
       return { command, exitCode, durationMs, output };
     })));
   ' "$dir" > "$dir/results.json" || setup_failed "$dir" 'could not write the check results'
@@ -521,6 +539,16 @@ cmd_related() {
 cmd_argv() {
   mkdir -p "$RUNS/$1" || exit 1
   cat > "$RUNS/$1/argv.json" || exit 1
+}
+
+cmd_reporter() {
+  mkdir -p "$RUNS/$1" || exit 1
+  cat > "$RUNS/$1/reporter.mjs" || exit 1
+}
+
+cmd_redactor() {
+  mkdir -p "$RUNS/$1" || exit 1
+  cat > "$RUNS/$1/redact-output.js" || exit 1
 }
 
 # A child that starts a session of its own leaves the run's group. Once the run ends, any of ours
@@ -3144,6 +3172,8 @@ case "$command_name" in
   receive) cmd_receive "$@" ;;
   related) cmd_related "$@" ;;
   argv) cmd_argv "$@" ;;
+  reporter) cmd_reporter "$@" ;;
+  redactor) cmd_redactor "$@" ;;
   checks) cmd_checks "$@" ;;
   run) cmd_run "$@" ;;
   job) cmd_job "$@" ;;
@@ -3173,5 +3203,5 @@ case "$command_name" in
   devapp-worker-linux-space) cmd_devapp_worker_linux_space "$@" ;;
   devapp-coordinator) cmd_devapp_coordinator "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-worker-linux-space|devapp-coordinator" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|reporter|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-worker-linux-space|devapp-coordinator" >&2; exit 2 ;;
 esac

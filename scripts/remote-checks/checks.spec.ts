@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_CHECK_LOG_CHARS } from '../../src/main/plan-queue/plan-queue-check-log';
 import { FAKE_SSH } from './fake-ssh.testing';
 
 /** The real checks runner and the real send, against the fake `ssh` in fake-ssh.testing.ts. */
@@ -14,6 +15,9 @@ const { CHECK_SETS, DEFAULT_CHECKS, KNOWN_CHECKS, parseArgs } = require('./check
   DEFAULT_CHECKS: string[];
   KNOWN_CHECKS: string[];
   parseArgs: (argv: string[]) => { jsonPath: string | null; checks: string[] };
+};
+const { CUT_NOTE: CUT, SAVED_OUTPUT_CHARS, fitTogether } = require('./saved-output.js') as {
+  CUT_NOTE: string; SAVED_OUTPUT_CHARS: number; fitTogether(texts: string[], room: number, keep: 'start' | 'end'): string[];
 };
 
 const LIMIT = 60_000;
@@ -40,15 +44,16 @@ function setUp(projectFolder = 'project', withConfig = true): Setup {
   mkdirSync(join(project, 'scripts/remote-checks'), { recursive: true });
   mkdirSync(join(fake, 'home'), { recursive: true });
   mkdirSync(dir);
-  for (const file of ['checks.js', 'snapshot.js', 'route.js', 'run-remote.js', 'remote-run.sh']) {
+  for (const file of ['checks.js', 'snapshot.js', 'route.js', 'run-remote.js', 'remote-run.sh', 'redact-output.js', 'saved-output.js']) {
     copyFileSync(join(__dirname, file), join(project, 'scripts/remote-checks', file));
   }
-  // Run here, each check says so; LINT_FAILS makes lint fail with a message naming this folder.
+  // Run here, each check says so; LINT_FAILS makes lint fail with a message naming this folder, after as many
+  // diagnostics as LINT_DIAGNOSTICS asks for.
   writeFileSync(join(project, 'package.json'), JSON.stringify({
     name: 'project',
     scripts: {
-      lint: 'node -e "if (process.env.LINT_FAILS) { console.log(\'lint broke at \' + process.cwd()); process.exit(3) } console.log(\'lint here\')"',
-      typecheck: 'node -e "console.log(\'typecheck here\')"',
+      lint: 'node -e "if (process.env.LINT_FAILS) { for (let at = 1; at <= Number(process.env.LINT_DIAGNOSTICS); at++) console.log(\'diagnostic \' + at); console.log(\'lint broke at \' + process.cwd()); process.exitCode = 3 } else console.log(\'lint here\')"',
+      typecheck: 'node -e "if (process.env.TYPECHECK_FAILS) { console.log(\'the only type error\'); process.exitCode = 2 } else console.log(\'typecheck here\')"',
     },
   }));
   writeFileSync(join(project, '.gitignore'), 'node_modules\n_scratch\n');
@@ -70,12 +75,13 @@ function runChecks(setup: Setup, { scenario = 'pass', args = CHECKS, env = {} }:
 } = {}) {
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   const clean: NodeJS.ProcessEnv = { ...process.env };
-  for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_QUEUE_SESSION', 'AIO_QUEUE_CHECK_NODE', 'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS']) delete clean[key];
+  for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_QUEUE_SESSION', 'AIO_QUEUE_CHECK_NODE', 'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS', 'AIO_TEST_ALL_FAILURES']) delete clean[key];
   const jsonPath = join(setup.fake, 'outcome.json');
   const result = spawnSync(process.execPath, ['scripts/remote-checks/checks.js', '--json', jsonPath, ...args], {
     cwd: setup.project,
     encoding: 'utf8',
     timeout: LIMIT - 10_000,
+    maxBuffer: 16 * 1024 * 1024,
     env: { ...clean, AIO_REMOTE_CHECKS_DIR: setup.dir, FAKE_DIR: setup.fake, ...env },
   });
   const read = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '');
@@ -92,6 +98,13 @@ function runChecks(setup: Setup, { scenario = 'pass', args = CHECKS, env = {} }:
     logs: existsSync(join(setup.project, '_scratch')) ? readdirSync(join(setup.project, '_scratch')) : [],
   };
 }
+
+describe('a check whose output was cut', () => {
+  it.each(['\n', ' '])('is saved without what is left of a line, which can be a credential without its name (%j)', (between) => {
+    expect(fitTogether([`${CUT}${between}placeholder'\nlast`], 1_000, 'end')).toEqual([`${CUT}\nlast`]);
+    expect(fitTogether([`${CUT}${between}all there is`], 1_000, 'end')).toEqual([`${CUT}${between}all there is`]);
+  });
+});
 
 describe('checks on the test machine', () => {
   describe('a batch assigned by Plan Queue', () => {
@@ -192,6 +205,36 @@ describe('checks on the test machine', () => {
     expect(run.stdout).toContain('✗ npm run lint: exit 3');
     expect(run.stdout).toContain('✓ npm run typecheck');
     expect(run.stdout).toContain('because AIO_REMOTE_CHECKS=off asked for it');
+  }, LIMIT);
+
+  it('prints all that is kept of a failed check for Harness\'s post-merge checks, and its end otherwise', () => {
+    const failing = (diagnostics: number, env: NodeJS.ProcessEnv = {}) => runChecks(setUp(), { args: ['npm run lint'],
+      env: { AIO_REMOTE_CHECKS: 'off', LINT_FAILS: '1', LINT_DIAGNOSTICS: String(diagnostics), ...env } }).stdout;
+    const whole = { AIO_TEST_ALL_FAILURES: '1' };
+
+    expect(failing(61)).not.toContain('diagnostic 1\n');
+    const saved = failing(61, whole);
+    for (const at of [1, 61]) expect(saved).toContain(`diagnostic ${at}\n`);
+    expect(saved).not.toContain(CUT);
+    // About 340,000 characters: well within what the Plan Queue saves, so all of it.
+    const long = failing(20_000, whole);
+    expect(long).toContain('diagnostic 1\n');
+    expect(long).toContain('diagnostic 20000\n');
+    expect(long).not.toContain(CUT);
+  }, LIMIT);
+
+  it('shares what can be saved between failed checks, cutting only the long one and saying so', () => {
+    const run = runChecks(setUp(), { args: ['npm run typecheck', 'npm run lint'], env: {
+      AIO_REMOTE_CHECKS: 'off', AIO_TEST_ALL_FAILURES: '1', TYPECHECK_FAILS: '1', LINT_FAILS: '1', LINT_DIAGNOSTICS: '80000' } });
+
+    expect(run.code).toBe(2);
+    expect(SAVED_OUTPUT_CHARS).toBe(MAX_CHECK_LOG_CHARS);
+    // The Plan Queue saves only the end of what is printed, so all of it has to fit.
+    expect(run.stdout.length).toBeLessThan(MAX_CHECK_LOG_CHARS);
+    expect(run.stdout).toContain('the only type error');
+    expect(run.stdout).toContain(CUT);
+    expect(run.stdout).not.toContain('diagnostic 1\n');
+    expect(run.stdout).toContain('diagnostic 80000\n');
   }, LIMIT);
 
   it('keeps checks here, saying why, when the machine is paused or checks are turned off for it', () => {
@@ -309,6 +352,25 @@ describe('checks on the test machine', () => {
     const body = source.slice(source.indexOf('const BATCHED_CHECKS = new Set(['), source.indexOf(']);', source.indexOf('const BATCHED_CHECKS')));
     expect([...body.matchAll(/'([^']+)'/g)].map(match => match[1])).toEqual(KNOWN_CHECKS);
   });
+
+  it('brings back as much of a check from the far machine as this Mac keeps, counted in characters', () => {
+    const script = readFileSync(join(__dirname, 'remote-run.sh'), 'utf8');
+    const start = script.indexOf('checks_job() {');
+    const job = script.slice(start, script.indexOf('\n}\n', start) + 3);
+    const setup = setUp();
+    const dir = join(setup.fake, 'run');
+    mkdirSync(dir);
+    // Three bytes a character, so a limit in bytes would cut the start of the first check.
+    const print = (first: string, characters: number) => `node -e "process.stdout.write('${first}' + '⎯'.repeat(${characters}) + ' last')"`;
+    writeFileSync(join(dir, 'checks.list'), `${print('FIRST', 400_000)}\n${print('GONE', 1_000_000)}\n`);
+    const ran = spawnSync('bash', ['-c', `now_ms() { echo 0; }\nwrite_result() { :; }\nsetup_failed() { exit 9; }\n${job}\nchecks_job "$0" tree lock 0 0`, dir],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    expect(ran.status, ran.stderr).toBe(0);
+
+    const [whole, cut] = (JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')) as { output: string }[]).map(check => check.output);
+    expect(whole).toBe(`FIRST${'⎯'.repeat(400_000)} last`);
+    expect(cut).toBe(`${CUT}\n${`${'⎯'.repeat(1_000_000)} last`.slice(-1_000_000)}`);
+  }, LIMIT);
 
   it('is refused by the far machine for a command it does not know', () => {
     const setup = setUp();

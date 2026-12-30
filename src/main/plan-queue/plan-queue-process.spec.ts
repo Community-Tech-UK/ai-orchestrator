@@ -61,6 +61,14 @@ describe.skipIf(process.platform === 'win32')('runInProcessGroup', () => {
     expect(await run('echo hello; exit 3')).toEqual({ exitCode: 3, output: 'hello\n' });
   });
 
+  it.each(['stdout', 'stderr'])('keeps a character whose bytes arrive in two pieces on %s', async (stream) => {
+    const { output } = await runNode(`const bytes = Buffer.from('한😀');
+      const next = at => { if (at < bytes.length) process.${stream}.write(bytes.subarray(at, at + 1), () => setTimeout(next, 20, at + 1)); };
+      next(0);`);
+
+    expect(output).toBe('한😀');
+  });
+
   it('kills everything the command started when it times out', async () => {
     const pidFile = join(dir, 'child.pid');
     const started = Date.now();

@@ -1,5 +1,6 @@
 /** Checks that ran out of time or broke off. Neither judges the code, so it uses no round and goes to no worker. */
 import type { PlanQueueGateReceipt } from './plan-queue-gate-receipts';
+import type { PlanQueueItemEvent } from './plan-queue-history-store';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueItem } from './plan-queue.types';
 
@@ -11,6 +12,13 @@ export const CHECK_HUNG_DETAIL = 'The checks ran out of time twice in a row on t
 export function recordMergeCheckOwed(host: Pick<PlanQueueFlowHost, 'history'>, item: PlanQueueItem): void {
   host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
     reason: MERGE_CHECK_TIMEOUT_REASON, detailHead: item.checkpointCommit, round: item.round, tokens: 0 });
+}
+
+/** What happened since the job's last post-merge check that didn't pass, newest first. */
+export function eventsSinceMergeCheck(host: Pick<PlanQueueFlowHost, 'history'>, item: PlanQueueItem): PlanQueueItemEvent[] {
+  const newestFirst = host.history.listEvents(item.id, 1000);
+  const owed = newestFirst.findIndex(event => event.reason === MERGE_CHECK_TIMEOUT_REASON);
+  return owed < 0 ? newestFirst : newestFirst.slice(0, owed);
 }
 
 /**

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueFolderChecklist } from '@contracts/schemas/plan-queue';
+import { checkLogFile } from './plan-queue-check-log';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { landing, machineGates } from './plan-queue-coordinator.test-mocks';
 import { WAITING_FOR_TEST_MACHINE } from './plan-queue-landing-retries';
@@ -330,6 +331,48 @@ describe('PlanQueueCoordinator — the landing commit runs the repository hooks'
     await waitForRun(run.id);
     expect(landing.mergeChecks).toBe(2);
     expect(coordinator.getRunDto(run.id)!.items[0].state).toBe('landed');
+  });
+
+  it('gives the worker every failing test and the whole output of a failed check after merging, and removes it once landed', async () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'merge-check-'));
+    const allowed = join(scratch, 'fixed');
+    const first = 'first words of the long failure';
+    // Printed from a file, so that the words are only in the output and not also in the command the message quotes.
+    writeFileSync(join(scratch, 'output'), `  ✗ src/a.spec.ts › group > case 1\n    ${first}\n${' '.repeat(9000)}\n✗ 1 of 5 tests failed\n`);
+    const check = `test -f '${allowed}' || { cat '${join(scratch, 'output')}'; exit 1; }`;
+    planDoc('2026-01-01-alpha');
+    const parent = fake.addParent();
+    const review = fake.scripts.verifier!;
+    let moved = false;
+    fake.scripts.verifier = (instance, message, f) => {
+      if (!moved) {
+        moved = true;
+        writeFileSync(join(repo, 'other.txt'), 'other\n');
+        git(['add', 'other.txt']);
+        git(['commit', '-q', '--no-verify', '-m', 'other work']);
+      }
+      return review(instance, message, f);
+    };
+    let message = '';
+    let saved = { path: '', text: '' };
+    fake.scripts.worker = async (instance, text, f) => {
+      if (!text.includes('post-merge check failed')) return implement(instance, text, f);
+      message = text;
+      const path = await checkLogFile(repo, itemIdOf(instance));
+      saved = { path, text: readFileSync(path, 'utf8') };
+      writeFileSync(allowed, '');
+    };
+
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans', config: { postMergeGate: [check] } });
+    await waitForRun(run.id);
+
+    expect(message).toContain('src/a.spec.ts › group > case 1');
+    expect(message).toContain(saved.path);
+    // The message holds only the end of the output; the saved file starts with its beginning.
+    expect(message).not.toContain(first);
+    expect(saved.text).toContain(first);
+    expect(coordinator.getRunDto(run.id)!.items[0].state).toBe('landed');
+    expect(existsSync(saved.path)).toBe(false);
   });
 
   it.each([false, true])('holds the pass, starting no worker, when the check after merging was not run (automatic retry: %s)', async (automatic) => {

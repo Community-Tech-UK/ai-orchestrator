@@ -59,6 +59,7 @@ export function recordWorkerReport(host: Pick<PlanQueueFlowHost, 'getItem' | 'sa
     deferredChecks: args.deferred_checks, followUps: args.follow_ups,
     ...(args.nothing_to_change ? { nothingToChange: true } : {}),
     ...(args.stale_plan_text?.length ? { stalePlanText: args.stale_plan_text } : {}),
+    ...(args.rerun_specs?.length ? { rerunSpecs: args.rerun_specs } : {}),
     ...(args.capability_gaps ? { capabilityGaps: args.capability_gaps } : {}),
   } });
   return { accepted: true, message: 'Report recorded. End your turn now; the coordinator hands the work over when you stop.' };

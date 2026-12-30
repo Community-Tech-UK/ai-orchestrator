@@ -258,12 +258,14 @@ async function fetchChecks(config, script, id, remoteRoot, root, checks) {
  * @param {{id: string, suite: string, node?: string, nodeFile?: string, lockFile: string}} [options.project] another repository's
  *   recipe, from projects.js. Its own runner reports on the far machine, so no report comes back: the result
  *   line's test count is the proof instead, and `jsonPath` is unused.
+ * @param {string} [options.reporter] a Vitest reporter file that writes the report in place of Vitest's own JSON one, for a
+ *   run whose output Harness saves: the output comes back without credentials
  * @param {string[]} [options.argv] the runner's own arguments, such as a folder or `-t name`, sent as data
  * @param {boolean} [options.small] take one of the far machine's small-run slots rather than a full-run one
  * @param {boolean} [options.acceptEmpty] a confirmed run that ran no tests is still its result, rather than a fault
  */
 async function runOnRemote({
-  config, root, logPath, jsonPath, noCache, ci, take = takeSnapshot, relatedTo, checks, project, argv, small = false, acceptEmpty = false, waitForSlot = true,
+  config, root, logPath, jsonPath, noCache, ci, take = takeSnapshot, relatedTo, checks, project, argv, reporter, small = false, acceptEmpty = false, waitForSlot = true,
 }) {
   let snapshot;
   try {
@@ -311,6 +313,11 @@ async function runOnRemote({
       // Arguments travel as data, like file names.
       const listed = await sshCommand(config, `bash ${script} argv ${id}`, { input: JSON.stringify(argv) });
       if (listed.code !== 0 || listed.timedOut) return { ok: false, reason: `${config.label} could not be reached` };
+    }
+    // Credentials are hidden there, in the report and in the output, before either is sent back and written here.
+    for (const [command, file] of reporter ? [['reporter', reporter], ['redactor', path.join(__dirname, 'redact-output.js')]] : []) {
+      const stored = await sshCommand(config, `bash ${script} ${command} ${id}`, { input: fs.readFileSync(file) });
+      if (stored.code !== 0 || stored.timedOut) return { ok: false, reason: `${config.label} could not be reached` };
     }
     const flag = value => (value ? '1' : '0');
     // Slot counts from the config, which readConfig has already held to 1 to 8.

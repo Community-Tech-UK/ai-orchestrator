@@ -67,9 +67,14 @@ const {
   NOT_RUN, appendRunLog, countSpecFiles, decideRoute, isLoopRun, machinesFor, readConfig, remoteChecksDir, startClock,
 } = require('./remote-checks/route');
 const { cannotUseLine, runOnMachines, runOnRemote } = require('./remote-checks/run-remote');
+const { redactAsItArrives, redactOutput } = require('./remote-checks/redact-output');
+const { SAVED_FAILURES_CHARS, SAVED_REPORT_CHARS, fitTogether, savesWholeOutput } = require('./remote-checks/saved-output');
 
+/** A spec re-run on the computer that failed it: there or not at all, so nothing of it runs on a Mac beside it. */
+const ON_NAMED_MACHINE = process.env.AIO_TEST_ON_MACHINE !== undefined;
 // The installed queue runner lives outside the project being checked.
-const ROOT = process.env.AIO_QUEUE_CHECK_NODE !== undefined ? process.cwd() : path.resolve(__dirname, '..');
+const RUN_BY_QUEUE = process.env.AIO_QUEUE_CHECK_NODE !== undefined || ON_NAMED_MACHINE;
+const ROOT = RUN_BY_QUEUE ? process.cwd() : path.resolve(__dirname, '..');
 const SCRATCH_DIR = path.join(ROOT, '_scratch');
 // Concurrent sessions (agents, loops, a human terminal) each run this script
 // against the same checkout; a shared report path lets one run clobber
@@ -83,11 +88,22 @@ const OUT_SUFFIX = (process.env.AIO_TEST_OUT_SUFFIX || `pid-${process.pid}`)
 const suffixed = (base, ext) => `${base}${OUT_SUFFIX ? `.${OUT_SUFFIX}` : ''}${ext}`;
 const LOG_PATH = path.join(SCRATCH_DIR, suffixed('test-run', '.log'));
 const JSON_PATH = path.join(SCRATCH_DIR, suffixed('test-results', '.json'));
+/** The log of a Mac-only run beside the main one. */
+const MAC_ONLY_LOG_PATH = `${LOG_PATH}.mac-only`;
 const MAC_ONLY_JSON_PATH = path.join(SCRATCH_DIR, suffixed('test-results-mac-only', '.json'));
 
 // How much detail to surface without re-flooding context.
 const MAX_FAILURES_SHOWN = 20;
 const MAX_MSG_CHARS = 1200;
+const LOG_TAIL_LINES = 40;
+/** Around the test log in a saved run. */
+const LOG_START = '===== The end of the test log. Every failure is listed after it. =====';
+const LOG_END = '===== End of the test log =====';
+const OUTSIDE_TESTS = '(failed outside its tests)';
+// Harness's post-merge checks and spec re-runs save the whole output to a file, so nothing that fits is left out of it.
+const SHOW_ALL_FAILURES = savesWholeOutput(process.env);
+/** Such a run's JSON report also has what failed outside the tests. Credentials are hidden in it, and in the log, as they are written. */
+const SAVED_REPORTER = SHOW_ALL_FAILURES ? path.join(__dirname, 'remote-checks', 'saved-report.mjs') : undefined;
 /** The Mac-only tests of a queue run take a few minutes, and this wait comes out of the check's own time limit. */
 const MAC_ONLY_WAIT_LIMIT_MS = 5 * 60_000;
 
@@ -129,6 +145,11 @@ function log(line = '') {
   process.stdout.write(`${line}\n`);
 }
 
+/** A pipe takes a long report in pieces, and process.exit() drops whatever it hasn't taken yet. */
+function exitWhenPrinted(code) {
+  process.stdout.write('', () => process.exit(code));
+}
+
 function clearRunOutput() {
   for (const p of [LOG_PATH, JSON_PATH, MAC_ONLY_JSON_PATH]) {
     try {
@@ -144,7 +165,7 @@ function ensureScratch() {
   clearRunOutput();
 }
 
-/** Run the cheap preflight checks quietly; print their output only on failure. */
+/** Run the cheap preflight checks quietly; print their output only on failure, returning its exit code. */
 function runPreflight() {
   const checks = [
     ['check-node.js', path.join('scripts', 'check-node.js')],
@@ -160,9 +181,10 @@ function runPreflight() {
       log(`✗ Preflight failed: ${name}`);
       const out = `${err.stdout || ''}${err.stderr || ''}`.trim();
       if (out) log(out);
-      process.exit(typeof err.status === 'number' ? err.status : 1);
+      return typeof err.status === 'number' ? err.status : 1;
     }
   }
+  return 0;
 }
 
 /**
@@ -231,7 +253,7 @@ function runVitest({ testArgs = passthroughArgs, jsonPath = JSON_PATH } = {}) {
       // (not the user's console), so in-test console output never floods context
       // but IS preserved in the log for genuine drill-down. --silent would drop it.
       '--reporter=default', // rich human detail -> captured to the log
-      '--reporter=json',
+      `--reporter=${SAVED_REPORTER ?? 'json'}`,
       `--outputFile.json=${jsonPath}`,
     ];
     // Launch vitest's JS entry directly with the current Node binary instead of
@@ -253,8 +275,20 @@ function runVitest({ testArgs = passthroughArgs, jsonPath = JSON_PATH } = {}) {
     });
 
     const logStream = fs.createWriteStream(LOG_PATH, { flags: 'a' });
-    child.stdout.pipe(logStream);
-    child.stderr.pipe(logStream);
+    // Whole characters only, or a piece of one stream could land inside a character of the other.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    const hiding = [];
+    for (const stream of [child.stdout, child.stderr]) {
+      if (SHOW_ALL_FAILURES) {
+        const log = redactAsItArrives((text) => logStream.write(text));
+        stream.on('data', log.add);
+        hiding.push(log);
+      } else {
+        // The first of the two to end must not close the log on the other.
+        stream.pipe(logStream, { end: false });
+      }
+    }
 
     const stopProgress = watchProgress();
 
@@ -270,12 +304,9 @@ function runVitest({ testArgs = passthroughArgs, jsonPath = JSON_PATH } = {}) {
     });
     child.on('close', (code) => {
       stopProgress();
-      try {
-        logStream.end();
-      } catch {
-        /* ignore */
-      }
-      resolve(typeof code === 'number' ? code : 1);
+      for (const log of hiding) log.end();
+      // Only once all of it is written: the log is read next.
+      logStream.end(() => resolve(typeof code === 'number' ? code : 1));
     });
   });
 }
@@ -289,29 +320,29 @@ function formatDuration(ms) {
  * The specs that only prove anything on macOS, started on a Mac in the list beside the main run, so they don't wait
  * for it. Null when there is no Mac there to use, or it comes first, where the main run will cover them itself.
  */
-function startMacOnlyElsewhere(machines, specs) {
-  const mac = machines.find(machine => machine.platform === 'darwin');
+function startMacOnlyElsewhere(machines, mac, specs) {
   if (!mac || machines[0] === mac || !specs.length) return null;
   return runOnRemote({
-    config: mac, root: ROOT, logPath: `${LOG_PATH}.mac-only`, jsonPath: MAC_ONLY_JSON_PATH, noCache: false, ci: process.env.CI,
-    relatedTo: specs,
+    config: mac, root: ROOT, logPath: MAC_ONLY_LOG_PATH, jsonPath: MAC_ONLY_JSON_PATH, noCache: false, ci: process.env.CI,
+    relatedTo: specs, reporter: SAVED_REPORTER,
   });
 }
 
 /**
- * After a run elsewhere: the Mac-only specs, merged into its report. Nothing to merge if the main run was on a Mac,
+ * After a run elsewhere: the Mac-only specs, merged into its report. Resolves with the exit code of both, and in
+ * `needsMac` which Mac ran those files (no `host` when it was this one). Nothing to merge if the main run was on a Mac,
  * which ran them already. Otherwise the result from a Mac in the list, or this Mac when that didn't work. The Plan Queue
  * runs several suites elsewhere at once, so its Mac-only specs take turns here (`takesTurn`). A run started beside the
  * main one is always waited for, since this script ends with process.exit, which would cut it off.
  */
-async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, elsewhere, takesTurn) {
+async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, mac, elsewhere, takesTurn) {
   const there = elsewhere ? await elsewhere : null;
-  if (ranOnMac || !specs.length) return remoteExitCode;
+  if (ranOnMac || !specs.length) return { exitCode: remoteExitCode };
   let macExitCode;
   if (there?.ok) {
     macExitCode = there.exitCode;
   } else {
-    if (process.platform !== 'darwin') return remoteExitCode;
+    if (process.platform !== 'darwin') return { exitCode: remoteExitCode };
     if (there) log(`Running the Mac-only tests on this Mac because ${there.reason}.`);
     const turn = takesTurn
       ? await takeMacTurn({ dir: remoteChecksDir(), isLoop: false, waitLimitMs: MAC_ONLY_WAIT_LIMIT_MS, log: line => process.stderr.write(`${line}\n`) })
@@ -321,7 +352,10 @@ async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, elsewhere, takes
     turn?.release();
   }
   mergeMacOnlyReport({ mainPath: JSON_PATH, macPath: MAC_ONLY_JSON_PATH, root: ROOT, macExitCode });
-  return remoteExitCode !== 0 ? remoteExitCode : macExitCode;
+  return {
+    exitCode: remoteExitCode !== 0 ? remoteExitCode : macExitCode,
+    needsMac: { host: there?.ok ? mac.host : null, label: there?.ok ? mac.label : 'the Mac Harness runs on', files: specs },
+  };
 }
 
 /** A full run that belongs on the Mac: taking its turn with the others unless it already has one. */
@@ -398,12 +432,15 @@ async function runSuite() {
   let unmerged = null;
   if (route.kind === 'not-run') {
     outcome = notRunOutcome(route.reason);
+  } else if (ON_NAMED_MACHINE && route.queueMachine.platform !== 'darwin' && macOnlySpecsFor(route).length) {
+    outcome = notRunOutcome('these tests need a Mac and cannot run on the chosen computer');
   } else if (route.kind === 'remote') {
     const stopProgress = watchProgress();
     const available = machinesFor(config, 'testRuns');
     const machines = route.queueMachine ? [route.queueMachine] : available;
     const macOnly = macOnlySpecsFor(route);
-    const startMacOnly = () => startMacOnlyElsewhere([...new Set([...machines, ...available])], macOnly);
+    const mac = [...machines, ...available].find(machine => machine.platform === 'darwin');
+    const startMacOnly = () => startMacOnlyElsewhere(machines, mac, macOnly);
     // A queue run tries one machine once, and that may have no free place, so its Mac-only specs start afterwards.
     const macOnlyElsewhere = route.queueMachine ? null : startMacOnly();
     const remote = await runOnMachines(machines, {
@@ -414,18 +451,22 @@ async function runSuite() {
       ci: process.env.CI,
       // A spec file relates to itself, so this runs exactly the named list.
       relatedTo: route.specs,
+      reporter: SAVED_REPORTER,
       ...(route.argv ? { argv: route.argv } : {}),
       singleAttempt: Boolean(route.queueMachine),
       ...(thisMacOff || route.queueMachine ? { patient: true, small: Boolean(route.specs || route.argv) } : {}),
     });
     stopProgress();
     if (remote.ok) {
+      const { exitCode, needsMac } = await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin', mac,
+        route.queueMachine ? startMacOnly() : macOnlyElsewhere, Boolean(route.queueMachine));
       outcome = {
-        exitCode: await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin',
-          route.queueMachine ? startMacOnly() : macOnlyElsewhere, Boolean(route.queueMachine)),
-        where: (route.queueMachine ? `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(remote.machine.nodeName)}\n` : '')
+        exitCode,
+        needsMac,
+        where: (route.queueMachine && remote.machine.nodeName ? `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(remote.machine.nodeName)}\n` : '')
           + `Ran on ${remote.machine.label} in ${formatDuration(started.tookMs())}.`,
         ranOn: remote.machine.host,
+        machine: remote.machine,
         waitedMs: remote.waitedMs,
         fingerprint: remote.fingerprint,
       };
@@ -507,16 +548,28 @@ function readReport() {
     return null;
   }
   const failures = [];
+  const ranFiles = new Set();
+  // What failed outside its tests: a group or file by a hook that threw, or a file that would not load.
+  const outsideTests = [];
   for (const suite of data.testResults || []) {
     const file = suite.name ? path.relative(ROOT, suite.name) : '(unknown file)';
     for (const a of suite.assertionResults || []) {
+      if (a.status === 'passed' || a.status === 'failed') ranFiles.add(file.split(path.sep).join('/'));
       if (a.status === 'failed') {
         failures.push({
           file,
-          title: a.fullName || a.title || '(unnamed test)',
+          title: oneLine(a.fullName || a.title || '(unnamed test)'),
           messages: Array.isArray(a.failureMessages) ? a.failureMessages : [],
         });
       }
+    }
+    // Only a saved run's report has the groups (saved-report.mjs).
+    const groups = suite.failedGroups || [];
+    for (const { titles, messages } of groups) {
+      outsideTests.push({ file, title: oneLine(titles.join(' ')) || OUTSIDE_TESTS, messages });
+    }
+    if (suite.status === 'failed' && !groups.length && !(suite.assertionResults || []).some((a) => a.status === 'failed')) {
+      outsideTests.push({ file, title: OUTSIDE_TESTS, messages: suite.message ? [suite.message] : [] });
     }
   }
   return {
@@ -524,24 +577,64 @@ function readReport() {
     numPassedTests: data.numPassedTests ?? 0,
     numFailedTests: data.numFailedTests ?? failures.length,
     numFiles: (data.testResults || []).length,
+    ranFiles,
     failures,
+    outsideTests,
+    unhandledErrors: data.unhandledErrors || [],
   };
+}
+
+/** A title can hold line breaks, and the rest of it would read as lines of this runner's own. */
+function oneLine(title) {
+  return title.replace(/\s*[\r\n]\s*/g, ' ');
+}
+
+/**
+ * Every line marked, so nothing in it reads as a line of this runner's own or as another failure: an error can hold the
+ * whole output of a test run. One character keeps an error made of short lines near its own length.
+ */
+function quoteSaved(text) {
+  return text ? `|${text.replace(/\r\n?|\n/g, '\n|')}` : '';
+}
+
+/** Every failure with all of its errors, then the errors nothing caught (`outside`): cut only when they don't fit in what is saved. */
+function formatSavedFailures(failures, outside = []) {
+  // The names come first: a failure with no error printed can still be run again. Each also takes three line ends.
+  let room = SAVED_FAILURES_CHARS;
+  const headings = failures.map((f) => `  ✗ ${f.file} › ${f.title}`).filter((heading) => (room -= heading.length + 3) >= 0);
+  // A test and its clean-up can both fail.
+  const errors = [...failures.slice(0, headings.length).map((f) => f.messages.join('\n\n').trim()), ...outside].map(quoteSaved);
+  const fitted = fitTogether(errors, room, 'start');
+  const lines = headings.map((heading, at) => `${heading}\n${fitted[at] ? `${fitted[at]}\n` : ''}`);
+  for (const section of fitted.slice(headings.length)) if (section) lines.push(`${section}\n`);
+  const unnamed = failures.length - headings.length;
+  const unexplained = errors.filter((text, at) => text && !fitted[at]).length;
+  if (unnamed) lines.push(`  …and ${unnamed} more failed test(s): too many to name them all here.\n`);
+  if (unexplained) lines.push(`  ${unexplained} error(s) are left out: there were too many failures to keep them all.\n`);
+  return lines.join('\n');
+}
+
+/**
+ * The end of each log, in the room the listed failures leave. A crash, or anything else that failed the run without a
+ * failure to list, is explained only there.
+ */
+function formatSavedLogs(logs, listedChars) {
+  const ends = fitTogether(logs.map(quoteSaved), SAVED_REPORT_CHARS - listedChars, 'end').filter(Boolean);
+  return [LOG_START, ...ends, LOG_END].join('\n');
 }
 
 function formatFailures(failures) {
   const lines = [];
-  const shown = failures.slice(0, MAX_FAILURES_SHOWN);
-  for (const f of shown) {
+  for (const f of failures.slice(0, MAX_FAILURES_SHOWN)) {
     lines.push(`  ✗ ${f.file} › ${f.title}`);
+    // A test and its clean-up can both fail; the short list shows the first.
     const msg = (f.messages[0] || '').trim();
-    if (msg) {
-      const clipped = msg.length > MAX_MSG_CHARS ? `${msg.slice(0, MAX_MSG_CHARS)}\n    …(truncated — see log)` : msg;
-      for (const ml of clipped.split('\n')) lines.push(`    ${ml}`);
-    }
+    // Marked, because an error can quote another run's failures. A first line that names an error cannot be taken for one.
+    if (msg) lines.push(`${/^[\w.]*Error:/.test(msg) ? '    ' : '  | '}${(msg.length > MAX_MSG_CHARS ? `${msg.slice(0, MAX_MSG_CHARS)}\n…(truncated — see log)` : msg).replaceAll('\n', '\n  | ')}`);
     lines.push('');
   }
-  if (failures.length > shown.length) {
-    lines.push(`  …and ${failures.length - shown.length} more failed test(s) — see ${path.relative(ROOT, LOG_PATH)}`);
+  if (failures.length > MAX_FAILURES_SHOWN) {
+    lines.push(`  …and ${failures.length - MAX_FAILURES_SHOWN} more failed test(s) — see ${path.relative(ROOT, LOG_PATH)}`);
     lines.push('');
   }
   return lines.join('\n');
@@ -662,23 +755,6 @@ function isPrivateOrLocalhost(urlStr) {
   }
 }
 
-/** Best-effort scrub of common secret shapes before any output leaves the machine
- *  for a model endpoint. NOT a guarantee — defense in depth, not a redaction proof. */
-function redactSecrets(text) {
-  return String(text)
-    .replace(/-----BEGIN[\s\S]*?-----END[^-]*-----/g, '[REDACTED KEY BLOCK]')
-    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED-AWS-KEY]')
-    .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, '[REDACTED]')
-    .replace(/\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}\b/g, '[REDACTED]')
-    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, '[REDACTED]')
-    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED-JWT]')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{10,}=*/gi, 'Bearer [REDACTED]')
-    .replace(
-      /\b(api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret|refresh[_-]?token|access[_-]?token)(["'\s]*[:=]\s*["']?)[^\s"']{6,}/gi,
-      '$1$2[REDACTED]',
-    );
-}
-
 /** Probe the endpoint; return { model, cloudProxied } or null if none/unreachable.
  *  cloudProxied is best-effort (name-based for the explicit override, authoritative
  *  via /api/tags remote_host otherwise) and feeds the honesty of the cost label. */
@@ -756,8 +832,8 @@ async function tryGenerate(base, model, userContent) {
 async function summarizeFailuresLocally(failures) {
   if (process.env.AIO_TEST_SUMMARY === '0') return null;
 
-  // Redact common secret shapes before anything leaves the machine for a model.
-  const userContent = redactSecrets(
+  // Best effort: hide credentials before anything leaves the machine for a model.
+  const userContent = redactOutput(
     failures
       .slice(0, MAX_FAILURES_SHOWN)
       .map((f) => `### ${f.file} › ${f.title}\n${(f.messages[0] || '').slice(0, MAX_MSG_CHARS)}`)
@@ -851,20 +927,29 @@ function classifyRun(report, exitCode, logText) {
   return 'crash';
 }
 
+/**
+ * Which test computer ran the tests, for Harness to save with a failed check and to go back to. `needsMac` has the files
+ * that ran on a Mac instead.
+ */
+function logTestMachine(machine, passed, needsMac) {
+  if (SHOW_ALL_FAILURES && machine) log(`AIO_TEST_MACHINE=${JSON.stringify({ host: machine.host, label: machine.label, passed, needsMac })}`);
+}
+
 async function main() {
   ensureScratch();
-  if (!isTargetedRun) runPreflight();
+  const preflight = isTargetedRun ? 0 : runPreflight();
+  if (preflight) return exitWhenPrinted(preflight);
 
   const started = startClock();
-  const { exitCode, where, notRun, cannotUse } = await runSuite();
+  const { exitCode, where, machine, needsMac, notRun, cannotUse } = await runSuite();
   if (notRun) {
-    // Exit only once the line is out: without it, 69 reads as an ordinary failure to whoever is waiting on this run.
-    process.stdout.write(`Not run: ${notRun}.\n`, () => process.exit(NOT_RUN));
-    return;
+    // Without this line, 69 reads as an ordinary failure to whoever is waiting on this run.
+    log(`Not run: ${notRun}.`);
+    return exitWhenPrinted(NOT_RUN);
   }
   if (cannotUse) {
-    process.stdout.write(`${cannotUseLine(cannotUse)}\n`, () => process.exit(1));
-    return;
+    log(cannotUseLine(cannotUse));
+    return exitWhenPrinted(1);
   }
   const elapsed = (started.tookMs() / 1000).toFixed(1);
   const report = readReport();
@@ -875,8 +960,12 @@ async function main() {
     /* classify without the log */
   }
   const classification = classifyRun(report, exitCode, logText);
+  const passed = classification === 'pass' || classification === 'worker_rpc_timeout_after_pass';
+  // Vitest leaves some files out (the slow tier) and still passes on the rest. A run Harness asked for by name only
+  // passes if a test ran in every file it named.
+  const unrun = ON_NAMED_MACHINE ? passthroughArgs.filter((spec) => !report?.ranFiles.has(spec)) : [];
 
-  if (classification === 'pass' || classification === 'worker_rpc_timeout_after_pass') {
+  if (passed && !unrun.length) {
     if (report) {
       log(`✓ ${report.numFiles} files · ${report.numPassedTests} tests passed in ${elapsed}s`);
     } else {
@@ -888,32 +977,38 @@ async function main() {
       );
     }
     if (where) log(`  ${where}`);
+    logTestMachine(machine, true, needsMac);
     log(`  full log: ${path.relative(ROOT, LOG_PATH)}`);
-    process.exit(0);
+    return exitWhenPrinted(0);
   }
 
-  // Failure path.
-  if (report && report.failures.length > 0) {
-    log(`✗ ${report.numFailedTests} of ${report.numTotalTests} tests failed in ${elapsed}s:`);
+  // Failure path. A saved run also has what failed outside the tests, and the logs.
+  const listed = report?.failures ? [...report.failures] : [];
+  const outside = SHOW_ALL_FAILURES && report ? report.unhandledErrors : [];
+  let failures;
+  if (SHOW_ALL_FAILURES) {
+    // Mac-only specs that ran on this Mac wrote to the main log.
+    const logs = needsMac?.host ? [logText, fs.readFileSync(MAC_ONLY_LOG_PATH, 'utf8')] : [logText];
+    if (report) listed.push(...report.outsideTests);
+    failures = formatSavedFailures(listed, outside);
+    log(formatSavedLogs(logs, failures.length));
+  } else {
+    failures = formatFailures(listed);
+  }
+  const tail = SHOW_ALL_FAILURES ? 'The log is above.' : `Tail of log:\n${logText.split('\n').slice(-LOG_TAIL_LINES).join('\n')}`;
+  if (report && (listed.length || outside.length)) {
+    log(report.failures.length
+      ? `✗ ${report.numFailedTests} of ${report.numTotalTests} tests failed in ${elapsed}s:`
+      : `✗ test run failed (exit ${exitCode}): it failed outside its tests.`);
     log('');
-    log(formatFailures(report.failures));
+    log(failures);
+  } else if (passed) {
+    log('✗ Not a pass: not every named file ran a test.');
   } else if (report && report.numTotalTests > 0) {
-    log(
-      `✗ test run failed (exit ${exitCode}) after ${report.numPassedTests} passed / ${report.numFailedTests} failed (unhandled runner error). Tail of log:`,
-    );
-    try {
-      log(logText.split('\n').slice(-40).join('\n'));
-    } catch {
-      /* ignore */
-    }
+    log(`✗ test run failed (exit ${exitCode}) after ${report.numPassedTests} passed / ${report.numFailedTests} failed (unhandled runner error). ${tail}`);
   } else {
     // No JSON (vitest likely crashed). Show the tail of the log so we're not blind.
-    log(`✗ test run failed (exit ${exitCode}) and produced no JSON report. Tail of log:`);
-    try {
-      log((logText || fs.readFileSync(LOG_PATH, 'utf8')).split('\n').slice(-40).join('\n'));
-    } catch {
-      /* ignore */
-    }
+    log(`✗ test run failed (exit ${exitCode}) and produced no JSON report. ${tail}`);
   }
   log(`full log: ${path.relative(ROOT, LOG_PATH)}`);
 
@@ -925,28 +1020,36 @@ async function main() {
         : '⚠ endpoint not verified on-box/LAN — may incur cost';
       log('');
       log(`Model TL;DR (${summary.model} @ ${summary.host} · ${note}):`);
-      for (const ml of summary.text.split('\n')) log(`  ${ml}`);
+      for (const ml of summary.text.split('\n')) log(`  | ${ml}`);
     }
   }
 
   if (where) {
     log('');
     log(where);
+    logTestMachine(machine, false, needsMac);
+  }
+
+  if (unrun.length) {
+    log('');
+    log(`No test ran in: ${unrun.join(', ')}. Vitest leaves slow-tier files out, and a file whose tests are all skipped there, or that fails to load, runs none.`);
   }
 
   // Verdict last, so a truncated read cannot mistake this for a pass.
   log('');
-  log(formatVerdictLine(report, exitCode));
+  log(unrun.length && !report?.failures.length
+    ? `✗ FAILED — no test ran in ${unrun.length} of ${passthroughArgs.length} named test file(s) (exit ${exitCode !== 0 && exitCode !== NOT_RUN ? exitCode : 1}).`
+    : formatVerdictLine(report, exitCode));
 
   // Contract: the exit code must reflect real pass/fail. vitest can exit 0
   // even when its JSON report contains failed tests (observed 2026-07-01 on
   // the full suite); without this floor the wrapper prints failures but
   // reports success to CI/agents.
   // NOT_RUN means nothing ran; a real failure never borrows it.
-  process.exit(exitCode !== 0 && exitCode !== NOT_RUN ? exitCode : 1);
+  exitWhenPrinted(exitCode !== 0 && exitCode !== NOT_RUN ? exitCode : 1);
 }
 
 main().catch((err) => {
   log(`✗ run-tests-quiet crashed: ${err && err.message ? err.message : String(err)}`);
-  process.exit(1);
+  exitWhenPrinted(1);
 });

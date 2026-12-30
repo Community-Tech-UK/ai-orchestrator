@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testRunNamedIn } from '../../src/main/plan-queue/plan-queue-gate-receipts';
 import { buildQueuePushGuardEnv } from '../../src/main/plan-queue/plan-queue-push-guard';
 import { FAKE_SSH } from './fake-ssh.testing';
 
@@ -20,6 +21,10 @@ appendFileSync(process.env.FAKE_DIR + '/local-runs', JSON.stringify({ macOnly, f
 console.log('mac vitest ran');
 const failed = macOnly && process.env.FAKE_MAC_ONLY_FAILS === '1';
 const crashed = macOnly && process.env.FAKE_MAC_ONLY_CRASHES === '1';
+if (macOnly && process.env.FAKE_MAC_ONLY_CRASHES === 'no-report') {
+  console.log('Startup Error: why the Mac run died');
+  process.exit(1);
+}
 const name = process.cwd() + (macOnly ? '/src/main/sandbox/signal-fence.spec.ts' : '/src/a.spec.ts');
 writeFileSync(output, JSON.stringify({
   numTotalTests: 1, numPassedTests: failed ? 0 : 1, numFailedTests: failed ? 1 : 0,
@@ -59,7 +64,7 @@ beforeAll(() => {
   writeFileSync(join(project, 'node_modules/vitest/node.js'),
     `module.exports = require(${JSON.stringify(createRequire(__filename).resolve('vitest/node'))});`);
   copyFileSync(join(__dirname, '../run-tests-quiet.js'), join(project, 'scripts/run-tests-quiet.js'));
-  for (const file of ['snapshot.js', 'route.js', 'mac-turn.js', 'mac-only.js', 'run-remote.js', 'remote-run.sh', 'related-estimate.js']) {
+  for (const file of ['snapshot.js', 'route.js', 'mac-turn.js', 'mac-only.js', 'run-remote.js', 'remote-run.sh', 'redact-output.js', 'saved-output.js', 'saved-report.mjs', 'related-estimate.js']) {
     copyFileSync(join(__dirname, file), join(project, 'scripts/remote-checks', file));
   }
   writeFileSync(join(project, 'scripts/check-node.js'), '');
@@ -107,8 +112,8 @@ async function runQuiet(setup: Setup, { scenario = 'pass', args = [], env = {}, 
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   const clean: NodeJS.ProcessEnv = { ...process.env };
   for (const key of ['CI', 'GITHUB_ACTIONS', 'AIO_TEST_MAX_FORKS', 'AIO_TEST_NO_CACHE', 'AIO_QUEUE_SESSION',
-    'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS', 'AIO_QUEUE_CHECK_NODE',
-    'AIO_QUEUE_CHECK_TREE', 'AIO_QUEUE_CHECK_WAIT']) delete clean[key];
+    'ORCHESTRATOR_LOOP_CONTROL_FILE', 'AIO_REMOTE_CHECKS', 'AIO_QUEUE_CHECK_NODE', 'AIO_QUEUE_CHECK_TREE',
+    'AIO_QUEUE_CHECK_WAIT', 'AIO_TEST_ALL_FAILURES', 'AIO_TEST_ON_MACHINE']) delete clean[key];
   // Started without blocking, so other tests' runs go on meanwhile.
   const child = spawn(process.execPath, [runner, ...args], {
     cwd: setup.project,
@@ -203,11 +208,50 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
     }, LIMIT);
   });
 
+  describe('a queue re-run of named spec files', () => {
+    const env = { AIO_TEST_ON_MACHINE: 'far', AIO_TEST_ALL_FAILURES: '1' };
+    function named(args: string[], scenario = 'pass') {
+      const setup = setUp();
+      const file = join(setup.dir, 'config.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), queueChecks: true }));
+      return runQuiet(setup, { env, args, scenario });
+    }
+
+    it('passes when a test ran in every named file', async () => {
+      const run = await named(['src/a.spec.ts']);
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain('AIO_TEST_MACHINE={"host":"far","label":"the PC","passed":true}');
+    }, LIMIT);
+
+    it('never runs a Mac-only file on another computer when the named one is not a Mac', async () => {
+      const run = await named(['src/main/sandbox/signal-fence.spec.ts']);
+      expect(run.code).toBe(69);
+      expect(run.stdout).toContain('Not run: these tests need a Mac and cannot run on the chosen computer.');
+      expect(run.localRuns).toEqual([]);
+      expect(run.sshCalls).toEqual([]);
+    }, LIMIT);
+
+    it.each([
+      ['Vitest left one out', 'pass', ['src/a.spec.ts', 'src/soak.spec.ts'], 'src/soak.spec.ts'],
+      ['every test in it was skipped', 'all-skipped', ['src/a.spec.ts'], 'src/a.spec.ts'],
+      ['it took none of them', 'empty-report', ['src/a.spec.ts'], 'src/a.spec.ts'],
+      ['a file failed to load', 'no-tests-fail', ['src/a.spec.ts'], 'src/a.spec.ts'],
+    ])('does not pass when %s', async (_why, scenario, args, missing) => {
+      const run = await named(args, scenario);
+      expect(run.code).toBe(1);
+      expect(run.stdout).toContain(`No test ran in: ${missing}.`);
+      expect(run.stdout).toContain('"passed":false}');
+      expect(run.stdout.trimEnd().split('\n').at(-1)).toBe(`✗ FAILED — no test ran in 1 of ${args.length} named test file(s) (exit 1).`);
+      expect(run.localRuns).toEqual([]);
+    }, LIMIT);
+  });
+
   it('brings a pass back as if it had run here, and says where it ran', async () => {
     const setup = setUp();
     const run = await runQuiet(setup);
     expect(run.code).toBe(0);
     expect(run.stdout).toMatch(/Ran on the PC in (?:\d+m )?\d+s\./);
+    expect(run.sshCalls.filter(call => / (?:reporter|redactor) /.test(call))).toEqual([]);
     expect(run.log).toContain('far machine output');
     expect(run.log).not.toContain('AIO_REMOTE_RESULT');
     expect(run.report).toContain(`${setup.project}/src/a.spec.ts`);
@@ -385,6 +429,13 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
     expect(run.stdout).toContain('✗ FAILED');
   }, LIMIT);
 
+  it.runIf(process.platform === 'darwin')('saves why the Mac-only specs died here without a report', async () => {
+    const run = await runQuiet(setUp(), { env: { FAKE_MAC_ONLY_CRASHES: 'no-report', AIO_TEST_ALL_FAILURES: '1' } });
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain('The Mac-only specs exited 1 without a report.');
+    expect(run.stdout).toContain('Startup Error: why the Mac run died');
+  }, LIMIT);
+
   describe('with two test machines', () => {
     /** A second machine with its own fake far side, listed after the first. `scenario` acts out its runs. */
     function addMachine(setup: Setup, entry: Record<string, unknown>, scenario: string) {
@@ -430,14 +481,46 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       expect(run.localRuns).toEqual([]);
     }, LIMIT);
 
+    it.runIf(process.platform === 'darwin')('says which Mac failed the Mac-only specs, and prints its errors from outside the tests', async () => {
+      const setup = setUp();
+      const mac = addMachine(setup, { host: 'test-mac', label: 'the test Mac', platform: 'darwin' }, 'mac-only-fails');
+      const run = await runQuiet(setup, { env: { AIO_TEST_ALL_FAILURES: '1' } });
+      expect(run.code).toBe(1);
+      expect(run.stdout).toContain('mac boom');
+      expect(run.stdout).toContain('Error: only the Mac says why');
+      // Both computers were sent the reporter that says what failed outside the tests, and what hides credentials there.
+      for (const calls of [run.sshCalls, mac.calls().split('\n')]) {
+        for (const sent of [' reporter ', ' redactor ']) expect(calls.filter(call => call.includes(sent))).toHaveLength(1);
+      }
+      expect(testRunNamedIn(run.stdout)).toEqual({ host: 'far', label: 'the PC', passed: false,
+        needsMac: { host: 'test-mac', label: 'the test Mac', files: expect.arrayContaining(['src/main/sandbox/signal-fence.spec.ts']) } });
+    }, LIMIT);
+
+    it.runIf(process.platform === 'darwin').each([undefined, '1'])('shows the main run\'s error from outside its tests when the Mac-only specs pass (saving: %s)', async (saving) => {
+      const setup = setUp();
+      addMachine(setup, { host: 'test-mac', label: 'the test Mac', platform: 'darwin' }, 'mac-only-ran');
+      const run = await runQuiet(setup, { scenario: 'stray-error', env: saving ? { AIO_TEST_ALL_FAILURES: saving } : {} });
+      expect(run.code).toBe(1);
+      expect(run.stdout).toContain('Error: nothing caught this on the PC');
+    }, LIMIT);
+
+    it.runIf(process.platform === 'darwin')('saves both computers\' reasons when both fail, though only one failure can be listed', async () => {
+      const setup = setUp();
+      addMachine(setup, { host: 'test-mac', label: 'the test Mac', platform: 'darwin' }, 'mac-only-fails');
+      const run = await runQuiet(setup, { scenario: 'stray-error', env: { AIO_TEST_ALL_FAILURES: '1' } });
+      expect(run.code).toBe(1);
+      for (const reason of ['mac boom', 'Error: only the Mac says why', 'Error: nothing caught this on the PC']) expect(run.stdout).toContain(reason);
+    }, LIMIT);
+
     it.runIf(process.platform === 'darwin')('sends an assigned run\'s Mac-only specs to the test Mac once the PC has finished', async () => {
       const setup = setUp();
       const file = join(setup.dir, 'config.json');
       writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), nodeName: 'pc', queueChecks: true }));
       const mac = addMachine(setup, { host: 'test-mac', label: 'the test Mac', platform: 'darwin' }, 'mac-only-ran');
-      const run = await runQuiet(setup, { env: { AIO_QUEUE_CHECK_NODE: 'pc' } });
+      const run = await runQuiet(setup, { env: { AIO_QUEUE_CHECK_NODE: 'pc', AIO_TEST_ALL_FAILURES: '1' } });
       expect(run.code).toBe(0);
       expect(run.stdout).toContain('AIO_QUEUE_RAN_ON_NODE="pc"');
+      expect(testRunNamedIn(run.stdout)).toMatchObject({ host: 'far', needsMac: { host: 'test-mac', label: 'the test Mac' } });
       expect(JSON.parse(mac.related())).toEqual(expect.arrayContaining(['src/main/sandbox/signal-fence.spec.ts']));
       expect(run.localRuns).toEqual([]);
     }, LIMIT);

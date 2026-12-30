@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -50,6 +50,7 @@ detached.unref();
 writeFileSync(pidFile, process.pid + ' ' + detached.pid);
 writeFileSync(pidFile + '.args', JSON.stringify(process.argv.slice(2)));
 console.log('stub vitest running');
+console.error("  otp: 7654321, status: 401");
 console.log('test worker override:', process.env.AIO_TEST_MAX_FORKS ?? 'unset');
 console.log('test worker minimum:', process.env.AIO_TEST_MIN_FORKS ?? 'unset');
 if (behaviour === 'hang') setInterval(() => {}, 1000);
@@ -64,6 +65,8 @@ const FAKE_RELATED = `
 import { readFileSync, writeFileSync } from 'node:fs';
 const files = JSON.parse(readFileSync(0, 'utf8'));
 console.log('stub related running');
+console.error("  otp: 7654321, status: 401");
+console.log('related reporter:', process.argv[3]);
 console.log('test worker override:', process.env.AIO_TEST_MAX_FORKS ?? 'unset');
 console.log('test worker minimum:', process.env.AIO_TEST_MIN_FORKS ?? 'unset');
 writeFileSync(process.argv[2], JSON.stringify({ numTotalTests: files.length, testResults: files.map(name => ({ name })) }));
@@ -699,7 +702,45 @@ describe.runIf(canRunHere())('remote-run.sh on a real machine', () => {
     expect(run.result()).toMatchObject({ status: 'ok', exit: 0 });
     const given = JSON.parse(readFileSync(`${machine.pidFile}.args`, 'utf8')) as string[];
     expect(given.slice(0, 4)).toEqual(['run', ...argv]);
+    expect(given).toContain('--reporter=json');
     expect(existsSync(join(machine.base, 'slots/1/repo/pwned'))).toBe(false);
+  }, LIMIT);
+
+  it.concurrent.each(['full', 'argv', 'related'] as const)('writes the report of a %s run with the reporter it was sent', async (mode) => {
+    const machine = setUp();
+    const commit = machine.snapshot('pass');
+    const name = `reporter-${mode}`;
+    const id = `${name}-${process.pid}`;
+    if (mode !== 'full') execFileSync('bash', [machine.script, mode, id], { input: JSON.stringify(['src/a.spec.ts']) });
+    execFileSync('bash', [machine.script, 'reporter', id], { input: 'export default class {}\n' });
+    const run = startRun(machine.script, name, commit);
+    await run.finished;
+
+    const reporter = join(machine.base, 'runs', id, 'reporter.mjs');
+    expect(run.result()).toMatchObject({ status: 'ok', exit: 0 });
+    expect(readFileSync(reporter, 'utf8')).toBe('export default class {}\n');
+    if (mode === 'related') expect(run.output()).toContain(`related reporter: ${realpathSync(reporter)}`);
+    else {
+      const given = JSON.parse(readFileSync(`${machine.pidFile}.args`, 'utf8')) as string[];
+      expect(given.filter(arg => arg.startsWith('--reporter='))).toEqual(['--reporter=default', `--reporter=${realpathSync(reporter)}`]);
+    }
+  }, LIMIT);
+
+  it.concurrent.each([['full', 0], ['argv', 1], ['related', 3]] as const)('keeps no credential from the output of a %s run whose output is saved, and its exit code %i', async (mode, exit) => {
+    const machine = setUp();
+    const commit = machine.snapshot(exit === 1 ? 'fail' : 'pass');
+    const name = `redactor-${mode}`;
+    const id = `${name}-${process.pid}`;
+    if (mode !== 'full') execFileSync('bash', [machine.script, mode, id], { input: JSON.stringify(['src/fails.spec.ts']) });
+    execFileSync('bash', [machine.script, 'redactor', id], { input: readFileSync(join(__dirname, 'redact-output.js')) });
+    const run = startRun(machine.script, name, commit);
+    await run.finished;
+
+    expect(run.result()).toMatchObject({ status: 'ok', exit });
+    for (const text of [run.output(), readFileSync(join(machine.base, 'runs', id, 'out.log'), 'utf8')]) {
+      expect(text).toContain('otp: [hidden], status: 401');
+      expect(text).not.toContain('7654321');
+    }
   }, LIMIT);
 
   it.concurrent('puts a small run in its own slots, leaving the full-run slots alone', async () => {

@@ -22,6 +22,13 @@ describe('RpcQueueJobLink', () => {
     expect(link(undefined).link.supports('n')).toBe(false);
   });
 
+  it('sends read-only files only to a connected computer whose worker says it never copies them back', () => {
+    const having = (capabilities: object, status = 'connected') => link({ ...(connected as object), status, capabilities } as never).link.supportsSendOnlyFiles('n');
+    expect(having({ queueJobs: 1, queueSendOnlyFiles: 1 })).toBe(true);
+    expect(having({ queueJobs: 1 })).toBe(false);
+    expect(having({ queueJobs: 1, queueSendOnlyFiles: 1 }, 'disconnected')).toBe(false);
+  });
+
   it('sends each call under its method name with the per-call timeout and parses the answer', async () => {
     const { link: queue, deps } = link(connected, async () => ({ have: [SHA] }));
     expect(await queue.have('n', { project: 'p', candidates: [SHA] })).toEqual({ have: [SHA] });

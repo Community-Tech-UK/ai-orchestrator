@@ -42,6 +42,8 @@ export interface QueueJobLink {
   /** Connected and advertising `queueJobs: 1`. */
   supports(nodeId: string): boolean;
   supportsProjectCheck(nodeId: string): boolean;
+  /** Its worker never copies back, or measures, what is in `QUEUE_SEND_ONLY_DIR`. */
+  supportsSendOnlyFiles(nodeId: string): boolean;
   have(nodeId: string, params: QueueHaveParams): Promise<QueueHaveResult>;
   receive(nodeId: string, params: QueueReceiveParams): Promise<QueueReceiveResult>;
   prepare(nodeId: string, params: QueuePrepareParams): Promise<QueuePrepareResult>;
@@ -91,6 +93,10 @@ export class RpcQueueJobLink implements QueueJobLink {
 
   supportsProjectCheck(nodeId: string): boolean {
     return this.supports(nodeId) && this.deps.getNode(nodeId)?.capabilities.queueProjectCheck === 2;
+  }
+
+  supportsSendOnlyFiles(nodeId: string): boolean {
+    return this.supports(nodeId) && this.deps.getNode(nodeId)?.capabilities.queueSendOnlyFiles === 1;
   }
 
   have(nodeId: string, params: QueueHaveParams) {

@@ -225,6 +225,45 @@ describe('decideRoute', () => {
   });
 });
 
+describe('decideRoute for a re-run on the test computer whose failure it repeats', () => {
+  const pc = machine({ host: 'windows-pc', label: 'the Windows PC' });
+  const testMac = machine({ host: 'test-mac', label: 'the test Mac', platform: 'darwin' });
+  const both: Config = { queueChecks: true, useThisMac: false, machines: [testMac, pc] };
+  const named = (withConfig: Config | null = both, args = ['src/a.spec.ts'], env: NodeJS.ProcessEnv = {}) =>
+    route(args, { AIO_TEST_ON_MACHINE: 'windows-pc', ...env }, '/work/repo/.worktrees/queue/item-1', withConfig);
+
+  it('sends exactly the named files to that computer and no other, whichever comes first in the list', () => {
+    expect(named()).toEqual({ kind: 'remote', queueMachine: pc, argv: ['src/a.spec.ts'] });
+    expect(named({ ...both, useThisMac: true })).toMatchObject({ kind: 'remote', queueMachine: pc });
+  });
+
+  it('finds the computer by its host, whatever it is called now', () => {
+    const renamed = { ...pc, label: 'the old PC' };
+    const replacement = { ...pc, host: 'new-pc' };
+    expect(named({ ...both, machines: [replacement, renamed] })).toMatchObject({ kind: 'remote', queueMachine: renamed });
+    expect(named({ ...both, machines: [testMac, replacement] })).toMatchObject({ kind: 'not-run' });
+  });
+
+  it.each([
+    ['no test computers are set up', null, undefined, {}],
+    ['the computer is not listed', { ...both, machines: [testMac] }, undefined, {}],
+    ['two computers share the host', { ...both, machines: [pc, pc] }, undefined, {}],
+    ['the computer is paused', { ...both, machines: [testMac, { ...pc, paused: true }] }, undefined, {}],
+    ['its test runs are off', { ...both, machines: [testMac, { ...pc, testRuns: false }] }, undefined, {}],
+    ['queue checks stay on this Mac', { ...both, useThisMac: true, queueChecks: false }, undefined, {}],
+    ['remote checks are switched off', both, undefined, { AIO_REMOTE_CHECKS: 'off' }],
+    ['nothing is named', both, [], {}],
+    ['the run would write files here', both, ['src/a.spec.ts', '-u'], {}],
+    ['a name would turn into an option', both, ['./--config=a.spec.ts'], {}],
+    ['a name is an option', both, ['--config=a.spec.ts'], {}],
+    ['a folder is named', both, ['src'], {}],
+    ['a name climbs out of the project', both, ['../a.spec.ts'], {}],
+    ['a name is a full path', both, ['/work/a.spec.ts'], {}],
+  ] as const)('runs nowhere when %s', (_why, withConfig, args, env) => {
+    expect(named(withConfig as Config | null, args ? [...args] : undefined, env)).toMatchObject({ kind: 'not-run', reason: expect.any(String) });
+  });
+});
+
 describe('isQueueCheck', () => {
   it.each([
     ['/r/.worktrees/queue/one', true],
@@ -448,6 +487,17 @@ describe('mergeMacOnlyReport', () => {
     write(macPath, [suite('/r/mac.spec.ts', 'failed')]);
     mergeMacOnlyReport({ mainPath, macPath, root: '/r', macExitCode: 1 });
     expect(JSON.parse(readFileSync(mainPath, 'utf8'))).toMatchObject({ numFailedTests: 1, success: false });
+  });
+
+  it('keeps what failed outside the tests on both computers', () => {
+    const { mainPath, macPath } = setUp();
+    const failedGroups = [{ titles: ['group'], messages: ['hook broke'] }];
+    writeFileSync(mainPath, JSON.stringify({ testResults: [{ ...suite('/r/a.spec.ts', 'passed'), failedGroups }], unhandledErrors: ['on the PC'] }));
+    writeFileSync(macPath, JSON.stringify({ testResults: [{ ...suite('/r/mac.spec.ts', 'passed'), failedGroups }], unhandledErrors: ['on the Mac'] }));
+    mergeMacOnlyReport({ mainPath, macPath, root: '/r', macExitCode: 1 });
+    expect(JSON.parse(readFileSync(mainPath, 'utf8'))).toMatchObject({
+      testResults: [{ name: '/r/a.spec.ts', failedGroups }, { name: '/r/mac.spec.ts', failedGroups }], unhandledErrors: ['on the PC', 'on the Mac'],
+    });
   });
 
   it('counts a Mac run with no report as a failure, not as nothing', () => {

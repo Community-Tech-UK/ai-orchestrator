@@ -28,6 +28,12 @@ export const QueueBranchSchema = z.string().regex(/^queue\/[A-Za-z0-9][A-Za-z0-9
 export const QueueShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 /** One worker turn's id; names the report file. */
 export const QueueTurnIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/);
+/**
+ * A planning-folder directory for files sent only to be read there, such as Harness's saved check output. A worker
+ * computer that advertises `queueSendOnlyFiles` never carries anything in it back, and no other is sent any.
+ */
+export const QUEUE_SEND_ONLY_DIR = 'harness-check-logs';
+
 /** A path inside a repository or planning folder: relative, forward slashes, nothing that climbs out. */
 export const QueueRelativePathSchema = z.string().min(1).max(500)
   .refine(file => !file.startsWith('/') && !/^[A-Za-z]:/.test(file) && !file.includes('\\') && !file.includes('\0')

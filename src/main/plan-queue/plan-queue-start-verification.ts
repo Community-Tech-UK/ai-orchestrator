@@ -8,6 +8,7 @@ import { sinceWorkerRan } from './plan-queue-check-timeouts';
 import { hasCheckout } from './plan-queue-orphan-checkout';
 import { workSourceFor } from './plan-queue-work-sources';
 import { buildConflictPrompt } from './plan-queue-prompts';
+import { rerunRequestedSpecs } from './plan-queue-spec-rerun';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueVerification } from './plan-queue-verification';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -91,6 +92,22 @@ export async function startQueueVerification(ctx: StartVerificationContext, item
     host.transition(item, 'landing', { verifiedMainCommit: tip, detail: 'The worker found nothing to change; landed without checks.' });
     ctx.land(item.id);
     return;
+  }
+  if (item.workerReport?.rerunSpecs?.length) {
+    let rerun;
+    try { rerun = await verification.cancellable(item.id, signal => rerunRequestedSpecs(host, item, run, signal)); }
+    catch (error) { await checksCouldNotStart(ctx, item, error); return; }
+    item = host.getItem(item.id);
+    // A Cancel or a park can land during a run that takes minutes. It stands; this has nothing left to do.
+    if (item.state !== 'verifying') return;
+    if (host.getRun(item.runId).status === 'paused') { await ctx.hold(item); return; }
+    if (rerun.kind !== 'none') {
+      ctx.checksFinished(false);
+      if (rerun.kind === 'fix') { await ctx.fix(item, rerun.prompt, rerun.detail); return; }
+      if (rerun.retryMs) ctx.holdOff(item.id, rerun.retryMs);
+      host.transition(item, 'awaiting-slot', { detail: rerun.detail });
+      return;
+    }
   }
   let shared;
   try { shared = await verification.prepareGrouped(item); }

@@ -12,6 +12,7 @@
 import type { PlanQueueItem } from '../plan-queue.types';
 import type { QueueJobProjectCheck } from '../../../shared/types/plan-queue-computers.types';
 import type { QueueDeleteLeftOutResult, QueuePrepareResult } from '../../remote-node/queue-job-rpc-schemas';
+import { readCheckLog, REMOTE_CHECK_LOG_PATH } from '../plan-queue-check-log';
 import { collectAndApply, matchesCheckpoint, type CopyBackRefusalReason } from './queue-job-copy-back';
 import { queueProjectRevision } from './queue-project-revision';
 import { QueueJobLinkError, createQueueJobLink, queueProjectKeyFor, type QueueJobLink } from './queue-job-link';
@@ -144,6 +145,10 @@ export class RemoteQueueJobs {
     const { computer, repoRoot, item } = args;
     const documents = recordedDocuments(await readSentRecord(repoRoot, item.id));
     if (!documents.length) throw new Error(`Nothing was sent for the job ${item.id} yet, so the computer has no plan to work from.`);
+    // Not a planning document, so not part of the sent record: it only goes out, and is never compared or copied back.
+    // An older worker would copy back a changed one, and refuse to return the job's work when it had grown too large.
+    const checkLog = this.link.supportsSendOnlyFiles(computer.nodeId) ? await readCheckLog(repoRoot, item.id) : null;
+    if (checkLog) documents.push({ path: REMOTE_CHECK_LOG_PATH, contentBase64: Buffer.from(checkLog.text).toString('base64') });
     return this.link.prepare(computer.nodeId, {
       project: queueProjectKeyFor(repoRoot), jobId: item.id, branch: requireBranch(item), commit: args.commit,
       documents, turnId: args.turnId,

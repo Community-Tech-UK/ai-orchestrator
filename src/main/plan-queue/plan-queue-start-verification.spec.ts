@@ -188,3 +188,44 @@ describe('a step job whose worker found nothing to change', () => {
 
   it('is not landed this way outside a plans run', async () => checkedAsBefore(await start({}, [], 'livetests')));
 });
+
+describe('a job whose worker asked for spec files to be run again where they failed', () => {
+  let repo: string;
+  beforeEach(() => { repo = realpathSync(mkdtempSync(join(tmpdir(), 'queue-start-rerun-'))); });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  const start = async (rerun: unknown) => {
+    const document = join(repo, 'work_plan.md');
+    writeFileSync(document, '# Work');
+    mkdirSync(join(repo, 'wt', '.git'), { recursive: true });
+    const item = { ...newPlanQueueItem('job', 'run', document, 1, { state: 'verifying', branchName: 'queue/work', worktreePath: join(repo, 'wt') }),
+      workerReport: { summary: 's', asBuilt: 'a', checksRun: [], deferredChecks: [], followUps: [], rerunSpecs: ['src/a.spec.ts'] } } as PlanQueueItem;
+    const prepareGrouped = vi.fn(async () => ({ kind: 'wait', detail: 'checks' }));
+    const transition = vi.fn();
+    const ctx = { hold: vi.fn(), park: vi.fn(), fix: vi.fn(), stepUp: vi.fn(), spawn: vi.fn(), land: vi.fn(), checksFinished: vi.fn(), checksFailed: vi.fn(), holdOff: vi.fn() };
+    await startQueueVerification({
+      host: { getItem: () => item, getRun: () => ({ id: 'run', status: 'running', workspaceCwd: repo, config: { baseBranch: 'main' } }), transition } as never,
+      verification: { cancellable: vi.fn(async () => rerun), prepareGrouped, prepare: vi.fn() } as never, ...ctx,
+    }, item.id);
+    return { item, ctx, transition, prepareGrouped };
+  };
+
+  it('sends a failure back to the worker before any check runs', async () => {
+    const { item, ctx, prepareGrouped } = await start({ kind: 'fix', prompt: 'fix it', detail: 'still failing' });
+    expect(ctx.fix).toHaveBeenCalledWith(item, 'fix it', 'still failing');
+    expect(ctx.checksFinished).toHaveBeenCalledWith(false);
+    expect(prepareGrouped).not.toHaveBeenCalled();
+  });
+
+  it('holds the checks back while the computer cannot run them', async () => {
+    const { item, ctx, transition, prepareGrouped } = await start({ kind: 'wait', detail: 'Waiting to run 1 test file again.', retryMs: 300_000 });
+    expect(ctx.holdOff).toHaveBeenCalledWith('job', 300_000);
+    expect(transition).toHaveBeenCalledWith(item, 'awaiting-slot', { detail: 'Waiting to run 1 test file again.' });
+    expect(prepareGrouped).not.toHaveBeenCalled();
+  });
+
+  it('goes on to the ordinary checks once there is nothing left to run again', async () => {
+    const { prepareGrouped } = await start({ kind: 'none' });
+    expect(prepareGrouped).toHaveBeenCalled();
+  });
+});

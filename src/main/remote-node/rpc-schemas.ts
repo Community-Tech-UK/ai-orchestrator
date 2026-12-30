@@ -167,6 +167,7 @@ const WorkerNodeCapabilitiesSchema = z.object({
   queueJobs: z.literal(1).optional().catch(undefined), // Malformed reads as absent: no job is sent there.
   queueProjectCheck: z.literal(2).optional().catch(undefined),
   queueReadOnly: z.literal(1).optional().catch(undefined),
+  queueSendOnlyFiles: z.literal(1).optional().catch(undefined), // Malformed reads as absent: no such file is sent there.
   hasBrowserRuntime: z.boolean(),
   hasBrowserMcp: z.boolean(),
   browserAutomation: z.object({

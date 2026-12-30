@@ -232,6 +232,25 @@ describe('plan queue MCP tools', () => {
     expect(tool.inputSchema['required']).toEqual(['item_id', 'summary', 'as_built', 'checks_run', 'deferred_checks', 'follow_ups']);
   });
 
+  it('takes rerun_specs naming spec files inside the project, and refuses anything else', async () => {
+    const ops = fakeOps();
+    const s = server(ops);
+    const report = { item_id: 'item-1', summary: 'Done.', as_built: 'Built it.', checks_run: [], deferred_checks: [], follow_ups: [] };
+    const specs = ['src/main/a.spec.ts', 'scripts/b.test.mjs', 'src/a..b.spec.tsx'];
+    await call(s, WORKER, 'plan_queue_report_ready', { ...report, rerun_specs: specs });
+    expect(ops.calls).toEqual([['reportReady', WORKER, { ...report, rerun_specs: specs }]]);
+    for (const refused of ['/etc/a.spec.ts', '../a.spec.ts', 'src/../../a.spec.ts', '-u', '--shard=1.spec.ts', 'src\\a.spec.ts',
+      'C:/a.spec.ts', 'src/a.ts', 'a.spec.ts\nrm -rf x.spec.ts', 'src/main',
+      // Tidied up, these would become other text than what was checked here: the first an option.
+      './--config=a.spec.ts', 'src/./a.spec.ts', 'src//a.spec.ts']) {
+      await expect(call(s, WORKER, 'plan_queue_report_ready', { ...report, rerun_specs: [refused] }), refused).rejects.toThrow();
+    }
+    await expect(call(s, WORKER, 'plan_queue_report_ready', { ...report, rerun_specs: Array.from({ length: 21 }, (_, at) => `${at}.spec.ts`) })).rejects.toThrow();
+    expect(ops.calls).toHaveLength(1);
+    const tool = createPlanQueueToolDefinitions({ instanceId: WORKER, planQueueTools: ops }).find((t) => t.name === 'plan_queue_report_ready')!;
+    expect(tool.inputSchema['properties']).toHaveProperty('rerun_specs');
+  });
+
   it('accepts nothing_to_change on a worker\'s report, advertises it as optional, and still takes a report without it', async () => {
     const ops = fakeOps();
     const s = server(ops);

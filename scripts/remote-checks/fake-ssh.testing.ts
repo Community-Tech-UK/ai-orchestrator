@@ -1,5 +1,5 @@
 /**
- * Stands in for `ssh`. It passes `bases`, `receive`, `related`, `argv` and `checks` straight to the real
+ * Stands in for `ssh`. It passes `bases`, `receive`, `related`, `argv`, `reporter` and `checks` straight to the real
  * remote-run.sh, so packs truly travel between repositories, and acts out `run` and `fetch`
  * per scenario. The real `run` is in remote-run.linux.spec.ts. `no-slot-once` has no free slot
  * the first time it is asked and passes after that.
@@ -61,7 +61,7 @@ case "$cmd" in
       wrong-node) node=v0.0.0 ;;
       wrong-lock) lock=0000 ;;
       wrong-major) node=v22.0.0 ;;
-      tests-fail|crash-clean-report|failed-with-log|no-tests-fail) code=1 ;;
+      tests-fail|crash-clean-report|failed-with-log|no-tests-fail|mac-only-fails|stray-error) code=1 ;;
       checks-fail) code=2 ;;
       exit-75) code=75 ;;
     esac
@@ -79,6 +79,12 @@ case "$cmd" in
     case "$node" in v*) ;; *.*.*) node="v$node" ;; esac
     echo "PASS at /far/slots/1/repo/apps/desk/x.test.ts"
     [ "$scenario" = big-output ] && seq 1 60000 | sed 's/^/far output line /'
+    if [ "$scenario" = mac-only-fails ]; then
+      printf '%s\n' '⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯' '' 'Vitest caught 1 unhandled error during the test run.' 'Error: only the Mac says why' ' Test Files  1 failed (1)'
+    fi
+    [ "$scenario" = stray-error ] && echo 'Error: nothing caught this on the PC'
+    # A passing Mac-only run whose log is longer than the end of one that a short report shows.
+    [ "$scenario" = mac-only-ran ] && seq 1 60 | sed 's/^/mac log line /'
     if [ "$scenario" = failed-with-log ]; then
       echo 'short summary'
       echo '[remote checks] full log follows'
@@ -106,6 +112,8 @@ case "$cmd" in
     case "$scenario" in
       missing-report) exit 1 ;;
       mac-only-ran) printf '%s' '{"numTotalTests":1,"numPassedTests":1,"numFailedTests":0,"testResults":[{"name":"/far/slots/1/repo/src/main/sandbox/signal-fence.spec.ts","status":"passed","assertionResults":[{"status":"passed","title":"a","fullName":"a","failureMessages":[]}]}]}' | gzip -c ;;
+      mac-only-fails) printf '%s' '{"numTotalTests":1,"numPassedTests":0,"numFailedTests":1,"testResults":[{"name":"/far/slots/1/repo/src/main/sandbox/signal-fence.spec.ts","status":"failed","assertionResults":[{"status":"failed","title":"a","fullName":"a","failureMessages":["mac boom"]}]}]}' | gzip -c ;;
+      all-skipped) printf '%s' '{"numTotalTests":1,"numPassedTests":0,"numFailedTests":0,"testResults":[{"name":"/far/slots/1/repo/src/a.spec.ts","status":"passed","assertionResults":[{"status":"skipped","title":"a","fullName":"a","failureMessages":[]}]}]}' | gzip -c ;;
       empty-report) printf '{"numTotalTests":0,"testResults":[]}' | gzip -c ;;
       # A spec that fails to load: Vitest reports the file as failed and no tests at all.
       no-tests-fail) printf '%s' '{"numTotalTests":0,"numPassedTests":0,"numFailedTests":0,"numFailedTestSuites":1,"testResults":[{"name":"/far/slots/1/repo/src/a.spec.ts","status":"failed","message":"Failed to load url ./missing","assertionResults":[]}]}' | gzip -c ;;

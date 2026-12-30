@@ -90,6 +90,30 @@ function queueCheckRoute(config, env, work) {
   return reason ? { kind: 'not-run', reason } : { kind: 'remote', queueMachine: matches[0] };
 }
 
+/** A spec file by its path from the project's top, and nothing Vitest could read as an option. */
+function isNamedSpec(arg) {
+  return SPEC_FILE.test(arg) && path.posix.normalize(arg) === arg && !arg.startsWith('..') && !path.isAbsolute(arg);
+}
+
+/**
+ * A queue spec re-run names, by its host, the test computer whose failure it is repeating. It runs there or not at all:
+ * never here, and never on another computer. The same switches that keep queue checks off the test computers apply.
+ */
+function namedMachineRoute({ args, env, config }) {
+  const host = env.AIO_TEST_ON_MACHINE;
+  if (host === undefined) return null;
+  const refuse = reason => ({ kind: 'not-run', reason });
+  if (!config || env.GITHUB_ACTIONS || env.AIO_REMOTE_CHECKS === 'off' || (config.useThisMac && !config.queueChecks)) {
+    return refuse('remote queue checks are not enabled');
+  }
+  const matches = config.machines.filter(machine => machine.host === host);
+  if (matches.length !== 1) return refuse(`there is no single test computer at ${host}`);
+  const reason = stayReason({ machines: matches }, 'testRuns');
+  if (reason) return refuse(reason);
+  if (!args.length || !args.every(isNamedSpec)) return refuse('only spec files, named by their path from the project, can be run there');
+  return { kind: 'remote', queueMachine: matches[0], argv: args };
+}
+
 /** Why this kind of work stays here by choice: every machine is paused or has it turned off. Null when one takes it. */
 function stayReason(config, work) {
   if (machinesFor(config, work).length) return null;
@@ -165,6 +189,8 @@ function decideRouteWithoutThisMac({ args, env, root, config }) {
  *   stops at once and says why, instead of hanging. There is no Mac turn to wait for and no Mac to fall back to.
  */
 function decideRoute({ args, env = process.env, root, config, platform = process.platform }) {
+  const named = namedMachineRoute({ args, env, config });
+  if (named) return named;
   const assigned = queueCheckRoute(config, env, 'testRuns');
   if (assigned) {
     if (assigned.kind === 'not-run' || isPlainFullRun(args)) return assigned;

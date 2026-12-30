@@ -28,6 +28,7 @@ import { workSourceFor } from './plan-queue-work-sources';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { holdTicketLanding } from './plan-queue-ticket-hold';
 import type { PlanQueueFlowHost } from './plan-queue-host';
+import { checkLogNote, removeCheckLog, saveCheckLog } from './plan-queue-check-log';
 import { mergeCheckStillOwed, recordMergeCheckOwed } from './plan-queue-check-timeouts';
 import { landItemBranch, runPostMergeGate, syncItemWithBase } from './plan-queue-landing';
 import { landingBlockers, overlapReason, type PlanQueueLandingWaits } from './plan-queue-landing-wait';
@@ -40,7 +41,7 @@ import { mergeInProgress, unresolvedMergeFiles } from './plan-queue-git';
 import { WAITING_FOR_TEST_MACHINE } from './plan-queue-landing-retries';
 import { PlanQueueCheckoutOwnershipError, rescueNote } from './plan-queue-worktree';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
-import type { PlanQueueGateReceipt } from './plan-queue-gate-receipts';
+import { usesHarnessTests, type PlanQueueGateReceipt } from './plan-queue-gate-receipts';
 import { groupCoversMovedBase, groupRoundStillIntact } from './plan-queue-group-landing';
 import { endNoteFor } from './plan-queue-setup-landing';
 import { LandingTimer, recordItemTiming, recordTiming, TIMING_REASONS } from './plan-queue-timings';
@@ -228,6 +229,7 @@ export class PlanQueueItemLanding {
     const open = endNoteFor(run, item.verdict);
     if (open) notes.unshift(open);
     item = host.transition(item, 'landed', { workerSession: undefined, detail: notes.join(' ') || null, question: null, parkReason: null });
+    await removeCheckLog(repoRoot, item.id);
     await this.finishCleanup(item);
   }
 
@@ -461,11 +463,12 @@ export class PlanQueueItemLanding {
       await this.ctx.park(item, 'land-blocked', `Not landed: \`${gate.command}\` was not run after merging ${baseBranch} ${WAITING_FOR_TEST_MACHINE} (${gate.notRun}), so nothing changed on ${baseBranch}. A worker cannot fix that; Harness tries again in a few minutes, or press Try merging again.`);
       return null;
     }
+    const log = await saveCheckLog(repoRoot, item.id, gate.command, gate.fullOutput ?? gate.output);
     if (item.landingAutomatic) {
       await this.setAsideAgain(item, 'land-blocked', `\`${gate.command}\` failed after merging ${baseBranch}`);
       return null;
     }
-    await this.returnForBase(item, baseBranch, buildGateFailurePrompt(gate.command, gate.output),
+    await this.returnForBase(item, baseBranch, buildGateFailurePrompt(gate.command, gate.output, checkLogNote(log, usesHarnessTests(item.worktreePath!))),
       `\`${gate.command}\` failed after merging ${baseBranch}`);
     return null;
   }

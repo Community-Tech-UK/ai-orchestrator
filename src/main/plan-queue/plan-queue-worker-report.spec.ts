@@ -87,6 +87,11 @@ describe('nothing_to_change in a worker report', () => {
     expect(PlanQueueWorkerReportSchema.safeParse({ summary: 'x', asBuilt: 'y', checksRun: [], deferredChecks: [], followUps: [] }).success).toBe(true);
   });
 
+  it('keeps the spec files the worker asked to have run again, and leaves an empty list off', () => {
+    expect(record({ rerun_specs: ['src/a.spec.ts'] })).toMatchObject({ rerunSpecs: ['src/a.spec.ts'] });
+    expect(record({ rerun_specs: [] })).not.toHaveProperty('rerunSpecs');
+  });
+
   it('is told to the worker, with when to leave it out', () => {
     expect(reportReadyTask('item-1')).toContain('`nothing_to_change`');
     expect(reportReadyTask('item-1')).toContain('leave it out when you stopped because something the step needs is missing');

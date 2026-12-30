@@ -1,6 +1,7 @@
 /** Machine-owned evidence, taken before a read-only checker sees the worktree. */
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -77,7 +78,8 @@ const BATCHED_CHECKS = new Set([
   'npm run check:ui-hints', 'npm run build:main', 'npm run build:worker-agent', 'npm run build:renderer',
 ]);
 const CHECKS_SCRIPT = 'scripts/remote-checks/checks.js';
-const TEST_SCRIPT = 'scripts/run-tests-quiet.js';
+export const TEST_SCRIPT = 'scripts/run-tests-quiet.js';
+const REDACT_SCRIPT = 'scripts/remote-checks/redact-output.js';
 const FULL_TESTS = 'npm run test:quiet';
 const PROJECT_SCRIPT = 'scripts/remote-checks/harness-remote-check.js';
 const UNCONFIRMED = 'The chosen computer did not confirm the check.';
@@ -121,11 +123,21 @@ function unavailable(reason: string): GateExecution {
 }
 
 /** The app's own copy of each runner, never the scripts of the branch under review. */
-function runnerPath(script: string): string {
+export function runnerPath(script: string): string {
   const bundled = process.resourcesPath && join(process.resourcesPath, script);
   return bundled && existsSync(bundled) ? bundled : join(__dirname, '../../..', script);
 }
 
+/**
+ * What a command printed, without credentials: a failed test can print a whole request. For anything that is saved, given
+ * to a worker or sent to another computer. The runners do the same before they shorten a report, so it is one script.
+ */
+export function redactOutput(output: string): string {
+  const script = runnerPath(REDACT_SCRIPT);
+  return (createRequire(script)(script) as { redactOutput(text: string): string }).redactOutput(stripVTControlCharacters(output));
+}
+
+/** Whether the folder's `npm run test:quiet` is Harness's own runner, which can be told which test computer to use. */
 export function usesHarnessTests(cwd: string): boolean {
   try {
     const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
@@ -143,8 +155,38 @@ function ranOn(output: string): string | undefined {
   return [...stripVTControlCharacters(output).matchAll(/^\s*Ran on (.+?) in \d/gm)].at(-1)?.[1]?.slice(0, MAX_MACHINE_CHARS);
 }
 
+/**
+ * The test computer that ran a command's tests. `host` identifies it: a label can be renamed or given to another.
+ * `needsMac` has the files that ran on a Mac instead, whose `host` is null when it was this one.
+ */
+export interface TestMachineRun {
+  host: string; label: string; passed: boolean;
+  needsMac?: { host: string | null; label: string; files: string[] };
+}
+
+function isMacRun(value: unknown): value is NonNullable<TestMachineRun['needsMac']> {
+  const run = value as Partial<NonNullable<TestMachineRun['needsMac']>> | null | undefined;
+  return (run?.host === null || (typeof run?.host === 'string' && run.host !== '')) && typeof run.label === 'string'
+    && Array.isArray(run.files) && run.files.every(file => typeof file === 'string');
+}
+
+/**
+ * `scripts/run-tests-quiet.js` prints this line, for Harness's own checks, after tests ran on a test computer. A failure
+ * message cannot imitate it: the runner marks every line of those.
+ */
+export function testRunNamedIn(output: string): TestMachineRun | undefined {
+  const line = [...stripVTControlCharacters(output).matchAll(/^AIO_TEST_MACHINE=(\{.*\})\s*$/gm)].at(-1)?.[1];
+  if (!line) return undefined;
+  let run: Partial<TestMachineRun>;
+  try { run = JSON.parse(line) as Partial<TestMachineRun>; } catch { return undefined; }
+  const { host, label, passed, needsMac } = run;
+  if (typeof host !== 'string' || !host || typeof label !== 'string' || typeof passed !== 'boolean') return undefined;
+  return { host, label: label.slice(0, MAX_MACHINE_CHARS), passed,
+    ...(isMacRun(needsMac) ? { needsMac: { ...needsMac, label: needsMac.label.slice(0, MAX_MACHINE_CHARS) } } : {}) };
+}
+
 /** The reason from the runner's `Not run: <reason>` line. */
-function notRunReason(output: string): string | undefined {
+export function notRunReason(output: string): string | undefined {
   const reason = [...stripVTControlCharacters(output).matchAll(/^\s*Not run: (.+?)\s*$/gm)].at(-1)?.[1];
   // Only our runners print this line; another command that exits 69 has simply failed.
   return reason?.slice(0, MAX_MACHINE_CHARS);
@@ -280,10 +322,11 @@ export class PlanQueueGateRunner {
         confirmed = true;
       }
       const output = result.output.replaceAll(input.cwd, '');
-      const tests = failedTestNames(output).slice(0, MAX_FAILING_TESTS).map(name => name.slice(0, MAX_TEST_NAME_CHARS));
+      const shown = redactOutput(result.output);
+      const tests = failedTestNames(shown.replaceAll(input.cwd, '')).slice(0, MAX_FAILING_TESTS).map(name => name.slice(0, MAX_TEST_NAME_CHARS));
       receipts.push({ command, head: input.head, testedTree, exitCode: timedOut ? 1 : result.exitCode, timedOut,
         ...(machine ? { ranOn: machine } : {}),
-        durationMs: result.durationMs ?? Date.now() - started, tail: Buffer.from(result.output).subarray(-2048).toString('utf8').replace(/^\uFFFD+/, ''),
+        durationMs: result.durationMs ?? Date.now() - started, tail: Buffer.from(shown).subarray(-2048).toString('utf8').replace(/^\uFFFD+/, ''),
         classification: timedOut ? 'failed' : classifyGateEvidence(command, result.exitCode, result.output), baseline: 'new',
         failureKeyCounts: Object.fromEntries(extractVerifyFailureKeys(output, {
           truncated: result.output.length >= 256_000, failureKind: 'command',
@@ -349,10 +392,12 @@ export class PlanQueueGateRunner {
     const result = await this.execute('node', input.cwd, input.signal, env, [runnerPath(script)]);
     if (result.timedOut || result.exitCode !== 0 && PREFLIGHT_FAILED.test(result.output)) return result;
     const expected = `AIO_QUEUE_RAN_ON_NODE=${JSON.stringify(node)}`;
-    const markers = result.output.split(/\r?\n/).map(line => line.trimStart()).filter(line => line.startsWith('AIO_QUEUE_RAN_ON_NODE='));
-    if (markers.length !== 1 || markers[0] !== expected || !ranOn(result.output)) return unavailable(notRunReason(result.output) ?? UNCONFIRMED);
+    // A failure's message can quote this line. The runner prints its own after everything the project printed.
+    const named = [...result.output.matchAll(/^[ \t]*(AIO_QUEUE_RAN_ON_NODE=.*)$/gm)].at(-1);
+    if (named?.[1] !== expected || !ranOn(result.output)) return unavailable(notRunReason(result.output) ?? UNCONFIRMED);
     // As long as before, so output that was cut off at the limit still counts as cut off.
-    return { ...result, output: result.output.replace(expected, ' '.repeat(expected.length)) };
+    const end = named.index + named[0].length;
+    return { ...result, output: result.output.slice(0, end - expected.length) + ' '.repeat(expected.length) + result.output.slice(end) };
   }
 
   /**

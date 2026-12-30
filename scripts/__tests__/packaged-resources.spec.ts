@@ -57,7 +57,7 @@ const READS: Record<string, (platform: Platform) => string[]> = {
   'orchestration/loop-control-cli-path.ts': (platform) => [`loop-control-cli/${exe(platform, 'aio-loop-control')}`],
   'orchestration/loop-recipes.ts': () =>
     RECIPES.flatMap((recipe) => RECIPE_FILES.map((file) => `loop-recipes/${recipe}/${file}`)),
-  'plan-queue/plan-queue-gate-receipts.ts': () => ['scripts/remote-checks/checks.js', 'scripts/run-tests-quiet.js'],
+  'plan-queue/plan-queue-gate-receipts.ts': () => ['scripts/remote-checks/checks.js', 'scripts/run-tests-quiet.js', 'scripts/remote-checks/redact-output.js'],
   'plan-queue/remote/queue-live.ts': () => ['scripts/remote-checks/queue-live.js'],
   // The worker program looks for these folders beside itself (src/worker-agent/service/support-files.ts).
   'remote-node/worker-mode-runtime-service.ts': (platform) => [

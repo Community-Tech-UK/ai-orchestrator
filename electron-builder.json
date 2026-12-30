@@ -37,7 +37,7 @@
         "remote-checks/snapshot.js", "remote-checks/mac-turn.js", "remote-checks/mac-only.js",
         "remote-checks/harness-remote-check.js", "remote-checks/projects.js",
         "remote-checks/dev-app.js", "remote-checks/dev-app-seed.js", "remote-checks/queue-live.js",
-        "remote-checks/remote-run.sh"
+        "remote-checks/redact-output.js", "remote-checks/saved-output.js", "remote-checks/saved-report.mjs", "remote-checks/remote-run.sh"
       ]
     },
     {

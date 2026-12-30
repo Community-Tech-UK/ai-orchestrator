@@ -61,6 +61,29 @@ describe('where checks run after merging', () => {
     expect(execute).toHaveBeenCalledTimes(2);
   });
 
+  it('saves for the job exactly what the batch runner printed, with nothing repeated after it', async () => {
+    vi.spyOn(git, 'gitExec').mockResolvedValue('a'.repeat(40));
+    // The runner prints a check's output without its trailing blank lines, so the receipt's end of it differs.
+    const printed = `✗ ${lint}: exit 1\ndiagnostic\n`;
+    vi.spyOn(processes, 'runInProcessGroup').mockImplementation(async (_program, args) => {
+      writeFileSync(args[2]!, JSON.stringify({ ranOn: 'test Mac', ranOnNode: 'test',
+        checks: [{ command: lint, durationMs: 3, exitCode: 1, output: 'diagnostic\n\n' }] }));
+      return { exitCode: 1, output: printed };
+    });
+
+    expect(await runPostMergeGate([lint], cwd, undefined, remote)).toMatchObject({ ok: false, fullOutput: printed });
+  });
+
+  it('hands over the report of a failed test whose message quotes the line that names the computer', async () => {
+    vi.spyOn(git, 'gitExec').mockResolvedValue('a'.repeat(40));
+    const printed = '  ✗ src/a.spec.ts › reads the marker\n    AIO_QUEUE_RAN_ON_NODE="test"\n\nAIO_QUEUE_RAN_ON_NODE="test"\nRan on test Mac in 1s.\n';
+    vi.spyOn(processes, 'runInProcessGroup').mockResolvedValue({ exitCode: 1, output: printed });
+
+    const result = await runPostMergeGate([tests], cwd, undefined, remote);
+    expect(result).toMatchObject({ ok: false, command: tests, fullOutput: printed });
+    expect(result.ok || result.notRun).toBeUndefined();
+  });
+
   it('never runs a missing batch on this Mac', async () => {
     const tracking = activity();
     vi.spyOn(git, 'gitExec').mockResolvedValue('a'.repeat(40));

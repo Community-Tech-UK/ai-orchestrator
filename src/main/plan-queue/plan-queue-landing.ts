@@ -21,7 +21,8 @@ import { gitExec, gitExecSafe, gitFailureReason, WORKTREE_CHECKOUT_TIMEOUT_MS } 
 import { getGitWriteQueue } from '../workspace/git/git-write-queue';
 import { integrationOwnershipRef, promoteIntegrationBranch } from '../workspace/git/worktree-integration';
 import { CONFLICT_CODES } from './plan-queue-git';
-import { isTestCommand, NOT_RUN_EXIT_CODE, PlanQueueGateRunner } from './plan-queue-gate-receipts';
+import { MAX_CHECK_LOG_CHARS } from './plan-queue-check-log';
+import { isTestCommand, NOT_RUN_EXIT_CODE, PlanQueueGateRunner, redactOutput } from './plan-queue-gate-receipts';
 import type { CheckPlacement } from './plan-queue-checklist-turns';
 import { assertQueueCheckout } from './plan-queue-orphan-checkout';
 import { QUEUE_TEST_ENV, runInProcessGroup } from './plan-queue-process';
@@ -39,14 +40,19 @@ const GATE_TIMEOUT_MS = 15 * 60_000;
  */
 const REMOTE_WAIT_LIMIT_MS = 5 * 60_000;
 const GATE_OUTPUT_TAIL = 6_000;
+/** The test and check runners leave nothing out of these runs: what they print becomes the job's check log. */
+const CHECK_ENV = { ...QUEUE_TEST_ENV, AIO_TEST_ALL_FAILURES: '1' };
 
 export type SyncResult =
   | { status: 'up-to-date' }
   | { status: 'merged'; head: string }
   | { status: 'conflict'; conflictFiles: string[] };
 
-/** `notRun` is the reason when no test machine could take the command: it never ran, so it is not a failure. */
-export type GateResult = { ok: true } | { ok: false; command: string; output: string; timedOut?: boolean; notRun?: string };
+/**
+ * `output` is the end of what a failed command printed, without credentials, and `fullOutput` all of it as printed, for
+ * `saveCheckLog`. `notRun` is the reason when no test machine could take the command: it never ran, so it is not a failure.
+ */
+export type GateResult = { ok: true } | { ok: false; command: string; output: string; fullOutput?: string; timedOut?: boolean; notRun?: string };
 
 export type LandResult =
   | { status: 'landed'; commit: string; mergedPaths?: string[] }
@@ -138,14 +144,19 @@ export async function runPostMergeGate(
     if (route.kind === 'there') {
       head ??= await gitExec(['rev-parse', 'HEAD'], cwd);
       // Use the same trusted runner and destination proof as verification, one command at a time to stop on failure.
-      const gates = new PlanQueueGateRunner((program, folder, abort, extraEnv, args) => assigned(route.nodeName, () => runInProcessGroup(program, args!, {
-        cwd: folder, env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_TEST_SUMMARY: '0', ...extraEnv },
-        timeoutMs: GATE_TIMEOUT_MS, outputTail: GATE_OUTPUT_TAIL, label: command, signal: abort,
-      })));
+      let printed = '';
+      const gates = new PlanQueueGateRunner(async (program, folder, abort, extraEnv, args) => {
+        const result = await assigned(route.nodeName, () => runInProcessGroup(program, args!, {
+          cwd: folder, env: { ...buildCliEnv(), ...CHECK_ENV, AIO_TEST_SUMMARY: '0', ...extraEnv },
+          timeoutMs: GATE_TIMEOUT_MS, outputTail: MAX_CHECK_LOG_CHARS, label: command, signal: abort,
+        }));
+        printed = result.output;
+        return result;
+      });
       const [receipt] = await gates.executeCommands({ cwd, head, commands: [command], signal, extraEnv: { AIO_QUEUE_CHECK_NODE: route.nodeName } });
       if (receipt.ranOn && !receipt.timedOut && !receipt.notRun) activity?.confirmed(route.nodeName);
       if (receipt.classification !== 'passed') {
-        return { ok: false, command, output: receipt.tail, timedOut: receipt.timedOut, notRun: receipt.notRun };
+        return { ok: false, command, output: receipt.tail, fullOutput: printed, timedOut: receipt.timedOut, notRun: receipt.notRun };
       }
       if (head !== await gitExec(['rev-parse', 'HEAD'], cwd)) {
         return { ok: false, command, output: '', notRun: 'The work changed during the check.' };
@@ -158,7 +169,7 @@ export async function runPostMergeGate(
     if (exitCode !== 0) {
       const notRun = !timedOut && exitCode === NOT_RUN_EXIT_CODE
         ? stripVTControlCharacters(output).match(/^\s*Not run: (.+?)\s*$/m)?.[1] : undefined;
-      return { ok: false, command, output: output.slice(-GATE_OUTPUT_TAIL), ...(timedOut ? { timedOut } : {}), ...(notRun ? { notRun } : {}) };
+      return { ok: false, command, output: redactOutput(output).slice(-GATE_OUTPUT_TAIL), fullOutput: output, ...(timedOut ? { timedOut } : {}), ...(notRun ? { notRun } : {}) };
     }
     if (route.kind === 'here') activity?.confirmed('');
   }
@@ -170,10 +181,10 @@ function runShell(command: string, cwd: string, signal: AbortSignal | undefined,
   // Own process group: a timed-out gate command's children must not outlive it in the worktree.
   return runInProcessGroup(command, [], {
     cwd,
-    env: { ...buildCliEnv(), ...QUEUE_TEST_ENV, AIO_REMOTE_WAIT_LIMIT_MS: String(REMOTE_WAIT_LIMIT_MS), ...(local ? { AIO_REMOTE_CHECKS: 'off' } : {}) },
+    env: { ...buildCliEnv(), ...CHECK_ENV, AIO_REMOTE_WAIT_LIMIT_MS: String(REMOTE_WAIT_LIMIT_MS), ...(local ? { AIO_REMOTE_CHECKS: 'off' } : {}) },
     shell: true,
     timeoutMs: GATE_TIMEOUT_MS,
-    outputTail: GATE_OUTPUT_TAIL,
+    outputTail: MAX_CHECK_LOG_CHARS,
     label: `\`${command}\``,
     signal,
   });

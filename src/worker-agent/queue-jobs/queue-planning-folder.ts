@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {
-  QueueRelativePathSchema, type QueueDocument,
+  QUEUE_SEND_ONLY_DIR, QueueRelativePathSchema, type QueueDocument,
 } from '../../main/remote-node/queue-job-rpc-schemas';
 import { QueueJobRefusal } from './queue-job-errors';
 import type { QueueJobEnv } from './queue-job-env';
@@ -40,7 +40,8 @@ export async function writePlanningFolder(env: QueueJobEnv, jobId: string, docum
     const data = Buffer.from(document.contentBase64, 'base64');
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, data);
-    written.set(document.path, sha256(data));
+    // A send-only file is left off the record of what was sent, so it is never reported changed or deleted.
+    if (!document.path.startsWith(`${QUEUE_SEND_ONLY_DIR}/`)) written.set(document.path, sha256(data));
   }
   await fs.mkdir(env.paths.stateDir(jobId), { recursive: true });
   await fs.writeFile(env.paths.manifestFile(jobId), JSON.stringify({ files: [...written] }), 'utf8');
@@ -67,6 +68,8 @@ export async function diffPlanningFolder(env: QueueJobEnv, jobId: string): Promi
 
   const walk = async (directory: string, prefix: string): Promise<void> => {
     for (const entry of (await fs.readdir(directory)).sort()) {
+      // Never read, measured or returned, so nothing done to it there can stop the job being collected.
+      if (!prefix && entry === QUEUE_SEND_ONLY_DIR) continue;
       const absolute = path.join(directory, entry);
       const relative = prefix ? `${prefix}/${entry}` : entry;
       const stat = await fs.lstat(absolute);

@@ -3,8 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { startVitest } from 'vitest/node';
 
-// With a path, also write Vitest's JSON report there, which a run on another machine brings back.
-const reportPath = process.argv[2];
+// With a path, also write a JSON report there, which a run on another machine brings back: Vitest's own, or the one the
+// reporter file named next writes.
+const [reportPath, reporter = 'json'] = process.argv.slice(2);
 
 let ctx;
 try {
@@ -18,7 +19,7 @@ try {
       related: [...new Set(files)],
       run: true,
       passWithNoTests: true,
-      ...(reportPath ? { reporters: ['default', 'json'], outputFile: { json: reportPath } } : {}),
+      ...(reportPath ? { reporters: ['default', reporter], outputFile: { json: reportPath } } : {}),
     });
   }
 } catch (error) {

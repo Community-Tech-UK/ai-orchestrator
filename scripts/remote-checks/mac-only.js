@@ -97,6 +97,8 @@ function mergeMacOnlyReport({ mainPath, macPath, root, macExitCode }) {
     numFailedTestSuites: testResults.filter(suite => suite.status === 'failed').length,
     success: counts.numFailedTests === 0,
     testResults,
+    // Only a saved run's reports have these (saved-report.mjs).
+    unhandledErrors: [...(main.unhandledErrors ?? []), ...(mac?.unhandledErrors ?? [])],
   }));
 }
 

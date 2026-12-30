@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const { NOT_RUN, appendRunLog, isLoopRun, isQueueCheck, machinesFor, queueCheckRoute, readConfig, startClock, stayReason } = require('./route');
 const { cannotUseLine, runOnMachines } = require('./run-remote');
+const { CUT_NOTE, SAVED_FAILURES_CHARS, fitTogether, savesWholeOutput } = require('./saved-output');
 
 /** The only commands this runs, exactly as written. remote-run.sh's `known_check` has the same list. */
 const KNOWN_CHECKS = [
@@ -51,8 +52,6 @@ const CHECK_SETS = {
   push: ['npm run lint', 'npm run typecheck', 'npm run typecheck:spec', 'npm run build:main', 'npm run build:worker-agent', 'npm run build:renderer'],
 };
 const MAC = process.platform === 'darwin' ? 'the Mac' : 'this computer';
-/** What the Plan Queue keeps of a check's output, and so all a run needs to send back. */
-const OUTPUT_LIMIT = 256_000;
 const SHOWN_LINES = 40;
 
 /**
@@ -83,20 +82,29 @@ function runHere(command, root, logStream) {
   return new Promise((resolve) => {
     const started = startClock();
     const child = spawn('bash', ['-c', command], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-    let kept = Buffer.alloc(0);
-    const take = (chunk) => {
-      logStream.write(chunk);
-      kept = Buffer.concat([kept, chunk]);
-      if (kept.length > OUTPUT_LIMIT * 2) kept = kept.subarray(-OUTPUT_LIMIT);
+    let kept = '';
+    let cut = false;
+    const trim = () => {
+      if (kept.length <= SAVED_FAILURES_CHARS) return;
+      kept = kept.slice(-SAVED_FAILURES_CHARS);
+      cut = true;
+    };
+    const take = (text) => {
+      logStream.write(text);
+      kept += text;
+      if (kept.length > SAVED_FAILURES_CHARS * 2) trim();
     };
     logStream.write(`[checks] ${command}\n`);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', take);
     child.stderr.on('data', take);
-    const finish = (exitCode) => resolve({
-      command, exitCode, durationMs: started.tookMs(), output: kept.subarray(-OUTPUT_LIMIT).toString('utf8'),
-    });
+    const finish = (exitCode) => {
+      trim();
+      resolve({ command, exitCode, durationMs: started.tookMs(), output: cut ? `${CUT_NOTE} ${kept}` : kept });
+    };
     child.on('error', (error) => {
-      take(Buffer.from(`${error.message}\n`));
+      take(`${error.message}\n`);
       finish(127);
     });
     child.on('close', (code, signal) => finish(code ?? (signal ? 128 : 1)));
@@ -118,10 +126,6 @@ async function runAllHere(checks, root, logPath, onResult) {
 function formatDuration(ms) {
   const seconds = Math.round(ms / 1000);
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
-function lastLines(text, count) {
-  return text.trimEnd().split('\n').slice(-count).join('\n');
 }
 
 /**
@@ -282,15 +286,21 @@ async function main() {
   fs.mkdirSync(scratch, { recursive: true });
   const logPath = path.join(scratch, `checks.pid-${process.pid}.log`);
 
-  const show = (result) => {
+  const heading = (result) => {
     const time = formatDuration(result.durationMs);
-    if (result.exitCode === 0) {
-      process.stdout.write(`✓ ${result.command} (${time})\n`);
-    } else {
-      process.stdout.write(`✗ ${result.command}: exit ${result.exitCode} (${time})\n${lastLines(result.output, SHOWN_LINES)}\n`);
-    }
+    return result.exitCode === 0 ? `✓ ${result.command} (${time})\n` : `✗ ${result.command}: exit ${result.exitCode} (${time})\n`;
+  };
+  // Harness's post-merge checks save what is printed for the job's worker to read. The failures share what can be saved,
+  // so they are printed once all of them are known.
+  const saved = [];
+  const show = (result) => {
+    if (result.exitCode === 0) process.stdout.write(heading(result));
+    else if (savesWholeOutput(process.env)) saved.push(result);
+    else process.stdout.write(`${heading(result)}${result.output.trimEnd().split('\n').slice(-SHOWN_LINES).join('\n')}\n`);
   };
   const outcome = await runChecks({ checks, root, logPath, onResult: show });
+  const outputs = fitTogether(saved.map(result => result.output), SAVED_FAILURES_CHARS, 'end');
+  saved.forEach((result, at) => process.stdout.write(`${heading(result)}${outputs[at]}\n`));
   if (outcome.where) process.stdout.write(`${outcome.where}\n`);
   if (jsonPath) fs.writeFileSync(jsonPath, JSON.stringify(outcome));
   if (outcome.exitCode === 0 || outcome.notRun || outcome.cannotUse) {

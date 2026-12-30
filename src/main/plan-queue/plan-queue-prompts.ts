@@ -357,14 +357,26 @@ export function buildConflictPrompt(baseBranch: string, conflictFiles: readonly 
   ].join('\n');
 }
 
-export function buildGateFailurePrompt(command: string, output: string): string {
+export function buildGateFailurePrompt(command: string, output: string, note?: string): string {
   return [
     'After the base branch was merged into your branch, a deterministic post-merge check failed.',
     '',
     dataBlock('failed_command', command),
     dataBlock('command_output', output),
+    ...(note ? [note] : []),
     '',
     'Task: fix the cause in your worktree, re-run that command until it passes, then ' + REPORT_AGAIN + ' and stop.',
+  ].join('\n');
+}
+
+export function buildSpecRerunPrompt(machine: string, output: string, note: string): string {
+  return [
+    `Harness ran the spec files you asked for on ${machine}, against your work, and they did not pass.`,
+    '',
+    dataBlock('command_output', output),
+    note,
+    '',
+    'Task: fix the cause in your worktree, then ' + REPORT_AGAIN + ' and stop.',
   ].join('\n');
 }
 

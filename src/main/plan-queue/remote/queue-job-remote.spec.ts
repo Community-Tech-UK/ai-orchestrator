@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REMOTE_CHECK_LOG_PATH, saveCheckLog } from '../plan-queue-check-log';
 import { _setPlanQueueDataDirForTesting } from '../plan-queue-data-dir';
 import { FakeComputer, FakeMac } from './queue-job-fake-computer.test-helpers';
 import { QueueJobLinkError } from './queue-job-link';
@@ -64,6 +65,30 @@ describe('RemoteQueueJobs', () => {
     expect(gone.deleted).toEqual(['docs/plans/made_livetest.md']);
     expect(existsSync(join(far.jobFolder('job-1'), 'docs/plans/made_livetest.md'))).toBe(false);
     expect(Object.keys(await readSentRecord(root, 'job-1'))).toContain(PLAN);
+  });
+
+  it('takes the saved output of a failed check to the job\'s planning folder, and never copies it back', async () => {
+    const saved = await saveCheckLog(root, 'job-1', 'npm run test:quiet', 'every failure');
+    const start = mac.head();
+    await startTurn(start, null, 'turn-1');
+    expect(readFileSync(join(far.planningFolder('job-1'), REMOTE_CHECK_LOG_PATH), 'utf8')).toBe(saved.text);
+    far.agentWritePlanning('job-1', REMOTE_CHECK_LOG_PATH, 'changed over there');
+
+    const result = await collect(start);
+    if (result.outcome !== 'collected') throw new Error(result.outcome);
+    expect(result.documents).toMatchObject({ created: [], replaced: [], beside: [] });
+    expect(existsSync(join(root, REMOTE_CHECK_LOG_PATH))).toBe(false);
+    expect(Object.keys(await readSentRecord(root, 'job-1'))).not.toContain(REMOTE_CHECK_LOG_PATH);
+  });
+
+  it('keeps the saved output from a computer whose worker would copy it back', async () => {
+    await saveCheckLog(root, 'job-1', 'npm run test:quiet', 'every failure');
+    far.sendOnlyFiles = false;
+    const start = mac.head();
+    await startTurn(start, null, 'turn-1');
+    expect(existsSync(join(far.planningFolder('job-1'), REMOTE_CHECK_LOG_PATH))).toBe(false);
+    expect(readFileSync(join(far.planningFolder('job-1'), PLAN), 'utf8')).toBe(readFileSync(join(root, PLAN), 'utf8'));
+    expect(await collect(start)).toMatchObject({ outcome: 'collected' });
   });
 
   it('holds the job when the plan changed here meanwhile, naming the computer', async () => {

@@ -289,6 +289,16 @@ describe('capability-reporter', () => {
     expect(parse(2)).toBeUndefined();
   });
 
+  it('advertises through the actual heartbeat validator that files sent only to be read stay on the computer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Synthetic unavailable endpoint')));
+    const capabilities = await reportCapabilities(['/workspace']);
+    const parse = (value: unknown) => NodeHeartbeatParamsSchema.parse({ nodeId: 'worker-placeholder', capabilities: { ...capabilities, queueSendOnlyFiles: value }, activeInstances: 0 }).capabilities.queueSendOnlyFiles;
+    expect(capabilities.queueSendOnlyFiles).toBe(1);
+    expect(parse(1)).toBe(1);
+    expect(parse(undefined)).toBeUndefined();
+    expect(parse(2)).toBeUndefined();
+  });
+
   it('reports the latest host-health sample once the sampler has one', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
     _resetHostHealthSamplerForTesting();

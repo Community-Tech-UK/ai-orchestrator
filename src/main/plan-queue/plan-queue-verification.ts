@@ -11,7 +11,7 @@ import { blockingGateReceipts, NOT_RUN_RETRY_MS, notRunCause, notRunReasonOf, on
 import { CHECK_HUNG_DETAIL, recordCheckTimeout, recordComputerFault } from './plan-queue-check-timeouts';
 import { jamesAnswersNote } from './plan-queue-james-answer';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { buildGateFailurePrompt } from './plan-queue-prompts';
+import { buildGateFailurePrompt, dataBlock } from './plan-queue-prompts';
 import { decideNoProgress, progressFingerprint, recordRepeatedFindingObservation, repeatedFindingIds } from './plan-queue-progress';
 import { buildEarlierRoundsBlock } from './plan-queue-earlier-rounds';
 import { workSourceFor } from './plan-queue-work-sources';
@@ -52,6 +52,13 @@ export class PlanQueueVerification {
   }
 
   cancel(itemId: string): void { this.groups.cancel(itemId); this.controllers.get(itemId)?.abort(); }
+  /** Runs other check work for the job so that Pause and Cancel stop it the way they stop its checks. */
+  async cancellable<T>(itemId: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    this.controllers.set(itemId, controller);
+    try { return await work(controller.signal); }
+    finally { this.controllers.delete(itemId); }
+  }
   /** Called under the item lock once its review has stopped. */
   forgetResults(head: string): void { this.gates.forgetCommit(head); }
   forgetCheck(itemId: string): void {
@@ -228,7 +235,9 @@ export class PlanQueueVerification {
         return canStepUp(run, item, verdict) ? { kind: 'step-up', round, verdict }
           : { kind: 'park', reason: 'round-limit', detail: `Checks still fail after ${round} rounds: ${red[0].command}` };
       }
-      return { kind: 'fix', prompt: red.map(receipt => buildGateFailurePrompt(receipt.command, receipt.tail)).join('\n\n'),
+      // The receipt holds only the end of the output, so every failing test's name goes with it.
+      return { kind: 'fix', prompt: red.map(receipt => buildGateFailurePrompt(receipt.command, receipt.tail, receipt.failingTests?.length
+        ? `Failing tests:\n${dataBlock('failing_tests', receipt.failingTests.join('\n'))}` : undefined)).join('\n\n'),
         detail: 'Harness checks did not pass; the worker is fixing them.' };
     } catch (error) {
       if (controller.signal.aborted) return { kind: 'wait', detail: 'Checks were stopped.' };

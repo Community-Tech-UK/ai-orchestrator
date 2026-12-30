@@ -384,6 +384,7 @@ const ALLOWLIST: Record<string, number> = {
   // Crossed 700 (695 -> 713, 2026-12-29) finding a test-owned install's npm only outside its folder (live-test CLI updater);
   // the PATH rule sits beside the private environment it is part of.
   'src/main/cli/live-test-cli-updater.ts': 713,
+  'src/main/cli/cli-update-service.ts': 711, // 700 -> 711: the 30 December change on main ("Dec updates 6") took it over the limit; split when next touched.
   'src/main/remote-node/remote-node-file-transfer-mcp-service.ts': 830,
   // Crossed 700 adding readFileChunk/writeFileChunk for streamed transfers,
   // which must share this handler's path/root/symlink write validations.

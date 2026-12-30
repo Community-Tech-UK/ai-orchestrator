@@ -61,11 +61,11 @@ export function extractVerifyFailureKeys(
   return { keys, ...(failedStep ? { failedStep } : {}), parse: 'complete' };
 }
 
-/** Every failed test the output names. Unlike the keys this is for reading, so a clipped report still counts. */
+/** Every failed test the output names, as it is printed. Unlike the keys this is for reading, so a clipped report still counts. */
 export function failedTestNames(output: string): string[] {
   const names = stripVTControlCharacters(output).replaceAll('\r', '').split('\n').flatMap(line => {
     const match = VITEST_DETAIL.exec(line) ?? VITEST_QUIET.exec(line);
-    return match ? [`${match[1]} › ${testName(match[2])}`] : [];
+    return match ? [`${match[1]} › ${match[2].trim()}`] : [];
   });
   return [...new Set(names)];
 }
@@ -96,11 +96,13 @@ function sectionKeys(section: ScriptSection): string[] {
   let eslintFile: string | undefined;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
+    // The quiet runner marks what an error says. A diagnostic quoted there is not a failure of its own.
+    if (/^\s*\|/.test(line)) continue;
     const tsc = TSC_DIAGNOSTIC.exec(line);
     if (tsc) {
       const message = [tsc[3]];
       while (index + 1 < lines.length && /^\s{2,}\S/.test(lines[index + 1])
-        && !/^\s+(?:at |[❯✗×✓]|\d+:\d+)/.test(lines[index + 1])) {
+        && !/^\s+(?:at |[|❯✗×✓]|\d+:\d+)/.test(lines[index + 1])) {
         message.push(lines[++index].trim());
       }
       keys.push(failureKey(step, 'tsc', tsc[1], tsc[2], message.join(' ')));
@@ -138,7 +140,8 @@ function sectionKeys(section: ScriptSection): string[] {
 
 function vitestMessage(lines: readonly string[], index: number): string {
   for (let next = index + 1; next < Math.min(lines.length, index + 8); next++) {
-    const line = lines[next].trim();
+    // The quiet runner marks the lines of an error it saves.
+    const line = lines[next].replace(/^\|/, '').trim();
     if (!line) continue;
     if (line.startsWith('→')) return line.slice(1).trim();
     if (/^[\w.]*Error:/.test(line)) return line;

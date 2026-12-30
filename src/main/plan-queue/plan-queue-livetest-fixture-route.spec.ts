@@ -93,7 +93,7 @@ describe('a failing job check compared with main, through the stand-in route', (
     await makeFixture(false);
     const [receipt] = await new PlanQueueGateRunner(execute, undefined, () => true).run(await jobCheck());
     expect(receipt).toMatchObject({ command: FIXTURE_GATE_COMMAND, classification: 'failed', ranOn: 'the Windows PC', baseline: 'also-failing-on-base', timedOut: false });
-    expect(receipt.failingTests).toEqual(['test/fixture.test.js › fixture the known failure']);
+    expect(receipt.failingTests).toEqual(['test/fixture.test.js › fixture > the known failure']);
     expect(blockingGateReceipts([receipt])).toEqual([]);
     expect(execute).toHaveBeenCalledTimes(2);
   });

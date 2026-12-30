@@ -63,8 +63,8 @@ export async function runInProcessGroup(
     let timedOut = false;
     let grace: ReturnType<typeof setTimeout> | null = null;
     let settle: ReturnType<typeof setTimeout> | null = null;
-    const append = (chunk: Buffer): void => {
-      output = (output + chunk.toString('utf-8')).slice(-options.outputTail * 2);
+    const append = (text: string): void => {
+      output = (output + text).slice(-options.outputTail * 2);
     };
     const finish = (result: GroupRunResult): void => {
       if (settled) return;
@@ -76,6 +76,9 @@ export async function runInProcessGroup(
       unregister();
       resolve({ exitCode: timedOut ? 1 : result.exitCode, output: result.output.slice(-options.outputTail), ...(timedOut ? { timedOut: true } : {}) });
     };
+    // A character can arrive in two pieces, so each stream puts its own back together.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', append);
     child.stderr.on('data', append);
     /** Kill the group, then stop waiting for the output if something outside it still holds it. */

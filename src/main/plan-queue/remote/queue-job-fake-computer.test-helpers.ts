@@ -43,6 +43,8 @@ export class FakeComputer implements QueueJobLink {
   readonly receives: { uploadId: string; index: number; total: number; bytes: number; final: boolean }[] = [];
   online = true;
   supported = true;
+  /** False for a worker built before files could be sent only to be read. */
+  sendOnlyFiles = true;
   sessionRunning = false;
   /** Make the nth `queue.receive` call (counting from 1) drop the connection. */
   dropReceiveAt: number | null = null;
@@ -85,6 +87,7 @@ export class FakeComputer implements QueueJobLink {
   // ---- the worker's calls ---------------------------------------------------------------------
   supports(): boolean { return this.online && this.supported; }
   supportsProjectCheck(): boolean { return this.supports(); }
+  supportsSendOnlyFiles(): boolean { return this.supports() && this.sendOnlyFiles; }
 
   private enter(name: string): void {
     this.calls.push(name);

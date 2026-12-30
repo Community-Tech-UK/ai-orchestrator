@@ -384,6 +384,8 @@ export interface WorkerNodeCapabilities {
   /** Checks the requested revision with fixed steps selected from the project's build files. */
   queueProjectCheck?: 2;
   queueReadOnly?: 1;
+  /** 1 = never copies back files a Plan Queue job was sent only to read (a failed check's saved output). Absent on older workers, which are not sent any. */
+  queueSendOnlyFiles?: 1;
   /**
    * GitHub Copilot account profiles this node is signed in to.
    *

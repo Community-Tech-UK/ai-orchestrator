@@ -67,6 +67,24 @@ describe('queue.collect', () => {
     expect(runGit(['rev-parse', `${result.commit}^`], fx.mac)).toBe(commit);
   });
 
+  it('never reads or returns the send-only folder, whatever was done to it there', async () => {
+    const log = 'harness-check-logs/post-merge.log';
+    const { commit, prepared } = await sendAndPrepare(fx, { docs: { [log]: 'saved output\n' } });
+    expect(readFileSync(join(prepared.planningFolder, log), 'utf8')).toBe('saved output\n');
+    // Changed past the size a document may come back at, beside a new file with a name nothing could send.
+    writeFile(prepared.planningFolder, log, 'x'.repeat(9 * 1024 * 1024));
+    writeFile(prepared.planningFolder, 'harness-check-logs/bad\nname', 'x');
+
+    const changed = await collected(commit);
+    if ('refused' in changed) throw new Error(changed.refused.message);
+    expect(changed).toMatchObject({ documents: [], deleted: [] });
+
+    rmSync(join(prepared.planningFolder, 'harness-check-logs'), { recursive: true });
+    const removed = await collected(commit);
+    if ('refused' in removed) throw new Error(removed.refused.message);
+    expect(removed).toMatchObject({ documents: [], deleted: [] });
+  });
+
   it('collects a same-size edit made within the timestamp resolution of the worker index', async () => {
     const { commit, prepared } = await sendAndPrepare(fx);
     const folder = prepared.jobFolder;

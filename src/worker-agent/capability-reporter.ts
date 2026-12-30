@@ -202,6 +202,7 @@ export async function reportCapabilities(
     claudeLinearRun: 1, // This worker takes Linear's tools away from a Claude session that asks (see SpawnParams.linearRun).
     queueJobs: 1, // This worker answers the `queue.*` calls (src/worker-agent/queue-jobs/).
     queueProjectCheck: 2,
+    queueSendOnlyFiles: 1, // This worker leaves the send-only folder out of what it returns (see queue-planning-folder).
     ...(supportedClis.includes('claude') ? { queueReadOnly: 1 as const } : {}),
     hasBrowserRuntime,
     // True only when browser automation is explicitly enabled in worker config

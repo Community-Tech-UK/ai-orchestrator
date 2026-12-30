@@ -663,6 +663,30 @@ describe('Harness queue checks sent as one batch', () => {
       expect(runner.cached(request)).toBeUndefined();
     });
 
+    // A failing test of this queue's own code prints such lines. The runner's own line always comes after them.
+    it.each([
+      ['the same computer', 'chosen', '    '],
+      ['another computer', 'other', '    '],
+      ['the same computer, in a raw log', 'chosen', ''],
+    ])('keeps a real failure whose message quotes the line that names %s', async (_what, quoted, indent) => {
+      const failure = `  ✗ src/a.spec.ts › reads the marker\n${indent}AIO_QUEUE_RAN_ON_NODE="${quoted}"\n${indent}Ran on the PC in 9s.\n\n`;
+      const onConfirmed = vi.fn();
+      const [receipt] = await fakeRunner(async () => ({ exitCode: 1, output: `${failure}${testReport('chosen')}` }))
+        .executeCommands({ ...input, commands: [tests], onConfirmed });
+      expect(receipt).toMatchObject({ exitCode: 1, classification: 'failed', ranOn: 'the test Mac', failingTests: ['src/a.spec.ts › reads the marker'] });
+      expect(receipt!.notRun).toBeUndefined();
+      // The quotation is part of the failure. Only the runner's own line is taken out.
+      expect(receipt!.tail).toContain(failure);
+      expect(receipt!.tail.split('AIO_QUEUE_RAN_ON_NODE=')).toHaveLength(2);
+      expect(onConfirmed).toHaveBeenCalledWith('chosen');
+    });
+
+    it('does not take a quoted line for the runner\'s own when that names another computer', async () => {
+      const [receipt] = await fakeRunner(async () => ({ exitCode: 1, output: `    AIO_QUEUE_RAN_ON_NODE="chosen"\n${testReport('other')}` }))
+        .executeCommands({ ...input, commands: [tests] });
+      expect(receipt!.notRun).toContain('did not confirm');
+    });
+
     it('sends back a project whose own set-up check failed, which happens before the runner chooses a computer', async () => {
       const preflight = await fakeRunner(async () => ({ exitCode: 1, output: '✗ Preflight failed: verify-package-exports.js\nsrc/a.ts imports a barrel' }))
         .run({ ...input, commands: [tests] });
@@ -836,7 +860,8 @@ describe('Harness queue checks sent as one batch', () => {
       const scripts = config.extraResources.find(entry => entry.from === 'scripts' && entry.to === 'scripts')!;
       expect(scripts.filter).toEqual(expect.arrayContaining(['run-tests-quiet.js', 'check-node.js', 'verify-package-exports.js',
         'remote-checks/checks.js', 'remote-checks/route.js', 'remote-checks/run-remote.js', 'remote-checks/snapshot.js',
-        'remote-checks/mac-turn.js', 'remote-checks/mac-only.js', 'remote-checks/remote-run.sh',
+        'remote-checks/mac-turn.js', 'remote-checks/mac-only.js', 'remote-checks/saved-output.js', 'remote-checks/saved-report.mjs',
+        'remote-checks/remote-run.sh',
         'remote-checks/harness-remote-check.js', 'remote-checks/projects.js']));
       for (const file of scripts.filter) expect(existsSync(join('scripts', file))).toBe(true);
     });
