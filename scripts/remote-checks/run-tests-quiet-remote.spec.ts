@@ -30,7 +30,8 @@ writeFileSync(output, JSON.stringify({
 process.exit(failed || crashed ? 1 : 0);
 `;
 
-const LIMIT = 60_000;
+// Only there to catch a hang: these tests start many processes, and a simulator starting on the test Mac can hold them up for a minute or more.
+const LIMIT = 240_000;
 
 // Tests run side by side, each in its own folder, so the folders go once the whole file is done.
 const temps: string[] = [];
@@ -206,7 +207,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
     const setup = setUp();
     const run = await runQuiet(setup);
     expect(run.code).toBe(0);
-    expect(run.stdout).toMatch(/Ran on the PC in \d+s\./);
+    expect(run.stdout).toMatch(/Ran on the PC in (?:\d+m )?\d+s\./);
     expect(run.log).toContain('far machine output');
     expect(run.log).not.toContain('AIO_REMOTE_RESULT');
     expect(run.report).toContain(`${setup.project}/src/a.spec.ts`);
@@ -248,7 +249,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
     expect(run.code).toBe(0);
     expect(run.stdout).toContain(`Running on the Mac because`);
     expect(run.stdout).toContain(reason);
-    expect(run.stdout).toMatch(/Ran on the Mac in \d+s, because/);
+    expect(run.stdout).toMatch(/Ran on the Mac in (?:\d+m )?\d+s, because/);
     expect(run.log).toContain('mac vitest ran');
     expect(run.log).not.toContain('far machine output');
     expect(run.localRuns).toEqual([{ macOnly: false, forks: '8' }]);
@@ -265,7 +266,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
     const run = await runQuiet(setup, { scenario });
     expect(run.code).toBe(0);
     expect(run.stdout).toContain(reason);
-    expect(run.stdout).toMatch(/Ran on the Mac in \d+s, because/);
+    expect(run.stdout).toMatch(/Ran on the Mac in (?:\d+m )?\d+s, because/);
   }, LIMIT);
 
   it('falls back when the snapshot is refused', async () => {
@@ -318,7 +319,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       const setup = setUp();
       const run = await runQuiet(setup, { args: specs });
       expect(run.code).toBe(0);
-      expect(run.stdout).toMatch(/Ran on the PC in \d+s\./);
+      expect(run.stdout).toMatch(/Ran on the PC in (?:\d+m )?\d+s\./);
       expect(JSON.parse(readFileSync(join(setup.fake, 'related-list'), 'utf8'))).toEqual(specs);
       expect(run.sshCalls.join('\n')).not.toContain('src/s1.spec.ts');
       expect(run.localRuns).toEqual([]);
@@ -404,7 +405,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       const second = addMachine(setup, { host: 'far-2', label: 'the second PC' }, 'pass');
       const run = await runQuiet(setup, { scenario: 'no-slot' });
       expect(run.code).toBe(0);
-      expect(run.stdout).toMatch(/Ran on the second PC in \d+s\./);
+      expect(run.stdout).toMatch(/Ran on the second PC in (?:\d+m )?\d+s\./);
       expect(run.sshCalls.find(call => call.includes(' run '))).toContain('AIO_SLOT_WAIT=0 ');
       expect(second.runArgs()).not.toContain('AIO_SLOT_WAIT');
       expect(run.runLog[0]).toMatchObject({ ranOn: 'far-2', fellBackBecause: null });
@@ -424,7 +425,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       const mac = addMachine(setup, { host: 'test-mac', label: 'the test Mac', platform: 'darwin' }, 'mac-only-ran');
       const run = await runQuiet(setup);
       expect(run.code).toBe(0);
-      expect(run.stdout).toMatch(/Ran on the PC in \d+s\./);
+      expect(run.stdout).toMatch(/Ran on the PC in (?:\d+m )?\d+s\./);
       expect(JSON.parse(mac.related())).toEqual(expect.arrayContaining(['src/main/sandbox/signal-fence.spec.ts']));
       expect(run.localRuns).toEqual([]);
     }, LIMIT);
@@ -447,7 +448,7 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
       writeFileSync(join(mac.fake, 'related-waits-for-fetch'), '');
       const run = await runQuiet(setup, { scenario: 'no-slot' });
       expect(run.code).toBe(0);
-      expect(run.stdout).toMatch(/Ran on the test Mac in \d+s\./);
+      expect(run.stdout).toMatch(/Ran on the test Mac in (?:\d+m )?\d+s\./);
       // One fetch for the main run's report and one for the Mac-only run's, which would be lost if it were cut off.
       expect(mac.calls().split('\n').filter(call => call.includes(' fetch '))).toHaveLength(2);
       expect(run.localRuns).toEqual([]);
@@ -466,8 +467,8 @@ describe.concurrent('run-tests-quiet with remote checks', () => {
 describe.concurrent('run-tests-quiet with this Mac switched off', () => {
   /** Short waits, so giving up takes seconds rather than 20 minutes. */
   const WAITS = { AIO_REMOTE_WAIT_LIMIT_MS: '1500', AIO_REMOTE_RETRY_SLEEP_MS: '100' };
-  /** Long enough for a second round of tries after both machines have had a snapshot. */
-  const PATIENT = { AIO_REMOTE_WAIT_LIMIT_MS: '20000', AIO_REMOTE_RETRY_SLEEP_MS: '100' };
+  /** Long enough for a second round of tries after both machines have had a snapshot, even on a stalled computer. */
+  const PATIENT = { AIO_REMOTE_WAIT_LIMIT_MS: '120000', AIO_REMOTE_RETRY_SLEEP_MS: '100' };
   const NOT_RUN = 69;
 
   function switchOff(setup: Setup, more: Record<string, unknown>[] = []): void {
@@ -517,7 +518,7 @@ describe.concurrent('run-tests-quiet with this Mac switched off', () => {
     switchOff(setup, [secondMachine(setup, 'no-slot-once')]);
     const run = await runQuiet(setup, { scenario: 'no-slot', env: PATIENT });
     expect(run.code).toBe(0);
-    expect(run.stdout).toMatch(/Ran on the test Mac in \d+s\./);
+    expect(run.stdout).toMatch(/Ran on the test Mac in (?:\d+m )?\d+s\./);
     expect(run.sshCalls.filter(call => call.includes(' run ')).every(call => call.includes('AIO_SLOT_WAIT=0 '))).toBe(true);
     expect(ranHere(run)).toEqual([]);
   }, LIMIT);
@@ -527,7 +528,7 @@ describe.concurrent('run-tests-quiet with this Mac switched off', () => {
     switchOff(setup, [secondMachine(setup, 'unreachable')]);
     const run = await runQuiet(setup, { scenario: 'no-slot-once', env: PATIENT });
     expect(run.code).toBe(0);
-    expect(run.stdout).toMatch(/Ran on the PC in \d+s\./);
+    expect(run.stdout).toMatch(/Ran on the PC in (?:\d+m )?\d+s\./);
   }, LIMIT);
 
   it.each([

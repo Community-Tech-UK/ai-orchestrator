@@ -19,7 +19,8 @@ import { PlanQueueStore } from './plan-queue-store';
 import { PlanQueueWorktreeService } from './plan-queue-worktree';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+// Only there to catch a hang: these tests start many processes, and a simulator starting on the test Mac can hold them up for a minute or more.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 });
 const guard = join(homedir(), '.config/git/hooks/plan-spec-guard.sh');
 let repo: string;
 let item: PlanQueueItem;

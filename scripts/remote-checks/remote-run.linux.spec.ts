@@ -77,7 +77,7 @@ const children: ChildProcessWithoutNullStreams[] = [];
 afterAll(() => {
   for (const child of children.splice(0)) child.stdin.end();
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
-}, 60_000);
+}, 240_000);
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -93,15 +93,18 @@ const isAlive = (pid: number): boolean => {
   }
 };
 
-/** Holds a slot's lock the way another run would: `flock` on Linux, Perl on a Mac, where remote-run.sh uses it. */
+/**
+ * Holds a slot's lock the way another run would: `flock` on Linux, Perl on a Mac, where remote-run.sh uses it. It outlasts
+ * any test, and is one process on both, so killing it lets go of the lock and leaves nothing running.
+ */
 const holdLock = (lock: string) => (process.platform === 'darwin'
-  ? spawn('perl', ['-MFcntl=:flock', '-e', 'open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; sleep 30', lock], { stdio: 'ignore' })
-  : spawn('flock', ['-o', lock, 'sleep', '30'], { stdio: 'ignore' }));
+  ? spawn('perl', ['-MFcntl=:flock', '-e', 'open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; sleep 300', lock], { stdio: 'ignore' })
+  : spawn('flock', ['-F', lock, 'sleep', '300'], { stdio: 'ignore' }));
 const isHeld = (lock: string): boolean => (process.platform === 'darwin'
   ? spawnSync('perl', ['-MFcntl=:flock', '-e', 'open(my $f, ">>", $ARGV[0]) or die; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)', lock]).status !== 0
   : spawnSync('flock', ['-n', lock, 'true']).status !== 0);
 
-async function waitFor(check: () => boolean, ms = 20_000): Promise<boolean> {
+async function waitFor(check: () => boolean, ms = 120_000): Promise<boolean> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (check()) return true;
@@ -171,7 +174,8 @@ function startRun(script: string, name: string, commit: string, env: NodeJS.Proc
   return { child, finished, id, result, output: () => output };
 }
 
-const LIMIT = 60_000;
+// Only there to catch a hang: these tests start many processes, and a simulator starting on the test Mac can hold them up for a minute or more.
+const LIMIT = 240_000;
 
 /** Stands in for `npm` in a project run. `behaviour` in the project says how it acts. */
 const FAKE_NPM = `#!/usr/bin/env bash
