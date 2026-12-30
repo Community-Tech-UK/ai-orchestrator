@@ -1795,7 +1795,7 @@ $prefix = "AIO_WINWORKER_RESULT "
 function Say($result) { Write-Output ($prefix + ($result | ConvertTo-Json -Compress)) }
 # Chrome finds a native host on Windows only through this registry folder, which belongs to the whole user: the real workers of this
 # computer keep their entries here. A worker with a test browser (below) adds one of its own, named ..._relay_test_<12 hex digits>,
-# and only an entry of that name whose manifest lies in this fixture is ever removed.
+# and only the entry with the name of this fixture that points at its own manifest file is ever removed.
 $nativeHosts = "HKCU:\Software\Google\Chrome\NativeMessagingHosts"
 $realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")
 # What the real workers have registered: each entry, the manifest it names and that file hash. Read before and after, never written.
@@ -1809,16 +1809,23 @@ function Read-RealRelay {
   }
   return ($seen | ConvertTo-Json -Compress)
 }
-# The test-host entries whose manifest lies in this fixture.
-# The manifest path is resolved (a ".." segment cannot step out of the folder) before it is compared with the fixture folder.
+# The host name of this fixture test browser, worked out from the worker home as workerTestBrowserRelayHostName does.
+function Own-HostName {
+  $bytes = [Text.Encoding]::UTF8.GetBytes("$root\home".ToLowerInvariant())
+  $digest = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))).Replace("-", "").Substring(0, 12).ToLowerInvariant()
+  return "com.ai_orchestrator.browser_gateway_relay_test_$digest"
+}
+# The registry entry of this fixture test browser, if there is one. The rule is the worker one: its own host name, pointing at its own
+# manifest file. Any other entry was not written by this worker and is left alone, also one that points into this folder.
 function Own-HostKeys {
-  $mark = [IO.Path]::GetFullPath($root).TrimEnd("\") + "\"
+  $name = Own-HostName
+  $own = [IO.Path]::GetFullPath("$root\home\test-browser\profile\NativeMessagingHosts\$name.json")
   @(Get-ChildItem -LiteralPath $nativeHosts -ErrorAction SilentlyContinue | Where-Object {
-    if ($_.PSChildName -cnotmatch "^com\.ai_orchestrator\.browser_gateway_relay_test_[0-9a-f]{12}$") { return $false }
+    if ($_.PSChildName -ne $name) { return $false }
     $manifest = "$((Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue)."(default)")"
     if (-not $manifest) { return $false }
     try { $resolved = [IO.Path]::GetFullPath($manifest) } catch { return $false }
-    $resolved.StartsWith($mark, [StringComparison]::OrdinalIgnoreCase) })
+    $resolved -eq $own })
 }
 # Only processes that run something in this fixture are touched: node.exe (and the cmd.exe that started it) and the test browser, chrome.exe, with the folder in its command line.
 function OwnProcesses {
@@ -1844,7 +1851,7 @@ function Stop-Fixture {
   $before = $null
   try { $before = (Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop).Trim() } catch { $null = $_ }
   $processGone = Stop-OwnProcesses
-  # The test browser host entry of this fixture, if there is one: only an entry of the test name that points into this folder.
+  # The test browser host entry of this fixture, if there is one (Own-HostKeys).
   foreach ($key in (Own-HostKeys)) { try { Remove-Item -LiteralPath $key.PSPath -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
   $registryGone = ((Own-HostKeys).Count -eq 0)
   for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $root); $try++) {

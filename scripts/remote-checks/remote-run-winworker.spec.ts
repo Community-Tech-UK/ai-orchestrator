@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, win32 } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
 
 /**
@@ -579,21 +579,16 @@ describe('the Windows worker script text', () => {
     expect(script).toMatch(/standInSeconds -notmatch "\^\[1-9\]\[0-9\]\{0,3\}\$"/);
   });
 
-  it('gives a test browser its own registry entry and removes only that, and only when it points into the fixture', () => {
+  it('gives a test browser its own registry entry and removes only that', () => {
     // The real workers' names are read (before and after) and never written or removed.
     expect(script).toContain('function Read-RealRelay');
     expect(script).toContain('$realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")');
     expect(script).not.toMatch(/Remove-Item[^\n]*\$realHostNames/);
     expect(script).not.toMatch(/(?:New-Item|Set-Item|New-ItemProperty|Set-ItemProperty|reg(?:\.exe)? )[^\n]*\$nativeHosts/);
-    // The one removal of registry entries goes through Own-HostKeys: the test name, and a manifest inside this fixture folder.
+    // The one removal of registry entries goes through Own-HostKeys (tested below under the real PowerShell).
     const removals = script.split('\n').filter(line => /Remove-Item -LiteralPath \$key\.PSPath/.test(line));
     expect(removals).toHaveLength(1);
     expect(script).toContain('foreach ($key in (Own-HostKeys))');
-    expect(script).toContain('if ($_.PSChildName -cnotmatch "^com\\.ai_orchestrator\\.browser_gateway_relay_test_[0-9a-f]{12}$") { return $false }');
-    // The manifest path is resolved before the comparison, so a ".." segment cannot step out of the fixture folder.
-    expect(script).toContain('try { $resolved = [IO.Path]::GetFullPath($manifest) } catch { return $false }');
-    expect(script).toContain('$resolved.StartsWith($mark, [StringComparison]::OrdinalIgnoreCase)');
-    expect(script).not.toContain('$manifest.StartsWith(');
     // The entry belongs to the folder: a stop is not clean while it is there, and says whether the real entries changed.
     expect(script).toContain('folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone)');
     expect(script).toContain('installedRelayUnchanged = $unchanged');
@@ -602,15 +597,34 @@ describe('the Windows worker script text', () => {
     expect(holdResume).not.toMatch(/Own-HostKeys|nativeHosts/);
   });
 
-  it('treats a manifest path that climbs out of the fixture folder as not the fixture\'s (the rule Own-HostKeys applies)', () => {
-    // Same rule as the script: resolve the path, then require the fixture folder as a prefix, ignoring case.
-    const inside = (root: string, manifest: string): boolean => win32.resolve(manifest).toLowerCase().startsWith(`${win32.resolve(root).replace(/\\+$/, '')}\\`.toLowerCase());
-    const root = 'C:\\Users\\pc\\AppData\\Local\\Temp\\aio-lt-winworker-8443';
-    expect(inside(root, `${root}\\home\\test-browser\\profile\\NativeMessagingHosts\\host.json`)).toBe(true);
-    expect(inside(root, `${root.toUpperCase()}\\home\\host.json`)).toBe(true);
-    expect(inside(root, `${root}\\..\\aio-lt-winworker-9999\\host.json`)).toBe(false);
-    expect(inside(root, `${root}-other\\host.json`)).toBe(false);
-    expect(inside(root, 'D:\\elsewhere\\host.json')).toBe(false);
+  // Runs only the rule for whose registry entry it is, on stand-in entries: no real registry entry is read.
+  it.skipIf(!existsSync(REAL_POWERSHELL))('takes as its own only the entry its worker registers: that name, pointing at that manifest file', async () => {
+    // Both come from the worker's own code, with Windows paths.
+    vi.resetModules();
+    vi.doMock('node:path', () => ({ ...win32, default: win32 }));
+    const { workerTestBrowserNativeMessagingDir, workerTestBrowserRelayHostName } = await import('../../src/worker-agent/worker-home');
+    const { browserExtensionNativeHostPaths } = await import('../../src/main/browser-gateway/browser-extension-native-runtime');
+    vi.doUnmock('node:path');
+    vi.resetModules();
+    const root = 'C:\\Users\\Some PC\\AppData\\Local\\Temp\\aio-lt-winworker-8443';
+    const home = `${root}\\home`;
+    const hostName = workerTestBrowserRelayHostName(home);
+    const { manifestPath } = browserExtensionNativeHostPaths({ userDataPath: home, chromeNativeMessagingDir: workerTestBrowserNativeMessagingDir(home), hostName });
+    const otherName = `${hostName.slice(0, -12)}${'0'.repeat(12)}`;
+    const entries: [name: string, manifest: string][] = [
+      [hostName, manifestPath], [hostName, manifestPath.toUpperCase()],
+      [hostName, `${root}\\foreign-manifest.json`], [hostName, `${manifestPath}\\..\\other.json`], [hostName, 'D:\\elsewhere\\host.json'], [hostName, ''],
+      [otherName, manifestPath], ['com.ai_orchestrator.browser_gateway_relay', manifestPath],
+    ];
+    const rule = script.slice(script.indexOf('function Own-HostName'), script.indexOf('# Only processes that run something in this fixture'));
+    const list = entries.map(([name, manifest], at) => `@{ PSChildName = "${name}"; PSPath = "${at}"; Manifest = "${manifest}" }`).join(', ');
+    const program = `$ErrorActionPreference = "Stop"\n$root = "${root}"\n$nativeHosts = "none"\n$entries = @(${list}) | ForEach-Object { [pscustomobject]$_ }\n`
+      + 'function Get-ChildItem { $entries }\nfunction Get-ItemProperty($LiteralPath) { [pscustomobject]@{ "(default)" = $entries[[int]$LiteralPath].Manifest } }\n'
+      + `${rule}\nWrite-Output ("OWN " + ((Own-HostKeys | ForEach-Object { $_.PSPath }) -join ","))\n`;
+
+    const ran = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')), { encoding: 'utf8', input: '' });
+
+    expect(ran.stdout.trim()).toBe('OWN 0,1');
   });
 
   it('joins a repeated browser-only start instead of replacing it, and answers a join with the same facts as a fresh start', () => {
