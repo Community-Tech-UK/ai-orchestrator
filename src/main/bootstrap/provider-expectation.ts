@@ -11,8 +11,12 @@
  * itself during a settings migration, whether or not the tool was ever used.
  * That entry says nothing about intent, so it only counts once an identity has
  * been verified through it (`expectedIdentity` / `expectedLogin`).
+ *
+ * A live-test fixture account runs only when a test names it, never for
+ * ordinary work, so it says nothing about intent either and is not counted.
  */
 
+import { ordinaryAccounts } from '../../shared/types/provider-account.types';
 import type { AppSettings } from '../../shared/types/settings.types';
 
 export type ProbedProviderId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor';
@@ -32,7 +36,7 @@ function isChosen(chosen: string | undefined, id: ProbedProviderId): boolean {
 
 function hasAccount(id: ProbedProviderId, settings: ProviderExpectationSettings): boolean {
   if (id === 'claude' || id === 'codex') {
-    return (settings.providerAccountProfiles ?? []).some(
+    return ordinaryAccounts(settings.providerAccountProfiles ?? []).some(
       (profile) => profile.provider === id
         && profile.enabled
         && (!profile.isLegacy || Boolean(profile.expectedIdentity)),

@@ -111,6 +111,7 @@ function toSafeProfile(profile: ProviderAccountProfile, binding?: AccountBinding
     ...(profile.signInApprovedAt !== undefined ? { signInApprovedAt: profile.signInApprovedAt } : {}),
     ...(profile.claudeToken ? { claudeToken: { ...profile.claudeToken } } : {}),
     ...(profile.useSpareUsage ? { useSpareUsage: true } : {}),
+    ...(profile.liveTestFixture ? { liveTestFixture: true } : {}),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
     ...(binding

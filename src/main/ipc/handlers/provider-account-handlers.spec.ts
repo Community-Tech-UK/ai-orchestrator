@@ -106,6 +106,13 @@ async function call(channel: string, payload: unknown) {
 }
 
 describe('provider-account IPC handlers', () => {
+  it('says which listed account is a temporary live-test one, so pickers can leave it out', async () => {
+    state.profiles = [...state.profiles, { ...legacy('codex'), id: 'lt-codex-a', label: 'lt-codex-a', isLegacy: false, liveTestFixture: true }];
+    const listed = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_LIST, { ...token, provider: 'codex' });
+    const profiles = (listed.data as { profiles: { id: string; liveTestFixture?: true }[] }).profiles;
+    expect(profiles.map((profile) => [profile.id, profile.liveTestFixture])).toEqual([['legacy', undefined], ['lt-codex-a', true]]);
+  });
+
   it('opens a MiMo usage login through the separate account-scoped action without returning credentials', async () => {
     const created = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_CREATE, { ...token, provider: 'opencode', label: 'Work', region: 'ams' });
     const id = (created.data as { id: string }).id;

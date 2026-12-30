@@ -67,6 +67,12 @@ describe('choiceBlockedByNeverUse', () => {
       .toBe('the Copilot account "Work seat" is on your never-use list');
   });
 
+  it('does not count a live-test fixture as an account the choice could use instead', () => {
+    const withFixture = [pool('suas', 'claude'), pool('fixture', 'claude', { liveTestFixture: true })];
+    expect(choiceBlockedByNeverUse({ provider: 'claude' }, 'claude', never, withFixture, copilot))
+      .toBe('every claude account this choice can use is on your never-use list');
+  });
+
   it('blocks a pooled choice with no account ticked only when every usable account is on the list', () => {
     const allBanned = rules([{ provider: 'claude', accountId: 'suas' }, { provider: 'claude', accountId: 'other' }]);
     expect(choiceBlockedByNeverUse({ provider: 'claude' }, 'claude', allBanned, pools, copilot)).toBe('every claude account this choice can use is on your never-use list');

@@ -583,7 +583,8 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
         known.add(profile.id);
         const checked = draft.accountIds.includes(profile.id);
         const rule = this.ruleNotes(draft.provider, profile.id);
-        const reason = ineligibleReason(profile.enabled, profile.automationPolicy) ?? rule.blocked;
+        const reason = profile.liveTestFixture ? 'a temporary live-test account'
+          : ineligibleReason(profile.enabled, profile.automationPolicy) ?? rule.blocked;
         accountRows.push({
           id: profile.id,
           label: profile.label,

@@ -1,13 +1,21 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
 import type { AccountTrialOperations, AccountTrialTranscriptPage } from '../../shared/types/account-trial.types';
+import type { CodexTestProfileOperations } from '../../shared/types/codex-test-profile.types';
 import type { OutputMessage } from '../../shared/types/instance.types';
 import { getHistoryManager } from '../history/history-manager';
 import { getCompleteInstanceMessages } from '../history/complete-instance-messages';
 import type { InstanceManager } from '../instance/instance-manager';
 import { createInstanceWithMessage } from '../ipc/handlers/instance-create-with-message';
 import { getLogger } from '../logging/logger';
+import { getPlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
+import { livetestScopeOf } from '../plan-queue/plan-queue-livetest-scope';
 import { AccountTrialLeaseService } from '../providers/account-pool/account-trial-lease-service';
+import { codexTestProfileHasSignIn, existingCodexTestProfileHome } from '../providers/account-pool/codex-test-profile-home';
+import { CodexTestProfileService } from '../providers/account-pool/codex-test-profile-service';
+import { getProviderAccountBindingService } from '../providers/account-pool/provider-account-binding-service';
+import { accountProfilesInUse } from '../providers/account-pool/provider-account-list-rules';
 import { getProviderAccountStore } from '../providers/account-pool/provider-account-store';
 import { SESSION_READ_NOTICE } from '../session/session-transcript-reader';
 import { projectSessionTranscript } from '../session/session-transcript-view';
@@ -15,11 +23,23 @@ import { registerCleanup } from '../util/cleanup-registry';
 
 const logger = getLogger('AccountTrialWiring');
 const SWEEP_INTERVAL_MS = 30_000;
+const CODEX_TEST_PROFILE_SWEEP_INTERVAL_MS = 60_000;
 const START_TIMEOUT_MS = 120_000;
 const START_POLL_MS = 250;
 
 /** A session in one of these has ended and takes no further input. */
 const ENDED_STATUSES: ReadonlySet<string> = new Set(['error', 'failed', 'terminated']);
+
+/**
+ * A session in one of these is gone for good: it neither owns a lease or test profile nor uses an account. Edit-and-resend
+ * keeps the replaced session's record, marked `superseded` with its CLI stopped, and it can only become `terminated`.
+ */
+const GONE_STATUSES: ReadonlySet<string> = new Set(['terminated', 'failed', 'superseded']);
+
+function isOwnerLive(instanceManager: InstanceManager, instanceId: string): boolean {
+  const status = instanceManager.getInstance(instanceId)?.status;
+  return status !== undefined && !GONE_STATUSES.has(status);
+}
 
 /** A session in one of these has not started and will not. */
 const START_FAILED_STATUSES: ReadonlySet<string> = new Set(['error', 'failed', 'terminated']);
@@ -118,10 +138,7 @@ export async function startAccountTrial(
   const service = new AccountTrialLeaseService({
     store: getProviderAccountStore(),
     filePath: path.join(app.getPath('userData'), 'account-trial-leases.json'),
-    isInstanceLive: (instanceId) => {
-      const status = instanceManager.getInstance(instanceId)?.status;
-      return status !== undefined && status !== 'terminated' && status !== 'failed';
-    },
+    isInstanceLive: (instanceId) => isOwnerLive(instanceManager, instanceId),
     startSession: async ({ ownerInstanceId, provider, profileId, prompt, model, workingDirectory, name }) => {
       const directory = workingDirectory ?? instanceManager.getInstance(ownerInstanceId)?.workingDirectory;
       if (!directory) throw new Error('Pass workingDirectory: the calling session has no folder to default to.');
@@ -182,4 +199,59 @@ export async function startAccountTrial(
     await service.recover();
   });
   return service;
+}
+
+/**
+ * Starts the `codex_test_profile` fixture service against the real account store and instance manager, or returns
+ * null (and logs) when it cannot start, so the other orchestrator tools still come up. Fixtures that fell due while
+ * the app was off are ended first; other fixtures stay until they expire.
+ */
+export async function startCodexTestProfile(instanceManager: InstanceManager): Promise<CodexTestProfileOperations | null> {
+  try {
+    const service = new CodexTestProfileService({
+      store: getProviderAccountStore(),
+      filePath: path.join(app.getPath('userData'), 'codex-test-profiles.json'),
+      scopeOf: (instanceId) => livetestScopeOf({
+        getInstance: (id) => instanceManager.getInstance(id),
+        findRun: (runId) => {
+          try {
+            return getPlanQueueCoordinator().getRun(runId);
+          } catch {
+            // The queue is not running, or the run is gone: no live-test scope.
+            return null;
+          }
+        },
+        // Only asked once the run was found, so the queue is running.
+        isRepairItem: (itemId) => getPlanQueueCoordinator().store.capabilities.forRepairItem(itemId) !== undefined,
+      }, instanceId),
+      isInstanceLive: (instanceId) => isOwnerLive(instanceManager, instanceId),
+      // The same rule as an owner being gone, so a session that cannot take a fixture over cannot block its removal either.
+      profilesInUse: () => accountProfilesInUse(
+        instanceManager.getAllInstances().filter((instance) => !GONE_STATUSES.has(instance.status)),
+        'codex',
+      ),
+      homeHasSignIn: (profileId) => codexTestProfileHasSignIn(profileId),
+      removeHome: (profileId) => {
+        const home = existingCodexTestProfileHome(profileId);
+        if (home === null) return false;
+        fs.rmSync(home, { recursive: true, force: true });
+        return true;
+      },
+      invalidateBinding: (profileId) => getProviderAccountBindingService().invalidate('codex', profileId),
+    });
+    await service.sweep();
+    const sweep = setInterval(() => {
+      void service.sweep().catch((error) => {
+        logger.warn('codex_test_profile sweep failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, CODEX_TEST_PROFILE_SWEEP_INTERVAL_MS);
+    sweep.unref();
+    registerCleanup(() => {
+      clearInterval(sweep);
+    });
+    return service;
+  } catch (error) {
+    logger.error('codex_test_profile is unavailable', error instanceof Error ? error : new Error(String(error)));
+    return null;
+  }
 }

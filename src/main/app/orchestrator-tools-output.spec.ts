@@ -4,7 +4,7 @@ import type { SendNodeInputFn } from '../mcp/orchestrator-node-input-tools';
 import type { Instance } from '../../shared/types/instance.types';
 
 const captured = vi.hoisted(() => ({ read: null as ReadInstanceOutputFn | null, send: null as SendNodeInputFn | null }));
-vi.mock('./account-trial-wiring', () => ({ startAccountTrial: async () => ({}) }));
+vi.mock('./account-trial-wiring', () => ({ startAccountTrial: async () => ({}), startCodexTestProfile: async () => ({}) }));
 vi.mock('../mcp/orchestrator-tools-rpc-server', () => ({ initializeOrchestratorToolsRpcServer: async (options: { readInstanceOutput: ReadInstanceOutputFn; sendNodeInput: SendNodeInputFn }) => { captured.read = options.readInstanceOutput; captured.send = options.sendNodeInput; } }));
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ get: () => 0, getAll: () => ({ graphScopesJson: '[]', graphAgentWritableAccountsJson: '[]' }) }) }));
 vi.mock('../operator/operator-database', () => ({ defaultOperatorDbPath: () => '/fixture', getOperatorDatabase: () => ({ db: {} }) }));

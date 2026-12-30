@@ -26,6 +26,7 @@ import { createNodeConnectionForwarderTools } from './orchestrator-node-connecti
 import { createNodeInputForwarderTools } from './orchestrator-node-input-tools';
 import { createHostProcessForwarderTools } from './orchestrator-host-process-tools';
 import { createAccountTrialForwarderTools } from './orchestrator-account-trial-tools';
+import { createCodexTestProfileForwarderTools } from './orchestrator-codex-test-profile-tools';
 import { createConnectorForwarderTools } from './connector-agent-tools';
 import {
   createSessionMessagingForwarderTools,
@@ -195,6 +196,7 @@ export function createOrchestratorToolsForwarderTools(
     ...createNodeInputForwarderTools(client),
     ...createHostProcessForwarderTools(client),
     ...createAccountTrialForwarderTools(client),
+    ...createCodexTestProfileForwarderTools(client),
     ...createConnectorForwarderTools(client),
     ...createSessionMessagingForwarderTools(client, sessionMessagingEnabled),
     ...createSessionReadForwarderTools(client),

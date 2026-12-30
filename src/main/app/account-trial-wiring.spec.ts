@@ -6,21 +6,47 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   userData: '',
   profiles: [] as Array<{ provider: string; id: string; label: string; automationPolicy: string }>,
+  codexProfiles: [] as Array<Record<string, unknown> & { id: string }>,
   createInstanceWithMessage: vi.fn(),
   cleanups: [] as Array<() => void | Promise<void>>,
   liveMessages: [] as unknown[],
   history: { entries: [] as Array<{ id: string; originalInstanceId: string }>, conversations: {} as Record<string, unknown[]> },
+  run: { status: 'running', kind: 'livetests', config: {} } as { status: string; kind: string; config: Record<string, unknown> },
+  repairItems: [] as string[],
 }));
 
 vi.mock('electron', () => ({ app: { getPath: () => h.userData } }));
 vi.mock('../providers/account-pool/provider-account-store', () => ({
   getProviderAccountStore: () => ({
-    getProfile: (provider: string, id: string) => h.profiles.find((p) => p.provider === provider && p.id === id) ?? null,
+    getProfile: (provider: string, id: string) => (provider === 'codex' ? h.codexProfiles : h.profiles)
+      .find((p) => (p as { provider?: string }).provider === provider && p.id === id) ?? null,
     updateProfile: (provider: string, id: string, input: { automationPolicy: string }) => {
       const target = h.profiles.find((p) => p.provider === provider && p.id === id)!;
       target.automationPolicy = input.automationPolicy;
     },
+    listProfiles: () => h.codexProfiles,
+    createProfile: (input: Record<string, unknown>) => {
+      const profile = { ...input, id: `fixture-${h.codexProfiles.length}`, enabled: true, isLegacy: false };
+      h.codexProfiles.push(profile);
+      return profile;
+    },
+    removeProfile: (_provider: string, id: string) => {
+      h.codexProfiles = h.codexProfiles.filter((p) => p.id !== id);
+    },
   }),
+}));
+vi.mock('../plan-queue/plan-queue-coordinator', () => ({
+  getPlanQueueCoordinator: () => ({
+    getRun: () => h.run,
+    store: { capabilities: { forRepairItem: (itemId: string) => (h.repairItems.includes(itemId) ? { id: 'repair-1' } : undefined) } },
+  }),
+}));
+vi.mock('../providers/account-pool/codex-test-profile-home', () => ({
+  codexTestProfileHasSignIn: () => false,
+  existingCodexTestProfileHome: () => null,
+}));
+vi.mock('../providers/account-pool/provider-account-binding-service', () => ({
+  getProviderAccountBindingService: () => ({ invalidate: () => undefined }),
 }));
 vi.mock('../ipc/handlers/instance-create-with-message', () => ({ createInstanceWithMessage: h.createInstanceWithMessage }));
 vi.mock('../history/complete-instance-messages', () => ({ getCompleteInstanceMessages: async () => h.liveMessages }));
@@ -32,7 +58,7 @@ vi.mock('../history/history-manager', () => ({
 }));
 vi.mock('../util/cleanup-registry', () => ({ registerCleanup: (fn: () => void | Promise<void>) => { h.cleanups.push(fn); return () => undefined; } }));
 
-import { startAccountTrial } from './account-trial-wiring';
+import { startAccountTrial, startCodexTestProfile } from './account-trial-wiring';
 
 type FakeInstance = {
   status: string; workingDirectory?: string; readyPromise?: Promise<void>;
@@ -360,10 +386,110 @@ describe('startAccountTrial', () => {
     expect(second.status('owner').leases).toEqual([]);
   });
 
+  it('ends a lease once its owner is replaced by edit-and-resend', async () => {
+    vi.useFakeTimers();
+    try {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle' } };
+      const trial = await startAccountTrial(manager(instances) as never);
+      trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
+      instances['owner']!.status = 'superseded';
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(h.profiles[0]?.automationPolicy).toBe('disabled');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('puts policies back at shutdown', async () => {
     const trial = await startAccountTrial(manager({ owner: { status: 'idle' } }) as never);
     trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
     for (const cleanup of h.cleanups) await cleanup();
     expect(h.profiles[0]?.automationPolicy).toBe('disabled');
+  });
+});
+
+describe('startCodexTestProfile', () => {
+  beforeEach(() => {
+    h.userData = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-fixture-wiring-'));
+    h.codexProfiles = [{ provider: 'codex', id: 'default', label: 'Codex', enabled: true, isLegacy: true }];
+    h.cleanups.length = 0;
+    h.run = { status: 'running', kind: 'livetests', config: {} };
+    h.repairItems = [];
+  });
+  afterEach(async () => {
+    for (const cleanup of h.cleanups) await cleanup();
+    fs.rmSync(h.userData, { recursive: true, force: true });
+  });
+
+  const worker = (status: string) => ({
+    status,
+    metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', planQueueItemId: 'item-1' },
+  });
+
+  it('lets a later session of the item take over a fixture whose owner was replaced by edit-and-resend', async () => {
+    const instances: Record<string, ReturnType<typeof worker>> = { first: worker('idle'), second: worker('idle') };
+    const im = { getInstance: (id: string) => instances[id], getAllInstances: () => [] };
+    const service = (await startCodexTestProfile(im as never))!;
+    const { fixtureId } = service.create('first', {});
+    expect(service.status('second').fixtures[0]).toMatchObject({ fixtureId, ownedByYou: false, ownerGone: false });
+    expect(() => service.claim('second', fixtureId)).toThrow('can be claimed');
+
+    // Edit-and-resend keeps the replaced session's record, marked superseded, with its CLI stopped.
+    instances['first']!.status = 'superseded';
+    expect(service.status('second').fixtures[0]).toMatchObject({ ownerGone: true });
+    expect(service.claim('second', fixtureId)).toMatchObject({ fixtureId, ownedByYou: true, ownerGone: false });
+  });
+
+  it('serves the worker of a plans item that a repair was linked to, and only that item', async () => {
+    h.run = { status: 'running', kind: 'plans', config: {} };
+    const other = { status: 'idle', metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', planQueueItemId: 'item-2' } };
+    const instances: Record<string, { status: string; metadata: Record<string, unknown> }> = { first: worker('idle'), other };
+    const im = { getInstance: (id: string) => instances[id], getAllInstances: () => [] };
+    const service = (await startCodexTestProfile(im as never))!;
+    expect(() => service.status('first')).toThrow('live-test workers and checkers');
+
+    h.repairItems = ['item-1'];
+    expect(service.status('first').fixtures).toEqual([]);
+    expect(() => service.status('other')).toThrow('live-test workers and checkers');
+  });
+
+  // The replaced session keeps its record, its account and its status until it becomes terminated.
+  const usingSession = (status: string, profileId: string) => ({ provider: 'codex', accountProfileId: profileId, status });
+
+  it('removes a fixture whose only user is a session replaced by edit-and-resend, but not one a live session uses', async () => {
+    const instances: Record<string, ReturnType<typeof worker>> = { first: worker('idle'), second: worker('idle') };
+    const all: ReturnType<typeof usingSession>[] = [];
+    const im = { getInstance: (id: string) => instances[id], getAllInstances: () => all };
+    const service = (await startCodexTestProfile(im as never))!;
+    const { fixtureId, profile } = service.create('first', {});
+
+    all.push(usingSession('idle', profile.profileId));
+    await expect(service.remove('first', fixtureId)).rejects.toThrow('A running session is using this test profile');
+
+    all[0]!.status = 'superseded';
+    instances['first']!.status = 'superseded';
+    service.claim('second', fixtureId);
+    await expect(service.remove('second', fixtureId)).resolves.toMatchObject({ fixtureId, reason: 'removed', profileRemoved: true });
+    expect(h.codexProfiles.some((p) => p.id === profile.profileId)).toBe(false);
+  });
+
+  it('lets an expired fixture go when the session using it was replaced by edit-and-resend', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const instances: Record<string, ReturnType<typeof worker>> = { first: worker('idle') };
+      const all: ReturnType<typeof usingSession>[] = [];
+      const im = { getInstance: (id: string) => instances[id], getAllInstances: () => all };
+      const { profile } = (await startCodexTestProfile(im as never))!.create('first', { ttlMinutes: 1 });
+      all.push(usingSession('superseded', profile.profileId));
+      instances['first']!.status = 'superseded';
+
+      // The next start's sweep finds the fixture due.
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      const restarted = (await startCodexTestProfile(im as never))!;
+      expect(restarted.status('first').fixtures).toEqual([]);
+      expect(h.codexProfiles.some((p) => p.id === profile.profileId)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

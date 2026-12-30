@@ -10,7 +10,7 @@
  */
 
 import type { PooledProvider } from '../../../shared/types/provider-account.types';
-import { isLogicalMiMoModel, isPooledProvider, pooledProviderLabel } from '../../../shared/types/provider-account.types';
+import { hasPooledAccount, isLogicalMiMoModel, isPooledProvider, ordinaryAccounts, pooledProviderLabel } from '../../../shared/types/provider-account.types';
 import { getProviderLimitLedgerPort } from '../../core/system/provider-limit-ledger';
 import { getNotificationService } from '../../notifications/notification-service';
 import { getLogger } from '../../logging/logger';
@@ -97,7 +97,7 @@ export class LoopAccountFailover {
   hasAccountPool(provider: string): boolean | null {
     if (!isPooledProvider(provider)) return false;
     try {
-      return (this.deps.store ?? getProviderAccountStore)().listProfiles(provider).some((profile) => !profile.isLegacy);
+      return hasPooledAccount((this.deps.store ?? getProviderAccountStore)().listProfiles(provider));
     } catch {
       return null;
     }
@@ -138,8 +138,9 @@ export class LoopAccountFailover {
     } catch {
       return false;
     }
-    const profiles = store.listProfiles(params.provider);
-    if (!profiles.some((profile) => !profile.isLegacy)) return false;
+    // A loop never moves onto a live-test fixture, so one does not count towards the switch cap either.
+    const profiles = ordinaryAccounts(store.listProfiles(params.provider));
+    if (!hasPooledAccount(profiles)) return false;
     const policy = store.getPoolPolicy(params.provider);
     // A loop has nobody to accept an offer, so only an acknowledged automatic pool switches.
     if (policy.failoverMode !== 'automatic' || policy.acknowledgedOwnershipAt === null) return false;

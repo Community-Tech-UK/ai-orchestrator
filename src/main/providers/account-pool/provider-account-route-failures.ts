@@ -25,6 +25,11 @@ export function avoidedFailure(provider: PooledProvider, label: string, profileI
   );
 }
 
+/** Every account the session is limited to has since been removed. */
+export function limitedAccountsGoneFailure(provider: PooledProvider): AccountRouteFailure {
+  return failure('no-profiles', `None of the ${pooledProviderLabel(provider)} accounts this session is limited to exist any more. Start it again with accounts that exist.`);
+}
+
 /**
  * No account could be chosen, but one whose sign-in check ran out of time could run if it is signed in. Said instead of
  * a limit or a sign-in request, which would send James to fix the wrong thing.

@@ -246,6 +246,21 @@ describe('ProviderAccountStore', () => {
   });
 });
 
+describe('a live-test fixture in the account list', () => {
+  const fixture: ProviderAccountProfile = {
+    ...legacy('codex'), id: 'lt-codex-a', label: 'lt-codex-a', priority: 1, isLegacy: false, liveTestFixture: true,
+  };
+
+  it('is not a pool, and is not the account that must stay on', () => {
+    const { store, state } = makeStore({ profiles: [legacy('codex'), fixture] });
+    expect(store.hasNonLegacyProfiles('codex')).toBe(false);
+    expect(() => store.updateProfile('codex', 'legacy', { enabled: false })).toThrow(/must stay enabled/);
+    expect(() => store.removeProfile('codex', 'legacy')).toThrow(/must stay enabled/);
+    store.removeProfile('codex', 'lt-codex-a');
+    expect(state.profiles).toEqual([legacy('codex')]);
+  });
+});
+
 describe('normalizePools', () => {
   it('fills missing providers and fields from the defaults', () => {
     const pools = normalizePools({ claude: { failoverMode: 'off' } as never });

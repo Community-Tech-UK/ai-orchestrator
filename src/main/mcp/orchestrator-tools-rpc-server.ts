@@ -68,6 +68,7 @@ import {
 import { SendNodeInputArgsSchema, type SendNodeInputFn } from './orchestrator-node-input-tools';
 import type { HostProcessToolContext } from './orchestrator-host-process-tools';
 import type { AccountTrialOperations } from '../../shared/types/account-trial.types';
+import type { CodexTestProfileOperations } from '../../shared/types/codex-test-profile.types';
 import {
   ListMessageableSessionsArgsSchema,
   SendSessionMessageArgsSchema,
@@ -128,8 +129,8 @@ const logger = getLogger('OrchestratorToolsRpcServer');
 
 /** Per-surface tool scoping for spawn-depth defense-in-depth. */
 const ORCHESTRATOR_TOOLSETS = createToolsetRegistry([
-  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', 'exec_on_node', 'account_trial', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
-  { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial', '!start_project_session'] },
+  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', 'exec_on_node', 'account_trial', 'codex_test_profile', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
+  { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial', '!codex_test_profile', '!start_project_session'] },
 ]);
 
 const DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024;
@@ -147,6 +148,8 @@ export interface ReleaseMutationAuthorizationRequest {
 export interface OrchestratorToolsRpcServerOptions extends FileTransferToolContext, NodeConnectionToolContext, Omit<HostProcessToolContext, 'instanceId'> {
   /** Backs `account_trial`; injected so the lease service and instance manager stay out of this module. */
   accountTrial?: AccountTrialOperations | null;
+  /** Backs `codex_test_profile`; injected so the fixture service and account store stay out of this module. */
+  codexTestProfile?: CodexTestProfileOperations | null;
   operatorDbPath?: string;
   userDataPath?: string;
   isKnownLocalInstance?: (instanceId: string) => boolean;
@@ -251,6 +254,7 @@ export class OrchestratorToolsRpcServer {
   private readonly probeTestBrowserUnsharedTab: ProbeTestBrowserUnsharedTabFn | null;
   private readonly hostProcessTools: Omit<HostProcessToolContext, 'instanceId'>;
   private readonly accountTrial: AccountTrialOperations | null;
+  private readonly codexTestProfile: CodexTestProfileOperations | null;
   private readonly settingsManager: SettingsManagerForTools | null;
   private readonly broadcastSettingsChange: SettingsChangeBroadcaster | null;
   private readonly updateNodeConfig: UpdateNodeConfigFn | null;
@@ -326,6 +330,7 @@ export class OrchestratorToolsRpcServer {
     this.probeTestBrowserUnsharedTab = options.probeTestBrowserUnsharedTab ?? null;
     this.hostProcessTools = { listHostProcesses: options.listHostProcesses ?? null, stopLeftoverProcesses: options.stopLeftoverProcesses ?? null };
     this.accountTrial = options.accountTrial ?? null;
+    this.codexTestProfile = options.codexTestProfile ?? null;
     this.settingsManager = options.settingsManager ?? null;
     this.broadcastSettingsChange = options.broadcastSettingsChange ?? null;
     this.updateNodeConfig = options.updateNodeConfig ?? null;
@@ -529,6 +534,7 @@ export class OrchestratorToolsRpcServer {
       case 'orchestrator_tools.probe_test_browser_unshared_tab':
       case 'orchestrator_tools.stop_leftover_processes':
       case 'orchestrator_tools.account_trial':
+      case 'orchestrator_tools.codex_test_profile':
       case 'orchestrator_tools.start_project_session':
       case 'orchestrator_tools.connector_status':
       case 'orchestrator_tools.connector_sign_in':
@@ -813,6 +819,7 @@ export class OrchestratorToolsRpcServer {
         probeTestBrowserUnsharedTab: this.probeTestBrowserUnsharedTab,
         ...this.hostProcessTools,
         accountTrial: this.accountTrial,
+        codexTestProfile: this.codexTestProfile,
         settingsManager: this.settingsManager,
         broadcastSettingsChange: this.broadcastSettingsChange,
         updateNodeConfig: this.updateNodeConfig,
@@ -856,6 +863,7 @@ export class OrchestratorToolsRpcServer {
       probeTestBrowserUnsharedTab: this.probeTestBrowserUnsharedTab,
       ...this.hostProcessTools,
       accountTrial: this.accountTrial,
+      codexTestProfile: this.codexTestProfile,
       settingsManager: this.settingsManager,
       broadcastSettingsChange: this.broadcastSettingsChange,
       updateNodeConfig: this.updateNodeConfig,

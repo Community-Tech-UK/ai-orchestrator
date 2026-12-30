@@ -33,6 +33,13 @@ describe('the account rules for a whole-list write', () => {
       .toEqual(['At least one Claude account must stay enabled.']);
   });
 
+  it('does not count a live-test fixture as the account that stays on, and lets the fixture go', () => {
+    const real = account('cx', { provider: 'codex' });
+    const fixture = account('lt', { provider: 'codex', priority: 1, liveTestFixture: true });
+    expect(refusals([real, fixture], [{ ...real, enabled: false }, fixture])).toEqual(['At least one Codex account must stay enabled.']);
+    expect(refusals([real, fixture], [real])).toEqual([]);
+  });
+
   it('refuses removing the last enabled account, and removing every account', () => {
     const before = [account('work'), account('home', { priority: 1, enabled: false })];
     expect(refusals(before, [before[1]])).toEqual(['At least one Claude account must stay enabled.']);

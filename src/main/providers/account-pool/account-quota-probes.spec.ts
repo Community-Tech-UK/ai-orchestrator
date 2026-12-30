@@ -76,6 +76,12 @@ describe('account quota probes', () => {
     expect(codex.map((probe) => [probe.provider, probe.accountProfileId, probe.silenceAlerts])).toEqual([['codex', 'pro-b', false], ['codex', 'pro-c', true]]);
   });
 
+  it('builds no probe for a live-test fixture, so routine checks never read or refresh it', () => {
+    const fixture: ProviderAccountProfile = { ...profile('codex', 'lt-codex-20261229-abcdef9'), liveTestFixture: true };
+    const codex = buildAccountQuotaProbes('codex', [profile('codex', 'legacy'), profile('codex', 'pro-b'), fixture]);
+    expect(codex.map((probe) => probe.accountProfileId)).toEqual(['pro-b']);
+  });
+
   it('throttles a probe to its minimum interval', async () => {
     const clock = { now: 1_000 };
     const inner = { provider: 'claude' as const, accountProfileId: 'max-b', probe: vi.fn(async () => null) };

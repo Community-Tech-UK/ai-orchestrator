@@ -325,7 +325,7 @@ export class SpareUsageService extends EventEmitter {
   }
 
   private otherAccountHasUsage(profile: ProviderAccountProfile, now: number): boolean {
-    return this.deps.accounts().some((other) => other.provider === profile.provider && other.id !== profile.id && other.enabled
+    return this.deps.accounts().some((other) => other.provider === profile.provider && other.id !== profile.id && other.enabled && !other.liveTestFixture
       && accountHasUsageToFallBackOn(readSpareUsageWindows(this.reading(other.provider, other.id).snapshot, this.deps.settings.workerModel(other.provider)),
         this.memory.weeklyReadAt(other.provider, other.id), now));
   }

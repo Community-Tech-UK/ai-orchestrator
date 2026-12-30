@@ -11,6 +11,9 @@
  * effective MiMo allowance windows under 100% → not credits-only when paid credits are disallowed →
  * (pre-emptive) under the threshold.
  *
+ * A live-test fixture (`liveTestFixture`) is never a candidate and is not
+ * reported as considered: it runs only when a caller names it.
+ *
  * Usage left includes purchased credits: an account whose plan window is
  * spent but which has a top-up can run, and the CLI bills the credits.
  *
@@ -158,7 +161,8 @@ export function orderAccountCandidates(
 
 export function selectAccount(input: SelectAccountInput): SelectAccountResult {
   const considered: ConsideredAccount[] = [];
-  for (const profile of orderAccountCandidates(input.profiles, input)) {
+  const candidates = input.profiles.filter((profile) => !profile.liveTestFixture);
+  for (const profile of orderAccountCandidates(candidates, input)) {
     const veto = accountVetoFor(profile, input);
     if (veto) {
       considered.push({ profileId: profile.id, vetoReason: veto });

@@ -91,6 +91,9 @@ const BUDGET = {
   // 13 Dec 2026 (agent connector sign-in): six connector tools (status, sign in, its status and cancel, add, call) add
   // 3,513 bytes; the full list measures 103,829 bytes; next 1 KiB ceiling is 104,448. They are not core tools, so the
   // deferred and stable lists did not move.
+  // 19 Dec 2026 (capability repair): `codex_test_profile` (a live-test campaign's own named Codex profile: create, status,
+  // claim, remove; one tool with an action field, description trimmed) adds about 1,300 bytes; the full list measures
+  // 105,129 bytes; next 1 KiB ceiling is 105,472. The deferred and stable lists did not move.
   // Dec-24: start_project_session adds about 1,170 bytes for its four required inputs and retry guidance.
   // About 105,036 bytes, rounded to the next KiB. Both compact lists keep the existing ceilings.
   // Dec-25 (Plan Queue readiness): one list_remote_nodes sentence naming planQueueJobs, about 125 bytes, takes the full list
@@ -101,7 +104,9 @@ const BUDGET = {
   // 28 Dec 2026 (taking over sorting): `plan_queue_set_aside_take_over` and `plan_queue_set_aside_answer` add about 1,430
   // bytes: 109,475 measured; next 1 KiB ceiling is 109,568. Neither is a core tool.
   // 28 Dec 2026 (merge): the planQueueJobs sentence was shortened to fit under 109,568 with those two tools.
-  orchestratorFull: { bytes: 109568, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // 29 Dec 2026 (merge): those plus `codex_test_profile` (1,482 bytes) measure 111,048 bytes; next 1 KiB ceiling is
+  // 111,616.
+  orchestratorFull: { bytes: 111616, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

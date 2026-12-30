@@ -35,6 +35,7 @@ import {
   PROVIDER_ACCOUNT_PROFILE_ID_PATTERN,
   clonePoolPolicy,
   DEFAULT_ACCOUNT_POOL_POLICY,
+  hasPooledAccount,
   isPooledProvider,
   pooledProviderLabel,
 } from '../../../shared/types/provider-account.types';
@@ -126,6 +127,8 @@ export interface CreateProviderAccountInput {
   chromeProfile?: string;
   /** Codex only: the identity a device login must end signed in as; later checked against the native sign-in. */
   expectedIdentity?: string;
+  /** Codex only: see `ProviderAccountProfile.liveTestFixture`. */
+  liveTestFixture?: true;
 }
 
 export interface UpdateProviderAccountInput {
@@ -211,12 +214,12 @@ export class ProviderAccountStore {
   }
 
   /**
-   * True when the provider has any profile other than the legacy one. This is
+   * True when the provider has a pool account (`hasPooledAccount`). This is
    * the condition under which a spawn without a resolved route is refused: with
    * only the legacy profile the app behaves exactly as it did before pools.
    */
   hasNonLegacyProfiles(provider: PooledProvider): boolean {
-    return this.read().profiles.some((profile) => profile.provider === provider && !profile.isLegacy);
+    return hasPooledAccount(this.read().profiles.filter((profile) => profile.provider === provider));
   }
 
   getPoolPolicy(provider: PooledProvider): ProviderAccountPoolPolicy {
@@ -271,6 +274,7 @@ export class ProviderAccountStore {
       isLegacy: false,
       ...(input.region ? { region: input.region } : {}),
       ...(input.chromeProfile !== undefined ? { chromeProfile: input.chromeProfile.trim() } : {}),
+      ...(input.liveTestFixture ? { liveTestFixture: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -294,8 +298,9 @@ export class ProviderAccountStore {
         );
       }
     }
-    if (input.enabled === false && target.enabled) {
-      const otherEnabled = profiles.some((profile) => profile.provider === provider && profile.enabled && profile.id !== profileId);
+    if (input.enabled === false && target.enabled && !target.liveTestFixture) {
+      const otherEnabled = profiles.some((profile) => profile.provider === provider && profile.enabled
+        && !profile.liveTestFixture && profile.id !== profileId);
       if (!otherEnabled) {
         throw new ProviderAccountRuleError(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
       }
@@ -386,7 +391,8 @@ export class ProviderAccountStore {
    * the provider's own sign-in. The legacy migrations are marked done, so it is
    * never re-created. Refused while a live instance uses the profile (that
    * conversation belongs to this account and would have nowhere to resume) and
-   * when it would leave the provider with no enabled account.
+   * when it would leave the provider with no enabled account (a live-test
+   * fixture does not count as one).
    */
   removeProfile(provider: PooledProvider, profileId: string, profilesInUse: readonly string[] = []): void {
     const { profiles } = this.read();
@@ -395,7 +401,8 @@ export class ProviderAccountStore {
       throw new ProviderAccountRuleError('That account is in use by a running session. End or switch that session first.');
     }
     const remaining = profiles.filter((profile) => !(profile.provider === provider && profile.id === profileId));
-    if (target.enabled && !remaining.some((profile) => profile.provider === provider && profile.enabled)) {
+    if (target.enabled && !target.liveTestFixture
+      && !remaining.some((profile) => profile.provider === provider && profile.enabled && !profile.liveTestFixture)) {
       throw new ProviderAccountRuleError(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
     }
     this.persist({ profiles: remaining });

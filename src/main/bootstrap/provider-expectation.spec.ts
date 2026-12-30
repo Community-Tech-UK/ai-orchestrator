@@ -102,6 +102,18 @@ describe('providerExpectation', () => {
     expect(providerExpectation('claude', signedIn)).toBe('account');
   });
 
+  it('does not count a temporary live-test account, which ordinary work never uses', () => {
+    const fixtureOnly = settings({
+      defaultCli: 'claude',
+      automationDefaultCli: 'claude',
+      providerAccountProfiles: [
+        account({ id: 'legacy', provider: 'codex', isLegacy: true }),
+        account({ id: 'fixture', provider: 'codex', liveTestFixture: true }),
+      ],
+    });
+    expect(providerExpectation('codex', fixtureOnly)).toBeNull();
+  });
+
   it('applies the same rules to Copilot accounts', () => {
     expect(providerExpectation('copilot', settings({
       copilotAccountProfiles: [copilotAccount({ id: 'legacy', isLegacy: true })],

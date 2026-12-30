@@ -73,8 +73,9 @@ export class InstanceSpawnPreflightChain {
     // Cheap and unconditional: any Copilot create spawns fresh and routes.
     const copilotRouteRequired = provider === 'copilot';
     // Same reasoning for a Claude/Codex account pool: a warm process is pinned
-    // to whatever account the warm spawn used.
-    const accountRouteRequired = isAccountPoolActive(provider);
+    // to whatever account the warm spawn used. A named account counts even without a pool.
+    const accountRouteRequired = isAccountPoolActive(provider)
+      || (config.accountProfileId !== undefined && config.accountProfileId !== 'legacy');
     // Warm adapters are spawned without yolo permissions. Those permissions
     // are launch-scoped, so reusing one for a yolo create would leave the
     // instance metadata saying yolo=true while the CLI still requests approval.

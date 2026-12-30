@@ -35,7 +35,7 @@ export function isProviderParkedForFailover(
     const store = deps.store ?? getProviderAccountStore();
     const bindings = deps.bindings ?? getProviderAccountBindingService();
     eligibleProfileIds = store.listProfiles(provider)
-      .filter((profile) => profile.enabled)
+      .filter((profile) => profile.enabled && !profile.liveTestFixture)
       .filter((profile) => {
         const cached = bindings.getCached(provider, profile.id)?.state;
         return cached === undefined || cached === 'authenticated';

@@ -12,8 +12,10 @@
  *   2. an explicit profile wins for a new session;
  *   3. otherwise the pool's default: the first eligible profile in priority
  *      order, skipping parked and (pre-emptively) over-threshold profiles;
- *   4. with no pool (no profile other than legacy) the legacy route, exactly
- *      as before pools, with no sign-in check at all.
+ *   4. with no pool (no profile other than legacy) and no other profile named,
+ *      the legacy route, exactly as before pools, with no sign-in check at all.
+ *      A named profile is always checked, so a removed one is refused. A
+ *      live-test fixture does not make a pool, and step 3 never picks one.
  *
  * `admit()` then verifies the chosen profile's node-local binding and refuses
  * with a typed failure. Admission never substitutes a different profile: that
@@ -32,7 +34,9 @@ import type {
 import {
   BINDING_CHECK_TIMEOUT,
   LEGACY_ACCOUNT_PROFILE_ID,
+  hasPooledAccount,
   isAutomaticAccountOrigin,
+  ordinaryAccounts,
   pooledProviderLabel,
 } from '../../../shared/types/provider-account.types';
 import { getProviderLimitLedgerPort } from '../../core/system/provider-limit-ledger';
@@ -44,7 +48,7 @@ import {
   type ProviderAccountBindingService,
 } from './provider-account-binding-service';
 import { emitProviderAccountEvent } from './provider-account-events';
-import { admissionFailure, avoidedFailure, checksBusyFailure, failure, noAccountFailure } from './provider-account-route-failures';
+import { admissionFailure, avoidedFailure, checksBusyFailure, failure, limitedAccountsGoneFailure, noAccountFailure } from './provider-account-route-failures';
 import { describeRouteChoice, recheckTimedOutSignIns } from './provider-account-timed-out-recheck';
 import {
   evidenceLiftsPark,
@@ -256,15 +260,13 @@ export class ProviderAccountRoutingService {
     } catch {
       profiles = [];
     }
-    if (!profiles.some((profile) => !profile.isLegacy)) {
+    if (!hasPooledAccount(profiles)) {
       const blocked = request.avoid?.includes(LEGACY_ACCOUNT_PROFILE_ID)
         || (request.restrictTo?.length && !request.restrictTo.includes(LEGACY_ACCOUNT_PROFILE_ID));
       return blocked ? null : LEGACY_ACCOUNT_PROFILE_ID;
     }
-    if (request.restrictTo?.length) {
-      const allowed = new Set(request.restrictTo);
-      profiles = profiles.filter((profile) => allowed.has(profile.id));
-    }
+    const allowed = request.restrictTo?.length ? new Set(request.restrictTo) : null;
+    profiles = ordinaryAccounts(profiles).filter((profile) => !allowed || allowed.has(profile.id));
     if (profiles.length === 0) return null;
     const { outcome, considered } = this.selectDefault({ ...request, newSession: true }, profiles, REMOTE_PLACEMENT_NODE_ID, new Map());
     if (!outcome.ok) return null;
@@ -286,7 +288,9 @@ export class ProviderAccountRoutingService {
       profiles = [];
     }
 
-    const legacyOnly = !profiles.some((profile) => !profile.isLegacy);
+    // The pre-pools route is only for a request naming no account or the existing sign-in: any other name is checked.
+    const named = request.persistedProfileId ?? request.explicitProfileId ?? LEGACY_ACCOUNT_PROFILE_ID;
+    const legacyOnly = !hasPooledAccount(profiles) && named === LEGACY_ACCOUNT_PROFILE_ID;
     const persisted = request.persistedProfileId ? profiles.find(profile => profile.id === request.persistedProfileId) : undefined;
     if (request.persistedProfileId && !persisted && (!legacyOnly || request.persistedProfileId !== LEGACY_ACCOUNT_PROFILE_ID)) {
       return {
@@ -299,10 +303,7 @@ export class ProviderAccountRoutingService {
       };
     }
     if (legacyOnly && request.restrictTo?.length && !request.persistedProfileId && !request.restrictTo.includes(LEGACY_ACCOUNT_PROFILE_ID)) {
-      return {
-        outcome: failure('no-profiles', `None of the ${pooledProviderLabel(request.provider)} accounts this session is limited to exist any more. Start it again with accounts that exist.`),
-        considered: [],
-      };
+      return { outcome: limitedAccountsGoneFailure(request.provider), considered: [] };
     }
     if (legacyOnly) {
       if (request.avoid?.includes(LEGACY_ACCOUNT_PROFILE_ID)) {
@@ -325,10 +326,7 @@ export class ProviderAccountRoutingService {
       const allowed = new Set(request.restrictTo);
       profiles = profiles.filter((profile) => allowed.has(profile.id));
       if (profiles.length === 0) {
-        return {
-          outcome: failure('no-profiles', `None of the ${pooledProviderLabel(request.provider)} accounts this session is limited to exist any more. Start it again with accounts that exist.`),
-          considered: [],
-        };
+        return { outcome: limitedAccountsGoneFailure(request.provider), considered: [] };
       }
       if (request.explicitProfileId && !allowed.has(request.explicitProfileId)) {
         return {
@@ -370,9 +368,11 @@ export class ProviderAccountRoutingService {
 
   private async resolveDefault(
     request: AccountRouteRequest,
-    profiles: ProviderAccountProfile[],
+    candidates: ProviderAccountProfile[],
     nodeId: string,
   ): Promise<AccountRoutePreview> {
+    // Only a caller naming a live-test fixture runs on one, so the default choice never waits for its sign-in check.
+    const profiles = ordinaryAccounts(candidates);
     const remote = nodeId !== LOCAL_ACCOUNT_NODE_ID;
     const bindings = new Map<string, AccountBindingState>();
     const timedOut = new Set<string>();
@@ -394,8 +394,8 @@ export class ProviderAccountRoutingService {
   }
 
   /**
-   * The new-session account choice once bindings are known. Nothing here waits, so a remote choice (which ignores
-   * bindings) can also be read without waiting by `peekNewSessionProfileId`.
+   * The new-session account choice among ordinary accounts once bindings are known. Nothing here waits, so a remote
+   * choice (which ignores bindings) can also be read without waiting by `peekNewSessionProfileId`.
    */
   private selectDefault(
     request: AccountRouteRequest,

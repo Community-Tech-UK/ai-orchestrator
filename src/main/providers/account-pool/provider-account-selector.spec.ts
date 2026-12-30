@@ -49,6 +49,13 @@ describe('selectAccount', () => {
     expect(result.considered).toEqual([{ profileId: 'legacy', vetoReason: veto }]);
   });
 
+  it('never picks or reports a live-test fixture, however well placed it is', () => {
+    const profiles = [profile('fixture', 0, { liveTestFixture: true }), profile('max-b', 1)];
+    expect(selectAccount(input({ profiles }))).toMatchObject({ profileId: 'max-b', considered: [] });
+    expect(selectAccount(input({ profiles, exclude: ['max-b'] })))
+      .toEqual({ profileId: null, considered: [{ profileId: 'max-b', vetoReason: 'excluded' }] });
+  });
+
   it('vetoes an unverified binding unless bindings are ignored (remote placement)', () => {
     const bindings = new Map<string, AccountBindingState>([['legacy', 'unauthenticated'], ['max-b', 'authenticated']]);
     expect(selectAccount(input({ bindings })).considered).toEqual([{ profileId: 'legacy', vetoReason: 'unbound' }]);

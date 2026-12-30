@@ -156,6 +156,7 @@ export function routeChoiceFromArgs(args: PlanQueueRouteChoiceArgs): PlanQueueRo
 function poolAccountProblem(profile: ProviderAccountProfile | undefined, id: string, provider: string): string | null {
   if (!profile) return `there is no ${provider} account "${id}"`;
   if (!profile.enabled) return `the ${provider} account "${profile.label}" is turned off`;
+  if (profile.liveTestFixture) return `the ${provider} account "${profile.label}" is a temporary live-test account, which a run cannot use`;
   if (profile.automationPolicy !== 'allow-routed') {
     return `the ${provider} account "${profile.label}" is set to ${profile.automationPolicy === 'manual-only' ? '"manual only"' : '"never"'} for automatic work`;
   }

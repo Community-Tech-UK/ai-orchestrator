@@ -31,7 +31,7 @@ import type {
   PooledProvider,
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
-import { BINDING_CHECK_TIMEOUT, LEGACY_ACCOUNT_PROFILE_ID, isLogicalMiMoModel, isPooledProvider, pooledProviderLabel } from '../../../shared/types/provider-account.types';
+import { BINDING_CHECK_TIMEOUT, LEGACY_ACCOUNT_PROFILE_ID, hasPooledAccount, isLogicalMiMoModel, isPooledProvider, ordinaryAccounts, pooledProviderLabel } from '../../../shared/types/provider-account.types';
 import type { DesiredRuntime, Instance } from '../../../shared/types/instance.types';
 import { isModelSwitchAllowedStatus } from '../../../shared/types/instance-status-policy';
 import { getLogger } from '../../logging/logger';
@@ -194,12 +194,13 @@ export class AccountFailoverCoordinator {
     let policy;
     try {
       const store = this.deps.store();
-      profiles = store.listProfiles(params.provider);
+      // A failover never moves work onto a live-test fixture, so it neither counts nor checks one.
+      profiles = ordinaryAccounts(store.listProfiles(params.provider));
       policy = store.getPoolPolicy(params.provider);
     } catch {
       return { kind: 'none', reason: 'no-pool' };
     }
-    if (!profiles.some((profile) => !profile.isLegacy)) return { kind: 'none', reason: 'no-pool' };
+    if (!hasPooledAccount(profiles)) return { kind: 'none', reason: 'no-pool' };
     if (policy.failoverMode === 'off') return { kind: 'none', reason: 'mode-off' };
 
     const turn = this.turnState.get(params.instanceId);
@@ -228,7 +229,7 @@ export class AccountFailoverCoordinator {
    * as plan() (cached bindings and usage), so it can explain a park as it happens.
    */
   explainNoCandidate(params: AccountFailoverParams): { considered: ConsideredAccount[]; byHand: ProviderAccountProfile[] } {
-    const profiles = this.deps.store().listProfiles(params.provider);
+    const profiles = ordinaryAccounts(this.deps.store().listProfiles(params.provider));
     const { considered } = this.select(params, profiles, { useCachedBindings: true });
     return { considered, byHand: pickableByHand(this.deps, params, profiles, considered) };
   }
@@ -315,7 +316,7 @@ export class AccountFailoverCoordinator {
   private async performLocked(params: AccountFailoverParams, signal: AbortSignal): Promise<AccountFailoverOutcome> {
     if (signal.aborted) return { outcome: 'not-switched', reason: 'cancelled', considered: [] };
     const store = this.deps.store();
-    const profiles = store.listProfiles(params.provider);
+    const profiles = ordinaryAccounts(store.listProfiles(params.provider));
     // Another failure for this instance may have moved it off the exhausted
     // profile while we waited for the lock: one switch per exhaustion. This runs
     // before the re-plan, whose cooldown would otherwise report `not-switched`.

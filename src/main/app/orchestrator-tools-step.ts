@@ -70,7 +70,7 @@ import { getCrossSessionMessagingService } from '../instance/cross-session-messa
 import { flushChatTranscriptSource } from '../chats/chat-transcript-bridge';
 import { createDefaultHostProcessRuntime, listHostProcesses, stopLeftoverProcesses } from '../process/host-process-inspector';
 import { createInstanceManagerHostProcessHooks } from '../process/host-process-instance-hooks';
-import { startAccountTrial } from './account-trial-wiring';
+import { startAccountTrial, startCodexTestProfile } from './account-trial-wiring';
 import { notifyProviderAccountsChanged } from '../providers/account-pool/provider-account-store';
 import { notifyCopilotAccountsChanged } from '../providers/copilot/copilot-account-store';
 import { getCliMcpConfigService } from '../mcp/mcp-multi-provider-singletons';
@@ -186,14 +186,14 @@ export function createOrchestratorToolsStep(
         });
       });
       const hostProcessRuntime = createDefaultHostProcessRuntime(createInstanceManagerHostProcessHooks(instanceManager));
-      // `account_trial`: reserve accounts and start chats on them.
-      // An unreadable lease file must not take every other orchestrator tool down with it.
+      // `account_trial` reserves accounts and starts chats; a bad lease file must not take the other tools down.
       const accountTrial = await startAccountTrial(instanceManager).catch((error: unknown) => {
         logger.error('account_trial is unavailable', error instanceof Error ? error : new Error(String(error)));
         return null;
       });
       await initializeOrchestratorToolsRpcServer({
         accountTrial,
+        codexTestProfile: await startCodexTestProfile(instanceManager),
         operatorDbPath: defaultOperatorDbPath(),
         isKnownLocalInstance: (instanceId) => {
           const instance = instanceManager.getInstance(instanceId);

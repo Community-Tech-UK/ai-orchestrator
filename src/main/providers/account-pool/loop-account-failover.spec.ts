@@ -28,10 +28,11 @@ function setup(
   provider: PooledProvider = 'codex',
   /** Usage read per model, as in production, for the profiles listed. */
   snapshots: Record<string, ProviderQuotaSnapshot> = {},
+  extraProfiles: ProviderAccountProfile[] = [],
 ) {
   const pools = defaultProviderAccountPools();
   pools[provider] = { ...pools[provider], failoverMode: 'automatic', acknowledgedOwnershipAt: 1, switchCooldownMs: 0, ...policy };
-  const store = new ProviderAccountStore({ read: () => ({ profiles: [profile('legacy', 0, provider), profile('pro-b', 1, provider)], pools }) });
+  const store = new ProviderAccountStore({ read: () => ({ profiles: [profile('legacy', 0, provider), profile('pro-b', 1, provider), ...extraProfiles], pools }) });
   const recycle = vi.fn();
   const notify = vi.fn();
   const clock = { now: 1_000 };
@@ -68,6 +69,15 @@ describe('LoopAccountFailover', () => {
     expect(capped.failover.trySwitch({ loopRunId: 'loop-1', provider: 'codex', model: null, iteration: 1, reason: 'x' })).toBe(true);
     // Two profiles → at most one switch per iteration.
     expect(capped.failover.trySwitch({ loopRunId: 'loop-1', provider: 'codex', model: null, iteration: 1, reason: 'x' })).toBe(false);
+  });
+
+  it('never moves onto a live-test fixture, nor counts one towards the per-iteration cap', () => {
+    const h = setup({}, {}, 'codex', {}, [{ ...profile('fixture', 2), liveTestFixture: true }]);
+    const request = { loopRunId: 'loop-1', provider: 'codex' as const, model: null, iteration: 1, reason: 'x' };
+    expect(h.failover.trySwitch(request)).toBe(true);
+    expect(h.failover.currentProfileId('loop-1', 'codex')).toBe('pro-b');
+    // Two ordinary accounts → at most one switch per iteration, as without the fixture.
+    expect(h.failover.trySwitch(request)).toBe(false);
   });
 
   it('moves onto an account that runs only on purchased credits only when the loop may spend them', () => {

@@ -13,10 +13,12 @@
  * Disabled profiles are probed as well: disabling only takes an account out of
  * routing, and the quota chip still shows it.
  *
+ * Live-test fixtures get no probe: only the session that names one reads it.
+ *
  * The legacy profile keeps the existing provider-level probes untouched.
  */
 
-import { POOLED_PROVIDERS, type PooledProvider, type ProviderAccountProfile } from '../../../shared/types/provider-account.types';
+import { POOLED_PROVIDERS, ordinaryAccounts, type PooledProvider, type ProviderAccountProfile } from '../../../shared/types/provider-account.types';
 import type { ProviderId, ProviderQuotaSnapshot } from '../../../shared/types/provider-quota.types';
 import { resolveAccountProfileHome } from '../../cli/adapters/account-pool/provider-account-home-resolver';
 import {
@@ -167,8 +169,11 @@ export function buildAccountQuotaProbes(
   // in, and its quota is what you check before re-enabling it. So it is probed
   // too (counted in the Claude cadence so it does not add polling), but its
   // probe silences quota alerts: nobody is using it, so it must not notify.
-  const derived = profiles.filter((profile) => !profile.isLegacy);
-  const count = (): number => profiles.length;
+  //
+  // A live-test fixture gets no probe: it is read only by the session that names it, never by routine checks.
+  const ordinary = ordinaryAccounts(profiles);
+  const derived = ordinary.filter((profile) => !profile.isLegacy);
+  const count = (): number => ordinary.length;
   const probes: ProviderQuotaProbe[] = [];
   for (const profile of derived) {
     try {

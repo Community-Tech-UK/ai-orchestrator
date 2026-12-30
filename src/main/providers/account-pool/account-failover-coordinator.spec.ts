@@ -409,6 +409,21 @@ describe('AccountFailoverCoordinator', () => {
     expect(await single.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'no-pool' });
   });
 
+  it('neither checks, refreshes nor moves onto a live-test fixture, which does not make a pool by itself', async () => {
+    const fixture = { ...profile('fixture', 1), liveTestFixture: true as const };
+    const h = harness({}, [profile('legacy', 0), fixture, profile('max-b', 2)]);
+    addInstance(h, 'i1');
+    h.parked = ['legacy'];
+    const asked: string[] = [];
+    h.bindingAnswer = (id) => { asked.push(id); return {}; };
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'switched', toProfileId: 'max-b' });
+    expect(asked).not.toContain('fixture');
+    expect(h.refreshed).not.toContain('fixture');
+    const alone = harness({}, [profile('legacy', 0), fixture]);
+    addInstance(alone, 'i1');
+    expect(await alone.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'no-pool' });
+  });
+
   it('reports no candidate with named vetoes when every other profile is parked or signed out', async () => {
     const h = harness();
     addInstance(h, 'i1');

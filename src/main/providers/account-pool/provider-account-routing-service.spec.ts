@@ -22,7 +22,9 @@ vi.mock('child_process', async (importOriginal) => {
   return { ...actual, execFile, default: { ...actual, execFile } };
 });
 
-import { ProviderAccountStore } from './provider-account-store';
+import { ProviderAccountStore, _resetProviderAccountStoreForTesting } from './provider-account-store';
+import { requireAccountRoute } from '../../cli/adapters/account-pool/account-adapter-guards';
+import { attachAccountRoute } from '../../instance/lifecycle/account-route-preflight';
 import { emitProviderAccountEvent } from './provider-account-events';
 import { quotaEvidenceFromSnapshot } from './account-quota-evidence';
 import { ProviderAccountRoutingService, type ProviderAccountRoutingDeps } from './provider-account-routing-service';
@@ -138,6 +140,100 @@ describe('ProviderAccountRoutingService', () => {
     const outcome = await service().resolveRouteForSpawn({ provider: 'claude', origin: 'interactive' });
     expect(outcome).toEqual({ ok: true, route: expect.objectContaining({ profileId: 'legacy', source: 'legacy' }) });
     expect(checkBinding).not.toHaveBeenCalled();
+  });
+
+  it('never picks a live-test fixture, which does not turn a legacy-only setup into a pool', async () => {
+    profiles = [profile('legacy', 0), profile('fixture', 1, { provider: 'codex', liveTestFixture: true })];
+    profiles[0] = profile('legacy', 0, { provider: 'codex' });
+    const routing = service();
+    await expect(routing.resolveRouteForSpawn({ provider: 'codex', origin: 'interactive' }))
+      .resolves.toMatchObject({ ok: true, route: { profileId: 'legacy', source: 'legacy' } });
+    expect(checkBinding).not.toHaveBeenCalled();
+    expect(routing.peekNewSessionProfileId({ provider: 'codex', origin: 'interactive' })).toBe('legacy');
+    // Named, it runs like any other account, with the same sign-in check.
+    await expect(routing.resolveRouteForSpawn({ provider: 'codex', origin: 'interactive', explicitProfileId: 'fixture' }))
+      .resolves.toMatchObject({ ok: true, route: { profileId: 'fixture', source: 'explicit' } });
+    await expect(routing.resolveRouteForSpawn({ provider: 'codex', origin: 'interactive', persistedProfileId: 'fixture' }))
+      .resolves.toMatchObject({ ok: true, route: { profileId: 'fixture', source: 'persisted' } });
+    expect(checkBinding).toHaveBeenCalled();
+  });
+
+  it('refuses a new session that names a removed account rather than using the existing sign-in', async () => {
+    profiles = [profile('legacy', 0, { provider: 'codex' })];
+    const routing = service();
+    await expect(routing.resolveRouteForSpawn({ provider: 'codex', origin: 'interactive', explicitProfileId: 'removed-fixture' }))
+      .resolves.toMatchObject({ ok: false, code: 'profile-missing', profileId: 'removed-fixture' });
+    // Naming the existing sign-in is still the pre-pools route.
+    await expect(routing.resolveRouteForSpawn({ provider: 'codex', origin: 'interactive', explicitProfileId: 'legacy' }))
+      .resolves.toMatchObject({ ok: true, route: { profileId: 'legacy', source: 'legacy' } });
+  });
+
+  it('leaves ordinary starts passing the spawn guard while only a fixture sits beside the existing sign-in', async () => {
+    profiles = [profile('legacy', 0, { provider: 'codex' }), profile('fixture', 1, { provider: 'codex', liveTestFixture: true })];
+    _resetProviderAccountStoreForTesting(new ProviderAccountStore({
+      read: () => ({ profiles, pools: defaultProviderAccountPools() }), write: () => undefined,
+    }));
+    try {
+      const routing = service();
+      const base = { workingDirectory: '/tmp/project' };
+      const ordinary = await attachAccountRoute('codex', base, 'interactive', { routingService: routing });
+      expect(requireAccountRoute(ordinary, 'codex', 'local')).toBeNull();
+      const named = await attachAccountRoute('codex', base, 'interactive', { routingService: routing, explicitProfileId: 'fixture' });
+      expect(requireAccountRoute(named, 'codex', 'local')).toMatchObject({ profileId: 'fixture' });
+      // A real second account is a pool, so a start with no route is refused as before.
+      profiles = [...profiles, profile('pro-b', 2, { provider: 'codex' })];
+      expect(() => requireAccountRoute(base, 'codex', 'local')).toThrow(/without a resolved account profile/);
+    } finally {
+      _resetProviderAccountStoreForTesting();
+    }
+  });
+
+  it('leaves a live-test fixture out of the pool choice even when nothing else can run', async () => {
+    profiles = [profile('legacy', 0), profile('max-b', 1), profile('fixture', 2, { liveTestFixture: true })];
+    bindingStates = { legacy: 'unauthenticated', 'max-b': 'unauthenticated' };
+    await expect(service().resolveRouteForSpawn({ provider: 'claude', origin: 'automation' }))
+      .resolves.toMatchObject({ ok: false });
+    parked = ['legacy', 'max-b'];
+    bindingStates = {};
+    await expect(service().resolveRouteForSpawn({ provider: 'claude', origin: 'automation' }))
+      .resolves.toMatchObject({ ok: true, route: { profileId: 'max-b' } });
+    await expect(service().resolveRouteForSpawn({ provider: 'claude', origin: 'automation', avoid: ['legacy', 'max-b'] }))
+      .resolves.toMatchObject({ ok: false, detail: expect.stringContaining('never-use list') });
+  });
+
+  it('never waits for a live-test fixture\'s sign-in check when choosing from a real pool', async () => {
+    profiles = [
+      profile('legacy', 0, { provider: 'codex' }),
+      profile('pro-b', 1, { provider: 'codex' }),
+      profile('fixture', 2, { provider: 'codex', liveTestFixture: true }),
+    ];
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const checked: string[] = [];
+    const bindingService = {
+      checkBinding: async (entry: ProviderAccountProfile) => {
+        checked.push(entry.id);
+        if (entry.liveTestFixture) await pending;
+        return { provider: entry.provider, profileId: entry.id, nodeId: 'local', state: 'authenticated', checkedAt: 1 } as AccountBindingStatus;
+      },
+      invalidate: vi.fn(),
+    } as unknown as ProviderAccountBindingService;
+    try {
+      const routing = service({ bindingService });
+      const unresolved = Symbol('unresolved');
+      const first = await Promise.race([
+        routing.resolveRouteForSpawn({ provider: 'codex', origin: 'interactive' }),
+        new Promise<typeof unresolved>((resolve) => setTimeout(() => resolve(unresolved), 50)),
+      ]);
+      expect(first).toMatchObject({ ok: true, route: { profileId: 'legacy', source: 'default' } });
+      // A limit on the existing sign-in moves the choice on without the fixture either.
+      parked = ['legacy'];
+      await expect(routing.resolveRouteForSpawn({ provider: 'codex', origin: 'automation' }))
+        .resolves.toMatchObject({ ok: true, route: { profileId: 'pro-b' } });
+      expect(checked).not.toContain('fixture');
+    } finally {
+      release();
+    }
   });
 
   it('keeps a persisted profile even when a higher-priority one is free', async () => {

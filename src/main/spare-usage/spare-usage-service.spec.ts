@@ -240,6 +240,17 @@ describe('spare usage service: readings', () => {
     expect(h.started).toHaveLength(1);
   });
 
+  it('does not fall back on a temporary live-test account, which James\'s work never moves to', async () => {
+    h.profiles = [profile('codex', 'legacy'), profile('codex', 'lt-codex-a', { useSpareUsage: false, liveTestFixture: true })];
+    h.approve(1);
+    await h.open();
+    h.setReading(reading('codex', 'lt-codex-a', { used: 30, takenAt: h.now - MIN }));
+    h.emitReading(reading('codex', null, { used: 75, hoursToReset: 20, takenAt: h.now - MIN }));
+    await h.service.pass();
+    expect(h.started).toEqual([]);
+    expect(h.service.accountStatuses()[0].decision.reason).toBe('kept-back');
+  });
+
   it('does not fall back on another account whose allowance for the run\'s model is spent', async () => {
     h.profiles = [profile('claude', 'legacy'), profile('claude', 'acct-b', { useSpareUsage: false })];
     h.approve(1);

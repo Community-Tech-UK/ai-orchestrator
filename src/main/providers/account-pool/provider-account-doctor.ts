@@ -6,6 +6,9 @@
  * auth variables that profile-routed spawns strip, and Codex profiles that
  * resolve to the same ChatGPT account id (a shared workspace limit, so
  * failover between them buys nothing).
+ *
+ * It covers only the accounts ordinary work can run on. A live-test fixture runs only when named, so counting it
+ * would report a pool as usable when the default route has nothing signed in.
  */
 
 import type {
@@ -15,7 +18,7 @@ import type {
   ProviderAccountPoolPolicy,
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
-import { pooledProviderLabel } from '../../../shared/types/provider-account.types';
+import { hasPooledAccount, ordinaryAccounts, pooledProviderLabel } from '../../../shared/types/provider-account.types';
 import {
   CLAUDE_STRIPPED_AUTH_ENV_VARS,
   CODEX_STRIPPED_AUTH_ENV_VARS,
@@ -84,9 +87,9 @@ export async function buildProviderAccountDoctorReport(
 ): Promise<ProviderAccountDoctorReport> {
   const store = deps.store ?? getProviderAccountStore();
   const bindings = deps.bindings ?? getProviderAccountBindingService();
-  const profiles = store.listProfiles(provider);
+  const profiles = ordinaryAccounts(store.listProfiles(provider));
   const policy = store.getPoolPolicy(provider);
-  const poolActive = profiles.some((profile) => !profile.isLegacy);
+  const poolActive = hasPooledAccount(profiles);
   const label = pooledProviderLabel(provider);
 
   const entries = await Promise.all(profiles.map(async (profile): Promise<ProviderAccountDoctorEntry> => {

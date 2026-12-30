@@ -46,6 +46,13 @@ describe('isProviderParkedForFailover', () => {
     db.close();
   });
 
+  it('does not let an idle live-test fixture keep the provider looking available', () => {
+    const { deps, park, db } = setup([profile('legacy'), { ...profile('fixture'), liveTestFixture: true }]);
+    park('legacy');
+    expect(isProviderParkedForFailover('claude', null, deps)).toBe(true);
+    db.close();
+  });
+
   it('keeps the old single-row check for non-pooled providers', () => {
     const { deps, db } = setup([]);
     deps.ledger.record({ provider: 'copilot', model: null, detectedAt: now, resumeAt: now + 1, source: 't', instanceId: null });

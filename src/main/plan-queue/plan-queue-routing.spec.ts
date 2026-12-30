@@ -67,7 +67,8 @@ describe('resolveRunRouting — inheriting the starting session', () => {
     ['manual only', { automationPolicy: 'manual-only' as const }],
     ['never', { automationPolicy: 'disabled' as const }],
     ['turned off', { enabled: false }],
-  ])('does not inherit an account set to %s', (_label, overrides) => {
+    ['a live-test fixture', { liveTestFixture: true as const }],
+  ])('does not inherit an account that is %s', (_label, overrides) => {
     const routing = resolveRouting({ provider: 'claude', accountProfileId: 'max' }, undefined, deps({ pool: [pool('max', 'claude', overrides)] }));
     expect(routing.workers).toEqual([{ provider: 'claude' }]);
   });
@@ -130,6 +131,12 @@ describe('resolveRunRouting — saved and per-run choices', () => {
       .toThrow('Plan Queue worker choice 2: the claude account "manual" is set to "manual only" for automatic work');
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }, { provider: 'copilot' }] }, deps({ excluded: ['copilot'] })))
       .toThrow('Plan Queue worker choice 2: copilot is on the "never auto-pick these providers" list');
+  });
+
+  it('refuses a live-test fixture ticked for a run', () => {
+    const pools = deps({ pool: [pool('lt', 'codex', { liveTestFixture: true })] });
+    expect(() => resolveRouting({}, { workers: [{ provider: 'codex', accountProfileIds: ['lt'] }] }, pools))
+      .toThrow('Plan Queue worker: the codex account "lt" is a temporary live-test account, which a run cannot use');
   });
 
   it('normalises provider ids', () => {

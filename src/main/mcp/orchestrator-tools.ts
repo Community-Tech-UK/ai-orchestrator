@@ -41,6 +41,7 @@ import { createNodeConnectionToolDefinitions, type NodeConnectionToolContext } f
 import { createNodeInputToolDefinitions, type NodeInputToolContext } from './orchestrator-node-input-tools';
 import { createHostProcessToolDefinitions, type HostProcessToolContext } from './orchestrator-host-process-tools';
 import { createAccountTrialToolDefinitions, type AccountTrialToolContext } from './orchestrator-account-trial-tools';
+import { createCodexTestProfileToolDefinitions, type CodexTestProfileToolContext } from './orchestrator-codex-test-profile-tools';
 import { createConnectorToolDefinitions, type ConnectorCallGuard, type ConnectorToolOperations } from './connector-agent-tools';
 import {
   createSessionMessagingToolDefinitions,
@@ -389,7 +390,7 @@ export function buildReadNodeOutputResult(opts: {
 }
 
 export interface OrchestratorToolRuntimeContext
-  extends FileTransferToolContext, NodeExecToolContext, NodeConnectionToolContext, NodeInputToolContext, HostProcessToolContext, AccountTrialToolContext {
+  extends FileTransferToolContext, NodeExecToolContext, NodeConnectionToolContext, NodeInputToolContext, HostProcessToolContext, AccountTrialToolContext, CodexTestProfileToolContext {
   db: SqliteDriver;
   instanceId?: string | null;
   /** Aborted when the calling socket disconnects mid-request (see orchestrator-tools-rpc-socket.ts). Long-polling handlers (e.g. read_node_output's waitMs) should stop early on abort rather than run out their full wait budget. */
@@ -780,6 +781,7 @@ export function createOrchestratorToolDefinitions(
     ...createNodeInputToolDefinitions(context),
     ...createHostProcessToolDefinitions(context),
     ...createAccountTrialToolDefinitions(context),
+    ...createCodexTestProfileToolDefinitions(context),
     ...createConnectorToolDefinitions({
       instanceId: context.instanceId,
       abortSignal: context.abortSignal,

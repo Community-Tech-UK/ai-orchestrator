@@ -5,6 +5,10 @@ import { InstanceSpawnPreflightChain } from '../instance-spawn-preflight-chain';
 import { _resetLinearRunScopingForTesting, setInstanceLinearRun } from '../linear-run-session-scoping';
 import { removeInstanceTaskTools, setInstanceTaskTools } from '../task-tools-scoping';
 import { _setSignalFenceSettingForTesting } from '../../../sandbox/signal-fence-setting';
+import {
+  _resetProviderAccountRoutingServiceForTesting,
+  type ProviderAccountRoutingService,
+} from '../../../providers/account-pool/provider-account-routing-service';
 
 function makeSpawnOptions(overrides: Partial<UnifiedSpawnOptions> = {}): UnifiedSpawnOptions {
   return {
@@ -94,6 +98,26 @@ describe('InstanceSpawnPreflightChain', () => {
     expect(result.kind).toBe('fresh');
     expect(deps.consumeWarmAdapter).not.toHaveBeenCalled();
   });
+  it('spawns fresh for a named account even without a pool, because a warm process is on the ordinary sign-in', async () => {
+    const deps = makeDeps();
+    deps.consumeWarmAdapter.mockReturnValue({ getName: () => 'claude' } as CliAdapter);
+    // The named account exists (a live-test one does not make a pool).
+    _resetProviderAccountRoutingServiceForTesting({
+      resolveRouteForSpawn: async () => ({ ok: true, route: { provider: 'claude', profileId: 'named-account', source: 'explicit', executionNodeId: 'local' } }),
+    } as unknown as ProviderAccountRoutingService);
+    try {
+      const result = await new InstanceSpawnPreflightChain(deps).prepare({
+        config: { workingDirectory: '/tmp/project', provider: 'claude', accountProfileId: 'named-account' },
+        instance: { workingDirectory: '/tmp/project', bareMode: false }, provider: 'claude',
+        spawnOptions: makeSpawnOptions({ browserGatewayMcp: undefined }),
+      });
+      expect(result.kind).toBe('fresh');
+      expect(deps.consumeWarmAdapter).not.toHaveBeenCalled();
+    } finally {
+      _resetProviderAccountRoutingServiceForTesting();
+    }
+  });
+
   it('returns an eligible warm adapter without running fresh-spawn preparation', async () => {
     const deps = makeDeps();
     const adapter = { getName: () => 'claude' } as CliAdapter;

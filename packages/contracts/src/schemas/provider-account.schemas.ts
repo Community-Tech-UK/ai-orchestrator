@@ -70,6 +70,8 @@ export const ProviderAccountProfileSchema = z
       .optional(),
     /** Spare weekly usage may be spent on this account. Optional: absent means off, and off is never stored. */
     useSpareUsage: z.boolean().optional(),
+    /** Codex only: a live-test campaign's own account, which automatic selection never picks. */
+    liveTestFixture: z.literal(true).optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
@@ -89,6 +91,10 @@ export const ProviderAccountProfileSchema = z
   .refine(
     (profile) => profile.claudeToken === undefined || (profile.provider === 'claude' && !profile.isLegacy),
     'A one-year token belongs to a named Claude account only',
+  )
+  .refine(
+    (profile) => profile.liveTestFixture === undefined || (profile.provider === 'codex' && !profile.isLegacy),
+    'A live-test fixture is a named Codex account only',
   );
 
 export const ProviderAccountProfilesSchema = z

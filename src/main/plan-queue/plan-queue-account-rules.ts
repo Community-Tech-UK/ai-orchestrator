@@ -77,7 +77,8 @@ export function choiceBlockedByNeverUse(
     return null;
   }
   if (provider === 'opencode' && !isLogicalMiMoModel(choice.model)) return null;
-  const usable = poolProfiles.filter((profile) => profile.provider === provider && profile.enabled && profile.automationPolicy === 'allow-routed');
+  const usable = poolProfiles.filter((profile) => profile.provider === provider && profile.enabled && profile.automationPolicy === 'allow-routed'
+    && !profile.liveTestFixture);
   if (usable.length > 0 && usable.every((profile) => accountRuleTier(rules, provider, profile.id) === 'never')) {
     return `every ${provider} account this choice can use is on your never-use list`;
   }

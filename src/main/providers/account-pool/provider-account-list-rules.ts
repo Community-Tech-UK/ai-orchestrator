@@ -88,7 +88,9 @@ export function accountListRefusals(change: AccountListChange): string[] {
         reasons.add(`The ${label} account "${removed.label}" is in use by a running session. End or switch that session first.`);
       }
     }
-    if (wasEnabled.size > 0 && enabledAfter.length === 0) {
+    // A live-test fixture is not an account that stays on: it goes away by itself.
+    if (before.some((profile) => profile.enabled && !profile.liveTestFixture)
+      && !enabledAfter.some((profile) => !profile.liveTestFixture)) {
       reasons.add(`At least one ${label} account must stay enabled.`);
     }
     // The page turns on one account at a time, so before ownership is confirmed it never turns on an account while

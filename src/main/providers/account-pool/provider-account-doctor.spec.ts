@@ -56,6 +56,35 @@ describe('buildProviderAccountDoctorReport', () => {
   });
 });
 
+describe('buildProviderAccountDoctorReport with a live-test account', () => {
+  it('does not report a pool for a temporary live-test account beside the existing sign-in', async () => {
+    const store = new ProviderAccountStore({
+      read: () => ({ profiles: [profile('legacy', 0), { ...profile('lt-codex-a', 1), liveTestFixture: true }], pools: defaultProviderAccountPools() }),
+    });
+    const report = await buildProviderAccountDoctorReport('codex', { store, bindings: bindings({ 'lt-codex-a': 'unauthenticated' }), env: {} });
+    expect(report.poolActive).toBe(false);
+  });
+
+  it('does not count a signed-in live-test account as usable when every ordinary account is signed out', async () => {
+    const store = new ProviderAccountStore({
+      read: () => ({
+        profiles: [profile('pro-a', 0), profile('pro-b', 1), { ...profile('lt-codex-a', 2, 'acct-1'), liveTestFixture: true }],
+        pools: defaultProviderAccountPools(),
+      }),
+    });
+    const report = await buildProviderAccountDoctorReport('codex', {
+      store,
+      bindings: bindings({ 'pro-a': 'unauthenticated', 'pro-b': 'unauthenticated', 'lt-codex-a': 'authenticated' }),
+      env: {},
+    });
+    expect(report.poolActive).toBe(true);
+    expect(report.usableProfileIds).toEqual([]);
+    expect(report.profiles.map((entry) => entry.profileId)).toEqual(['pro-a', 'pro-b']);
+    expect(report.warnings.join(' ')).toMatch(/No enabled Codex account is signed in/);
+    expect(summarizeProviderAccountReport(report)).toMatch(/0 of 2 accounts usable/);
+  });
+});
+
 describe('buildProviderAccountDoctorReport for MiMo accounts', () => {
   function mimoProfile(id: string, priority: number, overrides: Partial<ProviderAccountProfile> = {}): ProviderAccountProfile {
     return {

@@ -40,6 +40,8 @@ export interface ProviderAccountView {
   claudeToken?: { mintedAt: number; expiresAt: number; switchedOver: boolean };
   /** True when Harness may spend this account's spare weekly usage; absent when off. */
   useSpareUsage?: boolean;
+  /** True for a temporary live-test account: automatic work never picks it, so a Plan Queue run cannot use it. */
+  liveTestFixture?: true;
   /** MiMo only: encrypted usage session exists; it may still require signing in again. */
   quotaSessionConnected?: boolean;
   createdAt: number;

@@ -102,8 +102,31 @@ export interface ProviderAccountProfile {
    * schema would refuse to save accounts while any record carries an unknown field). Written by the Settings page, or by the privileged settings command when James asks.
    */
   useSpareUsage?: boolean;
+  /**
+   * Codex only. The account was made by `codex_test_profile` for one live-test campaign. Automatic account selection
+   * never picks it; it runs only when named. Absent on every other account, and never stored as `false`.
+   */
+  liveTestFixture?: true;
   createdAt: number;
   updatedAt: number;
+}
+
+/**
+ * The accounts ordinary work may choose from on its own: all but live-test fixtures. Automatic choice and failover
+ * start from this list, so they neither pick a fixture nor wait for its sign-in check.
+ */
+export function ordinaryAccounts<T extends Pick<ProviderAccountProfile, 'liveTestFixture'>>(profiles: readonly T[]): T[] {
+  return profiles.filter((profile) => !profile.liveTestFixture);
+}
+
+/**
+ * Whether these accounts make up a pool for ordinary work: any account other than the existing sign-in. A live-test
+ * fixture is not one, so its presence never changes how unrelated work starts.
+ */
+export function hasPooledAccount(
+  profiles: readonly Pick<ProviderAccountProfile, 'isLegacy' | 'liveTestFixture'>[],
+): boolean {
+  return ordinaryAccounts(profiles).some((profile) => !profile.isLegacy);
 }
 
 /** When a Claude one-year token was minted and ends, and whether sessions use it. Never the token. */

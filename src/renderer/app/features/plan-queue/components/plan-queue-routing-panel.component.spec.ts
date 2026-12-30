@@ -367,6 +367,22 @@ describe('PlanQueueRoutingPanelComponent', () => {
     expect(rows.some((row) => row.textContent?.includes('Work Codex'))).toBe(false);
   });
 
+  it('does not let a temporary live-test account be picked, and flags one already saved', async () => {
+    listProfiles.mockResolvedValue({ profiles: [...PROFILES, makeProfile({ id: 'cx-test', label: 'lt-codex-test', provider: 'codex', liveTestFixture: true })] });
+    await mount({ workers: [{ provider: 'codex' }], verifiers: [] });
+
+    const row = qa<HTMLElement>('.pq-routing-workers .pq-routing-account').find((r) => r.textContent?.includes('lt-codex-test'))!;
+    const box = q<HTMLInputElement>('input', row);
+    await expectReasonDisabled(box, () => box.checked);
+    expect(row.textContent).toContain('a temporary live-test account');
+    expect(q('.pq-routing-workers .pq-routing-error')).toBeNull();
+
+    fixture.destroy();
+    await mount({ workers: [{ provider: 'codex', accountProfileIds: ['cx-test'] }], verifiers: [] });
+    expect(q('.pq-routing-workers .pq-routing-error')?.textContent).toContain('is a temporary live-test account. Untick it.');
+    await expectReasonDisabled(saveButton(), () => setSetting.mock.calls.length);
+  });
+
   it('flags a saved account that is no longer allowed and blocks saving until it is unticked', async () => {
     await mount({ workers: [{ provider: 'claude', accountProfileIds: ['acc-manual'] }], verifiers: [] });
 

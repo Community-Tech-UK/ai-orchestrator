@@ -172,6 +172,14 @@ describe('IPC payloads', () => {
     expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'opencode', label: 'MiMo B', region: 'cn', chromeProfile: '../x' }).success).toBe(false);
   });
 
+  it('mark a live-test fixture on a named Codex account only, and only ever as true', () => {
+    const fixture = { ...legacyClaude, id: 'lt-codex-a', provider: 'codex', isLegacy: false, liveTestFixture: true };
+    expect(ProviderAccountProfileSchema.safeParse(fixture).success).toBe(true);
+    expect(ProviderAccountProfileSchema.safeParse({ ...fixture, liveTestFixture: false }).success).toBe(false);
+    expect(ProviderAccountProfileSchema.safeParse({ ...fixture, provider: 'claude' }).success).toBe(false);
+    expect(ProviderAccountProfileSchema.safeParse({ ...fixture, id: 'legacy', isLegacy: true }).success).toBe(false);
+  });
+
   it('accept an expected identity at creation for Codex only, and only as an email', () => {
     expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'codex', label: 'Pro B', expectedIdentity: 'a@example.invalid' }).success).toBe(true);
     expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'codex', label: 'Pro B', expectedIdentity: 'not an email' }).success).toBe(false);

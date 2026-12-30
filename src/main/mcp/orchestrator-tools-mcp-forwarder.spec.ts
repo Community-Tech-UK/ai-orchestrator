@@ -23,6 +23,7 @@ describe('createOrchestratorToolsForwarderTools', () => {
       'list_host_processes',
       'stop_leftover_processes',
       'account_trial',
+      'codex_test_profile',
       'connector_status',
       'connector_sign_in',
       'connector_sign_in_status',
