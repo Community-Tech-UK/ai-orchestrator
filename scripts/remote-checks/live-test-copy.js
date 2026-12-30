@@ -72,10 +72,11 @@ function canonical(file) {
   return actual;
 }
 
-function prepareOwner({ root, data, executablePath, mode, tree, port }) {
+function prepareOwner({ root, data, executablePath, mode, tree, port, codexPin }) {
   root = canonical(root);
   if (!PROFILE_MODES.includes(mode) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tree)
-    || !Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid live-test ownership');
+    || !Number.isInteger(port) || port < 1024 || port > 65535
+    || (codexPin !== undefined && (mode !== 'dev' || !/^\d+\.\d+\.\d+$/.test(codexPin)))) throw new Error('Invalid live-test ownership');
   if (!isOwnedProfilePath(data)) {
     throw new Error(process.platform === 'win32'
       ? 'Live-test profile must be under .aio-devapps\\data\\aio-lt-' : 'Live-test profile must be under /tmp/aio-lt-');
@@ -129,7 +130,12 @@ function prepareOwner({ root, data, executablePath, mode, tree, port }) {
   } finally {
     fs.rmSync(clearing, { force: true });
   }
-  const owner = { schemaVersion: 1, mode, tree, dataPath, executablePath, port };
+  // A recorded Codex pin binds the running copy to it and to the launcher this job made for it (live-test-context.ts), and
+  // that launcher to this profile (codex-pin.js).
+  const pin = codexPin
+    ? { codexPin, codexPinLauncher: crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'codex-pin', 'bin', 'codex'))).digest('hex') }
+    : {};
+  const owner = { schemaVersion: 1, mode, tree, dataPath, executablePath, port, ...pin };
   fs.writeFileSync(path.join(root, 'livetest-owner.json'), JSON.stringify(owner), { mode: 0o600 });
   fs.writeFileSync(path.join(root, 'executable'), executablePath);
   fs.rmSync(path.join(root, 'runtime.json'), { force: true });
@@ -139,7 +145,7 @@ function prepareOwner({ root, data, executablePath, mode, tree, port }) {
 function readRuntime(root) {
   const owner = JSON.parse(fs.readFileSync(path.join(root, 'livetest-owner.json'), 'utf8'));
   const runtime = JSON.parse(fs.readFileSync(path.join(root, 'runtime.json'), 'utf8'));
-  for (const key of ['schemaVersion', 'mode', 'tree', 'dataPath', 'executablePath', 'port']) {
+  for (const key of ['schemaVersion', 'mode', 'tree', 'dataPath', 'executablePath', 'port', 'codexPin', 'codexPinLauncher']) {
     if (owner[key] !== runtime[key]) throw new Error(`Live-test runtime ${key} does not match its owner`);
   }
   if (runtime.ready !== true || runtime.isPackaged !== (owner.mode === 'packaged')
@@ -195,9 +201,9 @@ function buildPackage(root) {
 module.exports = { PROFILE_MARKER, CLEARING_OVERRIDES, overridesBeingCleared, isOwnProfileMarker, isOwnedProfilePath, canonical, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };
 
 if (require.main === module) {
-  const [command, root, data, executablePath, mode, tree, port] = process.argv.slice(2);
+  const [command, root, data, executablePath, mode, tree, port, codexPin = 'none'] = process.argv.slice(2);
   try {
-    if (command === 'prepare') prepareOwner({ root, data, executablePath, mode, tree, port: Number(port) });
+    if (command === 'prepare') prepareOwner({ root, data, executablePath, mode, tree, port: Number(port), codexPin: codexPin === 'none' ? undefined : codexPin });
     else if (command === 'ready') process.stdout.write(`${JSON.stringify(readRuntime(root))}\n`);
     else if (command === 'package') buildPackage(root);
     else throw new Error('Unknown live-test copy command');

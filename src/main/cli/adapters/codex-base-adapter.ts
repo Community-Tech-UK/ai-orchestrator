@@ -5,6 +5,8 @@ import {
   type CliStatus,
   type ResumeAttemptResult,
 } from './base-cli-adapter';
+import type { ChildProcess } from 'child_process';
+import { resolveLiveTestCodexPin } from '../../app/live-test-context';
 import { CodexHomeManager } from './codex/codex-home-manager';
 import type { CodexCliConfig } from './codex-adapter-config';
 import { PROVIDER_MODEL_LIST, type ModelDisplayInfo } from '../../../shared/types/provider.types';
@@ -105,6 +107,13 @@ export abstract class CodexBaseAdapter extends BaseCliAdapter {
 
   getName(): string {
     return 'codex-cli';
+  }
+
+  /** A pinned live-test copy runs its one Codex, checked again at every start. */
+  protected override spawnProcess(args: string[]): ChildProcess {
+    const pinned = resolveLiveTestCodexPin();
+    if (pinned) this.setSpawnCommand(pinned);
+    return super.spawnProcess(args);
   }
 
   setActivityDetector(detector: ActivityStateDetector): void {

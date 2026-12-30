@@ -24,6 +24,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFi
 import net from 'net';
 import { join } from 'path';
 import { app } from 'electron';
+import { codexCommand } from '../../../app/live-test-context';
 import { getLogger } from '../../../logging/logger';
 import { getSafeEnvForTrustedProcess } from '../../../security/env-filter';
 import { applySignalFence } from '../../../sandbox/signal-fence';
@@ -158,7 +159,7 @@ export class CodexBrokerManager {
     const logFile = join(this.sessionDir, 'broker.log');
     const spawnOptions = buildCliSpawnOptions(getSafeEnvForTrustedProcess());
     const fenced = applySignalFence({
-      command: 'codex',
+      command: codexCommand(),
       args: ['app-server', '--broker', '--endpoint', endpoint],
     });
     const proc = spawn(fenced.command, fenced.args, {

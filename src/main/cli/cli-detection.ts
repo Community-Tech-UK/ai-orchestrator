@@ -8,6 +8,8 @@ import { existsSync, realpathSync } from 'fs';
 import { win32 as pathWin32, posix as pathPosix } from 'path';
 import { CliCapabilities } from './adapters/base-cli-adapter';
 import { getLogger } from '../logging/logger';
+import { isLiveTestCodexPinned } from '../app/live-test-context';
+import { detectPinnedCodex, scanPinnedCodex } from './codex-pin-detection';
 import { buildCliSpawnOptions, getCliAdditionalPaths } from './cli-environment';
 import { resolveOpenCodeLaunch } from './adapters/opencode-cli-launch';
 import { resolveCopilotCliLaunch } from './copilot-cli-launch';
@@ -252,7 +254,8 @@ export class CliDetectionService {
       };
     }
 
-    const owned = probeLiveTestOwnedInstall(type, (command, env) => this.checkCommand(command, config, undefined, undefined, env),
+    if (type === 'codex' && isLiveTestCodexPinned()) return detectPinnedCodex(config, (pinned) => this.checkCommand(pinned, config, { cleanExitOnly: true }));
+    const owned = probeLiveTestOwnedInstall(type, (command, env) => this.checkCommand(command, config, { env }),
       error => ({ name: config.name, command: config.command, displayName: config.displayName, installed: false, capabilities: config.capabilities, error })); if (owned) return owned;
     if (type === 'opencode') {
       try {
@@ -286,12 +289,10 @@ export class CliDetectionService {
         };
       }
 
-      return this.checkCommand(
-        launch.command,
-        config,
-        [...launch.argsPrefix, '--version'],
-        launch.displayCommand,
-      );
+      return this.checkCommand(launch.command, config, {
+        args: [...launch.argsPrefix, '--version'],
+        reportedCommand: launch.displayCommand,
+      });
     }
 
     // First try the main command
@@ -381,13 +382,13 @@ export class CliDetectionService {
     return result;
   }
 
-  /** Check if a specific command is available; `env` in place of the app's own (a live test's owned install, live-test-cli-updater.ts). */
+  /** Check if a specific command is available: a version in the output is enough, whatever the exit code, unless `cleanExitOnly` (a pinned
+   * live-test Codex, judged as `codex-pin.js held` judges it). `env` stands in for the app's own (an owned install, live-test-cli-updater.ts). */
   private checkCommand(
     command: string,
     config: CliRegistryEntry,
-    argsOverride?: string[],
-    reportedCommand?: string,
-    env: NodeJS.ProcessEnv = process.env,
+    { args: argsOverride, reportedCommand, cleanExitOnly = false, env = process.env }:
+      { args?: string[]; reportedCommand?: string; cleanExitOnly?: boolean; env?: NodeJS.ProcessEnv } = {},
   ): Promise<CliInfo> {
     return new Promise((resolve) => {
       const result: CliInfo = {
@@ -456,7 +457,7 @@ export class CliDetectionService {
             stderrPreview: stderr.substring(0, 100)
           });
 
-          if (code === 0 || versionMatch) {
+          if (code === 0 || (versionMatch && !cleanExitOnly)) {
             result.installed = true;
             result.version = versionMatch?.[1];
             result.path = command;
@@ -559,11 +560,10 @@ export class CliDetectionService {
 
   private async runInstallScan(type: CliType): Promise<CliInstall[]> {
     const config = CLI_REGISTRY[type];
-    if (!config) {
-      return [];
-    }
+    if (!config) return [];
+    if (type === 'codex' && isLiveTestCodexPinned()) return scanPinnedCodex(config, (pinned) => this.checkCommand(pinned, config, { cleanExitOnly: true }));
 
-    const owned = probeLiveTestOwnedInstalls(type, (command, env) => this.checkCommand(command, config, undefined, undefined, env)); if (owned) return owned;
+    const owned = probeLiveTestOwnedInstalls(type, (command, env) => this.checkCommand(command, config, { env })); if (owned) return owned;
     const cmd = config.command;
     const searchDirs = [
       ...getCliAdditionalPaths(process.env, process.platform),

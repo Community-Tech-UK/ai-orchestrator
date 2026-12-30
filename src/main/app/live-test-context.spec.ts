@@ -1,9 +1,10 @@
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR, liveTestFakeKeys,
-  resolveLiveTestAntigravityStandIn, resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestCursorStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
+  codexCommand, resolveLiveTestAntigravityStandIn, resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestCodexPin, resolveLiveTestCursorStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
 } from './live-test-context';
 
 const dirs: string[] = [];
@@ -541,5 +542,147 @@ describe('live-test OpenCode fixture', () => {
     install(f);
     writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
     expect(() => resolveLiveTestOpenCodeFixture()).toThrow(/no longer matches.*OpenCode/);
+  });
+});
+
+describe('live-test Codex pin', () => {
+  const issued = '#!/bin/sh\necho "codex-cli 0.177.4"\n';
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+
+  /** A development copy whose ownership record names a pin, as dev-app.js `start --codex-pin` prepares it. */
+  function pinnedFixture(record: Record<string, unknown> = {}, launcher = issued) {
+    const f = fixture();
+    writeFileSync(f.ownerFile, JSON.stringify({ ...f.owner, mode: 'dev', codexPin: '0.177.4', codexPinLauncher: digest(launcher), ...record }));
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: f.data }));
+    return { ...f, options: { ...f.options, isPackaged: false } };
+  }
+
+  function place(f: ReturnType<typeof fixture>, mode = 0o700, launcher = issued) {
+    const dir = join(f.data, LIVE_TEST_OVERRIDES_DIR, 'codex-pin');
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const file = join(dir, 'codex');
+    writeFileSync(file, launcher, { mode });
+    chmodSync(file, mode);
+    return { dir, file };
+  }
+
+  it('is ignored outside a live test, even when a launcher sits where it would be', () => {
+    const f = fixture();
+    place(f);
+    expect(isHarnessLiveTest()).toBe(false);
+    expect(resolveLiveTestCodexPin()).toBeNull();
+    expect(codexCommand()).toBe('codex');
+  });
+
+  it('returns the real path of an owned, private launcher, and records the pin in the runtime receipt', () => {
+    const f = pinnedFixture();
+    const { file } = place(f);
+    expect(initializeHarnessLiveTest(f.options)?.codexPin).toBe('0.177.4');
+    expect(resolveLiveTestCodexPin()).toBe(file);
+    expect(codexCommand()).toBe(file);
+    writeHarnessLiveTestReceipt({ pid: process.pid, isPackaged: false, version: 'test', ready: true });
+    expect(JSON.parse(readFileSync(join(f.root, 'runtime.json'), 'utf8'))).toMatchObject({ codexPin: '0.177.4' });
+  });
+
+  it('ignores a launcher in a copy whose ownership record names no pin', () => {
+    const f = fixture();
+    place(f);
+    expect(initializeHarnessLiveTest(f.options)).not.toHaveProperty('codexPin');
+    expect(resolveLiveTestCodexPin()).toBeNull();
+  });
+
+  it.each([
+    ...['latest', '0.177', '', 5, null].map(codexPin => ({ codexPin })),
+    ...['', 'abc', 'A'.repeat(64), 5, null].map(codexPinLauncher => ({ codexPinLauncher })),
+    // one without the other
+    { codexPin: undefined }, { codexPinLauncher: undefined },
+  ])('refuses an ownership record whose pin is %j', (record) => {
+    const f = pinnedFixture(record);
+    expect(() => initializeHarnessLiveTest(f.options)).toThrow(/Codex pin/);
+    expect(isHarnessLiveTest()).toBe(false);
+  });
+
+  it('refuses a pin on a packaged copy', () => {
+    const f = fixture();
+    writeFileSync(f.ownerFile, JSON.stringify({ ...f.owner, codexPin: '0.177.4', codexPinLauncher: digest(issued) }));
+    expect(() => initializeHarnessLiveTest(f.options)).toThrow(/Codex pin/);
+  });
+
+  it.each(['the launcher', 'its folder', 'the whole overrides folder'])('fails closed, never falling back, once %s is gone', (lost) => {
+    const f = pinnedFixture();
+    const { dir, file } = place(f);
+    initializeHarnessLiveTest(f.options);
+    expect(codexCommand()).toBe(file);
+    rmSync({ 'the launcher': file, 'its folder': dir, 'the whole overrides folder': join(f.data, LIVE_TEST_OVERRIDES_DIR) }[lost]!, { recursive: true });
+    expect(() => resolveLiveTestCodexPin()).toThrow(/pinned to .*0\.177\.4, but its pinned launcher is gone/);
+    expect(() => codexCommand()).toThrow(/pinned launcher is gone/);
+  });
+
+  it('refuses a running copy\'s launcher once it is replaced', () => {
+    const f = pinnedFixture();
+    const { file } = place(f);
+    initializeHarnessLiveTest(f.options);
+    writeFileSync(file, '#!/bin/sh\necho "codex-cli 0.178.0"\n');
+    expect(() => codexCommand()).toThrow(/pinned to .*0\.177\.4, but its launcher is not the one issued to it/);
+  });
+
+  it('is not another stand-in: each is found only under its own name', () => {
+    const f = pinnedFixture();
+    place(f);
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestClaudeStandIn()).toBeNull();
+    expect(resolveLiveTestOpenCodeFixture()).toBeNull();
+  });
+
+  it.each([
+    ['not executable', 0o600],
+    ['writable by others', 0o777],
+    ['writable by its group', 0o770],
+  ])('refuses a launcher that is %s', (_name, mode) => {
+    const f = pinnedFixture();
+    place(f, mode);
+    initializeHarnessLiveTest(f.options);
+    expect(() => resolveLiveTestCodexPin()).toThrow();
+  });
+
+  it('refuses a link, a hard link, a link in place of the folder, and a profile whose marker changed', () => {
+    const f = pinnedFixture();
+    const { dir, file } = place(f);
+    initializeHarnessLiveTest(f.options);
+    const target = join(f.data, 'elsewhere');
+    writeFileSync(target, '#!/bin/sh\n', { mode: 0o700 });
+    rmSync(file);
+    symlinkSync(target, file);
+    expect(() => resolveLiveTestCodexPin()).toThrow(/plain file/);
+    rmSync(file);
+    linkSync(target, file);
+    expect(() => resolveLiveTestCodexPin()).toThrow(/plain file with no other name/);
+    rmSync(dir, { recursive: true });
+    const outside = join(f.root, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'codex'), '#!/bin/sh\n', { mode: 0o700 });
+    symlinkSync(outside, dir);
+    expect(() => resolveLiveTestCodexPin()).toThrow(/inside its profile/);
+    // A folder link that stays inside the overrides folder is refused too, as codex-pin.js refuses it when placing.
+    rmSync(dir);
+    const sibling = join(f.data, LIVE_TEST_OVERRIDES_DIR, 'other-folder');
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, 'codex'), issued, { mode: 0o700 });
+    symlinkSync(sibling, dir);
+    expect(() => resolveLiveTestCodexPin()).toThrow(/no linked folder on the way/);
+    rmSync(dir);
+    rmSync(sibling, { recursive: true });
+    // And so is a linked overrides folder, wherever it points.
+    const overrides = join(f.data, LIVE_TEST_OVERRIDES_DIR);
+    const moved = join(f.data, 'moved-overrides');
+    place(f);
+    renameSync(overrides, moved);
+    symlinkSync(moved, overrides);
+    expect(() => resolveLiveTestCodexPin()).toThrow(/no linked folder on the way/);
+    rmSync(overrides);
+    rmSync(moved, { recursive: true });
+    place(f);
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
+    expect(() => resolveLiveTestCodexPin()).toThrow(/no longer matches.*Codex/);
   });
 });

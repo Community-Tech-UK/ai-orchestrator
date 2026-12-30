@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { constants, accessSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
@@ -11,6 +12,10 @@ export interface HarnessLiveTestContext {
   executablePath: string;
   port: number;
   root: string;
+  /** The exact Codex version this copy was prepared with (`dev-app.js start --codex-pin`); absent without a pin. */
+  codexPin?: string;
+  /** SHA-256 of the launcher issued to this copy for that pin; present exactly when `codexPin` is. */
+  codexPinLauncher?: string;
 }
 
 let context: HarnessLiveTestContext | null = null;
@@ -103,8 +108,14 @@ export function initializeHarnessLiveTest(options: {
   if (marker.schemaVersion !== 1 || marker.mode !== mode || marker.dataPath !== dataPath) {
     throw new Error('Live-test profile has no matching ownership marker');
   }
+  const { codexPin, codexPinLauncher } = raw;
+  const pinned = codexPin !== undefined || codexPinLauncher !== undefined;
+  if (pinned && (mode !== 'dev' || typeof codexPin !== 'string' || !/^\d+\.\d+\.\d+$/.test(codexPin)
+    || typeof codexPinLauncher !== 'string' || !/^[a-f0-9]{64}$/.test(codexPinLauncher))) {
+    throw new Error('Invalid live-test Codex pin');
+  }
   const keys = parseFakeKeys(env['AIO_LIVETEST_FAKE_KEYS'], mode);
-  context = { schemaVersion: 1, mode, tree: raw.tree, dataPath, executablePath, port: raw.port!, root };
+  context = { schemaVersion: 1, mode, tree: raw.tree, dataPath, executablePath, port: raw.port!, root, ...(pinned ? { codexPin, codexPinLauncher } : {}) };
   fakeKeys = keys;
   return context;
 }
@@ -142,6 +153,7 @@ const BW_STAND_IN_FILE = 'bw';
 const ANTIGRAVITY_STAND_IN_FILE = 'agy';
 const CURSOR_STAND_IN_FILE = 'cursor-agent';
 const OPENCODE_FIXTURE_FILE = join('opencode-fixture', 'opencode');
+const CODEX_PIN_FILE = join('codex-pin', 'codex');
 
 /**
  * The stand-in Claude CLI a live test placed in its own profile, or null when there is none or this
@@ -188,6 +200,39 @@ export function resolveLiveTestOpenCodeFixture(): string | null {
   return resolveStandIn(OPENCODE_FIXTURE_FILE, providerToolName('opencode'));
 }
 
+/** Whether this is a live-test copy whose ownership record names a Codex pin, whether or not its launcher is still there. */
+export function isLiveTestCodexPinned(): boolean { return context?.codexPin !== undefined; }
+
+/** What detection reports in a pinned copy: a Codex that answers as any other version is not installed for it. */
+export function holdToLiveTestCodexPin<T extends { installed: boolean; version?: string; error?: string }>(found: T): T {
+  const pin = context?.codexPin;
+  if (!pin || !found.installed || found.version === pin) return found;
+  return { ...found, installed: false, error: `This live-test copy is pinned to ${providerToolName('codex')} ${pin}, but its command answered as ${found.version ?? 'no version'}` };
+}
+
+/**
+ * The pinned Codex launcher (scripts/remote-checks/codex-pin.js, from `dev-app.js start --codex-pin`) in the profile of a
+ * copy whose ownership record names a pin; null for every other app, and for a copy without one. A pinned copy whose
+ * launcher is gone, unsafe or not the one issued to it throws: running any other Codex would test a version nobody chose.
+ * `codex-pin.js held` calls this too, so a join accepts exactly what the running copy does.
+ */
+export function resolveLiveTestCodexPin(): string | null {
+  if (!context?.codexPin) return null;
+  const label = providerToolName('codex');
+  const launcher = resolveStandIn(CODEX_PIN_FILE, label);
+  if (!launcher) throw new Error(`This live-test copy is pinned to ${label} ${context.codexPin}, but its pinned launcher is gone`);
+  if (createHash('sha256').update(readFileSync(launcher)).digest('hex') !== context.codexPinLauncher) {
+    throw new Error(`This live-test copy is pinned to ${label} ${context.codexPin}, but its launcher is not the one issued to it`);
+  }
+  return launcher;
+}
+
+/**
+ * What every Codex launch runs: the pinned launcher in a pinned live-test copy, else `codex` from the command folders.
+ * Only Codex launches ask, so a pin, even a broken one, never changes how any other command is found.
+ */
+export function codexCommand(): string { return resolveLiveTestCodexPin() ?? 'codex'; }
+
 function resolveStandIn(fileName: string, label: string): string | null {
   if (!context) return null;
   const overridesDir = join(context.dataPath, LIVE_TEST_OVERRIDES_DIR);
@@ -204,9 +249,11 @@ function resolveStandIn(fileName: string, label: string): string | null {
     throw new Error(`Live-test ${label} stand-in must be a plain file with no other name, owned by this user and not writable by others`);
   }
   accessSync(file, constants.X_OK);
+  // At exactly its own place, the profile (already canonical) being followed by real folders only: a linked folder on the
+  // way is refused wherever it points, even to a sibling inside the overrides folder, as codex-pin.js refuses one when it
+  // places the launcher. A check that the file merely lands inside the overrides folder would let such a link through.
   const real = realpathSync(file);
-  // Inside the overrides folder itself, not merely the profile: a folder link to a sibling would pass a profile-wide check.
-  if (!contains(overridesDir, real)) throw new Error(`Live-test ${label} stand-in must live inside its profile's ${LIVE_TEST_OVERRIDES_DIR} folder`);
+  if (real !== file) throw new Error(`Live-test ${label} stand-in must live inside its profile's ${LIVE_TEST_OVERRIDES_DIR} folder, with no linked folder on the way`);
   return real;
 }
 

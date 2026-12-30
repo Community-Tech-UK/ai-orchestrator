@@ -1,5 +1,6 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -173,6 +174,32 @@ describe('isolated live-test copy', () => {
       writeFileSync(file, JSON.stringify({ ...runtime, ...change }));
       expect(() => readRuntime(f.root)).toThrow();
     }
+  });
+
+  it('records a Codex pin and its issued launcher in the ownership receipt, and holds the runtime to both', () => {
+    const f = { ...fixture(), mode: 'dev' };
+    mkdirSync(join(f.root, 'codex-pin', 'bin'), { recursive: true });
+    writeFileSync(join(f.root, 'codex-pin', 'bin', 'codex'), 'the issued launcher\n');
+    // sha256 of the launcher above
+    const codexPinLauncher = createHash('sha256').update('the issued launcher\n').digest('hex');
+    const recorded = { codexPin: '0.177.4', codexPinLauncher };
+    expect(prepareOwner({ ...f, codexPin: '0.177.4' })).toMatchObject(recorded);
+    const runtime = { schemaVersion: 1, dataPath: f.data, executablePath: f.executablePath, tree: f.tree,
+      mode: f.mode, port: f.port, isPackaged: false, ready: true, pid: process.pid, version: 'test' };
+    writeFileSync(join(f.root, 'runtime.json'), JSON.stringify({ ...runtime, ...recorded }));
+    expect(readRuntime(f.root)).toMatchObject(recorded);
+    for (const other of [runtime, { ...runtime, ...recorded, codexPin: '0.178.0' }, { ...runtime, ...recorded, codexPinLauncher: 'b'.repeat(64) }]) {
+      writeFileSync(join(f.root, 'runtime.json'), JSON.stringify(other));
+      expect(() => readRuntime(f.root)).toThrow(/codexPin/);
+    }
+    expect(prepareOwner(f)).not.toHaveProperty('codexPin');
+  });
+
+  it('refuses a Codex pin that is not three plain numbers, or on a packaged copy', () => {
+    const f = fixture();
+    expect(() => prepareOwner({ ...f, mode: 'dev', codexPin: 'latest' })).toThrow(/Invalid live-test ownership/);
+    expect(() => prepareOwner({ ...f, codexPin: '0.177.4' })).toThrow(/Invalid live-test ownership/);
+    expect(existsSync(f.data)).toBe(false);
   });
 
   it('on Windows owns only the data folder remote-run.sh makes for copies, whatever the letter case', () => {

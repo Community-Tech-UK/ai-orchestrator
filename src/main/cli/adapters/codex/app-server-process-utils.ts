@@ -6,6 +6,7 @@
  */
 
 import { spawnSync } from 'child_process';
+import { codexCommand } from '../../../app/live-test-context';
 import { getLogger } from '../../../logging/logger';
 import { getSafeEnvForTrustedProcess } from '../../../security/env-filter';
 import { buildCliSpawnOptions } from '../../cli-environment';
@@ -90,7 +91,7 @@ function buildCheckEnv(): Record<string, string> {
 export function checkAppServerAvailability(): boolean {
   try {
     const spawnOptions = buildCliSpawnOptions(buildCheckEnv());
-    const result = spawnSync('codex', ['app-server', '--help'], {
+    const result = spawnSync(codexCommand(), ['app-server', '--help'], {
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'pipe'],
       ...spawnOptions,

@@ -6,6 +6,7 @@
  */
 
 import { execFile } from 'child_process';
+import { codexCommand } from '../app/live-test-context';
 import { getLogger } from '../logging/logger';
 import type { HealthStatus } from '../core/system/health-checker';
 import { buildCliSpawnOptions } from '../cli/cli-environment';
@@ -201,7 +202,7 @@ export class ProviderDoctor {
           const start = Date.now();
           const pathResolver = process.platform === 'win32' ? 'where' : 'which';
           try {
-            await this.execFileAsync(pathResolver, [cmd]);
+            await this.execFileAsync(pathResolver, [provider === 'codex-cli' ? codexCommand() : cmd]);
             return {
               name: 'cli_installed',
               status: 'pass' as const,

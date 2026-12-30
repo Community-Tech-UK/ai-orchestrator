@@ -9,8 +9,17 @@ import { freePort } from './free-port.testing';
 const require = createRequire(import.meta.url);
 const { main } = require('./dev-app.js') as { main(args: string[], options: Record<string, unknown>): Promise<number> };
 const roots: string[] = [];
+/** The browser id the stand-in far end names for the copy, and the stand-in port here answers for. */
+const BROWSER = '0f2a9c1e-1d2b-4c3d-8e4f-5a6b7c8d9e0f';
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) {
+    // Each stand-in tunnel lasts as a real one does, until it is ended here.
+    const pids = join(root, 'hold-pids');
+    for (const pid of existsSync(pids) ? readFileSync(pids, 'utf8').split('\n').filter(Boolean) : []) {
+      try { process.kill(Number(pid)); } catch { /* already gone */ }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // The far stop, script transfer and git pack are real, in a scratch directory. No app or browser is launched.
@@ -33,7 +42,7 @@ case "$cmd" in
     echo "$6" > "$dir/queue-owner"
     [ ! -f lost ] || exit 1
     echo 'AIO_REMOTE_RESULT {"status":"ready"}' ;;
-  *" devapp-hold "*) echo held ;;
+  *" devapp-hold "*) echo $$ >> hold-pids; echo 'held ${BROWSER}'; exec sleep 30 ;;
   *) exec bash -c "$cmd" ;;
 esac
 `;
@@ -61,7 +70,7 @@ async function fixture() {
     let output = '';
     const code = await main([action, '--port', port, ...flags], {
       cwd, commonDir: join(cwd, '.git'), env: { AIO_REMOTE_CHECKS_DIR: dir },
-      write: (line: string) => { output += line; }, answers: async () => true,
+      write: (line: string) => { output += line; }, browserOn: async () => BROWSER,
       localLoad: () => { throw new Error('tried to use this Mac'); },
     });
     return { output, code };

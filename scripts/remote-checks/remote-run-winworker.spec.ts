@@ -26,12 +26,17 @@ const dirs: string[] = [];
 afterAll(() => dirs.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })));
 
 const NODE_ID = '11111111-2222-4333-8444-555555555555';
+/** The id dev-app.js makes for each worker-start; it goes after the coordinator port. */
+const WORKER_START_ID = 'abcdef0123456789'.repeat(2);
 const FAKE_POWERSHELL = `#!/usr/bin/env bash
 # Stands in for Windows PowerShell: the temp folder question, then one action of the worker script.
 case "$*" in *GetTempPath*) printf 'C:\\\\Temp\\\\\\r\\n'; exit 0 ;; esac
 action=""
 bundle=""
-while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && bundle="$2"; shift; done
+file=""
+while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && bundle="$2"; [ "$1" = -File ] && file="$2"; shift; done
+# Like the real PowerShell, it runs nothing when the script file it was given is not there.
+if [ -n "$file" ] && [ ! -f "$AIO_WINDOWS_MOUNT/c/Temp/\${file##*\\\\}" ]; then echo "The argument '$file' to the -File parameter does not exist."; exit 1; fi
 {
   printf 'action=%s\\n' "$action"
   # The Windows path of the worker program, and what is in the file it names (the temp folder C:\\Temp\\ is $AIO_WINDOWS_MOUNT/c/Temp here).
@@ -49,6 +54,7 @@ while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && 
   printf 'checks-user=%s\\n' "$AIO_WORKER_CHECKS_USER"
   printf 'checks-port=%s\\n' "$AIO_WORKER_CHECKS_PORT"
 } >> "$FAKE_LOG"
+if [ "$action" = start ] && [ -n "$FAKE_START_SILENT" ]; then exit 0; fi
 if [ "$action" = start ] && [ -n "$FAKE_START_RESULT" ]; then echo "AIO_WINWORKER_RESULT $FAKE_START_RESULT"; exit 0; fi
 case "$action" in
   start) echo 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"${NODE_ID}","name":"lt-disposable-windows-worker","claudeStandIn":'"$([ -n "$AIO_WORKER_CLAUDE_STAND_IN" ] && echo true || echo false)"'}' ;;
@@ -113,7 +119,7 @@ describe('starting Windows programs when WSL has lost its hook for them', () => 
     const hooks = join(made.root, 'binfmt');
     mkdirSync(hooks);
     if (hookThere) writeFileSync(join(hooks, 'WSLInterop-late'), 'enabled\n');
-    const start = () => made.run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7'], 'placeholder-token\n', { AIO_WSL_LAUNCHER: launcher, AIO_WSL_HOOKS: hooks });
+    const start = () => made.run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7'], 'placeholder-token\n', { AIO_WSL_LAUNCHER: launcher, AIO_WSL_HOOKS: hooks });
     return { ...made, shell, start, launched: () => (existsSync(launched) ? readFileSync(launched, 'utf8') : '') };
   }
 
@@ -136,7 +142,7 @@ describe('starting Windows programs when WSL has lost its hook for them', () => 
 describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
   it('hands the stand-in and its work time to the Windows side by environment, beside the token, never as an argument', () => {
     const { run, calls, root } = machine();
-    const ran = run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7', '45'], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
+    const ran = run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7', '45'], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
     expect(ran.status).toBe(0);
     expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', claudeStandIn: true, nodeId: NODE_ID });
     expect(calls()).toContain(`stand-in=${STAND_IN_B64}\n`);
@@ -154,7 +160,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
 
   it('gives the Windows side no stand-in when no work time is given, and then reads only the token', () => {
     const { run, calls } = machine();
-    const ran = run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7'], 'placeholder-token\n');
+    const ran = run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7'], 'placeholder-token\n');
     expect(ran.status).toBe(0);
     expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', claudeStandIn: false });
     expect(calls()).toContain('stand-in=\n');
@@ -168,7 +174,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
     for (const input of [`placeholder-token\n${STAND_IN_B64}\n`, `placeholder-token\n${STAND_IN_B64}\n\n`, `placeholder-token\n${STAND_IN_B64}\nnot base64!\n`,
       `placeholder-token\n${STAND_IN_B64}\n${'A'.repeat(16_000_001)}\n`, `placeholder-token\n${STAND_IN_B64}\n${notGzip}\n`]) {
       const { run, calls } = machine();
-      const ran = run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7', '30'], input);
+      const ran = run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7', '30'], input);
       expect(ran.status === 4 || /"status":"failed"/.test(ran.stdout), input.slice(-30)).toBe(true);
       expect(ran.stderr + ran.stdout).toMatch(/worker program/);
       expect(calls()).toBe('');
@@ -178,7 +184,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
   it('refuses a work time that is not a whole number of seconds from 1 to 3600, before the Windows side is asked anything', () => {
     for (const bad of ['0', '3601', '07', 'abc', '1.5', '-5', '99999']) {
       const { run, calls } = machine();
-      const ran = run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7', bad], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
+      const ran = run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7', bad], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
       expect(ran.status, bad).toBe(4);
       expect(ran.stderr, bad).toContain('stand-in work time');
       expect(calls(), bad).toBe('');
@@ -188,7 +194,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
   it('refuses a stand-in that is missing or not one line of base64', () => {
     for (const input of ['placeholder-token\n', 'placeholder-token\n\n', 'placeholder-token\nnot base64!\n', `placeholder-token\n${'A'.repeat(200_001)}\n`]) {
       const { run, calls } = machine();
-      const ran = run(['devapp-worker-start', '9500', '49791', '-', '100.64.0.7', '30'], input);
+      const ran = run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7', '30'], input);
       expect(ran.status, input.slice(0, 40)).toBe(4);
       expect(ran.stderr).toMatch(/stand-in Claude/);
       expect(calls()).toBe('');
@@ -197,7 +203,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
 
   it('still refuses the installed Harness\'s coordinator port, with a stand-in', () => {
     const { run, calls } = machine();
-    const ran = run(['devapp-worker-start', '9500', '4878', '-', '100.64.0.7', '30'], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
+    const ran = run(['devapp-worker-start', '9500', '4878', WORKER_START_ID, '-', '100.64.0.7', '30'], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
     expect(ran.status).toBe(4);
     expect(calls()).toBe('');
   });
@@ -209,7 +215,7 @@ const b64 = (text: string) => Buffer.from(text).toString('base64');
 
 describe('remote-run.sh devapp-worker-start with a verified link (tls)', () => {
   const start = (m: ReturnType<typeof machine>, input: string, args = ['9500', '49791', '-', '100.64.0.7', '-', '-', 'tls'], extraEnv: Record<string, string> = {}) =>
-    m.run(['devapp-worker-start', ...args], input, extraEnv);
+    m.run(['devapp-worker-start', ...args.slice(0, 2), WORKER_START_ID, ...args.slice(2)], input, extraEnv);
 
   it('hands the authority\'s public certificate to the Windows side by environment, beside the token, never as an argument', () => {
     const m = machine();
@@ -281,7 +287,7 @@ const OTHER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherPlaceholderKeyForTe
 
 describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () => {
   const start = (m: ReturnType<typeof machine>, port = '4500', extraEnv: Record<string, string> = {}) =>
-    m.run(['devapp-worker-start', port, '49791', '-', '100.64.0.7', '-', 'linux-space'], 'placeholder-token\n', extraEnv);
+    m.run(['devapp-worker-start', port, '49791', WORKER_START_ID, '-', '100.64.0.7', '-', 'linux-space'], 'placeholder-token\n', extraEnv);
 
   it('makes a key for this worker, authorizes only its public half, and gives Windows the private half through the environment', () => {
     const m = machine();
@@ -377,11 +383,11 @@ describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () =
 
   it('refuses any option but linux-space before anything happens, and without it makes no key and passes no remote-checks settings', () => {
     const m = machine();
-    const bad = m.run(['devapp-worker-start', '4500', '49791', '-', '100.64.0.7', '-', 'anywhere'], 'placeholder-token\n');
+    const bad = m.run(['devapp-worker-start', '4500', '49791', WORKER_START_ID, '-', '100.64.0.7', '-', 'anywhere'], 'placeholder-token\n');
     expect(bad.status).toBe(4);
     expect(bad.stderr).toContain('linux-space');
     expect(m.calls()).toBe('');
-    const plain = m.run(['devapp-worker-start', '4500', '49791', '-', '100.64.0.7'], 'placeholder-token\n');
+    const plain = m.run(['devapp-worker-start', '4500', '49791', WORKER_START_ID, '-', '100.64.0.7'], 'placeholder-token\n');
     expect(plain.status).toBe(0);
     expect(existsSync(m.authorized)).toBe(false);
     expect(lastOf(m.calls(), 'checks-key')).toBe('');
@@ -390,7 +396,7 @@ describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () =
 
   it('is not turned on by an AIO_WORKER_CHECKS left in the environment', () => {
     const m = machine();
-    const ran = m.run(['devapp-worker-start', '4500', '49791', '-', '100.64.0.7'], 'placeholder-token\n', { AIO_WORKER_CHECKS: 'linux-space' });
+    const ran = m.run(['devapp-worker-start', '4500', '49791', WORKER_START_ID, '-', '100.64.0.7'], 'placeholder-token\n', { AIO_WORKER_CHECKS: 'linux-space' });
     expect(ran.status).toBe(0);
     expect(existsSync(m.authorized)).toBe(false);
   });
@@ -398,7 +404,7 @@ describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () =
 
 describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () => {
   const start = (m: ReturnType<typeof machine>, input: string, args = ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', 'test-browser'], extraEnv: Record<string, string> = {}) =>
-    m.run(['devapp-worker-start', ...args], input, extraEnv);
+    m.run(['devapp-worker-start', ...args.slice(0, 2), WORKER_START_ID, ...args.slice(2)], input, extraEnv);
 
   it('reads the worker program as the line after the token, and tells the Windows side by environment, never by argument', () => {
     const m = machine();
@@ -453,7 +459,7 @@ describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () =
 describe('remote-run.sh devapp-worker-start with the checkout\'s program on the PC\'s own sign-ins (checkout-program)', () => {
   const ARGS = ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', '-', 'checkout-program'];
   const start = (m: ReturnType<typeof machine>, input: string, args = ARGS, extraEnv: Record<string, string> = {}) =>
-    m.run(['devapp-worker-start', ...args], input, extraEnv);
+    m.run(['devapp-worker-start', ...args.slice(0, 2), WORKER_START_ID, ...args.slice(2)], input, extraEnv);
 
   it('reads the worker program as the line after the token, and tells the Windows side by environment, never by argument', () => {
     const m = machine();
@@ -500,6 +506,111 @@ describe('remote-run.sh devapp-worker-start with the checkout\'s program on the 
       expect(m.calls()).toBe('');
     }
   }, 60_000);
+});
+
+describe('remote-run.sh devapp-worker-start: which start the worker on the port is recorded as', () => {
+  const REPLACEMENT_ID = '0123456789abcdef'.repeat(2);
+  const start = (m: ReturnType<typeof machine>, id: string, extra: string[] = [], extraEnv: Record<string, string> = {}) =>
+    m.run(['devapp-worker-start', '4500', '49791', id, '-', '100.64.0.7', ...extra], 'placeholder-token\n', extraEnv);
+  const mark = (m: ReturnType<typeof machine>) => {
+    const file = join(m.base, 'devapps', 'winworker-4500.worker');
+    return existsSync(file) ? readFileSync(file, 'utf8') : null;
+  };
+  const stops = (m: ReturnType<typeof machine>) => m.calls().split('\n').filter(line => line === 'action=stop').length;
+
+  it('keeps the running worker recorded as its own start\'s when a replacement\'s remote-checks set-up fails, so a stop naming the replacement leaves it', () => {
+    // No ssh set-up here, so the replacement's remote-checks key cannot be made.
+    const m = machine(true, false);
+    expect(resultOf(start(m, WORKER_START_ID).stdout)).toMatchObject({ status: 'ready' });
+    const refused = start(m, REPLACEMENT_ID, ['-', 'linux-space']);
+    expect(resultOf(refused.stdout)).toMatchObject({ status: 'failed', reason: expect.stringMatching(/host key/) });
+    expect(mark(m)).toBe(`${WORKER_START_ID}\n`);
+    const left = m.run(['devapp-worker-stop', '4500', REPLACEMENT_ID]);
+    expect(resultOf(left.stdout)).toMatchObject({ status: 'left', worker: WORKER_START_ID });
+    expect(stops(m)).toBe(0);
+    expect(resultOf(m.run(['devapp-worker-stop', '4500', WORKER_START_ID]).stdout)).toMatchObject({ status: 'stopped', processGone: true, folderGone: true });
+    expect(stops(m)).toBe(1);
+  });
+
+  it('puts the earlier start\'s id back, or none, when the Windows side refuses a start before it reaches the worker on the port', () => {
+    const refusal = '{"status":"failed","reason":"no pairing token reached Windows"}';
+    const m = machine();
+    expect(resultOf(start(m, WORKER_START_ID).stdout)).toMatchObject({ status: 'ready' });
+    expect(resultOf(start(m, REPLACEMENT_ID, [], { FAKE_START_RESULT: refusal }).stdout)).toMatchObject({ status: 'failed' });
+    expect(mark(m)).toBe(`${WORKER_START_ID}\n`);
+    expect(resultOf(m.run(['devapp-worker-stop', '4500', REPLACEMENT_ID]).stdout)).toMatchObject({ status: 'left', worker: WORKER_START_ID });
+    expect(stops(m)).toBe(0);
+    // With no earlier start recorded, a refused start leaves none.
+    const fresh = machine();
+    start(fresh, REPLACEMENT_ID, [], { FAKE_START_RESULT: refusal });
+    expect(mark(fresh)).toBeNull();
+    // A refused replacement that made a remote-checks key gives it back, and the running worker's own key stays.
+    const keyed = machine();
+    expect(resultOf(start(keyed, WORKER_START_ID, ['-', 'linux-space']).stdout)).toMatchObject({ status: 'ready' });
+    const first = keyLines(keyed.authorized);
+    start(keyed, REPLACEMENT_ID, ['-', 'linux-space'], { FAKE_START_RESULT: refusal });
+    expect(keyLines(keyed.authorized)).toEqual(first);
+    expect(mark(keyed)).toBe(`${WORKER_START_ID}\n`);
+  });
+
+  it('records the replacement once the Windows side went through its clean-up, or gave no answer, as either may have replaced the worker', () => {
+    const cleaned = machine();
+    start(cleaned, WORKER_START_ID);
+    start(cleaned, REPLACEMENT_ID, [], { FAKE_START_RESULT: '{"status":"failed","reason":"Node is not installed on Windows","processGone":true,"folderGone":true,"nodeId":null}' });
+    expect(mark(cleaned)).toBe(`${REPLACEMENT_ID}\n`);
+    const silent = machine();
+    start(silent, WORKER_START_ID);
+    const ran = start(silent, REPLACEMENT_ID, [], { FAKE_START_SILENT: '1' });
+    expect(resultOf(ran.stdout)).toMatchObject({ status: 'failed', reason: 'the Windows side gave no answer', processGone: null });
+    expect(mark(silent)).toBe(`${REPLACEMENT_ID}\n`);
+  });
+
+  it('keeps the running worker recorded as its own start\'s when a replacement\'s Windows script cannot be written, so a stop naming the replacement leaves it', () => {
+    const m = machine();
+    expect(resultOf(start(m, WORKER_START_ID).stdout)).toMatchObject({ status: 'ready' });
+    // A folder where the script file would go, so it cannot be created.
+    const blocked = join(m.root, 'mnt', 'c', 'Temp', 'aio-lt-winworker-4500.ps1');
+    mkdirSync(blocked);
+    const refused = start(m, REPLACEMENT_ID);
+    expect(resultOf(refused.stdout)).toMatchObject({ status: 'failed', reason: 'the worker script could not be put in the Windows temp folder' });
+    expect(resultOf(refused.stdout).processGone).toBeUndefined();
+    expect(m.calls().split('\n').filter(line => line === 'action=start')).toHaveLength(1);
+    expect(mark(m)).toBe(`${WORKER_START_ID}\n`);
+    expect(resultOf(m.run(['devapp-worker-stop', '4500', REPLACEMENT_ID]).stdout)).toMatchObject({ status: 'left', worker: WORKER_START_ID });
+    expect(stops(m)).toBe(0);
+    rmSync(blocked, { recursive: true });
+    expect(resultOf(m.run(['devapp-worker-stop', '4500', WORKER_START_ID]).stdout)).toMatchObject({ status: 'stopped', processGone: true, folderGone: true });
+    expect(stops(m)).toBe(1);
+  });
+
+  it('writes the copy\'s mark under the lock with the id, and refuses a start whose copy here went while it waited, putting both marks back', () => {
+    const m = machine();
+    expect(resultOf(start(m, WORKER_START_ID).stdout)).toMatchObject({ status: 'ready' });
+    const marker = join(m.base, 'devapps', 'winworker-4500.remote');
+    const before = readFileSync(marker, 'utf8');
+    expect(before.trim().split(' ').slice(1)).toEqual(['100.64.0.7', WORKER_START_ID]);
+    // What devapp-worker-start runs under the lock for a copy here, with no copy folder left on the port.
+    const refused = m.run(['devapp-worker-do', 'start', '4500', REPLACEMENT_ID, '49791']);
+    expect(resultOf(refused.stdout)).toMatchObject({ status: 'failed', reason: 'there is no running Harness copy on that debugging port here' });
+    expect(m.calls().split('\n').filter(line => line === 'action=start')).toHaveLength(1);
+    expect(mark(m)).toBe(`${WORKER_START_ID}\n`);
+    expect(readFileSync(marker, 'utf8')).toBe(before);
+    expect(existsSync(join(m.base, 'devapps', 'apps', '4500'))).toBe(false);
+  });
+
+  it('writes and removes the worker\'s marks only in devapp-worker-do, which runs under the worker\'s lock', () => {
+    const text = readFileSync(SCRIPT, 'utf8');
+    const start = text.indexOf('\ncmd_devapp_worker_do() {\n');
+    const end = text.indexOf('\n}\n', start);
+    expect(start).toBeGreaterThan(0);
+    const outside = `${text.slice(0, start)}${text.slice(end)}`;
+    // A write (`>` into a mark) or a removal (`rm` naming one); reading a mark, and removing a whole copy folder, are fine.
+    const touches = outside.split('\n').filter(line => !/^\s*#/.test(line)
+      && /winworker-[^"\s]*\.(remote|worker|node)|\/winworker"/.test(line) && /(\brm\b|>\s*"[^"]*winworker)/.test(line));
+    expect(touches).toEqual([]);
+    // Which start a mark names is read there too: an id read before the lock may name a start that has gone since.
+    expect(outside.split('\n').filter(line => !/^\s*#/.test(line) && /winworker_mark_owner\b/.test(line) && !/^winworker_mark_owner\(\)/.test(line))).toEqual([]);
+  });
 });
 
 describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {

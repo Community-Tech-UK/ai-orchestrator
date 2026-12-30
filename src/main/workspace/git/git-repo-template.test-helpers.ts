@@ -23,7 +23,12 @@ export function useGitRepoTemplate(build: (dir: string) => void | Promise<void>)
   beforeAll(async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'git-repo-template-')));
     template = dir;
-    await build(dir);
+    const restore = withoutBackgroundGitMaintenance();
+    try {
+      await build(dir);
+    } finally {
+      restore();
+    }
   });
   afterAll(() => {
     if (template) rmSync(template, { recursive: true, force: true });
@@ -38,5 +43,31 @@ export function useGitRepoTemplate(build: (dir: string) => void | Promise<void>)
         execFileSync('git', ['update-index', '-q', '--refresh'], { cwd: target, stdio: 'ignore' });
       }
     },
+  };
+}
+
+/**
+ * Keep the build's Git commands from starting background maintenance, until the returned function runs.
+ *
+ * A commit starts a detached `git maintenance run --auto`, which briefly creates and removes
+ * `.git/objects/maintenance.lock` in the template. When that outlives the build, a copy that lists
+ * the lock and then finds it gone fails with ENOENT at random. The build's Git commands inherit this
+ * process's environment, and entries already in GIT_CONFIG_COUNT are kept.
+ */
+function withoutBackgroundGitMaintenance(): () => void {
+  const settings = [['maintenance.auto', 'false'], ['gc.auto', '0']] as const;
+  const start = Number.parseInt(process.env['GIT_CONFIG_COUNT'] ?? '0', 10) || 0;
+  const added: Record<string, string> = { GIT_CONFIG_COUNT: String(start + settings.length) };
+  settings.forEach(([key, value], offset) => {
+    added[`GIT_CONFIG_KEY_${start + offset}`] = key;
+    added[`GIT_CONFIG_VALUE_${start + offset}`] = value;
+  });
+  const previous = Object.fromEntries(Object.keys(added).map(name => [name, process.env[name]]));
+  Object.assign(process.env, added);
+  return () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   };
 }

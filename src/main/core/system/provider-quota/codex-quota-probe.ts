@@ -27,6 +27,7 @@
 import * as childProc from 'child_process';
 import type { ProviderQuotaSnapshot } from '../../../../shared/types/provider-quota.types';
 import type { ProviderQuotaProbe } from '../provider-quota-service';
+import { codexCommand } from '../../../app/live-test-context';
 import { getLogger } from '../../../logging/logger';
 import { buildCliEnv } from '../../../cli/cli-environment';
 
@@ -63,14 +64,14 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 export class CodexQuotaProbe implements ProviderQuotaProbe {
   readonly provider = 'codex' as const;
 
-  private readonly cliCommand: string;
+  private readonly cliCommand: string | undefined;
   private readonly timeoutMs: number;
   private readonly exec: CodexLoginStatusExec;
   private readonly env: NodeJS.ProcessEnv;
   private readonly platform: NodeJS.Platform;
 
   constructor(opts: CodexQuotaProbeOptions = {}) {
-    this.cliCommand = opts.cliCommand ?? 'codex';
+    this.cliCommand = opts.cliCommand;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.exec = opts.exec ?? defaultExec;
     this.env = opts.env ?? process.env;
@@ -81,7 +82,7 @@ export class CodexQuotaProbe implements ProviderQuotaProbe {
     const takenAt = Date.now();
     let result: ExecResult;
     try {
-      result = await this.exec(this.cliCommand, ['login', 'status'], {
+      result = await this.exec(this.cliCommand ?? codexCommand(), ['login', 'status'], {
         signal,
         timeoutMs: this.timeoutMs,
         env: buildCliEnv(this.env, this.platform),

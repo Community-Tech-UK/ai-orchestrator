@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import ts from 'typescript';
 import { afterAll, afterEach, describe, expect, it, onTestFailed } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createServer as createHttpServer, type Server } from 'node:http';
@@ -15,20 +16,31 @@ import { freePort } from './free-port.testing';
 import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
 
 const require = createRequire(import.meta.url);
+const { prepareOwner } = require('./live-test-copy.js') as { prepareOwner(options: Record<string, unknown>): unknown };
+const codexPin = require('./codex-pin.js') as { place(folder: string, data: string, deps: { job: string }): { target: string } };
 interface Load { load: number; cores: number; copies: number; limit: number }
 const { main, parse, readSecretPipe, validCaCertificate } = require('./dev-app.js') as {
   validCaCertificate(base64: unknown): boolean;
   readSecretPipe(input: Readable & { isTTY?: boolean }, timeoutMs?: number, what?: string): Promise<Buffer>;
   main(argv: string[], options: {
     cwd?: string; env?: NodeJS.ProcessEnv; write?: (text: string) => void; commonDir?: string;
-    answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
+    browserOn?: (port: number, waitMs?: number) => Promise<string | null>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
     evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void, root?: string) => Buffer | null;
     checkoutState?: (write: (text: string) => void, root: string) => { commit: string; uncommittedChanges: boolean } | null;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; checkoutProgram: boolean; tls: boolean; fakeKeys: string[]; linuxSpace: string | null } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; checkoutProgram: boolean; tls: boolean; fakeKeys: string[]; codexPin: string | null; linuxSpace: string | null } };
 };
 
 const LIMIT = 60_000;
+/** The job id the stand-in far script gives every copy it makes or joins, in each result line after that. */
+const JOB = '0123456789abcdef'.repeat(2);
+const JOB2 = 'fedcba9876543210'.repeat(2);
+/** The id dev-app.js makes for each worker-start (32 hex digits), as the far script is given it in these tests. */
+const WORKER_START_ID = 'abcdef0123456789'.repeat(2);
+/** The browser id the stand-in far end names for the copy it holds, and the stand-in port here answers for by default. */
+const BROWSER = '0f2a9c1e-1d2b-4c3d-8e4f-5a6b7c8d9e0f';
+/** Another browser's id: a different Harness answering on the same port. */
+const OTHER_BROWSER = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b';
 /**
  * Public certificates of a throwaway authority (no key is kept anywhere) and of a leaf it signed, for the link check's answer:
  * a worker may be given an authority only, never a leaf.
@@ -91,7 +103,8 @@ const LOADED: Load = { load: 40, cores: 10, copies: 0, limit: 3 };
 /**
  * Stands in for `ssh` to the test machines. `bases` and `receive` go to the real remote-run.sh, so the snapshot really
  * travels; the dev-app commands are acted out per scenario. A scenario ending `-<host>` applies to that host only.
- * `devapp-load` answers from `load-<host>` (quiet, with no copy there, when there is none), and a `load-<host>.next`
+ * `devapp-load` answers from `load-<host>` (quiet, with no copy there, when there is none; a `job` in it is the port's
+ * folder's job id when no live copy names one), and a `load-<host>.next`
  * replaces it after one look. A script in `after-look-<host>` runs once, after that host's first look. A copy that
  * started (or whose start lost its connection) is kept in `copy-<host>` until a stop, and `devapp-load` reports it.
  * `devapp-providers` answers with the result line in `tools-<host>` (nothing installed when there is none), a
@@ -109,13 +122,18 @@ case "$scenario" in unreachable | "unreachable-$host") exit 255 ;; esac
 case "$cmd" in
   *' devapp-load '*)
     bash -c "${'$'}{cmd% && bash *}" || exit 1
+    # A silent-load-<host> file: the connection ends cleanly with no result line.
+    [ -f "$FAKE_DIR/silent-load-$host" ] && exit 0
     load='{"load":1,"cores":10,"copies":0,"limit":3}'
     [ -f "$FAKE_DIR/load-$host" ] && load="$(cat "$FAKE_DIR/load-$host")"
     [ -f "$FAKE_DIR/load-$host.next" ] && mv "$FAKE_DIR/load-$host.next" "$FAKE_DIR/load-$host"
     [ -f "$FAKE_DIR/after-look-$host" ] && { bash "$FAKE_DIR/after-look-$host"; rm -f "$FAKE_DIR/after-look-$host"; }
     copy=null
     [ -f "$FAKE_DIR/copy-$host" ] && copy="$(cat "$FAKE_DIR/copy-$host")"
-    echo "AIO_REMOTE_RESULT ${'$'}{load%\}},\"copy\":$copy}"
+    # A live copy's job id is also the port's, as the real one says; a load file may name one for a folder alone.
+    job="$(printf '%s' "$copy" | sed -n 's/.*"job":"\([0-9a-f]\{32\}\)".*/\1/p')"
+    [ -n "$job" ] && job=",\"job\":\"$job\""
+    echo "AIO_REMOTE_RESULT ${'$'}{load%\}},\"copy\":$copy$job}"
     ;;
   *' devapp-providers')
     bash -c "${'$'}{cmd% && bash *}" || exit 1
@@ -129,16 +147,32 @@ case "$cmd" in
     cat > "$FAKE_DIR/start-data"
     echo "[dev app] building on $host"
     set -- ${'$'}{cmd#* devapp-start }
-    case "$scenario" in pass | lost)
-      printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s"}' "$(git -C remote-checks/repo.git rev-parse "$2^{tree}")" \
-        "$(cat "$FAKE_DIR/start-data")" "$3" "${'$'}{5:-none}" > "$FAKE_DIR/copy-$host" ;;
+    # In new-job another start replaced the copy since this checkout's last one, so the copy there now has another job id.
+    job=${JOB}
+    [ "$scenario" = new-job ] && job=${JOB2}
+    case "$scenario" in pass | lost | replaced | replaced-after-ready | replaced-other-held | new-job)
+      printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s","codexPin":"%s","job":"%s"}' "$(git -C remote-checks/repo.git rev-parse "$2^{tree}")" \
+        "$(cat "$FAKE_DIR/start-data")" "$3" "${'$'}{5:-none}" "${'$'}{7:-none}" "$job" > "$FAKE_DIR/copy-$host" ;;
     esac
     case "$scenario" in
       busy | "busy-$host") echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"the test Mac already runs as many Harness copies as it takes"}' ;;
-      failed | failed-cleanup) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"npm run build:main failed"}' ;;
+      # Every result after the far side made or joined a copy carries its job id; failed-early fails before it made one.
+      failed | failed-cleanup) echo "AIO_REMOTE_RESULT {\"status\":\"failed\",\"reason\":\"npm run build:main failed\",\"job\":\"${JOB}\"}" ;;
+      failed-early) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the snapshot was not received"}' ;;
+      # Another start replaced this one's copy on the port while it built: the copy there now is the newer one's.
+      replaced) echo "AIO_REMOTE_RESULT {\"status\":\"failed\",\"reason\":\"another start replaced this copy while it started\",\"job\":\"${JOB}\"}" ;;
       taken) echo 'AIO_REMOTE_RESULT {"status":"taken","reason":"another live test already has a Harness copy on that debugging port"}' ;;
       lost) exit 255 ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","reason":""}' ;;
+      # A pinned copy's ready line carries what the job read back of its Codex; pin-stale is a protocol built by another version,
+      # pin-silent a pinned copy's ready line without it. no-job is a ready line without the copy's job id.
+      no-job) echo 'AIO_REMOTE_RESULT {"status":"ready","reason":""}' ;;
+      *)
+        pin="${'$'}{7:-none}"
+        stamp="codex-cli $pin"
+        [ "$scenario" = pin-stale ] && stamp='codex-cli 0.178.0'
+        [ "$scenario" = pin-silent ] && pin=none
+        if [ "$pin" = none ]; then echo "AIO_REMOTE_RESULT {\"status\":\"ready\",\"reason\":\"\",\"job\":\"$job\"}"
+        else echo "AIO_REMOTE_RESULT {\"status\":\"ready\",\"reason\":\"\",\"codexPin\":{\"requested\":\"$pin\",\"cli\":\"codex-cli $pin\",\"protocolStamp\":\"$stamp\",\"protocolCheck\":\"current\",\"matches\":true},\"job\":\"$job\"}"; fi ;;
     esac
     ;;
   # The test Mac's answer to which address a worker elsewhere reaches its copy at: the result line in coordinator-<host>
@@ -166,6 +200,16 @@ case "$cmd" in
   # The worker's answers come from worker-scenario, apart from the copy's. The token is read from stdin, as the real one is.
   *' devapp-worker-start '*)
     cat > "$FAKE_DIR/worker-token"
+    # The worker id this start made, which the PC keeps until the worker is stopped, as the real far script does; a start
+    # turned down before that (refused: the worker's lock is held; cut-early: the line drops first) leaves the earlier start's.
+    # A script in during-worker-start runs once first: what a stop does while this start is on its way.
+    [ -f "$FAKE_DIR/during-worker-start" ] && { bash "$FAKE_DIR/during-worker-start"; rm -f "$FAKE_DIR/during-worker-start"; }
+    set -- ${'$'}{cmd#* devapp-worker-start }
+    case "$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null)" in
+      refused) echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"another start or stop of that worker is running"}'; exit 0 ;;
+      cut-early) exit 255 ;;
+    esac
+    echo "$3" > "$FAKE_DIR/worker-id"
     case "$cmd" in *@*) policy=true ;; *) policy=false ;; esac
     case "$cmd" in *linux-space | *'linux-space tls') checks=true ;; *) checks=false ;; esac
     # A second stdin line is the stand-in Claude, which only a stand-in worker is sent; a verified link adds a last one, the authority's certificate.
@@ -236,7 +280,18 @@ case "$cmd" in
       *) echo 'AIO_REMOTE_RESULT {"status":"linux-space","testRuns":true,"label":"the Windows PC\u0027s Linux space"}' ;;
     esac
     ;;
+  # A stop naming another worker id than the PC keeps finds another start's worker, and leaves it, naming that start, as the
+  # real one does; with no id kept there is no worker of that start ("none"). A script in during-worker-stop runs once first:
+  # what a newer worker start does here meanwhile.
   *' devapp-worker-stop '*)
+    [ -f "$FAKE_DIR/during-worker-stop" ] && { bash "$FAKE_DIR/during-worker-stop"; rm -f "$FAKE_DIR/during-worker-stop"; }
+    set -- ${'$'}{cmd#* devapp-worker-stop }
+    if [ -n "${'$'}{2:-}" ] && [ ! -f "$FAKE_DIR/worker-id" ]; then
+      echo 'AIO_REMOTE_RESULT {"status":"none","reason":"there is no worker of that start here"}'; exit 0
+    fi
+    if [ -n "${'$'}{2:-}" ] && [ "$(cat "$FAKE_DIR/worker-id")" != "$2" ]; then
+      echo 'AIO_REMOTE_RESULT {"status":"left","reason":"the worker on that port is another start'"'"'s, so it was left alone","worker":"'"$(cat "$FAKE_DIR/worker-id")"'"}'; exit 0
+    fi
     worker="$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null || echo pass)"
     case "$worker" in
       lost-busy) if [ -e "$FAKE_DIR/busy-seen" ]; then echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":null}'
@@ -244,7 +299,7 @@ case "$cmd" in
       unclean | lost-unclean) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":false,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       none) echo 'AIO_REMOTE_RESULT {"status":"none","reason":"this computer has no Windows side, so there is nothing to stop"}' ;;
       stop-relay-changed) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","registryGone":true,"installedRelayUnchanged":false}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
+      *) rm -f "$FAKE_DIR/worker-id"; echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
     esac
     ;;
   # The screen reader's answers come from sr-scenario, apart from the copy's.
@@ -270,12 +325,26 @@ case "$cmd" in
     esac
     ;;
   # A real tunnel lasts as long as the copy; this one lasts until the test ends it. In slow-tunnel the first connection
-  # takes longer to say held than the test allows, as a busy far computer's can.
+  # takes longer to say held than the test allows, as a busy far computer's can. In replaced-after-ready another start
+  # replaced the copy between its ready line and the tunnel, so the far end refuses this start's job id, as the real one does.
+  # In held-unnamed the far end says held without the browser it answers for. In replaced-other-held it refuses this
+  # start's job id while the replacement's own tunnel says held in every tunnel log here that is not named for this copy.
+  # In held-then-exit the far end says held and the connection ends at once, as one held to a copy just replaced can.
   *' devapp-hold '*)
     echo $$ >> "$FAKE_DIR/hold-pids"
     case "$scenario" in no-tunnel | no-tunnel-probe-lost) exit 255 ;; esac
+    set -- ${'$'}{cmd#* devapp-hold }
+    if [ "$scenario" = replaced-other-held ]; then
+      for log in "$FAKE_DIR"/../remote-checks/dev-apps/*.tunnel.log; do
+        case "$log" in *"$2"*) ;; *) echo 'held ${OTHER_BROWSER}' >> "$log" ;; esac
+      done
+      sleep 1; echo "the copy on port $1 is not the ready copy this tunnel was for"; exit 4
+    fi
+    if [ "$scenario" = replaced-after-ready ]; then echo "the copy on port $1 is not the ready copy this tunnel was for"; exit 4; fi
     if [ "$scenario" = slow-tunnel ] && [ ! -e "$FAKE_DIR/slow-seen" ]; then touch "$FAKE_DIR/slow-seen"; sleep 8; fi
-    echo held; exec sleep 30 ;;
+    if [ "$scenario" = held-unnamed ]; then echo held; exec sleep 30; fi
+    if [ "$scenario" = held-then-exit ]; then echo 'held ${BROWSER}'; exit 0; fi
+    echo 'held ${BROWSER}'; exec sleep 30 ;;
   # Whether the copy answers on its own computer: yes, unless the test made a probe-silent file.
   *' devapp-probe '*)
     [ "$scenario" = no-tunnel-probe-lost ] && exit 255
@@ -289,7 +358,19 @@ case "$cmd" in
   *' devapp-reopen '*)
     if [ -f "$FAKE_DIR/reopen-result" ]; then cat "$FAKE_DIR/reopen-result"
     else set -- ${'$'}{cmd#* devapp-reopen }; echo "[dev app] the copy on port $1 opens Harness again the next time it quits"; echo 'AIO_REMOTE_RESULT {"status":"armed","reason":""}'; fi ;;
-  *' devapp-stop '*) [ "$scenario" = failed-cleanup ] && exit 255; rm -f "$FAKE_DIR/copy-$host"; echo "stopped the Harness copy on port ${'$'}{cmd##* }" ;;
+  # A stop by job id after "replaced", or with a stop-left file, finds a newer copy's id on the port, so it leaves that copy
+  # alone, as the real one does; with a stop-none file it finds nothing of that job. A script in during-stop runs once
+  # first: what a newer start does here meanwhile.
+  *' devapp-stop '*)
+    [ "$scenario" = failed-cleanup ] && exit 255
+    [ -f "$FAKE_DIR/during-stop" ] && { bash "$FAKE_DIR/during-stop"; rm -f "$FAKE_DIR/during-stop"; }
+    set -- ${'$'}{cmd#* devapp-stop }
+    if { [ "$scenario" = replaced ] || [ "$scenario" = replaced-after-ready ] || [ "$scenario" = replaced-other-held ] || [ -f "$FAKE_DIR/stop-left" ]; } && [ -n "${'$'}{2:-}" ]; then
+      echo "left the copy on port $1 alone: it is not the one this stop was for"
+      echo 'AIO_REMOTE_RESULT {"status":"left","reason":"another copy is on that port now"}'; exit 0
+    fi
+    if [ -f "$FAKE_DIR/stop-none" ] && [ -n "${'$'}{2:-}" ]; then echo "no copy of that job is left on port $1"; echo 'AIO_REMOTE_RESULT {"status":"none","reason":""}'; exit 0; fi
+    rm -f "$FAKE_DIR/copy-$host"; echo "stopped the Harness copy on port $1"; echo 'AIO_REMOTE_RESULT {"status":"stopped","reason":""}' ;;
   *) exec bash -c "$cmd" ;;
 esac
 `;
@@ -303,6 +384,18 @@ afterEach(() => {
   tunnels.clear();
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+/**
+ * The job id of the copy on `port` in a far machine's folder, for a stop named as dev-app.js names one: devapp-stop takes a
+ * job id or a queue owner, never a port alone. A copy the fixture made without an id is given `JOB` first, as devapp-load
+ * gives one to a copy from before ids; with no folder on the port, `JOB` names nothing there.
+ */
+function copyJob(base: string, port: number): string {
+  const dir = join(base, 'devapps/apps', String(port));
+  if (!existsSync(dir)) return JOB;
+  if (!existsSync(join(dir, 'job'))) writeFileSync(join(dir, 'job'), `${JOB}\n`);
+  return readFileSync(join(dir, 'job'), 'utf8').trim();
+}
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -324,7 +417,7 @@ function setUp(config: Record<string, unknown> | null = {}, { pc = false, liveTe
   writeFileSync(join(root, 'a.ts'), 'committed\n');
   // What a checkout needs for a live-test copy; a branch cut before these landed has neither.
   if (liveTestFiles) {
-    for (const file of ['scripts/remote-checks/live-test-copy.js', 'src/main/app/live-test-context.ts']) {
+    for (const file of ['scripts/remote-checks/live-test-copy.js', 'src/main/app/live-test-context.ts', 'scripts/remote-checks/codex-pin.js']) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), '// stand-in\n');
     }
@@ -347,9 +440,11 @@ function setUp(config: Record<string, unknown> | null = {}, { pc = false, liveTe
 }
 
 type Setup = ReturnType<typeof setUp>;
+/** What the debugging port here answers for: the copy's own browser (true), nothing (false), or the browser named. */
+type Answer = boolean | string;
 
 async function run(setup: Setup, argv: string[], {
-  scenario = 'pass', cwd = setup.root, answers = true as boolean | ((port: number) => Promise<boolean>), here = QUIET, localLoad = () => here, workerScenario = 'pass', srScenario = 'pass',
+  scenario = 'pass', cwd = setup.root, answers = true as Answer | ((port: number) => Promise<Answer>), here = QUIET, localLoad = () => here, workerScenario = 'pass', srScenario = 'pass',
   secretInput = undefined as (Readable & { isTTY?: boolean }) | undefined,
   onWrite = (_text: string) => { /* optional scheduler observation */ },
   evaluate = async (_port: number, _expression: string): Promise<unknown> => 'Win32',
@@ -366,7 +461,11 @@ async function run(setup: Setup, argv: string[], {
     env: { ...process.env, AIO_REMOTE_CHECKS_DIR: setup.dir, AIO_DEVAPP_RECHECK_MS: '20', ...env },
     write: (text) => { output += text; onWrite(text); },
     commonDir: join(setup.root, '.git'),
-    answers: typeof answers === 'function' ? answers : async () => answers,
+    // true answers for the copy's own browser, false is nothing answering, and a string is the browser that answers.
+    browserOn: async (port: number) => {
+      const answer = typeof answers === 'function' ? await answers(port) : answers;
+      return answer === true ? BROWSER : answer === false ? null : answer;
+    },
     localLoad,
     ...(secretInput ? { secretInput } : {}),
     evaluate,
@@ -507,7 +606,7 @@ describe('dev-app --windows', () => {
     expect(asked).toEqual(['navigator.platform']);
     expect(output).toContain('Harness is running on the Windows PC');
     expect(output).toContain('the copy reports navigator.platform Win32');
-    expect(sshLog).toMatch(/^pc: .* devapp-start \d+ [0-9a-f]+ windows 0 none$/m);
+    expect(sshLog).toMatch(/^pc: .* devapp-start \d+ [0-9a-f]+ windows 0 none none none$/m);
     expect(sshLog).not.toMatch(/^far: .* devapp-start /m);
     const line = output.split('\n').find(row => row.startsWith('AIO_DEV_APP_RECEIPT '))!;
     expect(JSON.parse(line.slice('AIO_DEV_APP_RECEIPT '.length))).toMatchObject({ computer: 'windows-pc', mode: 'windows' });
@@ -529,9 +628,10 @@ describe('dev-app --windows', () => {
     const port = await freePort();
     const { code, output, sshLog } = await run(setup, windowsArgs(port), { evaluate: async () => 'Linux x86_64' });
     expect(code).toBe(1);
-    expect(output).toContain('reports its platform as Linux x86_64, not Windows, so it was stopped');
+    expect(output).toContain(`reports its platform as Linux x86_64, not Windows: stopped the Harness copy on port ${port}`);
     expect(output).not.toContain('Harness is running on');
-    expect(sshLog).toContain(` devapp-stop ${port}`);
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
     expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
   }, LIMIT);
 });
@@ -676,10 +776,11 @@ describe('dev-app start', () => {
     it('stops this profile\'s older copy on a computer that lacks them, before starting where they are', async () => {
       const setup = setUp({}, { pc: true });
       setTools(setup, 'far', ['codex', 'copilot']);
-      writeFileSync(join(setup.fake, 'copy-pc'), JSON.stringify({ tree: 'old', data: '/tmp/aio-lt-spec', mode: 'dev' }));
+      writeFileSync(join(setup.fake, 'copy-pc'), JSON.stringify({ tree: 'old', data: '/tmp/aio-lt-spec', mode: 'dev', job: JOB }));
       const { code, sshLog } = await run(setup, await argv());
       expect(code).toBe(0);
-      expect(sshLog).toMatch(/^pc: .* devapp-stop \d+$/m);
+      // by the job id the look reported, so a copy that replaced that one since is left alone
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-stop \\d+ ${JOB}$`, 'm'));
       expect(existsSync(join(setup.fake, 'copy-pc'))).toBe(false);
     }, LIMIT);
 
@@ -718,6 +819,18 @@ describe('dev-app start', () => {
     expect(existsSync(join(setup.fake, 'start-data'))).toBe(false);
   }, LIMIT);
 
+  it('refuses a checkout without the Codex pin helper only when a pin is asked for, before anything is sent', async () => {
+    const setup = setUp();
+    git(setup.root, 'rm', '-q', 'scripts/remote-checks/codex-pin.js');
+    git(setup.root, 'commit', '-qm', 'branch cut before the pin helper landed');
+    const refused = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-stale', '--codex-pin', '0.177.4']);
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain('no scripts/remote-checks/codex-pin.js');
+    expect(refused.sshLog).toBe('');
+    const plain = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-stale']);
+    expect(plain.code).toBe(0);
+  }, LIMIT);
+
   it('refuses a checkout with neither live-test file, naming the first one', async () => {
     const setup = setUp(undefined, { liveTestFiles: false });
     const result = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-stale']);
@@ -737,12 +850,13 @@ describe('dev-app start', () => {
     expect(readFileSync(join(setup.fake, 'start-data'), 'utf8')).toBe('/tmp/aio-lt-spec');
     expect(sshLog).not.toContain('aio-lt-spec');
     const started = sshLog.split('\n').find(line => line.includes(' devapp-start '))!;
-    expect(started).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 none$/);
-    const commit = started.split(' ').at(-4)!;
+    expect(started).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 none none none$/);
+    const commit = started.split(' ').at(-6)!;
     // The snapshot holds the uncommitted edit, and it reached the far store.
     const store = join(setup.fake, 'home/remote-checks/repo.git');
     expect(git(store, 'show', `${commit}:a.ts`)).toBe('changed, not committed');
-    expect(sshLog).toContain(` devapp-hold ${port}`);
+    // held to this start's copy by its job id, never by port alone
+    expect(sshLog).toMatch(new RegExp(` devapp-hold ${port} ${JOB}$`, 'm'));
     const state = JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8'));
     expect(state).toMatchObject({ host: 'far', port, data: '/tmp/aio-lt-spec', tree: git(store, 'rev-parse', `${commit}^{tree}`) });
     expect(runLog(setup)).toEqual([expect.objectContaining({ kind: 'dev-app', ranOn: 'far', exitCode: 0 })]);
@@ -820,10 +934,41 @@ describe('dev-app start', () => {
     writeFileSync(join(setup.root, 'a.ts'), 'changed again\n');
     const { code, output, sshLog } = await run(setup, argv);
     expect(output).toContain("stopping this test's older copy on the test Mac, before starting elsewhere");
-    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port}$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
     expect(code).toBe(0);
     expect(output).toContain('Harness is running on the Windows PC');
     expect(holder.exitCode).toBe(0);
+  }, LIMIT);
+
+  it('leaves alone a copy that replaced its earlier one on a now-paused computer, though both are for the same data folder', async () => {
+    const setup = setUp({}, { pc: true });
+    const port = await freePort();
+    const argv = ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'];
+    expect((await run(setup, argv)).code).toBe(0);
+    for (const pid of tunnels) process.kill(pid);
+    tunnels.clear();
+    // This checkout's record still names its earlier copy and a tunnel that is running, but another start has since
+    // replaced that copy on the test Mac: the copy there now has another job id.
+    const copyFile = join(setup.fake, 'copy-far');
+    writeFileSync(copyFile, JSON.stringify({ ...JSON.parse(readFileSync(copyFile, 'utf8')), job: JOB2 }));
+    const holder = spawn('sleep', ['300']);
+    const record = join(setup.dir, 'dev-apps', `${port}.json`);
+    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), tunnelPid: holder.pid }));
+    const config = join(setup.dir, 'config.json');
+    const paused = JSON.parse(readFileSync(config, 'utf8'));
+    paused.moreMachines[0].paused = true;
+    writeFileSync(config, JSON.stringify(paused));
+    writeFileSync(join(setup.root, 'a.ts'), 'changed again\n');
+    try {
+      const { code, output, sshLog } = await run(setup, argv);
+      expect(sshLog).not.toMatch(/^far: .* devapp-stop /m);
+      expect(output).not.toContain("stopping this test's older copy on the test Mac");
+      expect(existsSync(copyFile)).toBe(true);
+      expect(code).toBe(0);
+      expect(output).toContain('Harness is running on the Windows PC');
+    } finally {
+      holder.kill();
+    }
   }, LIMIT);
 
   it('never signals a process a stale record names', async () => {
@@ -955,7 +1100,28 @@ describe('dev-app start', () => {
     setLoad(setup, 'pc', { load: 60, cores: 32, copies: 1, limit: 3 });
     const { code, output, sshLog } = await run(setup, argv);
     expect(output).toContain("stopping this test's older copy on the Windows PC, which is busy");
-    expect(sshLog).toMatch(/^pc: .* devapp-stop /m);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-stop \\d+ ${JOB}$`, 'm'));
+    expect(code).toBe(0);
+    expect(output).toContain('Harness is running on the test Mac');
+  }, LIMIT);
+
+  it('leaves a busy computer\'s older copy running when its look gave no job id, never stopping it by port alone', async () => {
+    const setup = setUp({}, { pc: true });
+    const argv = ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-spec'];
+    setLoad(setup, 'far', LOADED);
+    expect((await run(setup, argv, { scenario: 'lost' })).code).toBe(1);
+    // as the far side reports a copy replaced while it was looked at
+    const copyFile = join(setup.fake, 'copy-pc');
+    const copy = JSON.parse(readFileSync(copyFile, 'utf8'));
+    delete copy.job;
+    writeFileSync(copyFile, JSON.stringify(copy));
+    writeFileSync(join(setup.root, 'a.ts'), 'changed again\n');
+    setLoad(setup, 'far', QUIET);
+    setLoad(setup, 'pc', { load: 60, cores: 32, copies: 1, limit: 3 });
+    const { code, output, sshLog } = await run(setup, argv);
+    expect(output).toContain('it sent no job id, so it was left running');
+    expect(sshLog).not.toMatch(/ devapp-stop /);
+    expect(existsSync(copyFile)).toBe(true);
     expect(code).toBe(0);
     expect(output).toContain('Harness is running on the test Mac');
   }, LIMIT);
@@ -1005,14 +1171,55 @@ describe('dev-app start', () => {
     const { code, output, sshLog } = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-spec'], { scenario: 'failed' });
     expect(code).toBe(1);
     expect(output).toContain('Harness did not start on the test Mac: npm run build:main failed');
-    expect(sshLog).toContain(' devapp-stop ');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop \\d+ ${JOB}$`, 'm'));
+    expect(sshLog).not.toMatch(/ devapp-stop \d+$/m);
   }, LIMIT);
 
   it('reports cleanup that could not be confirmed after a failed build', async () => {
     const setup = setUp();
-    const { code, output } = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-spec'], { scenario: 'failed-cleanup' });
+    const port = await freePort();
+    const { code, output } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'], { scenario: 'failed-cleanup' });
     expect(code).toBe(1);
-    expect(output).toContain('cleanup of the failed copy could not be confirmed');
+    expect(output).toContain(`the failed copy: its stop could not be confirmed; run stop --port ${port} and check status`);
+  }, LIMIT);
+
+  it('leaves alone the newer copy that replaced this start\'s copy on the port while it built', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'], { scenario: 'replaced' });
+    expect(code).toBe(1);
+    expect(output).toContain('another start replaced this copy while it started');
+    // by its own job id only, which the far side finds is no longer the port's; by port alone the newer copy would go
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
+    expect(output).toContain(`the failed copy: left the copy on port ${port} alone: it is not the one this stop was for`);
+    expect(existsSync(join(setup.fake, 'copy-far'))).toBe(true);
+  }, LIMIT);
+
+  it('stops nothing when the far side failed before it made a copy', async () => {
+    const setup = setUp();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-spec'], { scenario: 'failed-early' });
+    expect(code).toBe(1);
+    expect(output).toContain('Harness did not start on the test Mac: the snapshot was not received');
+    expect(sshLog).not.toContain(' devapp-stop ');
+  }, LIMIT);
+
+  it('stops only its own copy when the port here was taken while the copy started', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const holder = createServer();
+    try {
+      const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'], {
+        onWrite: (text) => { if (text.startsWith('AIO_DEV_APP_START ')) holder.listen(port, '127.0.0.1'); },
+      });
+      expect(code).toBe(1);
+      expect(output).toContain(`port ${port} is in use on this Mac, perhaps by a copy started here`);
+      expect(output).toContain(`the copy on the test Mac: stopped the Harness copy on port ${port}`);
+      expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+      expect(sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
+    } finally {
+      await new Promise(resolve => holder.close(resolve));
+    }
   }, LIMIT);
 
   const startArgs = (port: number) => ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'];
@@ -1042,10 +1249,11 @@ describe('dev-app start', () => {
     expect(sshLog).toContain(` devapp-probe ${port}`);
     expect(output).toContain('the copy does answer on the test Mac itself, so it is the connection from this Mac that fails');
     expect(holds(sshLog)).toBe(3);
-    expect(sshLog).toContain(` devapp-stop ${port}`);
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
     expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
-    // The reasons stay in the port's tunnel log, for whoever looks afterwards.
-    const log = readFileSync(join(setup.dir, 'dev-apps', `${port}.tunnel.log`), 'utf8');
+    // The reasons stay in the copy's tunnel log, for whoever looks afterwards.
+    const log = readFileSync(join(setup.dir, 'dev-apps', `${port}.${JOB}.tunnel.log`), 'utf8');
     expect(log).toContain('attempt 3:');
     expect(log).toContain('the copy does answer on the test Mac itself');
     expect(runLog(setup).at(-1)).toMatchObject({ exitCode: 1, fellBackBecause: 'the tunnel did not open' });
@@ -1111,7 +1319,7 @@ describe('dev-app start', () => {
     expect(code).toBe(1);
     for (const attempt of [1, 2, 3]) expect(output).toContain(`attempt ${attempt}: the connection opened but nothing answered behind it`);
     expect(holds(sshLog)).toBe(3);
-    expect(sshLog).toContain(` devapp-stop ${port}`);
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
     expect(await Promise.all(holdPids(setup).map(ends))).toEqual([true, true, true]);
   }, LIMIT);
 
@@ -1123,6 +1331,63 @@ describe('dev-app start', () => {
     expect(again.code).toBe(0);
     // Same files and an answering port: the second start opened no second tunnel.
     expect(again.sshLog.split('\n').filter(line => line.includes(' devapp-hold ')).length).toBe(1);
+  }, LIMIT);
+
+  it('does not reuse the connection here for a copy that replaced the one it was opened for, though everything else matches', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, startArgs(port))).code).toBe(0);
+    const [first] = holdPids(setup);
+    const again = await run(setup, startArgs(port), { scenario: 'new-job' });
+    expect(again.code).toBe(0);
+    // The answering port is the old tunnel's, so only the job id tells them apart: a second tunnel, held for the new copy.
+    expect(holds(again.sshLog)).toBe(2);
+    expect(again.sshLog).toMatch(new RegExp(` devapp-hold ${port} ${JOB2}$`, 'm'));
+    const record = JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')) as { job: string; tunnelPid: number };
+    expect(record.job).toBe(JOB2);
+    expect(record.tunnelPid).not.toBe(first);
+    process.kill(first);
+  }, LIMIT);
+
+  it('leaves a newer start\'s record alone when that copy took the port while this start rejoined its own', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, startArgs(port))).code).toBe(0);
+    const [first] = holdPids(setup);
+    // The rejoin's own check still finds its copy's browser, and as it does a newer start saves its record; by the
+    // receipt the newer copy answers on the port.
+    let asked = 0;
+    const again = await run(setup, startArgs(port), {
+      answers: async () => {
+        if (asked++ > 0) return OTHER_BROWSER;
+        mkdirSync(join(setup.dir, 'dev-apps'), { recursive: true });
+        writeFileSync(join(setup.dir, 'dev-apps', `${port}.json`), `${JSON.stringify({ port, data: '/tmp/aio-lt-spec', root: setup.root, job: JOB2, browser: OTHER_BROWSER })}\n`);
+        return BROWSER;
+      },
+    });
+    expect(again.code).toBe(1);
+    expect(holds(again.sshLog)).toBe(1);
+    expect(again.output).toContain(`port ${port} here no longer answers for the copy on the test Mac that this start launched, so there is no receipt`);
+    expect(again.output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(again.sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect((JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')) as { job: string }).job).toBe(JOB2);
+    process.kill(first);
+  }, LIMIT);
+
+  it('does not reuse the connection here once the port answers for another browser than the one it was held for', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, startArgs(port))).code).toBe(0);
+    const [first] = holdPids(setup);
+    let asked = 0;
+    // The same copy by every record, but another browser answers on the port here: a second tunnel, which answers for the copy's.
+    const again = await run(setup, startArgs(port), { answers: async () => (asked++ === 0 ? OTHER_BROWSER : BROWSER) });
+    expect(again.code).toBe(0);
+    expect(holds(again.sshLog)).toBe(2);
+    const record = JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')) as { browser: string; tunnelPid: number };
+    expect(record.browser).toBe(BROWSER);
+    expect(record.tunnelPid).not.toBe(first);
+    process.kill(first);
   }, LIMIT);
 
   it('says to run it again when the connection drops while Harness starts', async () => {
@@ -1168,16 +1433,33 @@ describe('dev-app start', () => {
 });
 
 describe('dev-app stop and shell without a record here', () => {
-  it('asks each computer which has the copy, and stops it there', async () => {
+  it('asks each computer which has the copy, and stops it there by its job id', async () => {
     const setup = setUp({}, { pc: true });
-    writeFileSync(join(setup.fake, 'copy-pc'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev"}');
+    const copy = JSON.stringify({ tree: 'x', data: '/tmp/aio-lt-spec', mode: 'dev', job: JOB });
+    writeFileSync(join(setup.fake, 'copy-pc'), copy);
     const port = await freePort();
     const { code, sshLog } = await run(setup, ['stop', '--port', String(port)]);
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-stop ${port}$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-stop ${port} ${JOB}$`, 'm'));
     expect(sshLog).not.toMatch(/^far: .* devapp-stop /m);
-    writeFileSync(join(setup.fake, 'copy-pc'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev"}');
+    writeFileSync(join(setup.fake, 'copy-pc'), copy);
     expect((await run(setup, ['shell', '--port', String(port), 'true'])).sshLog).toMatch(/^pc: .* devapp-shell /m);
+  }, LIMIT);
+
+  it('stops nothing by port alone: a copy its computer gave no steady job id for is left, with the record here', async () => {
+    const setup = setUp({}, { pc: true });
+    // As the far script answers when the copy on the port was replaced while it looked.
+    writeFileSync(join(setup.fake, 'copy-pc'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev","job":""}');
+    const port = await freePort();
+    const record = join(setup.dir, 'dev-apps', `${port}.json`);
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, JSON.stringify({ port, host: 'pc', data: '/tmp/aio-lt-spec', mode: 'dev' }));
+    const { code, output, sshLog } = await run(setup, ['stop', '--port', String(port)]);
+    expect(code).toBe(1);
+    expect(output).toContain('gave no steady job id for what is on port');
+    expect(sshLog).not.toContain(' devapp-stop ');
+    expect(existsSync(record)).toBe(true);
+    expect(existsSync(join(setup.fake, 'copy-pc'))).toBe(true);
   }, LIMIT);
 
   it('says there was nothing to stop when every computer answers without the copy', async () => {
@@ -1197,15 +1479,118 @@ describe('dev-app stop and shell without a record here', () => {
 });
 
 describe('dev-app stop', () => {
-  it('stops the copy on the machine it started on and forgets it here', async () => {
+  const record = (setup: Setup, port: number) => join(setup.dir, 'dev-apps', `${port}.json`);
+  const tunnelLog = (setup: Setup, port: number, holder: string) => join(setup.dir, 'dev-apps', `${port}.${holder}.tunnel.log`);
+  /** What a newer start on the same port saves here: its own copy's record, and its tunnel's log. */
+  const newerStart = (setup: Setup, port: number) => `printf '%s' '${JSON.stringify({ host: 'far', port, data: '/tmp/aio-lt-newer', job: JOB2 })}' > '${record(setup, port)}'
+printf 'held\n' > '${tunnelLog(setup, port, JOB2)}'\n`;
+
+  it('stops the copy on the machine it started on, by its job id, and forgets its record and its own tunnel log here', async () => {
     const setup = setUp();
     const port = await freePort();
     expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    // another holder's log for the same port is not this copy's, so it stays, as does another port's
+    writeFileSync(tunnelLog(setup, port, JOB2), 'attempt 1: refused\n');
+    writeFileSync(tunnelLog(setup, port + 1, JOB2), 'attempt 1: refused\n');
+    expect(existsSync(tunnelLog(setup, port, JOB))).toBe(true);
+    const { code, output, sshLog } = await run(setup, ['stop', '--port', String(port)]);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(output).toContain(`stopped the Harness copy on port ${port}`);
+    expect(output).not.toContain('AIO_REMOTE_RESULT');
+    expect(existsSync(record(setup, port))).toBe(false);
+    expect(readdirSync(join(setup.dir, 'dev-apps')).filter(name => name.endsWith('.tunnel.log')).sort())
+      .toEqual([`${port + 1}.${JOB2}.tunnel.log`, `${port}.${JOB2}.tunnel.log`].sort());
+  }, LIMIT);
+
+  it('keeps the record and tunnel log a newer start saves here while the stop is on the far computer', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    writeFileSync(join(setup.fake, 'during-stop'), newerStart(setup, port));
+    const { code, output, sshLog } = await run(setup, ['stop', '--port', String(port)]);
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(code).toBe(1);
+    expect(output).toContain('another start has saved a record for port');
+    expect(JSON.parse(readFileSync(record(setup, port), 'utf8'))).toMatchObject({ job: JOB2, data: '/tmp/aio-lt-newer' });
+    expect(readFileSync(tunnelLog(setup, port, JOB2), 'utf8')).toBe('held\n');
+  }, LIMIT);
+
+  it('fails, keeping a newer copy\'s record, when the far computer says a newer copy replaced the one it was for', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    writeFileSync(join(setup.fake, 'stop-left'), '');
+    writeFileSync(join(setup.fake, 'during-stop'), newerStart(setup, port));
+    const { code, output } = await run(setup, ['stop', '--port', String(port)]);
+    expect(code).toBe(1);
+    expect(output).toContain(`left the copy on port ${port} alone`);
+    expect(output).toContain('a newer copy has replaced the one this stop was for');
+    expect(JSON.parse(readFileSync(record(setup, port), 'utf8'))).toMatchObject({ job: JOB2 });
+    expect(existsSync(tunnelLog(setup, port, JOB2))).toBe(true);
+  }, LIMIT);
+
+  it('forgets the replaced copy\'s own record when the far computer left a newer copy alone', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    writeFileSync(join(setup.fake, 'stop-left'), '');
+    const { code } = await run(setup, ['stop', '--port', String(port)]);
+    expect(code).toBe(1);
+    expect(existsSync(record(setup, port))).toBe(false);
+    expect(existsSync(tunnelLog(setup, port, JOB))).toBe(false);
+  }, LIMIT);
+
+  it('keeps a record saved here while it looked for a copy, when no computer has one', async () => {
+    const setup = setUp({}, { pc: true });
+    const port = await freePort();
+    const stale = { host: 'far', port, data: '/tmp/aio-lt-spec', job: JOB };
+    mkdirSync(join(setup.dir, 'dev-apps'), { recursive: true });
+    writeFileSync(record(setup, port), JSON.stringify(stale));
+    // unchanged, the stale record goes
+    let { code, output } = await run(setup, ['stop', '--port', String(port)]);
+    expect(code).toBe(0);
+    expect(output).toContain('so there was nothing to stop');
+    expect(existsSync(record(setup, port))).toBe(false);
+    writeFileSync(record(setup, port), JSON.stringify(stale));
+    writeFileSync(join(setup.fake, 'after-look-far'), newerStart(setup, port));
+    ({ code, output } = await run(setup, ['stop', '--port', String(port)]));
+    expect(code).toBe(1);
+    expect(output).toContain('another start has saved a record for port');
+    expect(JSON.parse(readFileSync(record(setup, port), 'utf8'))).toMatchObject({ job: JOB2 });
+    expect(existsSync(tunnelLog(setup, port, JOB2))).toBe(true);
+  }, LIMIT);
+
+  it('forgets the copy\'s record when the far computer has nothing of its job left, as when it stopped it', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    writeFileSync(join(setup.fake, 'stop-none'), '');
     const { code, output } = await run(setup, ['stop', '--port', String(port)]);
     expect(code).toBe(0);
-    expect(output).toContain(`stopped the Harness copy on port ${port}`);
-    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
+    expect(output).toContain(`no copy of that job is left on port ${port}`);
+    expect(existsSync(record(setup, port))).toBe(false);
+    expect(existsSync(tunnelLog(setup, port, JOB))).toBe(false);
   }, LIMIT);
+
+  it('removes a port\'s record or tunnel log in one place only, the helper that checks whose it is', () => {
+    const source = readFileSync(require.resolve('./dev-app.js'), 'utf8');
+    const start = source.indexOf('async function forgetRecord(');
+    const end = source.indexOf('\n}\n', start);
+    expect(start).toBeGreaterThan(-1);
+    const helper = source.slice(start, end);
+    const outside = source.slice(0, start) + source.slice(end);
+    const removals = (text: string) => text.match(/\b(?:rmSync|unlinkSync|rmdirSync|rm|unlink|rmdir|truncateSync|truncate|renameSync|rename)\s*\([^;]*/g) ?? [];
+    // Every other removal is of something that is no port record or tunnel log, named here, so a removal through a
+    // variable holding one cannot slip by.
+    expect(removals(outside).filter(call => !/^rmSync\((?:folder|workerRecordFile\(env, port\)), /.test(call))).toEqual([]);
+    // A worker's record goes only through replaceWorkerRecord, which checks it is still the worker the stop was for.
+    const workerHelper = source.slice(source.indexOf('async function replaceWorkerRecord('), source.indexOf('\n}\n', source.indexOf('async function replaceWorkerRecord(')));
+    expect(removals(source).filter(call => /workerRecordFile/.test(call))).toEqual(removals(workerHelper).filter(call => /workerRecordFile/.test(call)));
+    expect(removals(workerHelper).filter(call => /workerRecordFile/.test(call))).toHaveLength(1);
+    expect(removals(helper).filter(call => /stateFile/.test(call))).toHaveLength(1);
+    expect(source).not.toMatch(/removeTunnelLogs/);
+  });
 });
 
 describe('dev-app extend', () => {
@@ -1318,7 +1703,7 @@ describe('dev-app Windows worker', () => {
     const { code, output, sshLog } = await worker(setup, port);
     expect(code).toBe(0);
     expect(readFileSync(join(setup.fake, 'worker-token'), 'utf8')).toBe(`${TOKEN}\n`);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32}$`, 'm'));
     expect(sshLog).not.toContain(TOKEN);
     expect(output).not.toContain(TOKEN);
     const receipt = /^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)?.[1];
@@ -1344,7 +1729,7 @@ describe('dev-app Windows worker', () => {
       workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
     });
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} someone@example.org$`, 'm'));
     expect(sshLog).not.toContain(TOKEN);
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ nodeId: WORKER_ID, codexLoginPolicy: true });
   }, LIMIT);
@@ -1353,7 +1738,7 @@ describe('dev-app Windows worker', () => {
     const { setup, port } = await copyOnPc();
     const { code, output, sshLog } = await worker(setup, port);
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32}$`, 'm'));
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ codexLoginPolicy: false });
   }, LIMIT);
 
@@ -1373,12 +1758,12 @@ describe('dev-app Windows worker', () => {
       workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
     });
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - - linux-space$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - - - linux-space$`, 'm'));
     expect(sshLog).not.toContain(TOKEN);
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ nodeId: WORKER_ID, remoteChecks: true });
     // Without the flag the receipt says there are none, and the argument list is as it was.
     const plain = await worker(setup, port);
-    expect(plain.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$`, 'm'));
+    expect(plain.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32}$`, 'm'));
     const receipts = [...plain.output.matchAll(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/gm)];
     expect(JSON.parse(receipts.at(-1)![1]!)).toMatchObject({ remoteChecks: false });
   }, LIMIT);
@@ -1406,7 +1791,7 @@ describe('dev-app Windows worker', () => {
       workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
     });
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - 45$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - - 45$`, 'm'));
     expect(sshLog).not.toContain(TOKEN);
     const [token, standIn, bundle, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
     expect(token).toBe(TOKEN);
@@ -1431,7 +1816,7 @@ describe('dev-app Windows worker', () => {
     it('builds this checkout\'s worker program, sends it as the line after the token, and asks for a test browser by the last argument', async () => {
       const { code, output, sshLog, setup, port } = await startWithBrowser();
       expect(code).toBe(0);
-      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - - - - test-browser$`, 'm'));
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - - - - - test-browser$`, 'm'));
       expect(sshLog).not.toContain(TOKEN);
       const [token, bundle, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
       expect(token).toBe(TOKEN);
@@ -1457,7 +1842,7 @@ describe('dev-app Windows worker', () => {
 
     it('puts the test browser last, after the other options', async () => {
       const { sshLog } = await startWithBrowser('pass', ['--remote-checks']);
-      expect(sshLog).toMatch(/devapp-worker-start \d+ 49791 - - - linux-space - test-browser$/m);
+      expect(sshLog).toMatch(/devapp-worker-start \d+ 49791 [0-9a-f]{32} - - - linux-space - test-browser$/m);
     }, LIMIT);
 
     it('does not call the start done when the copy shows a refused or not yet running test browser', async () => {
@@ -1497,7 +1882,7 @@ describe('dev-app Windows worker', () => {
       workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
     });
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org - 120$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} someone@example.org - 120$`, 'm'));
   }, LIMIT);
 
   it('stops before the PC is asked anything when the worker program cannot be built, and builds nothing without the flag', async () => {
@@ -1737,7 +2122,7 @@ describe('dev-app Windows worker', () => {
     const { setup, port } = await copyOnMac();
     const { code, output, sshLog } = await worker(setup, port);
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-coordinator ${port} 49791$[\\s\\S]*^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-coordinator ${port} 49791$[\\s\\S]*^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - 100\\.101\\.102\\.103$`, 'm'));
     expect(sshLog).not.toMatch(/^far: .* devapp-worker-start /m);
     expect(readFileSync(join(setup.fake, 'worker-token'), 'utf8')).toBe(`${TOKEN}\n`);
     expect(sshLog).not.toContain(TOKEN);
@@ -1755,7 +2140,7 @@ describe('dev-app Windows worker', () => {
       workerScenario: 'pass', secretInput: tokenPipe(),
     });
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org 100\\.101\\.102\\.103$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} someone@example.org 100\\.101\\.102\\.103$`, 'm'));
   }, LIMIT);
 
   describe('--checkout-program', () => {
@@ -1795,7 +2180,7 @@ describe('dev-app Windows worker', () => {
       const expressions = await fakeCopy(port, { nodeLists: [[node(REPORTED)]] });
       const { code, output, sshLog } = await start(setup, port);
       expect(code).toBe(0);
-      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - - - - - checkout-program$`, 'm'));
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - - - - - - checkout-program$`, 'm'));
       const [token, program, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
       expect(token).toBe(TOKEN);
       expect(rest).toEqual(['']);
@@ -1899,7 +2284,7 @@ describe('dev-app Windows worker', () => {
       await fakeCopy(port, { nodeLists: [[node(REPORTED)]] });
       const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--checkout-program', '--tls'], { secretInput: tokenPipe() });
       expect(code).toBe(0);
-      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103 - - tls - checkout-program$`, 'm'));
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - 100\\.101\\.102\\.103 - - tls - checkout-program$`, 'm'));
       expect(receiptOf(output)).toMatchObject({ verifiedTls: true, copyComputer: 'far', claudeReplyOnly: 1 });
     }, LIMIT);
   });
@@ -1917,7 +2302,7 @@ describe('dev-app Windows worker', () => {
     expect(expressions).toHaveLength(1);
     expect(expressions[0]).toContain(`row.id === "${WORKER_ID}"`);
     // Order: the Tailscale address, then the proof in the copy, then the PC; the proof is asked of the copy's computer, never of the PC.
-    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-coordinator ${port} 49791$[\\s\\S]*^far: .* devapp-shell ${port}$[\\s\\S]*^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103 - - tls$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-coordinator ${port} 49791$[\\s\\S]*^far: .* devapp-shell ${port}$[\\s\\S]*^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - 100\\.101\\.102\\.103 - - tls$`, 'm'));
     expect(sshLog).not.toMatch(/^pc: .* devapp-shell /m);
     expect(linkFiles(setup).shellLog().trim()).toBe(`node scripts/remote-checks/disposable-worker.js check-link --port ${port} --coordinator-port 49791 --tailnet-address 100.101.102.103`);
     // The token, then the certificate: both by stdin, neither in a command line or the output.
@@ -1937,7 +2322,7 @@ describe('dev-app Windows worker', () => {
     await fakeCopy(port);
     const { code, sshLog } = await tlsStart(setup, port, 'pass', ['--claude-stand-in', '--stand-in-seconds', '45']);
     expect(code).toBe(0);
-    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103 45 - tls$`, 'm'));
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - 100\\.101\\.102\\.103 45 - tls$`, 'm'));
     const lines = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
     expect(lines[0]).toBe(TOKEN);
     expect(lines).toHaveLength(5);
@@ -2081,7 +2466,7 @@ describe('dev-app Windows worker', () => {
     const expressions = await fakeCopy(port);
     const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
     expect(stopped.code).toBe(0);
-    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port}$`, 'm'));
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} [0-9a-f]{32}$`, 'm'));
     expect(stopped.sshLog).not.toMatch(/^far: .* devapp-worker-stop /m);
     expect(expressions).toHaveLength(1);
     expect(expressions[0]).toContain(`remoteNodeRevokeNode("${WORKER_ID}")`);
@@ -2094,10 +2479,261 @@ describe('dev-app Windows worker', () => {
     const expressions = await fakeCopy(port);
     const stopped = await run(setup, ['stop', '--port', String(port)]);
     expect(stopped.code).toBe(0);
-    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port}$[\\s\\S]*^far: .* devapp-stop ${port}$`, 'm'));
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} [0-9a-f]{32}$[\\s\\S]*^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
     expect(expressions).toHaveLength(1);
     expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
     expect(existsSync(join(setup.fake, 'copy-far'))).toBe(false);
+  }, LIMIT);
+
+  it('leaves running a worker made for another copy than the one a stop is for, and still stops that copy', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    // The worker's record names the copy it was made for, by the job id the copy's computer gave.
+    const made = JSON.parse(readFileSync(workerRecord, 'utf8')) as Record<string, unknown>;
+    expect(made).toMatchObject({ host: 'pc', copyHost: 'far', copyJob: JOB });
+    writeFileSync(workerRecord, JSON.stringify({ ...made, copyJob: JOB2 }));
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.output).toContain('was made for another copy than the one this stop is for, so it was left running');
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(stopped.sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(existsSync(workerRecord)).toBe(true);
+    expect(existsSync(join(setup.fake, 'copy-far'))).toBe(false);
+  }, LIMIT);
+
+  it('stops the worker of a copy that no longer runs on its own computer, whose folder alone is left there, naming that folder\'s job', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    await fakeCopy(port);
+    rmSync(join(setup.fake, 'copy-far'));
+    writeFileSync(join(setup.fake, 'load-far'), JSON.stringify({ ...QUIET, kept: true, job: JOB }));
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} [0-9a-f]{32}$[\\s\\S]*^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(stopped.sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+  }, LIMIT);
+
+  it('leaves a newer copy alone when the first look found only the earlier copy\'s folder', async () => {
+    const { setup, port } = await copyOnMac();
+    rmSync(join(setup.fake, 'copy-far'));
+    // The look finds the earlier copy's folder alone, with its job id; a newer start then takes the port before the stop.
+    writeFileSync(join(setup.fake, 'load-far'), JSON.stringify({ ...QUIET, kept: true, job: JOB2 }));
+    writeFileSync(join(setup.fake, 'during-stop'), `echo '{"tree":"y","data":"/tmp/aio-lt-spec","mode":"dev","job":"${JOB}"}' > "$(dirname "$0")/copy-far"; touch "$(dirname "$0")/stop-left"\n`);
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port} ${JOB2}$`, 'm'));
+    expect(stopped.sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
+    expect(stopped.output).toContain('a newer copy has replaced the one this stop was for');
+    expect(existsSync(join(setup.fake, 'copy-far'))).toBe(true);
+  }, LIMIT);
+
+  it('leaves the worker alone when the copy\'s computer cannot be asked which copy it has', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const stopped = await run(setup, ['stop', '--port', String(port)], { scenario: 'unreachable-far' });
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was left running, as whether the copy it was made for still runs is not known');
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
+  }, LIMIT);
+
+  it('leaves the worker alone when no record names the copy\'s computer and that computer cannot be reached', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    // With no record of where the copy is, every computer is asked: the PC answers it has none, the Mac does not answer.
+    rmSync(join(setup.dir, 'dev-apps', `${port}.json`));
+    const stopped = await run(setup, ['stop', '--port', String(port)], { scenario: 'unreachable-far' });
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was left running, as whether the copy it was made for still runs is not known');
+    expect(stopped.output).toContain('could not be reached');
+    expect(stopped.sshLog).toMatch(/^pc: .* devapp-load /m);
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
+  }, LIMIT);
+
+  it('leaves the worker alone when no record names the copy\'s computer and that computer is paused, so is never asked', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    rmSync(join(setup.dir, 'dev-apps', `${port}.json`));
+    const config = join(setup.dir, 'config.json');
+    const paused = JSON.parse(readFileSync(config, 'utf8'));
+    paused.moreMachines[0].paused = true;
+    writeFileSync(config, JSON.stringify(paused));
+    const before = readFileSync(join(setup.fake, 'ssh.log'), 'utf8').length;
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was left running, as whether the copy it was made for still runs is not known');
+    expect(stopped.sshLog.slice(before)).toMatch(/^pc: .* devapp-load /m);
+    expect(stopped.sshLog.slice(before)).not.toMatch(/^far: /m);
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
+  }, LIMIT);
+
+  it('leaves the worker and the copy alone when the copy\'s computer answers with no steady job id', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    writeFileSync(join(setup.fake, 'copy-far'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev","job":""}');
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was left running, as whether the copy it was made for still runs is not known');
+    expect(stopped.output).toContain('gave no steady job id');
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(stopped.sshLog).not.toContain(' devapp-stop ');
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(true);
+  }, LIMIT);
+
+  it.each([true, false])('leaves the worker and the copy alone when the copy\'s computer ends the look without a result (record names it: %s)', async (named) => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    if (!named) rmSync(join(setup.dir, 'dev-apps', `${port}.json`));
+    // Exit 0 and no result line is no answer: it never counts as "nothing on the port".
+    writeFileSync(join(setup.fake, 'silent-load-far'), '');
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was left running, as whether the copy it was made for still runs is not known');
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(stopped.sshLog).not.toContain(' devapp-stop ');
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
+  }, LIMIT);
+
+  it('leaves a worker whose copy\'s computer cannot be asked, though another computer has a copy on the port', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    // A record from before records named the copy or the worker.
+    const { copyJob: _copyJob, workerId: _workerId, ...legacy } = JSON.parse(readFileSync(workerRecord, 'utf8')) as Record<string, unknown>;
+    writeFileSync(workerRecord, JSON.stringify(legacy));
+    rmSync(join(setup.dir, 'dev-apps', `${port}.json`));
+    writeFileSync(join(setup.fake, 'copy-pc'), `{"tree":"x","data":"/tmp/aio-lt-other","mode":"dev","job":"${JOB2}"}`);
+    const stopped = await run(setup, ['stop', '--port', String(port)], { scenario: 'unreachable-far' });
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was left running, as whether the copy it was made for still runs is not known');
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-stop ${port} ${JOB2}$`, 'm'));
+    expect(existsSync(workerRecord)).toBe(true);
+  }, LIMIT);
+
+  it('leaves a worker recorded before workers had ids even once its copy is gone, as the PC could stop a newer worker in its place', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    const { workerId: _workerId, ...legacy } = JSON.parse(readFileSync(workerRecord, 'utf8')) as Record<string, unknown>;
+    writeFileSync(workerRecord, JSON.stringify(legacy));
+    rmSync(join(setup.fake, 'copy-far'));
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('was made before workers had ids');
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+    expect(existsSync(workerRecord)).toBe(true);
+  }, LIMIT);
+
+  it('leaves a newer start\'s worker, and its record here, alone when it replaced the worker a stop was for', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    const first = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
+    expect(first.workerId).toMatch(/^[0-9a-f]{32}$/);
+    // A replacement copy's worker start lands after this stop read the record, and before it reaches the PC.
+    writeFileSync(join(setup.fake, 'during-worker-stop'),
+      `echo ${WORKER_START_ID} > "$(dirname "$0")/worker-id"\necho '${JSON.stringify({ ...first, workerId: WORKER_START_ID })}' > '${workerRecord}'\n`);
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} ${first.workerId}$`, 'm'));
+    expect(stopped.output).toContain('is now another start\'s, so it was left running');
+    expect(stopped.output).toContain('another start has saved a worker record');
+    expect(JSON.parse(readFileSync(workerRecord, 'utf8')).workerId).toBe(WORKER_START_ID);
+  }, LIMIT);
+
+  it('worker-stop names the recorded worker, and keeps a record a newer start saved meanwhile', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    const first = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
+    writeFileSync(join(setup.fake, 'during-worker-stop'), `echo '${JSON.stringify({ ...first, workerId: WORKER_START_ID })}' > '${workerRecord}'\n`);
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} ${first.workerId}$`, 'm'));
+    expect(stopped.output).toContain('another start has saved a worker record');
+    expect(JSON.parse(readFileSync(workerRecord, 'utf8')).workerId).toBe(WORKER_START_ID);
+  }, LIMIT);
+
+  it('stops the earlier start\'s worker, by the id the PC names, when the PC turned later starts down before taking the port', async () => {
+    const cases = [
+      { starts: ['refused'], command: 'stop' }, { starts: ['cut-early'], command: 'stop' },
+      { starts: ['refused', 'cut-early'], command: 'stop' }, { starts: ['refused'], command: 'worker-stop' },
+    ];
+    for (const { starts, command } of cases) {
+      const name = `${starts.join(', ')} then ${command}`;
+      const { setup, port } = await copyOnMac();
+      expect((await worker(setup, port)).code).toBe(0);
+      const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+      const first = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
+      for (const scenario of starts) expect((await worker(setup, port, scenario)).code, name).toBe(1);
+      // Each later start's record names its own worker and keeps the one it replaced.
+      const later = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string; replaces?: unknown };
+      expect(later.workerId, name).not.toBe(first.workerId);
+      expect(JSON.stringify(later.replaces), name).toContain(first.workerId);
+      const stopped = await run(setup, [command, '--port', String(port)]);
+      expect(stopped.code, name).toBe(0);
+      expect(stopped.sshLog, name).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} ${later.workerId}$[\\s\\S]*^pc: .* devapp-worker-stop ${port} ${first.workerId}$`, 'm'));
+      expect(stopped.output, name).toContain('is still an earlier start\'s, as the PC has not taken the later one');
+      expect(stopped.output, name).toContain('stopped and its folder removed');
+      expect(existsSync(workerRecord), name).toBe(false);
+    }
+  }, LIMIT * 4);
+
+  it('names a start\'s worker again when a stop that ran while it was on its way put back or removed its record', async () => {
+    for (const stopDid of ['removed', 'put back']) {
+      const { setup, port } = await copyOnMac();
+      expect((await worker(setup, port)).code).toBe(0);
+      const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+      const first = readFileSync(workerRecord, 'utf8');
+      // The stop stopped the earlier worker on the PC and removed its record, or had put the earlier record back over this
+      // start's, before the PC took this start.
+      writeFileSync(join(setup.fake, 'during-worker-start'), `rm -f "$(dirname "$0")/worker-id"\n${stopDid === 'removed'
+        ? `rm -f '${workerRecord}'\n` : `printf '%s' '${first.trim()}' > '${workerRecord}'\n`}`);
+      const started = await worker(setup, port);
+      expect(started.code, stopDid).toBe(0);
+      const workerId = [...started.sshLog.matchAll(new RegExp(`devapp-worker-start ${port} 49791 ([0-9a-f]{32})\\b`, 'g'))].pop()?.[1];
+      expect(workerId, stopDid).toMatch(/^[0-9a-f]{32}$/);
+      const record = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string; replaces?: { workerId: string } };
+      expect(record.workerId, stopDid).toBe(workerId);
+      if (stopDid === 'put back') expect(record.replaces?.workerId).toBe((JSON.parse(first) as { workerId: string }).workerId);
+      const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+      expect(stopped.code, stopDid).toBe(0);
+      expect(stopped.sshLog, stopDid).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} ${workerId}$`, 'm'));
+      expect(existsSync(workerRecord), stopDid).toBe(false);
+    }
+  }, LIMIT * 2);
+
+  it('a stop clears the record of a start the PC turned down when it had no worker on the port', async () => {
+    const { setup, port } = await copyOnMac();
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    expect((await worker(setup, port, 'refused')).code).toBe(1);
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.output).toContain('there is no worker of that start here');
+    expect(existsSync(workerRecord)).toBe(false);
+  }, LIMIT);
+
+  it('keeps its own record when a start the PC took fails, as whatever is on the port is now that start\'s', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    const { workerId: firstId } = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
+    const failed = await worker(setup, port, 'fails-unclean');
+    expect(failed.code).toBe(1);
+    const { workerId } = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
+    expect(workerId).not.toBe(firstId);
+    expect(failed.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 ${workerId} `, 'm'));
+    // The PC now holds that start's id, so a stop names it and stops whatever is on the port.
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} ${workerId}$`, 'm'));
+    expect(stopped.sshLog).not.toMatch(new RegExp(`devapp-worker-stop ${port} ${firstId}$`, 'm'));
   }, LIMIT);
 
   it('still stops the Mac copy when its worker cannot be confirmed gone, keeps the record and fails the stop', async () => {
@@ -2106,7 +2742,7 @@ describe('dev-app Windows worker', () => {
     const stopped = await run(setup, ['stop', '--port', String(port)], { workerScenario: 'unclean' });
     expect(stopped.code).toBe(1);
     expect(stopped.output).toContain('could not be confirmed gone');
-    expect(stopped.sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port}$`, 'm'));
+    expect(stopped.sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port} ${JOB}$`, 'm'));
     expect(existsSync(join(setup.fake, 'copy-far'))).toBe(false);
     expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
   }, LIMIT);
@@ -2170,7 +2806,7 @@ describe('dev-app Windows worker', () => {
     const lost = await worker(setup, port, 'lost');
     expect(lost.code).toBe(1);
     expect(lost.output).toContain('What it left was removed');
-    expect(lost.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$[\\s\\S]*^pc: .* devapp-worker-stop ${port}$`, 'm'));
+    expect(lost.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 ([0-9a-f]{32})$[\\s\\S]*^pc: .* devapp-worker-stop ${port} \\1$`, 'm'));
     const unclean = await worker(setup, port, 'lost-unclean');
     expect(unclean.code).toBe(1);
     expect(unclean.output).toContain(`Its clean-up could not be confirmed: run worker-stop --port ${port}`);
@@ -2461,7 +3097,7 @@ describe('dev-app start --fake-key', () => {
     const port = await freePort();
     const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--fake-key', 'openai', '--fake-key', 'anthropic']);
     expect(code).toBe(0);
-    expect(sshLog).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 anthropic,openai$/m);
+    expect(sshLog).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 anthropic,openai none none$/m);
     const receipt = JSON.parse(output.split('\n').find(row => row.startsWith('AIO_DEV_APP_RECEIPT '))!.slice('AIO_DEV_APP_RECEIPT '.length));
     expect(receipt.fakeKeys).toEqual(['anthropic', 'openai']);
     expect(JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')).fakeKeys).toEqual(['anthropic', 'openai']);
@@ -2498,6 +3134,347 @@ describe('dev-app start --fake-key', () => {
   }, LIMIT);
 });
 
+describe('dev-app start --codex-pin', () => {
+  const owned = ['start', '--port', '9877', '--data', '/tmp/aio-lt-owned'];
+
+  it('takes one version of three plain numbers and nothing else', () => {
+    expect(parse(owned).options.codexPin).toBeNull();
+    expect(parse([...owned, '--codex-pin', '0.177.4']).options.codexPin).toBe('0.177.4');
+    for (const value of ['latest', '0.177', '0.177.4-beta.1', '^0.177.4', '0.177.4 ', '0.177.4;id', '../0.177.4', '']) {
+      expect(() => parse([...owned, '--codex-pin', value]), value).toThrow(/--codex-pin takes one version of three plain numbers/);
+    }
+    expect(() => parse([...owned, '--codex-pin'])).toThrow(/--codex-pin takes/);
+  });
+
+  it('is only for a development copy started, never a signed package, the Windows desktop or another action', () => {
+    expect(() => parse([...owned, '--packaged', '--codex-pin', '0.177.4'])).toThrow(/development copy/);
+    expect(() => parse([...owned, '--windows', '--codex-pin', '0.177.4'])).toThrow(/development copy/);
+    for (const action of ['stop', 'worker-start', 'extend']) {
+      expect(() => parse([action, '--port', '9877', '--codex-pin', '0.177.4'])).toThrow(/doesn't take --codex-pin|needs/);
+    }
+    expect(parse([...owned, '--mac', '--codex-pin', '0.177.4']).options).toMatchObject({ macOnly: true, codexPin: '0.177.4' });
+  });
+
+  it('sends the far script only the version, and records the read-back of both versions in the receipt and the state', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4']);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 none none 0\.177\.4$/m);
+    const receipt = JSON.parse(output.split('\n').find(row => row.startsWith('AIO_DEV_APP_RECEIPT '))!.slice('AIO_DEV_APP_RECEIPT '.length));
+    expect(receipt.codexPin).toEqual({ requested: '0.177.4', cli: 'codex-cli 0.177.4', protocolStamp: 'codex-cli 0.177.4' });
+    expect(output).toContain('Codex pinned for this copy: codex-cli 0.177.4, protocol codex-cli 0.177.4');
+    expect(JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')).codexPin).toBe('0.177.4');
+  }, LIMIT);
+
+  it('sends none, and records none, when no pin is asked for', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec']);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 none none none$/m);
+    expect(JSON.parse(output.split('\n').find(row => row.startsWith('AIO_DEV_APP_RECEIPT '))!.slice('AIO_DEV_APP_RECEIPT '.length)).codexPin).toBeNull();
+  }, LIMIT);
+
+  it('waits for a remote computer rather than use this Mac, where a copy started by hand would have no pin', async () => {
+    const setup = setUp();
+    setLoad(setup, 'far', LOADED, QUIET);
+    const { code, output } = await run(setup, ['start', '--port', String(await freePort()), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { here: QUIET });
+    expect(code).toBe(0);
+    expect(output).toContain('waiting for a remote computer that can run this copy (the test Mac is busy');
+  }, LIMIT);
+
+  it('fails when its protocol was built by another version, stopping only the copy whose job id it was told', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { scenario: 'pin-stale' });
+    expect(code).toBe(1);
+    expect(output).toMatch(/protocol codex-cli 0\.178\.0, not codex-cli 0\.177\.4; stopped the Harness copy on port \d+/);
+    // never by port alone, where a newer copy that replaced this one would go instead
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(sshLog).not.toMatch(new RegExp(` devapp-stop ${port}$`, 'm'));
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
+  }, LIMIT);
+
+  it('fails, and stops the copy by its job id, when a pinned copy sent no read-back', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { scenario: 'pin-silent' });
+    expect(code).toBe(1);
+    expect(output).toMatch(/sent no read-back of its Codex pin; stopped the Harness copy on port \d+/);
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+  }, LIMIT);
+
+  it.each([[[] as string[]], [['--codex-pin', '0.177.4']]])('fails, opens no tunnel and stops nothing by port alone, when a ready line came without a job id (%j)', async (pin) => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', ...pin], { scenario: 'no-job' });
+    expect(code).toBe(1);
+    expect(output).toContain('was reported ready without its job id; it sent no job id, so it was left running');
+    expect(sshLog).not.toMatch(/ devapp-(stop|hold) /);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+  }, LIMIT);
+
+  it('gives no receipt when another start replaced the copy between its ready line and the tunnel', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { scenario: 'replaced-after-ready' });
+    expect(code).toBe(1);
+    // the far end was asked to hold this start's copy only, and refused the replacement
+    expect(sshLog).toMatch(new RegExp(` devapp-hold ${port} ${JOB}$`, 'm'));
+    expect(sshLog).not.toMatch(new RegExp(` devapp-hold ${port}$`, 'm'));
+    expect(output).toContain('the connection to it from here did not work');
+    expect(output).toContain(`is not the ready copy this tunnel was for`);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    // its stop names the job id, so the replacement is left alone
+    expect(output).toContain(`left the copy on port ${port} alone: it is not the one this stop was for`);
+    expect(existsSync(join(setup.fake, 'copy-far'))).toBe(true);
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
+  }, LIMIT);
+
+  it('never takes another start\'s tunnel saying held for its own, though both are for the same port', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // The replacement's tunnel says held, and its browser is the one answering on the port here; this start's far end refused.
+    const { code, output } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      scenario: 'replaced-other-held', answers: OTHER_BROWSER,
+    });
+    expect(code).toBe(1);
+    expect(output).toContain('attempt 1: the connection to the far end ended before it was ready (the copy on port');
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(output).toContain(`left the copy on port ${port} alone: it is not the one this stop was for`);
+    // the copy's own log keeps its reasons, and names its job, so another start's never shares it
+    const log = readFileSync(join(setup.dir, 'dev-apps', `${port}.${JOB}.tunnel.log`), 'utf8');
+    expect(log).toContain('is not the ready copy this tunnel was for');
+    expect(log).not.toContain('held');
+  }, LIMIT);
+
+  it('gives no receipt when another browser answers on the port here than the one its far end held, however often it tries', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { answers: OTHER_BROWSER });
+    expect(code).toBe(1);
+    for (const attempt of [1, 2, 3]) expect(output).toContain(`attempt ${attempt}: port ${port} here answered for another browser than the copy's, so not through this connection`);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
+  }, LIMIT);
+
+  /** Saves the port's record as a newer start would for its own copy, which another browser then answers for. */
+  const saveNewerRecord = (setup: Setup, port: number) => {
+    mkdirSync(join(setup.dir, 'dev-apps'), { recursive: true });
+    writeFileSync(join(setup.dir, 'dev-apps', `${port}.json`), `${JSON.stringify({ port, data: '/tmp/aio-lt-spec', root: setup.root, job: JOB2, browser: OTHER_BROWSER })}\n`);
+  };
+  const recordedJob = (setup: Setup, port: number) => (JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')) as { job: string }).job;
+
+  it('keeps a newer start\'s record when its own tunnel fails because that copy took the port', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // The newer start saves its record as this one's last attempt finds its browser on the port, before this one gives up.
+    let asked = 0;
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      answers: async () => {
+        if (++asked === 3) saveNewerRecord(setup, port);
+        return OTHER_BROWSER;
+      },
+    });
+    expect(code).toBe(1);
+    expect(output).toContain('the connection to it from here did not work');
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(recordedJob(setup, port)).toBe(JOB2);
+  }, LIMIT);
+
+  it('keeps a newer start\'s record saved before its tunnel came up, though that tunnel said held and ended at once', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // The newer start's record is saved after this start read the port's record, before this start's tunnel comes up.
+    const record = join(setup.dir, 'dev-apps', `${port}.json`);
+    const newer = `${JSON.stringify({ port, data: '/tmp/aio-lt-spec', root: setup.root, job: JOB2, browser: OTHER_BROWSER })}\n`;
+    writeFileSync(join(setup.fake, 'newer-record'), newer);
+    writeFileSync(join(setup.fake, 'after-look-far'), `mkdir -p '${join(setup.dir, 'dev-apps')}' && cp '${join(setup.fake, 'newer-record')}' '${record}'\n`);
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      scenario: 'held-then-exit', answers: OTHER_BROWSER,
+    });
+    expect(code).toBe(1);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(readFileSync(record, 'utf8')).toBe(newer);
+  }, LIMIT);
+
+  it('gives way at once when a newer start saved its record before this one\'s tunnel came up', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const record = join(setup.dir, 'dev-apps', `${port}.json`);
+    const newer = `${JSON.stringify({ port, data: '/tmp/aio-lt-spec', root: setup.root, job: JOB2, browser: OTHER_BROWSER })}\n`;
+    writeFileSync(join(setup.fake, 'newer-record'), newer);
+    writeFileSync(join(setup.fake, 'after-look-far'), `mkdir -p '${join(setup.dir, 'dev-apps')}' && cp '${join(setup.fake, 'newer-record')}' '${record}'\n`);
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { answers: OTHER_BROWSER });
+    expect(code).toBe(1);
+    expect(output).toContain(`attempt 1: another start has saved its own copy's record for port ${port} here since this one began, so this start gave way`);
+    expect(output).not.toContain('attempt 2');
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(readFileSync(record, 'utf8')).toBe(newer);
+  }, LIMIT);
+
+  /**
+   * Takes the port record's lock from another process, as a newer start does, with the same kernel lock dev-app.js takes.
+   * Resolves once it is held; `release` lets it go and resolves once it has.
+   */
+  const holdRecordLock = async (setup: Setup, port: number) => {
+    mkdirSync(join(setup.dir, 'dev-apps'), { recursive: true });
+    const holder = spawn('perl', ['-e', 'use Fcntl qw(:flock); open(my $l, ">>", $ARGV[0]) or exit 3; flock($l, LOCK_EX) or exit 3; $| = 1; print "held\\n"; while (<STDIN>) {}',
+      join(setup.dir, 'dev-apps', `${port}.lock`)], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const released = new Promise(resolve => holder.once('close', resolve));
+    holders.add(holder);
+    await new Promise<void>((resolve, reject) => {
+      holder.stdout.once('data', () => resolve());
+      holder.once('close', () => reject(new Error('the test could not take the record lock')));
+    });
+    return { release: async () => { holder.stdin.end(); await released; } };
+  };
+  const holders = new Set<ChildProcess>();
+  afterEach(() => {
+    for (const holder of holders) holder.kill();
+    holders.clear();
+  });
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const waitFor = async (seen: () => boolean) => {
+    for (const until = Date.now() + 20_000; !seen() && Date.now() < until;) await pause(50);
+  };
+
+  it('waits for the record\'s lock, so a newer start saving its record between this one\'s check and write makes it give way', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // The newer start holds the lock from before this start's tunnel comes up until it has saved its own copy's record.
+    const lock = await holdRecordLock(setup, port);
+    const started = run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], { answers: OTHER_BROWSER });
+    // This start's tunnel has come up and its save is waiting for the lock; the newer start now saves and lets go.
+    await waitFor(() => existsSync(join(setup.fake, 'hold-pids')));
+    await pause(500);
+    saveNewerRecord(setup, port);
+    await lock.release();
+    const { code, output, sshLog } = await started;
+    expect(code).toBe(1);
+    expect(output).toContain(`attempt 1: another start has saved its own copy's record for port ${port} here since this one began, so this start gave way`);
+    expect(output).not.toContain('attempt 2');
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(recordedJob(setup, port)).toBe(JOB2);
+  }, LIMIT);
+
+  it('waits for the record\'s lock before forgetting, so a newer start saving its record meanwhile keeps it', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // Once this start's last tunnel has saved its record, a newer start takes the lock; this start then fails and stops its copy.
+    let asked = 0;
+    const newer: { lock?: Awaited<ReturnType<typeof holdRecordLock>> } = {};
+    const started = run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      answers: async () => {
+        if (++asked === 3) newer.lock = await holdRecordLock(setup, port);
+        return OTHER_BROWSER;
+      },
+    });
+    await waitFor(() => existsSync(join(setup.fake, 'ssh.log')) && readFileSync(join(setup.fake, 'ssh.log'), 'utf8').includes(` devapp-stop ${port} ${JOB}`));
+    await pause(500);
+    // While the newer start holds the lock, this one's record is left as it was.
+    expect(recordedJob(setup, port)).toBe(JOB);
+    saveNewerRecord(setup, port);
+    await newer.lock?.release();
+    const { code, output } = await started;
+    expect(code).toBe(1);
+    expect(output).toContain('the connection to it from here did not work');
+    expect(recordedJob(setup, port)).toBe(JOB2);
+  }, LIMIT);
+
+  it('never takes a connection that ended after its far end said held, though the port here answers for the copy\'s browser', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      scenario: 'held-then-exit',
+      answers: async () => { await new Promise(resolve => setTimeout(resolve, 300)); return true; },
+    });
+    expect(code).toBe(1);
+    expect(output).toMatch(/attempt 1: (the connection ended right after it opened|the far end said it held the copy, but the connection then ended)/);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
+  }, LIMIT);
+
+  it('gives no receipt when its connection closed and another copy answers on the port by the time the receipt is due', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // The tunnel came up and answered for the copy it held; by the receipt, a replacement answers on the same port.
+    let asked = 0;
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      answers: async () => (asked++ === 0 ? BROWSER : OTHER_BROWSER),
+    });
+    expect(code).toBe(1);
+    expect(output).toContain(`port ${port} here no longer answers for the copy on the test Mac that this start launched, so there is no receipt`);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.json`))).toBe(false);
+  }, LIMIT);
+
+  it('keeps the record a newer start saved for the copy that took the port, when it finds the port changed hands', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    // As the port switches to the newer copy's browser, that start has saved its record; this start must leave it.
+    let asked = 0;
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--codex-pin', '0.177.4'], {
+      answers: async () => {
+        if (asked++ === 0) return BROWSER;
+        saveNewerRecord(setup, port);
+        return OTHER_BROWSER;
+      },
+    });
+    expect(code).toBe(1);
+    expect(output).toContain(`port ${port} here no longer answers for the copy on the test Mac that this start launched, so there is no receipt`);
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+    expect(sshLog).toMatch(new RegExp(` devapp-stop ${port} ${JOB}$`, 'm'));
+    expect(recordedJob(setup, port)).toBe(JOB2);
+  }, LIMIT);
+
+  it('refuses a far end that held the copy without naming its browser, and gives no receipt', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'], { scenario: 'held-unnamed' });
+    expect(code).toBe(1);
+    expect(output).toContain('attempt 1: the far end held the copy without naming the browser it answers for');
+    expect(output).not.toContain('AIO_DEV_APP_RECEIPT');
+  }, LIMIT);
+
+  it('joins a copy started with the same pin and replaces one started with another or none', async () => {
+    const setup = setUp({}, { pc: true });
+    const port = await freePort();
+    const argv = (...pin: string[]) => ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', ...pin.flatMap(version => ['--codex-pin', version])];
+    const stops = (log: string) => (log.match(/ devapp-stop /g) ?? []).length;
+    expect((await run(setup, argv('0.177.4'))).code).toBe(0);
+    setLoad(setup, 'far', LOADED);
+    const same = await run(setup, argv('0.177.4'));
+    expect(same.code).toBe(0);
+    expect(stops(same.sshLog)).toBe(0);
+    const other = await run(setup, argv('0.178.0'));
+    expect(other.output).toContain("stopping this test's older copy on the test Mac, which is busy");
+    expect(stops(other.sshLog)).toBeGreaterThan(0);
+  }, LIMIT);
+
+  it('treats a recorded copy with no pin field as having none', async () => {
+    const setup = setUp({}, { pc: true });
+    const port = await freePort();
+    expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    const copyFile = join(setup.fake, 'copy-far');
+    const { codexPin: _dropped, ...older } = JSON.parse(readFileSync(copyFile, 'utf8'));
+    writeFileSync(copyFile, JSON.stringify(older));
+    setLoad(setup, 'far', LOADED);
+    const again = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec']);
+    expect(again.code).toBe(0);
+    expect(again.sshLog).not.toMatch(/ devapp-stop /);
+  }, LIMIT);
+});
+
 describe('remote-run.sh dev-app commands', () => {
   function farMachine() {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'dev-app-far-')));
@@ -2518,9 +3495,10 @@ describe('remote-run.sh dev-app commands', () => {
   it('reports no copies, and stops one that is not there without complaint', () => {
     const far = farMachine();
     expect(far(['devapp-status']).stdout).toContain('no Harness copies here');
-    const stopped = far(['devapp-stop', '9444']);
+    const stopped = far(['devapp-stop', '9444', JOB]);
     expect(stopped.status).toBe(0);
-    expect(stopped.stdout).toContain('stopped the Harness copy on port 9444');
+    expect(stopped.stdout).toContain('no copy of that job is left on port 9444');
+    expect(stopped.stdout).toContain('AIO_REMOTE_RESULT {"status":"none","reason":""}');
     expect(far(['devapp-shell', '9444'], 'echo hi').status).toBe(3);
   });
 
@@ -2753,9 +3731,418 @@ describe('remote-run.sh dev-app commands', () => {
         expect(readFileSync(join(far.base, 'devapps/apps/9557/fake-keys'), 'utf8')).toBe('openai\n');
       } finally {
         far.endAll();
-        spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9557'], { encoding: 'utf8', timeout: 30_000 });
+        spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9557', copyJob(far.base, 9557)], { encoding: 'utf8', timeout: 30_000 });
       }
     }, 120_000);
+  });
+
+  // One exact Codex version for the copy (scripts/remote-checks/codex-pin.js); the word is checked before anything is read or built.
+  describe('Codex pin', () => {
+    const runner = (far: { base: string }, ...args: string[]) => spawnSync('bash', [join(far.base, 'remote-run.sh'), ...args], { encoding: 'utf8', timeout: 30_000 });
+
+    /**
+     * The checkout files a join asks about the launcher: codex-pin.js itself (it works only in the job folder its checkout is
+     * in, so it is copied, with its profile rules reached through a stub), and the app's built live-test rules.
+     */
+    function builtCheckout(dir: string) {
+      const transpile = (source: string, target: string) => {
+        mkdirSync(dirname(join(dir, 'repo', target)), { recursive: true });
+        writeFileSync(join(dir, 'repo', target), ts.transpileModule(readFileSync(join(__dirname, '../..', source), 'utf8'),
+          { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
+      };
+      transpile('src/main/app/live-test-context.ts', 'dist/main/app/live-test-context.js');
+      transpile('src/shared/display-names.ts', 'dist/shared/display-names.js');
+      mkdirSync(join(dir, 'repo/scripts/remote-checks'), { recursive: true });
+      writeFileSync(join(dir, 'repo/scripts/remote-checks/codex-pin.js'), readFileSync(join(__dirname, 'codex-pin.js')));
+      writeFileSync(join(dir, 'repo/scripts/remote-checks/live-test-copy.js'),
+        `module.exports = require(${JSON.stringify(join(__dirname, 'live-test-copy.js'))});\n`);
+    }
+
+    /** What a ready pinned copy has: the job's install and ownership record, and the launcher placed in its profile. */
+    function pinnedCopy(far: ReturnType<typeof farWithCopies>, port: number) {
+      // remote-run.sh takes the /tmp/ spelling; the profile marker and ownership record hold the real one.
+      const data = mkdtempSync('/tmp/aio-lt-join-pin-');
+      temps.push(data);
+      const dir = far.copy(port, data);
+      chmodSync(dir, 0o700);
+      // the job's own records, which codex-pin.js requires before it touches the folder
+      writeFileSync(join(dir, 'codex-pin-version'), '0.177.4\n');
+      const launcher = '#!/bin/sh\necho "codex-cli 0.177.4"\n';
+      const jobLauncher = join(dir, 'codex-pin', 'bin', 'codex');
+      mkdirSync(dirname(jobLauncher), { recursive: true });
+      writeFileSync(jobLauncher, launcher, { mode: 0o700 });
+      writeFileSync(join(dir, 'codex-pin', 'pin.json'), '{"version":"0.177.4"}\n');
+      writeFileSync(join(dir, 'codex-pin', 'node-path'), `${process.execPath}\n`);
+      writeFileSync(join(data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: realpathSync(data) }), { mode: 0o600 });
+      prepareOwner({ root: dir, data, executablePath: realpathSync(process.execPath), mode: 'dev', tree: 'a'.repeat(40), port, codexPin: '0.177.4' });
+      const placed = codexPin.place(join(dir, 'codex-pin'), data, { job: dir }).target;
+      builtCheckout(dir);
+      writeFileSync(join(dir, 'codex-pin.json'), '{"requested":"0.177.4"}\n');
+      const job = far.standIns[far.standIns.length - 1]!;
+      // A copy is only a copy's once ps shows its name, which a Mac takes a moment to do after the spawn.
+      for (let tries = 0; tries < 100; tries += 1) {
+        if ((spawnSync('ps', ['-ww', '-p', String(job.pid), '-o', 'command='], { encoding: 'utf8' }).stdout ?? '').includes('devapp-job')) break;
+        spawnSync('sleep', ['0.1']);
+      }
+      const start = (pin: string) => spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-start', String(port), far.commit, 'dev', '0', 'none', 'none', pin], {
+        input: data, encoding: 'utf8', timeout: 60_000,
+      });
+      return { dir, placed, jobLauncher, job, start };
+    }
+
+    it('takes none or three plain numbers, only for a development copy, and refuses before reading anything', () => {
+      const far = farMachine();
+      for (const [mode, unlock, pin] of [
+        ['dev', '0', 'latest'], ['dev', '0', '0.177'], ['dev', '0', '0.177.4.1'], ['dev', '0', '0.177.4-beta'], ['dev', '0', '0..4'],
+        ['dev', '0', '.0.177'], ['dev', '0', '0.177.4;id'], ['dev', '0', '^0.177.4'], ['dev', '0', '$(id)'],
+        ['windows', '0', '0.177.4'], ['packaged', '1', '0.177.4'],
+      ]) {
+        expect(far(['devapp-start', '9444', 'abc123', mode, unlock, 'none', 'none', pin], '/tmp/aio-lt-a').status, `${mode} ${pin}`).toBe(4);
+      }
+    });
+
+    it('reports the job id of a port\'s folder whose copy no longer runs, so a stop names it, and a replacement there is left', () => {
+      const far = farWithCopies();
+      const script = join(far.base, 'remote-run.sh');
+      try {
+        const dir = far.copy(9566, '/tmp/aio-lt-a', false);
+        const earlier = 'ab'.repeat(16);
+        writeFileSync(join(dir, 'job'), `${earlier}\n`);
+        const line = spawnSync('bash', [script, 'devapp-load', '9566'], { encoding: 'utf8' }).stdout.split('\n').find(row => row.startsWith('AIO_REMOTE_RESULT '))!;
+        expect(JSON.parse(line.slice('AIO_REMOTE_RESULT '.length))).toMatchObject({ copy: null, kept: true, job: earlier });
+        // A newer copy takes the port before the stop arrives: the stop names the earlier job, so the newer one stays.
+        const newer = far.copy(9566, '/tmp/aio-lt-b');
+        const replacement = far.standIns[far.standIns.length - 1]!;
+        writeFileSync(join(newer, 'job'), `${'cd'.repeat(16)}\n`);
+        const stopped = spawnSync('bash', [script, 'devapp-stop', '9566', earlier], { encoding: 'utf8', timeout: 30_000 }).stdout;
+        expect(stopped).toContain('AIO_REMOTE_RESULT {"status":"left","reason":"another copy is on that port now"}');
+        expect(existsSync(newer)).toBe(true);
+        expect([replacement.exitCode, replacement.signalCode]).toEqual([null, null]);
+        // A stopped copy from before ids existed is given none: a file made there outside the start lock could keep a folder
+        // that is being removed. Its stop names nothing, and the next start's tidying removes it.
+        const legacy = far.copy(9568, '/tmp/aio-lt-c', false);
+        const old = spawnSync('bash', [script, 'devapp-load', '9568'], { encoding: 'utf8' }).stdout.split('\n').find(row => row.startsWith('AIO_REMOTE_RESULT '))!;
+        expect(JSON.parse(old.slice('AIO_REMOTE_RESULT '.length))).toMatchObject({ copy: null, kept: true, job: '' });
+        expect(existsSync(join(legacy, 'job'))).toBe(false);
+        // and with no folder on the port there is no job to name
+        const empty = spawnSync('bash', [script, 'devapp-load', '9567'], { encoding: 'utf8' }).stdout.split('\n').find(row => row.startsWith('AIO_REMOTE_RESULT '))!;
+        expect(JSON.parse(empty.slice('AIO_REMOTE_RESULT '.length))).toMatchObject({ copy: null, kept: false, job: '' });
+      } finally {
+        far.endAll();
+      }
+    });
+
+    it('reports the pin and job id of a running copy to the start that looks at it, and none for a copy without a pin', () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9558, '/tmp/aio-lt-a');
+        const load = () => spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-load', '9558'], { encoding: 'utf8' }).stdout;
+        expect(load()).toContain('"codexPin":"none"');
+        // A copy made before job ids existed is given one as it is looked at, so a later stop can name it.
+        const id = readFileSync(join(dir, 'job'), 'utf8').trim();
+        expect(id).toMatch(/^[0-9a-f]{32}$/);
+        const line = load().split('\n').find(row => row.startsWith('AIO_REMOTE_RESULT '))!;
+        expect(JSON.parse(line.slice('AIO_REMOTE_RESULT '.length)).copy).toMatchObject({ job: id, codexPin: 'none' });
+        writeFileSync(join(dir, 'codex-pin-version'), '0.177.4\n');
+        expect(load()).toContain('"codexPin":"0.177.4"');
+      } finally {
+        far.endAll();
+      }
+    });
+
+    it('holds a tunnel only for the copy named by its job id, naming its browser, and lets go once another copy has the port', async () => {
+      const far = farWithCopies();
+      const script = join(far.base, 'remote-run.sh');
+      let hold: ChildProcess | undefined;
+      let browser: Server | undefined;
+      try {
+        const dir = far.copy(9561, '/tmp/aio-lt-a');
+        const job = 'ab'.repeat(16);
+        writeFileSync(join(dir, 'job'), `${job}\n`);
+        // by port alone, for another copy's id, or for something that is no id, it refuses before saying held; and for
+        // its own copy while nothing answers on the copy's debugging port to name its browser
+        for (const args of [[], ['cd'.repeat(16)], ['not-a-job'], [job]]) {
+          const ran = spawnSync('bash', [script, 'devapp-hold', '9561', ...args], { encoding: 'utf8', timeout: 10_000 });
+          expect(ran.status, args.join(' ')).toBe(4);
+          expect(ran.stdout).not.toMatch(/^held/m);
+        }
+        expect(spawnSync('bash', [script, 'devapp-hold', '9561', job], { encoding: 'utf8', timeout: 10_000 }).stdout)
+          .toContain('the copy on port 9561 did not name its browser on its debugging port');
+        expect(readdirSync(join(far.base, 'devapps', 'holds'))).toEqual([]);
+        browser = await standInBrowser(9561, BROWSER);
+        hold = spawn('bash', [script, 'devapp-hold', '9561', job], { stdio: ['ignore', 'pipe', 'ignore'] });
+        let out = '';
+        hold.stdout!.on('data', (chunk) => { out += chunk; });
+        const ended = new Promise<number | null>(resolve => hold!.once('exit', code => resolve(code)));
+        const said = Date.now();
+        while (out !== `held ${BROWSER}\n` && Date.now() - said < 10_000) await new Promise(resolve => setTimeout(resolve, 100));
+        expect(out).toBe(`held ${BROWSER}\n`);
+        // a replacement gives the port's copy another id; the tunnel then closes rather than reach it
+        writeFileSync(join(dir, 'job'), `${'cd'.repeat(16)}\n`);
+        expect(await ended).toBe(0);
+        expect(readdirSync(join(far.base, 'devapps', 'holds'))).toEqual([]);
+      } finally {
+        hold?.kill('SIGKILL');
+        browser?.close();
+        far.endAll();
+      }
+    }, 30_000);
+
+    it('ends every tunnel held to the copy it replaces, and launches the new copy only once each has gone', async () => {
+      const far = farWithCopies();
+      const script = join(far.base, 'remote-run.sh');
+      const children: ChildProcess[] = [];
+      const browser = await standInBrowser(9562, BROWSER);
+      try {
+        const dir = far.copy(9562, '/tmp/aio-lt-a');
+        writeFileSync(join(dir, 'job'), `${'ab'.repeat(16)}\n`);
+        // other files than the start sends, so the start replaces this copy rather than join it
+        writeFileSync(join(dir, 'tree'), 'old\n');
+        const hold = spawn('bash', [script, 'devapp-hold', '9562', 'ab'.repeat(16)], { stdio: ['ignore', 'pipe', 'ignore'] });
+        children.push(hold);
+        let out = '';
+        hold.stdout!.on('data', (chunk) => { out += chunk; });
+        const holdEnded = new Promise<number | null>(resolve => hold.once('exit', code => resolve(code)));
+        for (const said = Date.now(); out !== `held ${BROWSER}\n` && Date.now() - said < 10_000;) await new Promise(resolve => setTimeout(resolve, 100));
+        expect(out).toBe(`held ${BROWSER}\n`);
+        // a far end that will not go when asked, as a wedged one would not
+        const stubborn = spawn('bash', ['-c', 'trap "" TERM; while :; do sleep 0.2; done', 'devapp-hold', '9562', 'stub'], { stdio: 'ignore' });
+        children.push(stubborn);
+        const stubbornEnded = new Promise<boolean>(resolve => stubborn.once('exit', () => resolve(true)));
+        writeFileSync(join(far.base, 'devapps', 'holds', `9562.${stubborn.pid}`), '');
+
+        const starting = spawn('bash', [script, 'devapp-start', '9562', far.commit, 'dev'], { stdio: ['pipe', 'pipe', 'pipe'] });
+        children.push(starting);
+        starting.stdin!.end('/tmp/aio-lt-a');
+        const startEnded = new Promise<void>(resolve => starting.once('exit', () => resolve()));
+        // asked to go, the real far end goes at once rather than at its next look
+        expect(await holdEnded).toBe(0);
+        await new Promise(resolve => setTimeout(resolve, 1_500));
+        expect(stubborn.exitCode).toBeNull();
+        expect(existsSync(join(dir, 'started'))).toBe(false);
+        expect(readFileSync(join(dir, 'job'), 'utf8').trim()).not.toBe('ab'.repeat(16));
+        // the one that would not go is killed, and only then is the new copy launched
+        expect(await stubbornEnded).toBe(true);
+        await startEnded;
+        expect(existsSync(join(dir, 'started'))).toBe(true);
+        expect(readdirSync(join(far.base, 'devapps', 'holds'))).toEqual([]);
+      } finally {
+        for (const child of children) child.kill('SIGKILL');
+        browser.close();
+        far.endAll();
+        spawnSync('bash', [script, 'devapp-stop', '9562', copyJob(far.base, 9562)], { encoding: 'utf8', timeout: 30_000 });
+      }
+    }, 120_000);
+
+    it('gives a ready line that carries the job id, with the job\'s read-back for a pinned copy, and a failed one with the id for a replaced copy', () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9559, '/tmp/aio-lt-a', false);
+        const job = 'ab'.repeat(16);
+        writeFileSync(join(dir, 'job'), `${job}\n`);
+        const source = readFileSync(join(__dirname, 'remote-run.sh'), 'utf8');
+        const slice = (from: string, to: string) => source.slice(source.indexOf(from), source.indexOf(to));
+        const driver = join(far.base, 'ready.sh');
+        const ready = (asked: string) => {
+          writeFileSync(driver, ['set -u', "RESULT_PREFIX='AIO_REMOTE_RESULT '",
+            slice('devapp_result() {', '# On a Mac Harness is opened through the app launcher'),
+            slice('devapp_same_job() {', '# The job lives as long as the copy.'), slice('devapp_codex_pin_held() {', 'devapp_fail() {'),
+            `devapp_ready_result ${JSON.stringify(dir)} ${asked}`].join('\n'));
+          return spawnSync('bash', [driver], { encoding: 'utf8' }).stdout;
+        };
+        expect(ready(job)).toBe(`AIO_REMOTE_RESULT {"status":"ready","reason":"","job":"${job}"}\n`);
+        const readback = '{"requested":"0.177.4","cli":"codex-cli 0.177.4","protocolStamp":"codex-cli 0.177.4","protocolCheck":"current","matches":true}';
+        writeFileSync(join(dir, 'codex-pin.json'), `${readback}\n`);
+        const line = ready(job);
+        expect(line).toBe(`AIO_REMOTE_RESULT {"status":"ready","reason":"","codexPin":${readback},"job":"${job}"}\n`);
+        expect(JSON.parse(line.slice('AIO_REMOTE_RESULT '.length))).toMatchObject({ codexPin: { cli: 'codex-cli 0.177.4' }, job });
+        // another start's copy in the same folder is never reported as this one; the id is this start's, which stops nothing there
+        const stale = 'cd'.repeat(16);
+        expect(ready(stale)).toBe(`AIO_REMOTE_RESULT {"status":"failed","reason":"another start replaced this copy while it started","job":"${stale}"}\n`);
+      } finally {
+        far.endAll();
+      }
+    });
+
+    it('joins a copy started with the same pin and replaces one started with another or none, clearing the old read-back', async () => {
+      const far = farWithCopies();
+      try {
+        const copy = pinnedCopy(far, 9560);
+        const joined = copy.start('0.177.4');
+        expect(joined.stdout).toContain('joining the copy already on port 9560');
+        expect(joined.stdout).toContain('"status":"ready","reason":"","codexPin":{"requested":"0.177.4"}');
+        // A copy made before job ids existed is given one as it is joined, and the ready line carries it.
+        const id = readFileSync(join(copy.dir, 'job'), 'utf8').trim();
+        expect(id).toMatch(/^[0-9a-f]{32}$/);
+        expect(joined.stdout).toContain(`,"job":"${id}"}`);
+        expect(copy.job.exitCode).toBeNull();
+        const replaced = copy.start('0.178.0');
+        expect(replaced.stdout).not.toContain('joining the copy');
+        expect(await far.exits(copy.job)).toBe(true);
+        expect(readFileSync(join(copy.dir, 'codex-pin-version'), 'utf8')).toBe('0.178.0\n');
+        expect(existsSync(join(copy.dir, 'codex-pin.json'))).toBe(false);
+      } finally {
+        far.endAll();
+        spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9560', copyJob(far.base, 9560)], { encoding: 'utf8', timeout: 30_000 });
+      }
+    }, 120_000);
+
+    it.each([
+      ['lost its launcher', (placed: string) => rmSync(placed), 'pinned launcher is gone'],
+      ['had its launcher swapped', (placed: string) => writeFileSync(placed, '#!/bin/sh\necho "codex-cli 0.179.0"\n'), 'not the one issued to it'],
+      // Bytes and version unchanged: only the app's own file rules see these.
+      ['had its launcher made writable by its group', (placed: string) => chmodSync(placed, 0o770), 'not writable by others'],
+      ['had its launcher given a second name', (placed: string) => linkSync(placed, `${placed}-again`), 'no other name'],
+      ['had both its launchers swapped alike', (placed: string, job: string) => [placed, job].forEach(file => writeFileSync(file, '#!/bin/sh\necho "codex-cli 0.177.4" \n')), 'not the one issued to it'],
+    ])('does not report a joined copy ready once it has %s, whatever its build read back, and stops it', async (_name, spoil, reason) => {
+      const far = farWithCopies();
+      try {
+        const copy = pinnedCopy(far, 9561);
+        spoil(copy.placed, copy.jobLauncher);
+        const joined = copy.start('0.177.4');
+        expect(joined.stdout).toContain('joining the copy already on port 9561');
+        expect(joined.stdout).toContain(reason);
+        expect(joined.stdout).toContain('"status":"failed","reason":"the copy no longer held its pinned Codex');
+        expect(joined.stdout).not.toContain('"status":"ready"');
+        expect(await far.exits(copy.job)).toBe(true);
+        expect(existsSync(copy.dir)).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, 120_000);
+
+    it('leaves alone a newer copy that replaced the one it joined while its held check ran, though that check failed', async () => {
+      const far = farWithCopies();
+      try {
+        const copy = pinnedCopy(far, 9562);
+        writeFileSync(join(copy.dir, 'job'), `${'a'.repeat(32)}\n`);
+        rmSync(copy.placed);
+        // The held check runs outside the start lock: this Node stands in for it, and meanwhile another start replaces the
+        // copy in the same folder (a new job id) before the check fails.
+        const newer = 'b'.repeat(32);
+        const node = join(far.base, 'node-replaced');
+        writeFileSync(node, `#!/bin/sh\nprintf '%s\\n' ${newer} > ${JSON.stringify(join(copy.dir, 'job'))}\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o700 });
+        writeFileSync(join(copy.dir, 'codex-pin', 'node-path'), `${node}\n`);
+        const joined = copy.start('0.177.4');
+        expect(joined.stdout).toContain('joining the copy already on port 9562');
+        expect(joined.stdout).toContain(`"status":"failed","reason":"another start replaced this copy while it started","job":"${'a'.repeat(32)}"`);
+        expect(existsSync(copy.dir)).toBe(true);
+        expect(readFileSync(join(copy.dir, 'job'), 'utf8')).toBe(`${newer}\n`);
+        expect([copy.job.exitCode, copy.job.signalCode]).toEqual([null, null]);
+      } finally {
+        far.endAll();
+        spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9562', copyJob(far.base, 9562)], { encoding: 'utf8', timeout: 30_000 });
+      }
+    }, 120_000);
+
+    it('stops by job id only the copy that job made, and takes nothing but a job id or a queue owner', async () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9563, '/tmp/aio-lt-a');
+        const job = far.standIns[far.standIns.length - 1]!;
+        writeFileSync(join(dir, 'job'), `${'c'.repeat(32)}\n`);
+        const stop = (...args: string[]) => runner(far, 'devapp-stop', '9563', ...args);
+        for (const bad of ['', 'C'.repeat(32), 'c'.repeat(31), `${'c'.repeat(32)};id`]) expect(stop(bad).status, bad).toBe(4);
+        // A port alone names whatever copy is there now, so it stops nothing (verifier round 2, 30 Dec), nor does a second word.
+        for (const bad of [[], ['c'.repeat(32), 'extra']]) {
+          const refused = stop(...bad);
+          expect(refused.status, bad.join(' ')).toBe(4);
+          expect(refused.stdout, bad.join(' ')).not.toContain('stopped');
+        }
+        expect(existsSync(dir)).toBe(true);
+        expect([job.exitCode, job.signalCode]).toEqual([null, null]);
+        const stale = stop('d'.repeat(32));
+        expect(stale.stdout).toContain('left the copy on port 9563 alone');
+        // and its result line says so, which is how dev-app.js knows to keep the newer copy's record here
+        expect(stale.stdout).toContain('AIO_REMOTE_RESULT {"status":"left","reason":"another copy is on that port now"}');
+        expect(existsSync(dir)).toBe(true);
+        expect([job.exitCode, job.signalCode]).toEqual([null, null]);
+        const own = stop('c'.repeat(32));
+        expect(own.stdout).toContain('stopped the Harness copy on port 9563');
+        expect(own.stdout).toContain('AIO_REMOTE_RESULT {"status":"stopped","reason":""}');
+        expect(await far.exits(job)).toBe(true);
+        expect(existsSync(dir)).toBe(false);
+        // stopped already (as the far side does to a copy that lost its pin), so the launcher's own stop finds nothing of it
+        const none = stop('c'.repeat(32)).stdout;
+        expect(none).toContain('no copy of that job is left on port 9563');
+        expect(none).toContain('AIO_REMOTE_RESULT {"status":"none","reason":""}');
+      } finally {
+        far.endAll();
+      }
+    }, 60_000);
+
+    /**
+     * A copy's pinned Codex as it runs (the recorded Node given the package's entry, and the native Codex it starts), started
+     * by this test outside any job's group, as the detached broker is; and the same user's processes that only name the pin
+     * folder or its files.
+     */
+    function pinProcesses(dir: string, started: ChildProcess[]) {
+      const pin = join(dir, 'codex-pin');
+      const entry = join(pin, 'node_modules/@openai/codex/bin/codex.js');
+      const native = join(pin, 'node_modules/@openai/codex-native/codex');
+      mkdirSync(dirname(entry), { recursive: true });
+      mkdirSync(dirname(native), { recursive: true });
+      writeFileSync(entry, 'setTimeout(() => {}, 60_000);\n');
+      // A link to Node stands in for the native Codex: ps names a process by the path it was started as, and a Mac kills a
+      // copied system program.
+      symlinkSync(process.execPath, native);
+      writeFileSync(join(pin, 'pin.json'), `${JSON.stringify({ version: '0.177.4', cli: 'codex-cli 0.177.4', entry })}\n`);
+      writeFileSync(join(pin, 'node-path'), `${process.execPath}\n`);
+      const launch = (command: string, args: string[]) => {
+        const child = spawn(command, args, { stdio: 'ignore', detached: true });
+        started.push(child);
+        return child;
+      };
+      const pinned = [launch(process.execPath, [entry]), launch(native, ['-e', 'setTimeout(() => {}, 60_000)'])];
+      const bystanders = [
+        launch('bash', ['-c', 'sleep 60; true', `${pin}/`]),
+        launch(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', entry]),
+        launch('bash', ['-c', 'sleep 60; true', native]),
+      ];
+      // ps names a process only once it has started, which a Mac takes a moment to do
+      for (let tries = 0; tries < 100; tries += 1) {
+        const listed = spawnSync('ps', ['-ww', '-axo', 'command='], { encoding: 'utf8' }).stdout ?? '';
+        if (listed.includes(`${native} -e`) && listed.includes(`${process.execPath} ${entry}`)) break;
+        spawnSync('sleep', ['0.1']);
+      }
+      return { pinned, bystanders };
+    }
+
+    it('stops the pinned Codex processes a copy ran, and no process that merely names its pin folder', async () => {
+      const far = farWithCopies();
+      const started: ChildProcess[] = [];
+      try {
+        const dir = far.copy(9564, '/tmp/aio-lt-a');
+        const { pinned, bystanders } = pinProcesses(dir, started);
+        expect(runner(far, 'devapp-stop', '9564', copyJob(far.base, 9564)).stdout).toContain('stopped the Harness copy on port 9564');
+        for (const child of pinned) expect(await far.exits(child)).toBe(true);
+        for (const child of bystanders) expect([child.exitCode, child.signalCode], child.spawnargs.join(' ')).toEqual([null, null]);
+      } finally {
+        far.endAll();
+        for (const child of started) child.kill('SIGKILL');
+      }
+    }, 60_000);
+
+    it('stops the pinned Codex processes as the copy\'s job leaves by itself, not only on a stop', async () => {
+      const far = farWithCopies();
+      const started: ChildProcess[] = [];
+      try {
+        // No stand-in: the real job runs, leading its own group as a start makes it, and leaves through its exit handler (the
+        // one a time limit's signal also ends in) when it finds no snapshot to check out.
+        const dir = far.copy(9565, '/tmp/aio-lt-a', false);
+        writeFileSync(join(dir, 'commit'), `${far.commit}\n`);
+        const { pinned, bystanders } = pinProcesses(dir, started);
+        const job = spawn('bash', [join(far.base, 'remote-run.sh'), 'devapp-job', '9565'], { detached: true, stdio: 'ignore' });
+        started.push(job);
+        expect(await far.exits(job)).toBe(true);
+        expect(readFileSync(join(dir, 'reason'), 'utf8')).toContain('could not read the snapshot');
+        for (const child of pinned) expect(await far.exits(child)).toBe(true);
+        for (const child of bystanders) expect([child.exitCode, child.signalCode], child.spawnargs.join(' ')).toEqual([null, null]);
+      } finally {
+        far.endAll();
+        for (const child of started) { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ } }
+      }
+    }, 60_000);
   });
 
   /**
@@ -2800,6 +4187,16 @@ describe('remote-run.sh dev-app commands', () => {
     });
     const endAll = () => { for (const job of standIns) { try { process.kill(-job.pid!, 'SIGKILL'); } catch { /* gone */ } } };
     return { base, copy, start, standIns, exits, endAll, commit };
+  }
+
+  /** A copy's debugging port, as far as /json/version goes: it names the browser `id`, pretty-printed as Chromium does. */
+  async function standInBrowser(port: number, id: string): Promise<Server> {
+    const server = createHttpServer((request, response) => {
+      response.writeHead(request.url === '/json/version' ? 200 : 404, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ Browser: 'Chrome/140.0.0.0', webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/${id}` }, null, 3));
+    });
+    await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
+    return server;
   }
 
   /**
@@ -2872,11 +4269,11 @@ esac
   it('refuses a bad port, the installed Harness\'s port or a token that is not one word, before anything else', () => {
     const far = farWithWindows();
     try {
-      expect(far.run(['devapp-worker-start', '80', '49791'], 'token\n').status).toBe(4);
-      expect(far.run(['devapp-worker-start', '9444', '4878'], 'token\n').status).toBe(4);
-      expect(far.run(['devapp-worker-start', '9444', '49791'], 'two words\n').status).toBe(4);
-      expect(far.run(['devapp-worker-start', '9444', '49791'], '\n').status).toBe(4);
-      expect(far.run(['devapp-worker-start', '9444', '49791'], `${'x'.repeat(4097)}\n`).status).toBe(4);
+      expect(far.run(['devapp-worker-start', '80', '49791', WORKER_START_ID], 'token\n').status).toBe(4);
+      expect(far.run(['devapp-worker-start', '9444', '4878', WORKER_START_ID], 'token\n').status).toBe(4);
+      expect(far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID], 'two words\n').status).toBe(4);
+      expect(far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID], '\n').status).toBe(4);
+      expect(far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID], `${'x'.repeat(4097)}\n`).status).toBe(4);
       expect(far.read('calls.log')).toBe('');
     } finally {
       far.endAll();
@@ -2888,7 +4285,7 @@ esac
     const coordinator = await far.listen();
     try {
       far.copy(9444, '/tmp/aio-lt-w');
-      far.run(['devapp-worker-start', '9444', coordinator], 'placeholder-token\n');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'placeholder-token\n');
       far.run(['devapp-worker-stop', '9444']);
       const calls = far.read('calls.log').split('\n');
       expect(calls.find((line) => line.includes('-Action start'))).toMatch(new RegExp(`-CoordinatorPort ${coordinator} -LinuxAddress (none|(?!127\\.)\\d{1,3}(\\.\\d{1,3}){3}) -CoordinatorHost none$`));
@@ -2903,7 +4300,7 @@ esac
     try {
       far.copy(9444, '/tmp/aio-lt-w');
       for (const bad of ['no-at-sign', 'a b@example.org', 'a@example.org;id', 'a@example.org$(id)', "a'@example.org", 'a@b', `${'x'.repeat(65)}@example.org`]) {
-        expect(far.run(['devapp-worker-start', '9444', '49791', bad], 'token\n').status, bad).toBe(4);
+        expect(far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, bad], 'token\n').status, bad).toBe(4);
       }
       expect(far.read('calls.log')).toBe('');
     } finally {
@@ -2916,7 +4313,7 @@ esac
     const coordinator = await far.listen();
     try {
       far.copy(9444, '/tmp/aio-lt-w');
-      expect(far.run(['devapp-worker-start', '9444', coordinator, 'someone@example.org'], 'placeholder-token\n').stdout).toContain('AIO_REMOTE_RESULT {"status":"ready"');
+      expect(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID, 'someone@example.org'], 'placeholder-token\n').stdout).toContain('AIO_REMOTE_RESULT {"status":"ready"');
       expect(far.read('identity-seen')).toBe('someone@example.org');
       expect(far.read('wslenv-seen')).toContain('AIO_WORKER_CODEX_IDENTITY');
       expect(far.read('calls.log')).not.toContain('someone@example.org');
@@ -2937,7 +4334,7 @@ esac
     const coordinator = await far.listen();
     try {
       far.copy(9444, '/tmp/aio-lt-w');
-      far.run(['devapp-worker-start', '9444', coordinator], 'placeholder-token\n');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'placeholder-token\n');
       expect(far.read('identity-seen')).toBe('');
     } finally {
       far.endAll();
@@ -2948,9 +4345,9 @@ esac
     const far = farWithWindows();
     const none = farWithWindows(false);
     try {
-      expect(far.run(['devapp-worker-start', '9444', '49791'], 'token\n').stdout).toContain('"reason":"there is no running Harness copy');
+      expect(far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID], 'token\n').stdout).toContain('"reason":"there is no running Harness copy');
       none.copy(9444, '/tmp/aio-lt-w');
-      expect(none.run(['devapp-worker-start', '9444', '49791'], 'token\n').stdout).toContain('"reason":"this computer has no Windows side');
+      expect(none.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID], 'token\n').stdout).toContain('"reason":"this computer has no Windows side');
       expect(none.run(['devapp-worker-stop', '9444']).stdout).toContain('"status":"none"');
       expect(far.read('calls.log')).toBe('');
       expect(existsSync(join(none.base, 'devapps/apps/9444/winworker'))).toBe(false);
@@ -2966,7 +4363,7 @@ esac
     const port = String(await freePort());
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
-      const started = far.run(['devapp-worker-start', '9444', port], 'token\n');
+      const started = far.run(['devapp-worker-start', '9444', port, WORKER_START_ID], 'token\n');
       expect(started.stdout).toContain(`"reason":"nothing listens on port ${port} here`);
       expect(started.stdout).toContain('restart the copy');
       expect(far.read('calls.log')).toBe('');
@@ -2981,7 +4378,7 @@ esac
     const coordinator = await far.listen();
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
-      const started = far.run(['devapp-worker-start', '9444', coordinator], 'placeholder-token\n');
+      const started = far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'placeholder-token\n');
       expect(started.stdout).toContain('AIO_REMOTE_RESULT {"status":"ready"');
       expect(far.read('token-seen')).toBe('placeholder-token');
       expect(far.read('wslenv-seen')).toContain('AIO_WORKER_TOKEN');
@@ -2989,7 +4386,8 @@ esac
       expect(far.read('calls.log')).toContain(`-Action start -Port 9444 -CoordinatorPort ${coordinator}`);
       expect(far.read('temp-during')).toContain('aio-lt-winworker-9444.ps1');
       expect(readdirSync(join(far.mount, 'c/Temp'))).toEqual([]);
-      expect(readFileSync(join(dir, 'winworker'), 'utf8').trim()).toBe(coordinator);
+      // The copy's mark names the start that made its worker, so the copy's stop takes down only that start's worker.
+      expect(readFileSync(join(dir, 'winworker'), 'utf8').trim()).toBe(`${coordinator} ${WORKER_START_ID}`);
     } finally {
       far.endAll();
     }
@@ -3001,7 +4399,7 @@ esac
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
       far.scenario('silent');
-      expect(far.run(['devapp-worker-start', '9444', coordinator], 'token\n').stdout).toContain('"reason":"the Windows side gave no answer"');
+      expect(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n').stdout).toContain('"reason":"the Windows side gave no answer"');
       expect(existsSync(join(dir, 'winworker'))).toBe(true);
     } finally {
       far.endAll();
@@ -3014,7 +4412,7 @@ esac
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
       far.scenario('hang');
-      const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator], {
+      const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator, WORKER_START_ID], {
         input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
       });
       expect(started.stdout, started.stderr).toContain('cut off or ran too long, so it was removed again (cleanup confirmed)');
@@ -3032,7 +4430,7 @@ esac
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
       far.scenario('hang');
-      const child = spawn('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator], {
+      const child = spawn('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator, WORKER_START_ID], {
         env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount }, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let out = '';
@@ -3056,7 +4454,7 @@ esac
     const coordinator = await far.listen();
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
-      far.run(['devapp-worker-start', '9444', coordinator], 'token\n');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
       expect(far.run(['devapp-status']).stdout).toContain('with a disposable Windows worker');
       const stopped = far.run(['devapp-worker-stop', '9444']);
       expect(stopped.stdout).toContain('"status":"stopped","processGone":true,"folderGone":true');
@@ -3069,19 +4467,45 @@ esac
     }
   }, LIMIT);
 
+  it('stops only the worker of the start a stop names, and leaves another start\'s alone, marks and all', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    try {
+      const dir = far.copy(9444, '/tmp/aio-lt-w');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      expect(readFileSync(join(far.base, 'devapps/winworker-9444.worker'), 'utf8')).toBe(`${WORKER_START_ID}\n`);
+      const left = far.run(['devapp-worker-stop', '9444', JOB2]);
+      // It names the start whose worker it left, so the caller can tell whether that is an earlier start of its own.
+      expect(left.stdout).toContain(`"status":"left","reason":"the worker on that port is another start's, so it was left alone","worker":"${WORKER_START_ID}"`);
+      expect(far.read('calls.log')).not.toContain('-Action stop');
+      expect(existsSync(join(dir, 'winworker'))).toBe(true);
+      expect(far.run(['devapp-worker-stop', '9444', WORKER_START_ID]).stdout).toContain('"status":"stopped","processGone":true,"folderGone":true');
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.worker'))).toBe(false);
+      expect(existsSync(join(dir, 'winworker'))).toBe(false);
+      // With that start's worker gone, a stop naming it finds none, and asks Windows nothing.
+      const calls = far.read('calls.log');
+      expect(far.run(['devapp-worker-stop', '9444', WORKER_START_ID]).stdout).toContain('"status":"none"');
+      expect(far.read('calls.log')).toBe(calls);
+      expect(far.run(['devapp-worker-stop', '9444', 'not-a-worker-id']).status).toBe(4);
+      expect(far.run(['devapp-worker-start', '9444', coordinator, 'not-a-worker-id'], 'token\n').status).toBe(4);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
   it('remembers the worker\'s node id past its folder, so a later stop can still name the node to revoke', async () => {
     const far = farWithWindows();
     const coordinator = await far.listen();
     try {
       far.copy(9444, '/tmp/aio-lt-w');
       far.scenario('node-once');
-      far.run(['devapp-worker-start', '9444', coordinator], 'token\n');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
       expect(far.run(['devapp-worker-stop', '9444']).stdout).toContain('"nodeId":"aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb"');
       // The folder is gone now: Windows has no config left to read, but the id was kept here.
       expect(far.run(['devapp-worker-stop', '9444']).stdout).toContain('"nodeId":"aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb"');
       expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(true);
       // It goes with the copy, so a later copy on this port never inherits it.
-      far.run(['devapp-stop', '9444']);
+      far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
       expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(false);
     } finally {
       far.endAll();
@@ -3093,8 +4517,8 @@ esac
     const coordinator = await far.listen();
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
-      far.run(['devapp-worker-start', '9444', coordinator], 'token\n');
-      const stopped = far.run(['devapp-stop', '9444']);
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      const stopped = far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
       expect(stopped.stdout).toContain('stopped the disposable Windows worker for the copy on port 9444');
       expect(far.read('calls.log')).toContain('-Action stop -Port 9444');
       expect(existsSync(dir)).toBe(false);
@@ -3102,7 +4526,7 @@ esac
       // A copy without a worker asks nothing of Windows.
       const other = far.copy(9445, '/tmp/aio-lt-x');
       const callsBefore = far.read('calls.log');
-      expect(far.run(['devapp-stop', '9445']).stdout).not.toContain('Windows worker');
+      expect(far.run(['devapp-stop', '9445', copyJob(far.base, 9445)]).stdout).not.toContain('Windows worker');
       expect(far.read('calls.log')).toBe(callsBefore);
       expect(existsSync(other)).toBe(false);
     } finally {
@@ -3115,9 +4539,9 @@ esac
     const coordinator = await far.listen();
     try {
       const dir = far.copy(9444, '/tmp/aio-lt-w');
-      far.run(['devapp-worker-start', '9444', coordinator], 'token\n');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
       far.scenario('unclean');
-      expect(far.run(['devapp-stop', '9444']).stdout).toContain('could not be confirmed stopped');
+      expect(far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]).stdout).toContain('could not be confirmed stopped');
       expect(existsSync(dir)).toBe(false);
     } finally {
       far.endAll();
@@ -3193,16 +4617,17 @@ esac
       const far = farWithWindows();
       try {
         const before = Math.floor(Date.now() / 1000);
-        const started = far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'placeholder-token\n');
+        const started = far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], 'placeholder-token\n');
         expect(started.stdout).toContain('AIO_REMOTE_RESULT {"status":"ready"');
         const calls = far.read('calls.log');
         expect(calls).toContain(`-Action start -Port 9444 -CoordinatorPort 49791 -LinuxAddress none -CoordinatorHost ${TAILNET}`);
         expect(far.read('token-seen')).toBe('placeholder-token');
         expect(far.read('identity-seen')).toBe('');
         expect(calls).not.toContain('placeholder-token');
-        const [at, address] = readFileSync(MARKER(far, 9444), 'utf8').trim().split(' ');
+        const [at, address, worker] = readFileSync(MARKER(far, 9444), 'utf8').trim().split(' ');
         expect(Number(at)).toBeGreaterThanOrEqual(before);
         expect(address).toBe(TAILNET);
+        expect(worker).toBe(WORKER_START_ID);
         expect(existsSync(join(far.base, 'devapps/apps/9444'))).toBe(false);
         // The PC's own copies are untouched, and status says what the worker is for.
         expect(far.run(['devapp-status']).stdout).toMatch(/a disposable Windows worker here for the copy on port 9444 on another computer, stops by itself at \d\d:\d\d/);
@@ -3214,7 +4639,7 @@ esac
     it('takes the Codex sign-in account with an address, and sends the address on to Windows for the range to be checked again', () => {
       const far = farWithWindows();
       try {
-        far.run(['devapp-worker-start', '9444', '49791', 'someone@example.org', TAILNET], 'token\n');
+        far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, 'someone@example.org', TAILNET], 'token\n');
         expect(far.read('identity-seen')).toBe('someone@example.org');
         const sent = far.read('script-seen');
         expect(sent).toContain('[string]$CoordinatorHost = "none"');
@@ -3231,7 +4656,7 @@ esac
       const far = farWithWindows();
       try {
         for (const bad of ['192.168.1.5', '10.0.0.1', '127.0.0.1', '100.63.0.1', '100.128.0.1', '100.100.100.256', '100.100.100.100;id', '100.64.0', 'localhost', '0.0.0.0']) {
-          expect(far.run(['devapp-worker-start', '9444', '49791', '-', bad], 'token\n').status, bad).toBe(4);
+          expect(far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', bad], 'token\n').status, bad).toBe(4);
         }
         expect(far.read('calls.log')).toBe('');
         expect(existsSync(MARKER(far, 9444))).toBe(false);
@@ -3243,7 +4668,7 @@ esac
     it('has no Windows side to start on, and says so without leaving a marker', () => {
       const none = farWithWindows(false);
       try {
-        expect(none.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n').stdout).toContain('"reason":"this computer has no Windows side');
+        expect(none.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], 'token\n').stdout).toContain('"reason":"this computer has no Windows side');
         expect(existsSync(MARKER(none, 9444))).toBe(false);
       } finally {
         none.endAll();
@@ -3253,7 +4678,7 @@ esac
     it('drops the marker when the worker is confirmed gone, and keeps it when that could not be confirmed', () => {
       const far = farWithWindows();
       try {
-        far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n');
+        far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], 'token\n');
         far.scenario('unclean');
         expect(far.run(['devapp-worker-stop', '9444']).stdout).toContain('"processGone":false');
         expect(existsSync(MARKER(far, 9444))).toBe(true);
@@ -3269,7 +4694,7 @@ esac
       const far = farWithWindows();
       try {
         far.scenario('hang');
-        const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', '49791', '-', TAILNET], {
+        const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], {
           input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
         });
         expect(started.stdout, started.stderr).toContain('cut off or ran too long, so it was removed again (cleanup confirmed)');
@@ -3283,11 +4708,11 @@ esac
       const far = farWithWindows();
       try {
         // Two workers for copies elsewhere: one made five hours ago (past the 4 hour limit), one an hour ago.
-        far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n');
-        far.run(['devapp-worker-start', '9445', '49791', '-', TAILNET], 'token\n');
+        far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], 'token\n');
+        far.run(['devapp-worker-start', '9445', '49791', WORKER_START_ID, '-', TAILNET], 'token\n');
         const now = Math.floor(Date.now() / 1000);
-        writeFileSync(MARKER(far, 9444), `${now - 5 * 3600} ${TAILNET}\n`);
-        writeFileSync(MARKER(far, 9445), `${now - 3600} ${TAILNET}\n`);
+        writeFileSync(MARKER(far, 9444), `${now - 5 * 3600} ${TAILNET} ${WORKER_START_ID}\n`);
+        writeFileSync(MARKER(far, 9445), `${now - 3600} ${TAILNET} ${WORKER_START_ID}\n`);
         writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
         // A start that ends at once as another live test's copy holds the port, after its tidy.
         far.copy(9446, '/tmp/aio-lt-other');
@@ -3306,13 +4731,166 @@ esac
     it('keeps the marker of a worker past its limit that could not be confirmed stopped, to be tried again', () => {
       const far = farWithWindows();
       try {
-        far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n');
-        writeFileSync(MARKER(far, 9444), `${Math.floor(Date.now() / 1000) - 5 * 3600} ${TAILNET}\n`);
+        far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], 'token\n');
+        writeFileSync(MARKER(far, 9444), `${Math.floor(Date.now() / 1000) - 5 * 3600} ${TAILNET} ${WORKER_START_ID}\n`);
         far.scenario('unclean');
         far.copy(9446, '/tmp/aio-lt-other');
         far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
         expect(far.read('calls.log')).toContain('-Action stop -Port 9444');
         expect(existsSync(MARKER(far, 9444))).toBe(true);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    // Two copies on one port number, one here and one elsewhere, each with a worker start of its own.
+    const OTHER_START_ID = '0123456789abcdef'.repeat(2);
+    const stopCalls = (far: ReturnType<typeof farWithWindows>) => far.read('calls.log').split('\n').filter(line => line.includes('-Action stop')).length;
+    const workerMark = (far: ReturnType<typeof farWithWindows>) => join(far.base, 'devapps/winworker-9444.worker');
+
+    it('leaves a replacement worker made for a copy elsewhere running when the copy here that the port\'s first worker was made for stops', async () => {
+      const far = farWithWindows();
+      const coordinator = await far.listen();
+      try {
+        const dir = far.copy(9444, '/tmp/aio-lt-w');
+        writeFileSync(join(dir, 'job'), `${JOB}\n`);
+        expect(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n').stdout).toContain('"status":"ready"');
+        // The worker for a copy on another computer replaces the one on the port.
+        expect(far.run(['devapp-worker-start', '9444', '49791', OTHER_START_ID, '-', TAILNET], 'token\n').stdout).toContain('"status":"ready"');
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+        const stopped = far.run(['devapp-stop', '9444', JOB]);
+        expect(stopped.stdout).toContain('stopped the Harness copy on port 9444');
+        expect(stopped.stdout).toContain('left the disposable Windows worker on port 9444 running: it is another start\'s now');
+        expect(stopCalls(far)).toBe(0);
+        expect(existsSync(dir)).toBe(false);
+        // Every mark of the replacement stays: its id, the tidy's marker and its node id.
+        expect(readFileSync(workerMark(far), 'utf8')).toBe(`${OTHER_START_ID}\n`);
+        expect(readFileSync(MARKER(far, 9444), 'utf8')).toContain(` ${OTHER_START_ID}`);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(true);
+        expect(far.run(['devapp-worker-stop', '9444', OTHER_START_ID]).stdout).toContain('"status":"stopped","processGone":true,"folderGone":true');
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+        expect(existsSync(workerMark(far))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('has a copy here take down its own worker by the start it records, and with it every mark of that worker', async () => {
+      const far = farWithWindows();
+      const coordinator = await far.listen();
+      try {
+        const dir = far.copy(9444, '/tmp/aio-lt-w');
+        far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+        expect(far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]).stdout).toContain('stopped the disposable Windows worker for the copy on port 9444');
+        expect(stopCalls(far)).toBe(1);
+        expect(existsSync(dir)).toBe(false);
+        expect(existsSync(workerMark(far))).toBe(false);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('keeps a replacement worker\'s marks when an older start\'s stop, or its cut-off clean-up, comes after the replacement is ready', () => {
+      const far = farWithWindows();
+      try {
+        far.run(['devapp-worker-start', '9444', '49791', WORKER_START_ID, '-', TAILNET], 'token\n');
+        expect(far.run(['devapp-worker-start', '9444', '49791', OTHER_START_ID, '-', TAILNET], 'token\n').stdout).toContain('"status":"ready"');
+        const marker = readFileSync(MARKER(far, 9444), 'utf8');
+        expect(marker).toContain(` ${OTHER_START_ID}`);
+        // The older start's stop, and the same stop as a cut-off start's clean-up runs it under the lock.
+        expect(far.run(['devapp-worker-stop', '9444', WORKER_START_ID]).stdout).toContain(`"status":"left"`);
+        expect(far.run(['devapp-worker-do', 'stop', '9444', WORKER_START_ID]).stdout).toContain(`"worker":"${OTHER_START_ID}"`);
+        expect(stopCalls(far)).toBe(0);
+        expect(readFileSync(MARKER(far, 9444), 'utf8')).toBe(marker);
+        expect(readFileSync(workerMark(far), 'utf8')).toBe(`${OTHER_START_ID}\n`);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('has the tidy stop only the worker of the start its marker names, and drop a marker whose worker was replaced', () => {
+      const far = farWithWindows();
+      try {
+        far.run(['devapp-worker-start', '9444', '49791', OTHER_START_ID, '-', TAILNET], 'token\n');
+        const old = Math.floor(Date.now() / 1000) - 5 * 3600;
+        // A marker past its time that names an earlier start, whose worker the running one replaced.
+        writeFileSync(MARKER(far, 9444), `${old} ${TAILNET} ${WORKER_START_ID}\n`);
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+        far.copy(9446, '/tmp/aio-lt-other');
+        far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+        expect(stopCalls(far)).toBe(0);
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+        expect(readFileSync(workerMark(far), 'utf8')).toBe(`${OTHER_START_ID}\n`);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(true);
+        // A marker from before starts had ids is stopped by port only while no start is recorded there.
+        writeFileSync(MARKER(far, 9444), `${old} ${TAILNET}\n`);
+        far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+        expect(stopCalls(far)).toBe(0);
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+        rmSync(workerMark(far));
+        writeFileSync(MARKER(far, 9444), `${old} ${TAILNET}\n`);
+        far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+        expect(stopCalls(far)).toBe(1);
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    // What the tidy and a copy's stop run once they hold the worker's lock: the mark is read there, not before, so a start
+    // or stop that changed it while they waited is what they see.
+    it('has the tidy judge the marker it finds under the lock, so a replacement start made after the tidy looked is left running', () => {
+      const far = farWithWindows();
+      try {
+        // The tidy saw an expired marker of an earlier start; before it got the lock a new start replaced worker and marker.
+        far.run(['devapp-worker-start', '9444', '49791', OTHER_START_ID, '-', TAILNET], 'token\n');
+        const fresh = readFileSync(MARKER(far, 9444), 'utf8');
+        const tidy = () => far.run(['devapp-worker-do', 'stop', '9444', 'expired-remote', 'forget-node']);
+        expect(tidy().stdout).toContain('"status":"kept"');
+        expect(stopCalls(far)).toBe(0);
+        expect(readFileSync(MARKER(far, 9444), 'utf8')).toBe(fresh);
+        expect(readFileSync(workerMark(far), 'utf8')).toBe(`${OTHER_START_ID}\n`);
+        // The marker gone meanwhile (its worker was stopped): nothing to judge, so nothing is stopped or removed.
+        rmSync(MARKER(far, 9444));
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+        expect(tidy().stdout).toContain('"status":"none"');
+        expect(stopCalls(far)).toBe(0);
+        expect(readFileSync(workerMark(far), 'utf8')).toBe(`${OTHER_START_ID}\n`);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(true);
+        // Past its limit when the lock is held, the start its marker names is stopped, with every mark.
+        writeFileSync(MARKER(far, 9444), `${Math.floor(Date.now() / 1000) - 5 * 3600} ${TAILNET} ${OTHER_START_ID}\n`);
+        expect(tidy().stdout).toContain('"status":"stopped","processGone":true,"folderGone":true');
+        expect(stopCalls(far)).toBe(1);
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+        expect(existsSync(workerMark(far))).toBe(false);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('has a copy\'s stop leave the worker alone when the copy\'s mark is gone by the time it holds the lock', async () => {
+      const far = farWithWindows();
+      const coordinator = await far.listen();
+      try {
+        const dir = far.copy(9444, '/tmp/aio-lt-w');
+        far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+        expect(existsSync(join(dir, 'winworker'))).toBe(true);
+        // While the copy's stop waited: a worker-stop took the copy's worker down with its mark, and a worker for a copy
+        // elsewhere started on the same port.
+        expect(far.run(['devapp-worker-stop', '9444', WORKER_START_ID]).stdout).toContain('"status":"stopped"');
+        expect(existsSync(join(dir, 'winworker'))).toBe(false);
+        far.run(['devapp-worker-start', '9444', '49791', OTHER_START_ID, '-', TAILNET], 'token\n');
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+        const marker = readFileSync(MARKER(far, 9444), 'utf8');
+        expect(far.run(['devapp-worker-do', 'stop', '9444', 'copy-mark', 'forget-node']).stdout).toContain('"status":"none"');
+        expect(stopCalls(far)).toBe(1);
+        expect(readFileSync(workerMark(far), 'utf8')).toBe(`${OTHER_START_ID}\n`);
+        expect(readFileSync(MARKER(far, 9444), 'utf8')).toBe(marker);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(true);
       } finally {
         far.endAll();
       }
@@ -3475,7 +5053,7 @@ esac
         const { dir } = extendable(far, 9444, '/tmp/aio-lt-mine');
         run(far, ['devapp-extend', '9444', '10']);
         expect(existsSync(join(dir, 'lifetime'))).toBe(true);
-        expect(run(far, ['devapp-stop', '9444']).stdout).toContain('stopped the Harness copy on port 9444');
+        expect(run(far, ['devapp-stop', '9444', copyJob(far.base, 9444)]).stdout).toContain('stopped the Harness copy on port 9444');
         expect(existsSync(dir)).toBe(false);
       } finally { far.endAll(); }
     }, LIMIT);
@@ -3580,7 +5158,7 @@ esac
         const everyday = decoy(far, PRODUCTION, 9444);
         const otherPort = decoy(far, owned, 9445);
         await settle();
-        const stopped = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9444'], { encoding: 'utf8' });
+        const stopped = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9444', copyJob(far.base, 9444)], { encoding: 'utf8' });
         expect(stopped.status).toBe(0);
         expect(await far.exits(mine)).toBe(true);
         expect(alive(everyday)).toBe(true);
@@ -3596,7 +5174,7 @@ esac
         writeFileSync(join(dir, 'executable'), PRODUCTION);
         const everyday = decoy(far, PRODUCTION, 9444);
         await settle();
-        const stopped = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9444'], { encoding: 'utf8' });
+        const stopped = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9444', copyJob(far.base, 9444)], { encoding: 'utf8' });
         expect(stopped.status).toBe(0);
         expect(alive(everyday)).toBe(true);
       } finally { far.endAll(); }

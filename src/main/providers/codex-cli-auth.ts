@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { codexCommand } from '../app/live-test-context';
 import { buildCliSpawnOptions } from '../cli/cli-environment';
 
 export interface CodexCliAuthCheckResult {
@@ -82,7 +83,7 @@ function parseCodexAuthOutput(output: string): CodexCliAuthCheckResult | null {
 
 export async function checkCodexCliAuthentication(): Promise<CodexCliAuthCheckResult> {
   try {
-    const { stdout, stderr } = await execFileAsync('codex', ['login', 'status']);
+    const { stdout, stderr } = await execFileAsync(codexCommand(), ['login', 'status']);
     const parsed = parseCodexAuthOutput([stdout, stderr].filter(Boolean).join('\n'));
     return parsed ?? {
       authenticated: false,

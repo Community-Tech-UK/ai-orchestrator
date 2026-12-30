@@ -7,6 +7,7 @@
  * passed to the shared broker process.
  */
 
+import { codexCommand } from '../../../app/live-test-context';
 import { applySignalFence, type FencedSpawn } from '../../../sandbox/signal-fence';
 
 export const CODEX_TOOL_OUTPUT_TOKEN_LIMIT = 6000;
@@ -41,7 +42,7 @@ export function buildIsolatedAppServerSpawn(
   options: { configOverrides?: readonly string[]; signalFence?: boolean } = {},
 ): FencedSpawn {
   return applySignalFence({
-    command: 'codex',
+    command: codexCommand(),
     args: buildIsolatedAppServerArgs(applyOutputLimit, options.configOverrides),
     ...(options.signalFence === false ? { enabled: false } : {}),
   });

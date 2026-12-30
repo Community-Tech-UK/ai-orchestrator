@@ -9,15 +9,16 @@
 #   argv <id>                                take a JSON list of the runner's own arguments on stdin; the run passes them on
 #   run <id> <commit> <ci> <no-cache>        run the suite, streaming output; last line is the result
 #   fetch <id>                               send the JSON report, gzipped, then tidy up
-#   devapp-start <port> <commit> [mode] [unlock] [fake-keys] [queue owner]
+#   devapp-start <port> <commit> [mode] [unlock] [fake-keys] [queue owner|none] [codex-pin]
 #                                            start a live test's Harness copy (data folder on stdin); see below
 #   devapp-launch-env <port>                 the NAME=value lines a copy was launched with beyond its own (fake key names)
-#   devapp-hold|devapp-stop <port> [owner]   the tunnel's far end; stop a copy
+#   devapp-hold <port> <owner|job>           the tunnel's far end, for that copy only
+#   devapp-stop <port> <owner|job>           stop that one copy (by its queue owner or job id, never by port alone)
 #   devapp-probe <port>                      does the copy's debugging port answer here? (one result line)
 #   devapp-shell <port>                      run a script from stdin beside a copy
 #   devapp-extend <port> <hours>             keep a live copy longer, to 7 days after it started at most
 #   devapp-status                            list the copies here
-#   devapp-worker-start <port> <coordinator> [account|-] [tailnet address|-] [stand-in seconds|-] [linux-space|-]   a disposable Windows worker for the copy on <port>
+#   devapp-worker-start <port> <coordinator> <worker id> [account|-] [tailnet address|-] [stand-in seconds|-] [linux-space|-]   a disposable Windows worker for the copy on <port>
 #                                            (token on stdin, then, when seconds are given, the stand-in Claude script and the gzipped
 #                                            worker program built from the caller's checkout, each as one base64 line; later
 #                                            arguments [tls|-] [test-browser|-] [checkout-program|-] are described at the function),
@@ -26,7 +27,7 @@
 #   devapp-worker-resume <port>              start a held worker again; it reconnects as the same node
 #   devapp-worker-linux-space <port> <status|off|on>   read or set the test-runs switch of that worker's own test-machine config
 #   devapp-coordinator <port> <coordinator>  this computer's Tailscale address, and proof the copy's coordinator listens on it
-#   devapp-worker-stop <port>                stop it and remove its folder
+#   devapp-worker-stop <port> [worker id]    stop it (with an id, only the worker of the start that made it) and remove its folder
 #   devapp-sr <start|focus|log|stop> <port> [seen] the Windows screen reader (NVDA) of a Windows desktop copy; see below
 #   devapp-load <port>                       how busy this machine is, and whether that port's copy is here
 #   devapp-providers                         which AI tools are installed here
@@ -859,6 +860,27 @@ devapp_dir() { printf '%s/apps/%s' "$DEVAPPS" "$1"; }
 
 devapp_state() { cat "$1/state" 2>/dev/null || echo none; }
 
+# Each start that makes a copy gives it a random job id, under the start lock. A port's folder is reused by the next copy, so
+# whatever a start does to "its" copy once the lock is released (report it, stop it) is first checked against this id: a
+# copy that another start has since replaced is never that start's to stop. A copy made before ids existed has none until a
+# look at it or a start joining it gives it one (devapp_job_of).
+devapp_new_job_id() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+devapp_same_job() { [ "$(cat "$1/job" 2>/dev/null)" = "$2" ]; }
+# The copy's job id, giving a copy made before ids existed one first. The new id is linked into place only if none is there
+# yet (a link fails if the name exists), so two callers at once both end up reading the one that won.
+devapp_job_of() {
+  local tmp="$1/job.$$"
+  if [ ! -s "$1/job" ]; then
+    devapp_new_job_id > "$tmp" && ln "$tmp" "$1/job" 2>/dev/null
+    rm -f "$tmp"
+  fi
+  cat "$1/job" 2>/dev/null
+}
+devapp_job_id_ok() {
+  case "$1" in '' | *[!0-9a-f]*) return 1 ;; esac
+  [ "${#1}" = 32 ]
+}
+
 # The job lives as long as the copy. Its id is checked against its command line, since after a restart of this Mac the
 # same id may belong to something else. -ww: with no terminal, macOS's ps cuts the line at 79 columns.
 devapp_alive() {
@@ -867,9 +889,11 @@ devapp_alive() {
   [ -n "$pid" ] && ps -ww -p "$pid" -o command= 2>/dev/null | grep -qE -- "devapp-job ${1##*/}\$"
 }
 
-# Every reason passed here is a fixed phrase from this file, so it never needs escaping.
+# Every reason passed here is a fixed phrase from this file, so it never needs escaping. A start passes the job id of the copy
+# it made or joined as $3 (32 hex digits), once it has one, so the launcher can clean up only that copy (devapp-stop <port> <job>).
 devapp_result() {
-  printf '%s{"status":"%s","reason":"%s"}\n' "$RESULT_PREFIX" "$1" "$2"
+  if [ -n "${3:-}" ]; then printf '%s{"status":"%s","reason":"%s","job":"%s"}\n' "$RESULT_PREFIX" "$1" "$2" "$3"
+  else printf '%s{"status":"%s","reason":"%s"}\n' "$RESULT_PREFIX" "$1" "$2"; fi
 }
 
 # On a Mac Harness is opened through the app launcher (see devapp-job), so it isn't in the job's group, and it may start
@@ -907,6 +931,29 @@ devapp_stop_app() {
   [ -z "$pids" ] || kill -KILL $pids 2>/dev/null
 }
 
+# The processes running this copy's pinned Codex: this user's, whose program is a file the job installed in its private
+# pin folder (the native Codex, first word under codex-pin/node_modules/), or the Node the launcher runs (codex-pin/node-path)
+# given exactly the package's entry (codex-pin/pin.json) as its script. A process that merely names the folder (a `cat`, an
+# editor, a search) is not one of them.
+devapp_codex_pin_pids() {
+  local pin="$1/codex-pin" node entry
+  [ -d "$pin" ] || return 0
+  node="$(cat "$pin/node-path" 2>/dev/null)"
+  entry="$(sed -n 's/.*"entry":"\([^"]*\)".*/\1/p' "$pin/pin.json" 2>/dev/null)"
+  ps -ww -axo pid=,uid=,command= | awk -v uid="$(id -u)" -v native="$pin/node_modules/" -v node="$node" -v entry="$entry" '
+    $2 == uid && index($3, "/../") == 0 &&
+      (index($3, native) == 1 || (node != "" && entry != "" && $3 == node && $4 == entry)) { print $1 }'
+}
+
+# A pinned Codex the copy started runs detached from both the job's group and Harness (its broker is detached), so neither
+# a signal to the group nor stopping Harness reaches it. Every way a copy ends (a stop, the job leaving, the time limit after
+# the job was killed) calls this, while the copy's folder, which says what to look for, still exists.
+devapp_stop_codex_pin() {
+  local pids
+  pids="$(devapp_codex_pin_pids "$1")"
+  [ -z "$pids" ] || kill -KILL $pids 2>/dev/null
+}
+
 devapp_stop_dir() {
   local dir="$1" pid member waited=0
   [ -d "$dir" ] || return 0
@@ -927,6 +974,7 @@ devapp_stop_dir() {
   devapp_stop_app "$dir"
   winworker_stop_for_copy "$dir"
   sweep_orphans "$dir/repo"
+  devapp_stop_codex_pin "$dir"
   if [ "$(cat "$dir/mode" 2>/dev/null || echo dev)" = windows ]; then
     devapp_win "$dir" remove || { echo "[dev app] the Windows folder for port ${dir##*/} could not be removed; it is left for the next start's tidy"; return 0; }
   fi
@@ -1044,15 +1092,26 @@ devapp_owned_by() {
 # running from the same files for the same data folder, and streams its progress until it is ready or has failed. A
 # live copy for another data folder belongs to another live test, so it is left alone. The last line is the result.
 cmd_devapp_start() {
-  local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" fake_keys="${5:-none}" data dir other running=0 tail_pid tree joining=0 worker=
+  local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" fake_keys="${5:-none}" codex_pin="${7:-none}" data dir other running=0 tail_pid tree joining=0 worker= job
   devapp_port_ok "$port" || { echo 'remote-run.sh: the debugging port must be a number from 1024 to 65535' >&2; exit 4; }
+  # "none" holds the owner's place when a Codex pin follows without one.
   local owner="${6:-}"
+  [ "$owner" != none ] || owner=
   [ -z "$owner" ] || devapp_queue_owner_ok "$owner" || exit 4
   case "$commit" in '' | *[!0-9a-f]*) echo 'remote-run.sh: not a commit' >&2; exit 4 ;; esac
   case "$mode" in dev | packaged | windows) ;; *) echo 'remote-run.sh: invalid copy mode' >&2; exit 4 ;; esac
   case "$unlock_signing:$mode" in 0:* | 1:packaged) ;; *) echo 'remote-run.sh: signing unlock requires an owned packaged build' >&2; exit 4 ;; esac
   # Only these four words, in this order: the copy's launch environment is never anything the caller composes.
   case "$fake_keys:$mode" in none:* | anthropic:dev | openai:dev | anthropic,openai:dev) ;; *) echo 'remote-run.sh: fake keys are anthropic and/or openai, for a development copy only' >&2; exit 4 ;; esac
+  # One exact Codex version (see `dev-app.js start --codex-pin`) or none, for a development copy only. Three plain numbers,
+  # so nothing the caller composes reaches npm or a path.
+  case "$codex_pin" in
+    none) ;;
+    *[!0-9.]* | *..* | *.*.*.*) echo 'remote-run.sh: the Codex pin is none or three plain numbers, such as 0.177.4' >&2; exit 4 ;;
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo 'remote-run.sh: the Codex pin is none or three plain numbers, such as 0.177.4' >&2; exit 4 ;;
+  esac
+  case "$codex_pin:$mode" in none:* | *:dev) ;; *) echo 'remote-run.sh: a Codex pin is for a development copy only' >&2; exit 4 ;; esac
   if [ "$unlock_signing" = 1 ]; then IFS= read -r data; else data="$(cat)"; fi
   # A folder of its own under /tmp, as the runbook gives each job: nothing else here is ever a copy's data.
   case "$data" in /tmp/aio-lt-?*) ;; *) echo 'remote-run.sh: the data folder must start /tmp/aio-lt-' >&2; exit 4 ;; esac
@@ -1097,9 +1156,13 @@ cmd_devapp_start() {
       devapp_result taken 'the existing copy uses a different package mode'
       return 0
     fi
-    # The launch environment is fixed when Harness opens, so a copy with other fake keys is replaced, like one with other files.
-    if [ "$(cat "$dir/tree" 2>/dev/null)" = "$tree" ] && [ "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" = "$fake_keys" ]; then
+    # The launch environment is fixed when Harness opens, so a copy with other fake keys or another Codex pin is replaced,
+    # like one with other files.
+    if [ "$(cat "$dir/tree" 2>/dev/null)" = "$tree" ] && [ "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" = "$fake_keys" ] \
+      && [ "$(cat "$dir/codex-pin-version" 2>/dev/null || echo none)" = "$codex_pin" ]; then
       joining=1
+      # A copy made before job ids existed gets one now, so this start can clean up only it.
+      devapp_job_of "$dir" > /dev/null
       [ -f "$dir/winworker" ] && worker=', with a disposable Windows worker'
       echo "[dev app] joining the copy already on port $port; it stops by itself at $(devapp_ends_at "$dir")$worker"
     else
@@ -1141,6 +1204,11 @@ cmd_devapp_start() {
     printf '%s\n' "$mode" > "$dir/mode"
     printf '%s\n' "$unlock_signing" > "$dir/unlock-signing"
     printf '%s\n' "$fake_keys" > "$dir/fake-keys"
+    printf '%s\n' "$codex_pin" > "$dir/codex-pin-version"
+    rm -rf "$dir/codex-pin" "$dir/codex-pin.json"
+    devapp_new_job_id > "$dir/job"
+    # After the new id, before the launch: a tunnel opened for the copy that was here never reaches this one.
+    devapp_end_holds "$port"
     date +%s > "$dir/started"
     echo building > "$dir/state"
     : > "$dir/log"
@@ -1151,20 +1219,62 @@ cmd_devapp_start() {
     echo $! > "$dir/pid"
     echo "[dev app] it stops by itself at $(devapp_ends_at "$dir") unless stopped sooner"
   fi
+  job="$(cat "$dir/job" 2>/dev/null)"
   devapp_unlock
 
   tail -n +1 -f "$dir/log" &
   tail_pid=$!
-  while [ "$(devapp_state "$dir")" = building ] && devapp_alive "$dir"; do sleep 1; done
+  while [ "$(devapp_state "$dir")" = building ] && devapp_alive "$dir" && devapp_same_job "$dir" "$job"; do sleep 1; done
   sleep 1
   kill "$tail_pid" 2>/dev/null
   wait "$tail_pid" 2>/dev/null
   if [ -n "$owner" ] && ! devapp_owned_by "$dir" "$owner"; then
     devapp_result taken 'this queue copy no longer owns that port'
+  elif ! devapp_same_job "$dir" "$job"; then
+    devapp_result failed 'another start replaced this copy while it started' "$job"
   elif [ "$(devapp_state "$dir")" = ready ] && devapp_alive "$dir"; then
-    devapp_result ready ''
+    devapp_ready_result "$dir" "$job"
   else
-    devapp_result failed "$(cat "$dir/reason" 2>/dev/null || echo 'the copy stopped while starting')"
+    devapp_result failed "$(cat "$dir/reason" 2>/dev/null || echo 'the copy stopped while starting')" "$job"
+  fi
+}
+
+# Whether a pinned copy would accept its launcher now and it still answers as the pin (true without a pin). The saved
+# read-back is from the build, so on its own it would let a joined copy pass after losing or changing the launcher. The
+# rules are the app's own (codex-pin.js held), and its reason for refusing is printed.
+devapp_codex_pin_held() {
+  [ "$(cat "$1/codex-pin-version" 2>/dev/null || echo none)" = none ] && return 0
+  "$(cat "$1/codex-pin/node-path" 2>/dev/null)" "$1/repo/scripts/remote-checks/codex-pin.js" held \
+    "$1/codex-pin" "$(cat "$1/data" 2>/dev/null)" "$1/repo" 2>&1
+}
+
+# The ready line for the copy with job id $2, carrying that id like every result after it. A copy with a Codex pin adds what the
+# job read back of it (codex-pin.js readback: fixed-form words and numbers only, so it needs no escaping), so dev-app.js can
+# check both versions without asking the copy again, and stop only that copy if they differ. The held check runs outside the
+# start lock, so a copy that fails it is stopped under the lock and only while it is still this job's: another start may have
+# replaced it meanwhile.
+devapp_ready_result() {
+  local dir="$1" job="$2" readback
+  if ! devapp_codex_pin_held "$dir"; then
+    devapp_lock || { devapp_result failed 'the copy no longer held its pinned Codex, and another start here kept it from being stopped; stop it and start it again' "$job"; return 0; }
+    if ! devapp_same_job "$dir" "$job"; then
+      devapp_unlock
+      devapp_result failed 'another start replaced this copy while it started' "$job"
+      return 0
+    fi
+    devapp_stop_dir "$dir"
+    devapp_unlock
+    devapp_result failed 'the copy no longer held its pinned Codex, so it was stopped; start it again' "$job"
+    return 0
+  fi
+  readback="$(cat "$dir/codex-pin.json" 2>/dev/null)"
+  # Read before this check: a replacement deletes the folder before it writes a new id, so a match says the read was ours.
+  if ! devapp_same_job "$dir" "$job"; then
+    devapp_result failed 'another start replaced this copy while it started' "$job"
+  elif [ -n "$readback" ]; then
+    printf '%s{"status":"ready","reason":"","codexPin":%s,"job":"%s"}\n' "$RESULT_PREFIX" "$readback" "$job"
+  else
+    devapp_result ready '' "$job"
   fi
 }
 
@@ -1179,6 +1289,7 @@ devapp_fail() {
 devapp_job_end() {
   trap - TERM
   devapp_stop_app "$DEVAPP_DIR"
+  devapp_stop_codex_pin "$DEVAPP_DIR"
   winworker_stop_for_copy "$DEVAPP_DIR"
   [ "$(devapp_state "$DEVAPP_DIR")" = failed ] || echo stopped > "$DEVAPP_DIR/state"
   kill -TERM -- "-$$" 2>/dev/null
@@ -1368,7 +1479,7 @@ devapp_wait_ready() {
 
 # devapp-job <port>: the copy itself, leading its own process group.
 cmd_devapp_job() {
-  local port="$1" data commit work stamp install started code renderer_port mode bundle executable waited=0
+  local port="$1" data commit work stamp install started code renderer_port mode bundle executable waited=0 codex_pin
   DEVAPP_DIR="$(devapp_dir "$port")"
   data="$(cat "$DEVAPP_DIR/data")"
   commit="$(cat "$DEVAPP_DIR/commit")"
@@ -1392,6 +1503,7 @@ cmd_devapp_job() {
     if ! devapp_alive "$DEVAPP_DIR"; then
       if [ "$(cat "$DEVAPP_DIR/started" 2>/dev/null)" = "$began" ]; then
         devapp_stop_app "$DEVAPP_DIR"
+        devapp_stop_codex_pin "$DEVAPP_DIR"
         for member in $(pgrep -g "$$" 2>/dev/null); do
           ps -ww -p "$member" -o command= 2>/dev/null | grep -qF -- "$DEVAPP_DIR/" && kill -KILL "$member" 2>/dev/null
         done
@@ -1432,6 +1544,21 @@ cmd_devapp_job() {
   touch "$install/used"
   ln -sfn "$install/repo/node_modules" node_modules || devapp_fail 'could not link the packages'
 
+  # A Codex pin (`dev-app.js start --codex-pin`): that exact version goes into this copy's own folder and first on PATH for the
+  # builds, so build:main's protocol refresh (scripts/refresh-codex-protocol.js) asks it, not whatever Codex this computer has.
+  # The running copy finds it through its own profile (placed after the profile is owned, below); nothing outside the copy's
+  # folder is touched, and no Codex install, home or sign-in of this computer is read or changed.
+  codex_pin="$(cat "$DEVAPP_DIR/codex-pin-version" 2>/dev/null || echo none)"
+  local plain_path="$PATH"
+  if [ "$codex_pin" != none ]; then
+    [ "$mode" = dev ] || devapp_fail 'a Codex pin is for a development copy only'
+    [ -f scripts/remote-checks/codex-pin.js ] || devapp_fail 'this checkout has no scripts/remote-checks/codex-pin.js, so it cannot pin Codex'
+    echo "[dev app] installing Codex $codex_pin for this copy only"
+    node scripts/remote-checks/codex-pin.js install "$codex_pin" "$DEVAPP_DIR/codex-pin" || devapp_fail "Codex $codex_pin could not be installed for this copy"
+    PATH="$DEVAPP_DIR/codex-pin/bin:$PATH"
+    export PATH
+  fi
+
   if [ "$mode" = packaged ]; then
     echo '[dev app] building a signed directory package; no install or publication'
     node scripts/remote-checks/live-test-copy.js package "$DEVAPP_DIR" > "$DEVAPP_DIR/package.log" 2>&1 ||
@@ -1445,6 +1572,17 @@ cmd_devapp_job() {
   echo '[dev app] building the orchestrator tools helper'
   npm run build:aio-mcp-dist > "$DEVAPP_DIR/aio-mcp.log" 2>&1 ||
     { tail -n 40 "$DEVAPP_DIR/aio-mcp.log"; devapp_fail 'npm run build:aio-mcp-dist failed'; }
+  if [ "$codex_pin" != none ]; then
+    # Both the pinned command and the protocol compiled into the copy must be the pin; the start fails otherwise.
+    node scripts/remote-checks/codex-pin.js readback "$DEVAPP_DIR/codex-pin" "$work" > "$DEVAPP_DIR/codex-pin.out" 2>&1
+    code=$?
+    cat "$DEVAPP_DIR/codex-pin.out"
+    [ "$code" -eq 0 ] || devapp_fail "the pinned Codex $codex_pin does not match the protocol this copy was built with"
+    sed -n 's/^AIO_CODEX_PIN_READBACK //p' "$DEVAPP_DIR/codex-pin.out" > "$DEVAPP_DIR/codex-pin.json"
+    [ -s "$DEVAPP_DIR/codex-pin.json" ] || devapp_fail 'the Codex pin read-back was empty'
+    # The builds are done: the copy itself gets the usual PATH and asks its own profile for the pin, for Codex alone.
+    PATH="$plain_path"
+  fi
   echo '[dev app] building the screens'
   NG_CLI_ANALYTICS=false node node_modules/@angular/cli/bin/ng.js build --configuration development \
     --output-path "$DEVAPP_DIR/renderer" > "$DEVAPP_DIR/renderer.log" 2>&1 ||
@@ -1460,8 +1598,12 @@ cmd_devapp_job() {
   if [ "$MAC" = 1 ]; then executable="$work/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"; else executable="$work/node_modules/electron/dist/electron"; fi
   fi
 
-  node scripts/remote-checks/live-test-copy.js prepare "$DEVAPP_DIR" "$data" "$executable" "$mode" "$(cat "$DEVAPP_DIR/tree")" "$port" ||
+  node scripts/remote-checks/live-test-copy.js prepare "$DEVAPP_DIR" "$data" "$executable" "$mode" "$(cat "$DEVAPP_DIR/tree")" "$port" "$codex_pin" ||
     devapp_fail 'the live-test profile or executable could not be owned safely'
+  # After prepare, which empties the profile's overrides folder.
+  if [ "$codex_pin" != none ]; then
+    node scripts/remote-checks/codex-pin.js place "$DEVAPP_DIR/codex-pin" "$data" || devapp_fail 'the pinned Codex could not be placed in the copy profile'
+  fi
 
   if curl -fsS "http://127.0.0.1:$port/json/version" > /dev/null 2>&1; then
     devapp_fail 'something else already answers on that debugging port here'
@@ -1528,18 +1670,79 @@ cmd_devapp_serve() {
   exec node -e "$DEVAPP_SERVE_JS" "$1" "$2"
 }
 
-# devapp-hold <port>: the far end of the Mac's tunnel. Says so once, then lasts as long as the copy, so the tunnel
-# closes when the copy stops for any reason.
+# Whether the copy in $1 is still the one a tunnel was opened for (a queue copy by its owner $2, any other by its job id $3),
+# alive and ready.
+devapp_held_copy() {
+  if [ -n "$2" ]; then devapp_owned_by "$1" "$2"; else devapp_same_job "$1" "$3"; fi &&
+    devapp_alive "$1" && [ "$(devapp_state "$1")" = ready ]
+}
+
+# The far ends (devapp-hold) still running for port $1, one process id a line. Each records itself as holds/<port>.<pid>; a
+# record whose process is no longer a hold of that port is left over and goes.
+devapp_hold_pids() {
+  local mark pid
+  for mark in "$DEVAPPS/holds/$1".*; do
+    [ -e "$mark" ] || continue
+    pid="${mark##*.}"
+    if ps -ww -p "$pid" -o command= 2>/dev/null | grep -qE -- "devapp-hold $1 "; then echo "$pid"; else rm -f "$mark"; fi
+  done
+}
+
+# Ends every tunnel's far end still running for port $1 and waits for each to go, so a copy launched after this is never
+# reached through a tunnel opened for the copy before it. Each was for a copy that has gone, so it would end by itself at its
+# next look; this does not wait for that look. One that will not go is killed, with its pause.
+devapp_end_holds() {
+  local pids pid waited=0
+  pids="$(devapp_hold_pids "$1")"
+  [ -n "$pids" ] || return 0
+  kill -TERM $pids 2>/dev/null
+  while [ -n "$(devapp_hold_pids "$1")" ] && [ "$waited" -lt 50 ]; do sleep 0.2; waited=$((waited + 1)); done
+  for pid in $(devapp_hold_pids "$1"); do
+    pkill -KILL -P "$pid" 2>/dev/null
+    kill -KILL "$pid" 2>/dev/null
+    rm -f "$DEVAPPS/holds/$1.$pid"
+  done
+}
+
+# The id the browser answering on port $1 here gives itself, at the end of its /json/version webSocketDebuggerUrl (new each
+# time it starts; dev-app.js BROWSER_ID), or nothing.
+devapp_browser_id() {
+  curl -fsS -m 5 "http://127.0.0.1:$1/json/version" 2>/dev/null | tr -d '\r\n' |
+    sed -n 's|.*"webSocketDebuggerUrl" *: *"ws://[^"]*/devtools/browser/\([0-9A-Za-z-]\{8,64\}\)".*|\1|p'
+}
+
+# devapp-hold <port> <owner|job>: the far end of the Mac's tunnel to the copy a start made or joined, named as devapp-stop
+# names it. Says `held <browser id>` once, naming the browser that copy's debugging port answers for, so the Mac can tell
+# that copy from anything else answering on its own end of the tunnel. Then it lasts as long as that copy, so the tunnel
+# closes when it stops for any reason. It is never the way to a copy that replaced that one: a start ends every far end
+# for the port (devapp_end_holds) after giving the port its new job id and before launching the new copy. This records
+# itself before its first look at the id, so either that start finds it and ends it, or this look already sees the new id
+# and refuses. The browser id is read between two looks, so a match on the second says it was this copy's. The record and
+# the pause are not local, as the exit trap runs after the function has returned.
 cmd_devapp_hold() {
-  local dir
-  devapp_port_ok "$1" || exit 4
+  local dir owner= job= browser
+  devapp_port_ok "${1:-}" || exit 4
   dir="$(devapp_dir "$1")"
-  local owner="${2:-}"
-  [ -z "$owner" ] || { devapp_owned_by "$dir" "$owner" && devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; } || exit 4
-  echo held
-  while devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; do
-    [ -z "$owner" ] || devapp_owned_by "$dir" "$owner" || break
-    sleep 5
+  if devapp_queue_owner_ok "${2:-}"; then owner="$2"
+  elif devapp_job_id_ok "${2:-}"; then job="$2"
+  else exit 4; fi
+  mkdir -p "$DEVAPPS/holds" || exit 1
+  DEVAPP_HOLD_MARK="$DEVAPPS/holds/$1.$$"
+  DEVAPP_HOLD_NAP=
+  # The pause goes too, or it would keep the connection open after this has gone.
+  trap '[ -z "$DEVAPP_HOLD_NAP" ] || kill "$DEVAPP_HOLD_NAP" 2>/dev/null; rm -f "$DEVAPP_HOLD_MARK"' EXIT
+  trap 'exit 0' TERM
+  : > "$DEVAPP_HOLD_MARK"
+  devapp_held_copy "$dir" "$owner" "$job" || { echo "the copy on port $1 is not the ready copy this tunnel was for"; exit 4; }
+  browser="$(devapp_browser_id "$1")"
+  [ -n "$browser" ] || { echo "the copy on port $1 did not name its browser on its debugging port"; exit 4; }
+  devapp_held_copy "$dir" "$owner" "$job" || { echo "the copy on port $1 is not the ready copy this tunnel was for"; exit 4; }
+  echo "held $browser"
+  while devapp_held_copy "$dir" "$owner" "$job"; do
+    sleep 5 &
+    DEVAPP_HOLD_NAP=$!
+    wait "$DEVAPP_HOLD_NAP"
+    DEVAPP_HOLD_NAP=
   done
 }
 
@@ -1651,13 +1854,23 @@ cmd_devapp_reopen() {
   devapp_result armed ''
 }
 
+# devapp-stop <port> <owner|job>: with a queue owner (36 characters, see devapp_queue_owner_ok) only that queue copy; with a job
+# id (32 hex digits, from a start's result line) only while the copy on that port is still that job's. One of them is
+# required: a port alone names whatever copy is there now, which may be a newer one than the caller means. Either is checked
+# and stopped under the start lock, so a stale stop never stops a newer copy that replaced the one it was for. A queue copy is
+# never stopped without its owner. Every answer ends in one result line; for a copy that isn't a queue's, its status is
+# `stopped`, `left` (another job's copy is on the port now, and was left alone) or `none` (nothing of that job is left), so
+# the caller knows whether the record it keeps for that copy may go.
 cmd_devapp_stop() {
-  devapp_port_ok "$1" || exit 4
-  local owner="${2:-}" dir
+  local owner= job= dir
+  devapp_port_ok "${1:-}" || exit 4
+  [ $# -eq 2 ] || exit 4
   dir="$(devapp_dir "$1")"
-  [ -z "$owner" ] || devapp_queue_owner_ok "$owner" || exit 4
+  if devapp_queue_owner_ok "$2"; then owner="$2"
+  elif devapp_job_id_ok "$2"; then job="$2"
+  else exit 4; fi
   # The identity check and stop share the lock with starts, including when the port has since been reused.
-  devapp_lock || exit 1
+  devapp_lock || { echo "the copy on port $1 could not be stopped: another start here is taking too long"; exit 1; }
   if [ -n "$owner" ]; then
     # An interrupted start may still be waiting for this lock. Do not let it launch after cleanup.
     touch "$DEVAPPS/cancel-$owner" || { devapp_unlock; exit 1; }
@@ -1670,6 +1883,17 @@ cmd_devapp_stop() {
     devapp_unlock
     echo 'this queue copy needs its own stop command' >&2
     exit 1
+  elif ! devapp_same_job "$dir" "$job"; then
+    devapp_unlock
+    # Every copy made since job ids exist has one, so a port with none has nothing of that job left (or no copy at all).
+    if [ -s "$dir/job" ]; then
+      echo "left the copy on port $1 alone: it is not the one this stop was for"
+      devapp_result left 'another copy is on that port now'
+    else
+      echo "no copy of that job is left on port $1"
+      devapp_result none ''
+    fi
+    return 0
   fi
   devapp_stop_dir "$dir"
   if [ -n "$owner" ]; then
@@ -1677,6 +1901,7 @@ cmd_devapp_stop() {
     else devapp_result stopped ''; fi
   else
     echo "stopped the Harness copy on port $1"
+    devapp_result stopped ''
   fi
   devapp_unlock
 }
@@ -1699,17 +1924,25 @@ cmd_devapp_sr() {
 }
 
 # devapp-load <port>: one result line with the 5-minute load average, the processors, the live copies and, when the
-# copy on that port is one of them, its files' tree, data folder and mode, so dev-app.js can pass a busy machine by and
+# copy on that port is one of them, its files' tree, data folder, mode and job id, so dev-app.js can pass a busy machine by and
 # go back to the one with its copy. `kept` says that port's folder is still here, live or not, so `shell` can read a
-# stopped copy's logs. Every value is a number or a fixed-form name, so none needs escaping.
+# stopped copy's logs, and `job` is that folder's job id, live or not, so a stop of what is left there names it and never
+# the port alone (a stopped copy from before ids existed has none, and is left for the next start's tidying). Every value is a number or a fixed-form name, so none needs escaping.
 cmd_devapp_load() {
-  local load cores dir copies=0 copy=null kept=false
+  local load cores dir copies=0 copy=null kept=false job=
   devapp_port_ok "${1:-}" || exit 4
   dir="$(devapp_dir "$1")"
   [ -d "$dir" ] && kept=true
+  # The job id is what a later stop of this copy names (devapp-stop <port> <job>). It is read before and after the rest:
+  # a copy replaced in between has another id (a replacement removes the folder first), and then none is reported, so
+  # nothing read here can be used to stop the replacement. Only a live copy made before ids existed is given one: a file
+  # made in a stopped copy's folder, outside the start lock, could land while that folder is being removed and keep it.
+  if devapp_alive "$dir"; then job="$(devapp_job_of "$dir")"; else job="$(cat "$dir/job" 2>/dev/null)"; fi
   if devapp_alive "$dir"; then
-    copy="$(printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s"}' "$(cat "$dir/tree" 2>/dev/null)" "$(cat "$dir/data" 2>/dev/null)" "$(cat "$dir/mode" 2>/dev/null || echo dev)" "$(cat "$dir/fake-keys" 2>/dev/null || echo none)")"
+    copy="$(printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s","codexPin":"%s"' "$(cat "$dir/tree" 2>/dev/null)" "$(cat "$dir/data" 2>/dev/null)" "$(cat "$dir/mode" 2>/dev/null || echo dev)" "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" "$(cat "$dir/codex-pin-version" 2>/dev/null || echo none)")"
   fi
+  devapp_job_id_ok "$job" && [ "$(cat "$dir/job" 2>/dev/null)" = "$job" ] || job=
+  [ "$copy" = null ] || copy="$copy,\"job\":\"$job\"}"
   if [ "$MAC" = 1 ]; then
     # C locale: in some others the decimal point is a comma, which is not JSON.
     load="$(LC_ALL=C sysctl -n vm.loadavg | awk '{print $3}')"
@@ -1721,7 +1954,7 @@ cmd_devapp_load() {
   for dir in "$DEVAPPS"/apps/*; do
     [ -d "$dir" ] && devapp_alive "$dir" && copies=$((copies + 1))
   done
-  printf '%s{"load":%s,"cores":%s,"copies":%s,"limit":%s,"copy":%s,"kept":%s}\n' "$RESULT_PREFIX" "$load" "$cores" "$copies" "$DEVAPP_LIMIT" "$copy" "$kept"
+  printf '%s{"load":%s,"cores":%s,"copies":%s,"limit":%s,"copy":%s,"kept":%s,"job":"%s"}\n' "$RESULT_PREFIX" "$load" "$cores" "$copies" "$DEVAPP_LIMIT" "$copy" "$kept" "$job"
 }
 
 # devapp-providers: one result line naming which AI tools are installed here, so `dev-app.js start --needs` can pick a
@@ -2317,7 +2550,12 @@ winworker_ps() {
   # another computer is reached only at that computer's Tailscale address. A worker with remote checks needs it too, to
   # reach this space's ssh, whichever computer its copy is on.
   [ "$action" != start ] || { [ "$tailnet" != none ] && [ -z "${AIO_WORKER_CHECKS:-}" ]; } || linux_address="$(linux_space_address)"
-  printf '%s\n' "$WINWORKER_PS" > "$temp_here/$script"
+  # Without its script Windows runs nothing, so this is a refusal (no processGone), like the ones above (devapp-worker-do).
+  if ! printf '%s\n' "$WINWORKER_PS" 2>/dev/null > "$temp_here/$script"; then
+    rm -f -- "$temp_here/$script" "$temp_here/aio-lt-winworker-$port.bundle.gz" 2>/dev/null
+    devapp_result failed 'the worker script could not be put in the Windows temp folder'
+    return 0
+  fi
   out="$(run_windows "$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
     -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" ${bundle_args[@]+"${bundle_args[@]}"} 2>&1 < /dev/null | tr -d '\r')"
   rm -f -- "$temp_here/$script" "$temp_here/aio-lt-winworker-$port.bundle.gz"
@@ -2327,7 +2565,8 @@ winworker_ps() {
   else
     # What Windows said, cut to plain characters so it can sit in the answer's text.
     line="$(printf '%s' "$out" | tr '\n' ' ' | tr -cd 'A-Za-z0-9 .:_/-' | cut -c1-200)"
-    devapp_result failed "the Windows side gave no answer${line:+: $line}"
+    # Whatever the Windows side did before it stopped answering is not known, so this is no refusal (devapp-worker-do).
+    printf '%s{"status":"failed","reason":"%s","processGone":null}\n' "$RESULT_PREFIX" "the Windows side gave no answer${line:+: $line}"
   fi
 }
 
@@ -2373,40 +2612,48 @@ tailnet_address() {
   return 1
 }
 
-# A worker made for a copy on another computer has no copy here to take it down. Its marker records when it was made; one past
-# the standard limit (the copy's own, so the copy is gone by then) is stopped and removed here, under the worker's lock.
+# A worker made for a copy on another computer has no copy here to take it down. Its marker records when it was made and by
+# which start; one past the standard limit (the copy's own, so the copy is gone by then) is stopped here if that start's
+# worker is still the one on the port. The marker's time and start are read under the worker's lock (devapp-worker-do
+# expired-remote), so a start that replaces the marker meanwhile is never taken for the expired one.
 winworker_tidy_remote() {
-  local marker port started
+  local marker port
   for marker in "$DEVAPPS"/winworker-*.remote; do
     [ -f "$marker" ] || continue
     port="${marker##*/winworker-}"
     port="${port%.remote}"
     devapp_port_ok "$port" || continue
-    started="$(awk 'NR == 1 { print $1 }' "$marker" 2>/dev/null)"
-    case "$started" in '' | *[!0-9]*) started=0 ;; esac
-    [ $(($(date +%s) - 10#$started)) -ge "$DEVAPP_LIFETIME_SECONDS" ] || continue
     winworker_available || continue
-    case "$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port")" in
-      *'"processGone":true'*'"folderGone":true'*) rm -f -- "$marker" "$DEVAPPS/winworker-$port.node" ;;
-    esac
+    with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" expired-remote forget-node > /dev/null
   done
 }
 
-# Removes a copy's Windows worker as the copy goes, if it made one. Says so plainly when that could not be confirmed.
+# Removes a copy's Windows worker as the copy goes, if it made one and it is still the one on the port: the copy's mark names
+# the start that made it, and devapp-worker-do reads it under the worker's lock (copy-mark) and stops only that start's
+# worker; a mark gone by then names no worker, so none is stopped. Says so plainly when that could not be confirmed.
 winworker_stop_for_copy() {
-  local dir="$1" result
+  local dir="$1" port="${1##*/}" result code
   [ ! -f "$dir/queue-owner" ] || return 0
-  rm -f -- "$DEVAPPS/winworker-${dir##*/}.node"
-  [ -f "$dir/winworker" ] || return 0
+  if [ ! -f "$dir/winworker" ]; then
+    # No worker of this copy: a node id left on the port goes too, unless another start's worker is there now.
+    [ ! -f "$DEVAPPS/winworker-$port.node" ] || with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do forget "$port"
+    return 0
+  fi
   if ! winworker_available; then
     echo "the disposable Windows worker could not be stopped: there is no Windows side here"
     return 0
   fi
-  result="$(winworker_ps stop "${dir##*/}")"
-  winworker_forget_keys "${dir##*/}"
+  result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" copy-mark forget-node)"
+  code=$?
+  if [ "$code" -eq "$BUSY" ]; then
+    echo "the disposable Windows worker for the copy on port $port could not be stopped: another start or stop of that worker is running; run worker-stop --port $port"
+    return 0
+  fi
   case "$result" in
-    *'"processGone":true'*'"folderGone":true'*) echo "stopped the disposable Windows worker for the copy on port ${dir##*/}" ;;
-    *) echo "the disposable Windows worker for the copy on port ${dir##*/} could not be confirmed stopped: $result" ;;
+    *'"status":"left"'*) echo "left the disposable Windows worker on port $port running: it is another start's now" ;;
+    *'"status":"none"'*) echo "the disposable Windows worker for the copy on port $port was already gone" ;;
+    *'"processGone":true'*'"folderGone":true'*) echo "stopped the disposable Windows worker for the copy on port $port" ;;
+    *) echo "the disposable Windows worker for the copy on port $port could not be confirmed stopped: $result" ;;
   esac
 }
 
@@ -2502,23 +2749,141 @@ winworker_checks_prepare() {
   export WSLENV="AIO_WORKER_CHECKS_KEY:AIO_WORKER_CHECKS_HOSTKEY:AIO_WORKER_CHECKS_USER:AIO_WORKER_CHECKS_PORT${WSLENV:+:$WSLENV}"
 }
 
-# devapp-worker-do <action> <port> [coordinator port] [tailnet address]: the part of start, stop, hold and resume that runs under the lock. The worker's
-# node id is kept in a file beside the lock, because the fixture folder that holds it is removed with the worker: a start
-# that was cut off after the worker signed in is cleaned up here with nobody listening, and the later stop must still be
-# able to say which node the copy has to revoke.
+# Which start a worker mark names: the 32 hex digits in field <field> of <file>, `unclaimed` for a mark written before
+# starts had ids (it names no start), or nothing when there is no such mark.
+winworker_mark_owner() {
+  local owner
+  [ -f "$1" ] || return 0
+  owner="$(awk -v f="$2" 'NR == 1 { print $f }' "$1" 2>/dev/null)"
+  printf '%s' "$owner" | grep -Eq '^[0-9a-f]{32}$' || owner=unclaimed
+  printf '%s' "$owner"
+}
+
+# Puts <file> back as it was: <content> when it was there (<had> is 1), otherwise no file.
+winworker_put_back() {
+  if [ "$2" = 1 ]; then printf '%s\n' "$3" > "$1"; else rm -f -- "$1"; fi
+}
+
+# devapp-worker-do <action> <port> [worker id|unclaimed|copy-mark|expired-remote|-] [start: coordinator port [tailnet address] | stop: forget-node]: the
+# part of start, stop, hold and resume that runs under the worker's lock. Every mark of the port's worker is written and
+# removed here, under that lock, so a start or stop can never act on marks another one made while it waited:
+#   winworker-<port>.worker   the id of the start whose worker is on the port (the caller's, see devapp-worker-start);
+#   <copy folder>/winworker   "<coordinator port> <id>", for a copy here, so the copy's stop takes its worker down;
+#   winworker-<port>.remote   "<made at> <tailnet address> <id>", for a copy elsewhere, so the tidy removes it in time;
+#   winworker-<port>.node     the worker's node id, kept past its folder (removed with the worker): a start that was cut off
+#                             after the worker signed in is cleaned up here with nobody listening, and a later stop must
+#                             still say which node the copy has to revoke.
+# A start writes its id and its copy's mark before Windows is asked to start anything: from then on whatever is on the port
+# is that start's (winworker_ps start joins or replaces any worker there). Its remote-checks key is made first, as that
+# touches nothing on Windows. A start refused before it reached the worker on the port puts both marks back as they were,
+# so a stop naming the refused start never stops a worker that is still another start's. Such a refusal is a failed answer
+# without processGone: a Windows side that went through its clean-up says processGone, and one that gave no answer says it
+# as null, as either may have replaced the worker.
+# A stop given an id stops only while winworker-<port>.worker names it, and `unclaimed` (a mark from before ids) only while
+# no start is recorded: otherwise it is left alone ("left", with that start's id as `worker`, so the caller can tell which of
+# its starts it is) or there is no worker of that start here ("none"), and the only marks it removes are its own, as the
+# worker they describe has gone. A stop that goes ahead gives back every remote-checks key of the port and, once the worker
+# is confirmed gone, every mark of the port (all describe that worker); with forget-node the node id too (and with "none").
+# The automatic clean-ups name no id of their own: they name the mark that records it, read here under the lock, so a mark
+# another start or stop changed while they waited is what they act on. `copy-mark` is the copy's mark (the copy's stop): with
+# none, nothing is stopped ("none"; with forget-node the node id goes only while no start is recorded). `expired-remote` is
+# the tidy's marker: with none, or one not yet past the standard limit, nothing is stopped or removed.
+# devapp-worker-do forget <port>: removes the node id when no start is recorded on the port, so a later copy never inherits it.
 cmd_devapp_worker_do() {
-  local action="${1:-}" port="${2:-}" result id file tag=
+  local action="${1:-}" port="${2:-}" worker="${3:--}" result id file mark have dir copy_mark copy_line forget= proceed=1 tag=
+  local had_mark=0 had_copy=0 previous= previous_copy= remote started
   file="$DEVAPPS/winworker-$port.node"
-  if [ "$action" = start ] && [ -n "${AIO_WORKER_CHECKS:-}" ]; then
-    winworker_checks_prepare "$port" || { devapp_result failed "$WINWORKER_CHECKS_WHY"; return 0; }
-    tag="$WINWORKER_CHECKS_TAG"
+  mark="$DEVAPPS/winworker-$port.worker"
+  dir="$(devapp_dir "$port")"
+  [ "$worker" != - ] || worker=
+  have="$(cat "$mark" 2>/dev/null)"
+  if [ "$action" = forget ]; then
+    [ -n "$have" ] || rm -f -- "$file"
+    return 0
   fi
-  result="$(winworker_ps "$@")"
+  if [ "$action" = stop ]; then
+    [ "${4:-}" != forget-node ] || forget=1
+    case "$worker" in
+      copy-mark)
+        if [ ! -f "$dir/winworker" ]; then
+          [ -z "$forget" ] || [ -n "$have" ] || rm -f -- "$file"
+          devapp_result none 'there is no worker of that copy here'
+          return 0
+        fi
+        worker="$(winworker_mark_owner "$dir/winworker" 2)" ;;
+      expired-remote)
+        remote="$DEVAPPS/winworker-$port.remote"
+        [ -f "$remote" ] || { devapp_result none 'there is no worker for a copy elsewhere on that port'; return 0; }
+        started="$(awk 'NR == 1 { print $1 }' "$remote" 2>/dev/null)"
+        case "$started" in '' | *[!0-9]*) started=0 ;; esac
+        [ $(($(date +%s) - 10#$started)) -ge "$DEVAPP_LIFETIME_SECONDS" ] \
+          || { devapp_result kept 'that worker is not past its standard limit yet'; return 0; }
+        worker="$(winworker_mark_owner "$remote" 3)" ;;
+    esac
+    case "$worker" in
+      '') ;;
+      unclaimed) [ -z "$have" ] || proceed=0 ;;
+      *) [ "$have" = "$worker" ] || proceed=0 ;;
+    esac
+    if [ "$proceed" = 0 ]; then
+      # The worker these marks describe is no longer on the port.
+      [ "$(winworker_mark_owner "$dir/winworker" 2)" != "$worker" ] || rm -f -- "$dir/winworker"
+      [ "$(winworker_mark_owner "$DEVAPPS/winworker-$port.remote" 3)" != "$worker" ] || rm -f -- "$DEVAPPS/winworker-$port.remote"
+      if printf '%s' "$have" | grep -Eq '^[0-9a-f]{32}$'; then
+        printf '%s{"status":"left","reason":"the worker on that port is another start'"'"'s, so it was left alone","worker":"%s"}\n' "$RESULT_PREFIX" "$have"
+      elif [ -n "$have" ]; then devapp_result left 'the worker on that port is another start'"'"'s, so it was left alone'
+      else
+        [ -z "$forget" ] || rm -f -- "$file"
+        devapp_result none 'there is no worker of that start here'
+      fi
+      return 0
+    fi
+  fi
+  if [ "$action" = start ]; then
+    if [ -n "${AIO_WORKER_CHECKS:-}" ]; then
+      winworker_checks_prepare "$port" || { devapp_result failed "$WINWORKER_CHECKS_WHY"; return 0; }
+      tag="$WINWORKER_CHECKS_TAG"
+    fi
+    if [ -n "${5:-}" ]; then
+      copy_mark="$DEVAPPS/winworker-$port.remote"
+      copy_line="$(date +%s) $5 $worker"
+    else
+      # Checked again here: a copy that went while this start waited for the lock must get no worker.
+      if ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
+        [ -z "$tag" ] || winworker_keys remove "$tag"
+        devapp_result failed 'there is no running Harness copy on that debugging port here'
+        return 0
+      fi
+      copy_mark="$dir/winworker"
+      copy_line="${4:-} $worker"
+    fi
+    [ ! -e "$mark" ] || { had_mark=1; previous="$have"; }
+    [ ! -e "$copy_mark" ] || { had_copy=1; previous_copy="$(cat "$copy_mark" 2>/dev/null)"; }
+    if ! { printf '%s\n' "$worker" > "$mark" && printf '%s\n' "$copy_line" > "$copy_mark"; } 2>/dev/null; then
+      winworker_put_back "$mark" "$had_mark" "$previous"
+      winworker_put_back "$copy_mark" "$had_copy" "$previous_copy" 2>/dev/null
+      [ -z "$tag" ] || winworker_keys remove "$tag"
+      devapp_result failed 'the worker could not be recorded'
+      return 0
+    fi
+    result="$(winworker_ps start "$port" "${4:-0}" "${5:-none}")"
+  else
+    result="$(winworker_ps "$action" "$port")"
+  fi
   case "$action" in
     # The key made for this start stays only when a worker that holds it came up; a failed start or one that joined a worker
-    # already running (which keeps its own key) gives it back. A stop gives back every key of that port.
-    start) [ -z "$tag" ] || case "$result" in *'"status":"ready","joined":false'*) ;; *) winworker_keys remove "$tag" ;; esac ;;
-    stop) winworker_forget_keys "$port" ;;
+    # already running (which keeps its own key) gives it back.
+    start)
+      [ -z "$tag" ] || case "$result" in *'"status":"ready","joined":false'*) ;; *) winworker_keys remove "$tag" ;; esac
+      case "$result" in
+        *'"status":"ready"'* | *'"status":"failed"'*'"processGone"'*) ;;
+        *)
+          winworker_put_back "$mark" "$had_mark" "$previous"
+          winworker_put_back "$copy_mark" "$had_copy" "$previous_copy" 2>/dev/null ;;
+      esac ;;
+    stop)
+      winworker_forget_keys "$port"
+      case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$mark" "$dir/winworker" "$DEVAPPS/winworker-$port.remote" ;; esac ;;
   esac
   id="$(printf '%s' "$result" | sed -n 's/.*"nodeId":"\([0-9a-fA-F-]*\)".*/\1/p')"
   if [ -n "$id" ]; then
@@ -2526,11 +2891,15 @@ cmd_devapp_worker_do() {
   elif [ "$action" = stop ] && [ -s "$file" ]; then
     result="$(printf '%s' "$result" | sed "s/\"nodeId\":null/\"nodeId\":\"$(cat "$file")\"/")"
   fi
+  if [ -n "$forget" ]; then
+    case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$file" ;; esac
+  fi
   printf '%s\n' "$result"
 }
 
-# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-] [test-browser|-] [checkout-program|-], with the pairing token on stdin
-# (one line). Without an address the copy on <port> must be running here and the coordinator is always this computer's own
+# devapp-worker-start <port> <coordinator port> <worker id> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-] [test-browser|-] [checkout-program|-], with the pairing token on stdin
+# (one line). The worker id (32 hex digits, made by the caller for this start) names the worker this start makes or joins, so
+# a later stop that names it stops this one and no newer start's (see devapp-worker-do). Without an address the copy on <port> must be running here and the coordinator is always this computer's own
 # (the installed Harness's port is refused). With one, the copy runs on another computer (a Mac, which has the AI tools the
 # PC lacks) and the worker joins its coordinator at that computer's Tailscale address: nothing about the copy is checked
 # here, and the worker is marked in winworker-<port>.remote so the tidy of a later start removes it after the copy's
@@ -2542,17 +2911,18 @@ cmd_devapp_worker_do() {
 # that, because the installed worker program on this computer may predate the code that keeps it off the real sign-ins.
 # A last argument `linux-space` (dev-app.js worker-start --remote-checks) gives that worker its own test-machine config
 # naming this PC's Linux space, and a key only it holds (winworker_checks_prepare), so test runs from its jobs go there.
-# A 9th argument `checkout-program` (dev-app.js worker-start --checkout-program) runs the caller's worker program (that same
+# A 10th argument `checkout-program` (dev-app.js worker-start --checkout-program) runs the caller's worker program (that same
 # program line) with this computer's own AI tool sign-ins, as a plain worker has them; it goes with no stand-in, test browser or
 # Codex account.
-# A 7th argument `tls` (dev-app.js worker-start --tls; needs the tailnet address) adds a last stdin line, the public certificate
+# An 8th argument `tls` (dev-app.js worker-start --tls; needs the tailnet address) adds a last stdin line, the public certificate
 # of the copy's own authority: the worker joins at wss://<address>:<coordinator port> and trusts only that, in its own folder.
-# An 8th argument `test-browser` (dev-app.js worker-start --test-browser) gives the worker its own Chrome for Testing and a private
+# A 9th argument `test-browser` (dev-app.js worker-start --test-browser) gives the worker its own Chrome for Testing and a private
 # copy of the browser extension that connects to a native host name of this fixture only (removed with it). Like a stand-in worker
 # it runs the worker program built from the caller's checkout: the gzipped, base64 program is the line after the stand-in's (or the
 # first one after the token when there is no stand-in).
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" tls="${7:-}" browser="${8:-}" checkout="${9:-}" token standin bundle ca bundle_file dir code
+  local port="${1:-}" coordinator="${2:-}" worker="${3:-}" identity="${4:-}" tailnet="${5:-}" standin_seconds="${6:-}" checks="${7:-}" tls="${8:-}" browser="${9:-}" checkout="${10:-}" token standin bundle ca bundle_file dir code
+  printf '%s' "$worker" | grep -Eq '^[0-9a-f]{32}$' || { echo 'remote-run.sh: the worker id must be 32 hex digits' >&2; exit 4; }
   [ "$identity" != - ] || identity=
   [ "$tailnet" != - ] || tailnet=
   [ "$standin_seconds" != - ] || standin_seconds=
@@ -2621,13 +2991,9 @@ cmd_devapp_worker_start() {
     return 0
   fi
   mkdir -p "$DEVAPPS"
-  # Marked before anything is made, so a start cut off part-way is still cleaned up when the copy stops (or, for a copy
-  # elsewhere, when the tidy finds the marker past its time).
-  if [ -n "$tailnet" ]; then
-    printf '%s %s\n' "$(date +%s)" "$tailnet" > "$DEVAPPS/winworker-$port.remote"
-  else
-    echo "$coordinator" > "$dir/winworker"
-  fi
+  # The copy's mark (or, for a copy elsewhere, the tidy's marker) is written under the worker's lock just before Windows is
+  # asked anything (devapp-worker-do), so a start cut off part-way is still cleaned up when the copy stops or the tidy finds
+  # it past its time, and no other start or stop can remove it in between.
   # The worker program is a file, not an environment variable: Windows limits one to 32,767 characters.
   bundle_file=
   if [ -n "$bundle" ]; then
@@ -2655,7 +3021,7 @@ cmd_devapp_worker_start() {
   [ -z "$browser" ] || WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-420}"
   export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_CHECKOUT_PROGRAM:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER${WSLENV:+:$WSLENV}"
   unset token bundle ca
-  winworker_start_guarded "$port" "$coordinator" "$tailnet"
+  winworker_start_guarded "$port" "$worker" "$coordinator" "$tailnet"
   [ -z "$bundle_file" ] || rm -f -- "$bundle_file"
   return 0
 }
@@ -2677,9 +3043,9 @@ winworker_kill_tree() {
 # script is told to stop) or runs past its bound is undone here, not left for the copy's own stop hours later: the
 # worker process and folder are removed under the same lock and the mark is dropped once that is confirmed.
 winworker_start_guarded() {
-  local port="$1" coordinator="$2" tailnet="${3:-}" child watchdog code cut=0 result
+  local port="$1" worker="$2" coordinator="$3" tailnet="${4:-}" child watchdog code cut=0 result
   trap 'cut=1; winworker_kill_tree "$child"' HUP INT TERM PIPE
-  with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do start "$port" "$coordinator" ${tailnet:+"$tailnet"} &
+  with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do start "$port" "$worker" "$coordinator" ${tailnet:+"$tailnet"} &
   child=$!
   # The bound is met by telling this shell, so the one trap above ends the start and finishes before anything else goes on.
   ( sleep "$WINWORKER_START_SECONDS"; kill -TERM "$$" ) >/dev/null 2>&1 &
@@ -2691,10 +3057,12 @@ winworker_start_guarded() {
   winworker_kill_tree "$watchdog"
   trap - HUP INT TERM PIPE
   if [ "$cut" = 1 ] || [ "$code" -ge 128 ]; then
-    result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port")"
+    # Only this start's worker: one a newer start has made meanwhile is left alone, with its marks. devapp-worker-do removes
+    # the marks, under the lock, once this start's worker is confirmed gone.
+    result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" "$worker")"
     case "$result" in
+      *'"status":"left"'*) devapp_result failed "the worker's start was cut off or ran too long, and the worker on that port is another start's, so it was left alone" ;;
       *'"processGone":true'*'"folderGone":true'*)
-        rm -f -- "$(devapp_dir "$port")/winworker" "$DEVAPPS/winworker-$port.remote"
         devapp_result failed "the worker's start was cut off or ran too long, so it was removed again (cleanup confirmed)" ;;
       *) devapp_result failed "the worker's start was cut off or ran too long, and its clean-up could not be confirmed: run worker-stop" ;;
     esac
@@ -2703,21 +3071,21 @@ winworker_start_guarded() {
   [ "$code" -ne "$BUSY" ] || devapp_result busy 'another start or stop of that worker is running'
 }
 
-# devapp-worker-stop <port>: stops that port's Windows worker and removes its folder. It only ever touches the fixture
-# folder named for the port, so it is safe to run when nothing is there, or after the copy has gone.
+# devapp-worker-stop <port> [worker id]: stops that port's Windows worker and removes its folder. It only ever touches the fixture
+# folder named for the port, so it is safe to run when nothing is there, or after the copy has gone. With a worker id it
+# stops only the worker of the start that made that id, and leaves another start's alone ("left"), with its marks. The marks
+# go under the worker's lock (devapp-worker-do) once the worker is confirmed gone; until then they stay, so the copy's stop
+# or the tidy still tries again.
 cmd_devapp_worker_stop() {
-  local port="${1:-}" dir code result
+  local port="${1:-}" worker="${2:-}" code result
   devapp_port_ok "$port" || exit 4
-  dir="$(devapp_dir "$port")"
+  [ -z "$worker" ] || printf '%s' "$worker" | grep -Eq '^[0-9a-f]{32}$' || { echo 'remote-run.sh: the worker id must be 32 hex digits' >&2; exit 4; }
   winworker_available || { devapp_result none 'this computer has no Windows side, so there is nothing to stop'; return 0; }
   mkdir -p "$DEVAPPS"
-  result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port")"
+  result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" "${worker:--}")"
   code=$?
   [ "$code" -ne "$BUSY" ] || { devapp_result busy 'another start or stop of that worker is running'; return 0; }
   printf '%s\n' "$result"
-  rm -f -- "$dir/winworker"
-  # The marker of a worker for a copy elsewhere is the only thing that would remove it later, so it stays until both are gone.
-  case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$DEVAPPS/winworker-$port.remote" ;; esac
 }
 
 # devapp-worker-hold|devapp-worker-resume <port> and devapp-worker-linux-space <port> <status|off|on>: under the same lock as

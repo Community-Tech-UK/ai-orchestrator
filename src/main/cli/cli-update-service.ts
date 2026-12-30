@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from 'fs';
 import { posix as pathPosix, win32 as pathWin32 } from 'path';
+import { isLiveTestCodexPinned } from '../app/live-test-context';
 import { getLogger } from '../logging/logger';
 import { defaultExecFileAsync } from './cli-update-exec';
 import {
@@ -359,12 +360,10 @@ export class CliUpdateService {
 
     if (ownedOnly && !owned) return { ...base, reason: `${displayName} has no test-owned install in this live-test copy, so it is not updated.` };
 
-    if (!info.installed) {
-      return {
-        ...base,
-        reason: `${displayName} is not installed.`,
-      };
-    }
+    if (!info.installed) return { ...base, reason: `${displayName} is not installed.` };
+
+    // A pinned live-test copy runs only its one Codex: neither the computer's install nor a test-owned one is updated.
+    if (type === 'codex' && isLiveTestCodexPinned()) return { ...base, reason: `This live-test copy is pinned to one ${displayName} version, so it is not updated.` };
 
     if (owned) {
       return { ...this.withCommand(base, LIVE_TEST_NPM, liveTestUpdateArgs(owned), 'npm'), liveTestInstallId: owned.installId };

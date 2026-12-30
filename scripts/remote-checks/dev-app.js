@@ -11,7 +11,7 @@
  * carries this Mac's debugging port to the copy's, so the agent drives it over CDP at http://127.0.0.1:<port> exactly
  * as it would a copy started here. The tunnel closes by itself when the copy stops. A tunnel that is slow to come up, or
  * that nothing answers behind, is stopped and tried again (3 tries); if all fail the copy is stopped and the failure
- * names each try's reason and whether the copy itself answers on its computer, in the port's tunnel.log.
+ * names each try's reason and whether the copy itself answers on its computer, in that copy's tunnel log.
  *
  *   node <Harness checkout>/scripts/remote-checks/dev-app.js start --port <debugging port> --data /tmp/aio-lt-<name>
  *   node .../dev-app.js shell --port <debugging port> '<command>'   # runs beside the copy, its data folder in
@@ -40,8 +40,8 @@
  *
  * Run it from inside the checkout being tested; the files on disk go, uncommitted ones included. Exits 0 when done, 1
  * when the copy failed to build or start (its output says why), 2 for a usage mistake, and 75 when this Mac is the one
- * to use: start the copy here, as the live-test runbook's "On this Mac" part says. With --remote-only, and always for a
- * signed package (which has no procedure on this Mac), start waits for an eligible remote computer instead and never
+ * to use: start the copy here, as the live-test runbook's "On this Mac" part says. With --remote-only or --codex-pin, and
+ * always for a signed package (which has no procedure on this Mac), start waits for an eligible remote computer instead and never
  * returns 75. `--needs codex,copilot` names the AI tools the check needs: only a computer that has every one installed
  * may take the copy, this Mac never does, and when every computer has answered and none has them, start sends nothing
  * and exits 3 saying what each lacks. That is installation only; whether a tool is signed in is for the copy to report.
@@ -51,6 +51,15 @@
  * AIO_LIVETEST_FAKE_KEYS, read by src/main/app/live-test-context.ts in a verified live test): no key value exists in the
  * copy, so nothing can send one. It is applied only when the copy is started on another computer (not on this Mac after
  * exit 75), and a copy started with different fake keys is replaced, never joined. Pair it with fake-ollama.js.
+ *
+ * --codex-pin <x.y.z> (development copies only) runs that exact Codex CLI in the copy instead of the computer's own, and builds
+ * the copy's protocol snapshot with it: scripts/remote-checks/codex-pin.js installs only that one package into the copy's own
+ * folder (no global install, Codex home or sign-in is touched), the builds put it first on PATH, and the running copy runs it
+ * wherever Harness starts Codex (src/main/app/live-test-context.ts `codexCommand`). The start reads both back
+ * and fails, stopping the copy, unless the pinned command and the protocol compiled into the copy are the pin; the receipt
+ * carries `codexPin: {requested, cli, protocolStamp}`. A copy started with another pin is replaced, never joined. The pin and the
+ * launcher issued for it are in the copy's ownership receipt, so a copy whose launcher is lost, replaced or made unsafe fails
+ * instead of using another Codex, and a join stops it.
  *
  * --windows starts the copy on the PC's own Windows desktop (navigator.platform Win32, Windows keyboard labels) instead of
  * its Linux space: scripts/remote-checks/windows-copy.js does the install, builds and launch with Windows' Node. It is
@@ -70,6 +79,7 @@ const { appendRunLog, isLoopRun, readConfig, remoteChecksDir } = require('./rout
 const { SSH_OPTIONS, sendScript, sendSnapshot, sshCommand } = require('./run-remote');
 const { SnapshotRefused, cleanGitEnv, snapshotFileHash, takeSnapshot } = require('./snapshot');
 const { seedExpression } = require('./dev-app-seed');
+const { HOLD_LOCK } = require('./mac-turn');
 
 const STAY_HERE = 75;
 const USAGE_ERROR = 2;
@@ -82,6 +92,17 @@ const NEEDABLE_TOOLS = ['claude', 'codex', 'copilot', 'agy', 'opencode', 'cursor
  * anywhere (receipt, state file, the copy's launch environment); there is no key value, real or fake.
  */
 const FAKE_KEY_NAMES = ['anthropic', 'openai'];
+/** What `--codex-pin` may name: one released version, three plain numbers. Only this ever reaches the far script. */
+const CODEX_PIN_VERSION = /^\d+\.\d+\.\d+$/;
+/** A copy's job id (remote-run.sh `devapp_new_job_id`), in a start's result lines and a look at the copy, so a stop reaches only that copy. */
+const JOB_ID = /^[0-9a-f]{32}$/;
+/** A disposable Windows worker's id, made here for each worker-start and recorded on the PC, so a stop reaches only that worker. */
+const WORKER_ID = /^[0-9a-f]{32}$/;
+/**
+ * The id a browser's debugging port gives itself, at the end of its /json/version webSocketDebuggerUrl. It is new each time
+ * the browser starts, so it tells one copy's Harness from any other that answers on the same port.
+ */
+const BROWSER_ID = /^[0-9A-Za-z-]{8,64}$/;
 /** What `worker-linux-space` takes; remote-run.sh accepts the same three. */
 const LINUX_SPACE_SWITCHES = ['status', 'off', 'on'];
 const RESULT_PREFIX = 'AIO_REMOTE_RESULT ';
@@ -107,6 +128,8 @@ const CDP_LIMIT_MS = 15_000;
  * A branch cut before they landed has neither, and without this check it fails only after the install and both builds.
  */
 const LIVE_TEST_FILES = ['scripts/remote-checks/live-test-copy.js', 'src/main/app/live-test-context.ts'];
+/** What a pinned copy needs besides those: the helper the far job runs. */
+const CODEX_PIN_FILES = ['scripts/remote-checks/codex-pin.js'];
 const DATA_FOLDER = /^\/tmp\/aio-lt-[A-Za-z0-9._-][A-Za-z0-9._/-]*$/;
 /** The installed Harness's own coordinator port. A disposable worker never joins it. */
 const INSTALLED_COORDINATOR_PORT = 4878;
@@ -152,7 +175,7 @@ const SR_LIMIT_MS = 3 * 60_000;
 
 const USAGE = `dev-app: a live test's Harness copy, run on another computer and driven from here.
 
-  start --port <debugging port> --data /tmp/aio-lt-<name> [--remote-only] [--mac | --pc | --windows] [--needs <tools>] [--packaged] [--checked-tree <tree>] [--fake-key anthropic|openai]
+  start --port <debugging port> --data /tmp/aio-lt-<name> [--remote-only] [--mac | --pc | --windows] [--needs <tools>] [--packaged] [--checked-tree <tree>] [--fake-key anthropic|openai] [--codex-pin <x.y.z>]
       Sends this checkout's files, builds and starts Harness on the first computer that isn't busy (the test Mac,
       then the PC, then this Mac), and connects http://127.0.0.1:<port> here to it. Takes a few minutes, longer
       after a package change. When all are busy it waits, looking again every 2 minutes, until one isn't. Exit 75
@@ -170,6 +193,9 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       offers its paid helper fallback and a check can see it blocked. Only the name is passed: no key value exists in
       the copy, so none can be sent anywhere. Not with --packaged or --windows. A copy started with other fake keys is
       replaced.
+      --codex-pin <x.y.z> runs exactly that Codex CLI in the copy, never the computer's own, and builds the copy's protocol
+      snapshot with it. Both read back as that version or the start fails. It waits for a remote computer, never using
+      this Mac. Not with --packaged or --windows. A copy started with another pin is replaced.
       --checked-tree sends the index only and refuses a tree mismatch before sending any files.
       --signing-password-stdin (packaged only) unlocks the signing keychain in that build's SSH session.
       Supply the password through a secure pipe; never a command argument, environment variable or file.
@@ -290,7 +316,7 @@ function parse(argv) {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
     claudeStandIn: false, standInSeconds: null, remoteChecks: false, testBrowser: false, checkoutProgram: false, tls: false, fakeKeys: [],
-    linuxSpace: null,
+    codexPin: null, linuxSpace: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -322,6 +348,10 @@ function parse(argv) {
       const value = rest[++at];
       if (!FAKE_KEY_NAMES.includes(value)) throw new UsageError(`--fake-key takes ${FAKE_KEY_NAMES.join(' or ')}`);
       options.fakeKeys = [...new Set([...options.fakeKeys, value])].sort();
+    } else if (arg === '--codex-pin' && action === 'start') {
+      const value = rest[++at];
+      if (!CODEX_PIN_VERSION.test(value ?? '')) throw new UsageError('--codex-pin takes one version of three plain numbers, such as 0.177.4');
+      options.codexPin = value;
     } else if (arg === '--signing-password-stdin' && action === 'start') {
       options.unlockSigning = true;
     } else if (arg === '--checked-tree' && action === 'start') {
@@ -404,6 +434,9 @@ function parse(argv) {
   if (options.fakeKeys.length && (options.mode === 'packaged' || options.windows)) {
     throw new UsageError('--fake-key is only for a development copy on a Mac or the PC\'s Linux space, not --packaged or --windows');
   }
+  if (options.codexPin && (options.mode === 'packaged' || options.windows)) {
+    throw new UsageError('--codex-pin is only for a development copy on a Mac or the PC\'s Linux space, not --packaged or --windows');
+  }
   if (options.windows) {
     if (options.mode === 'packaged' || options.macOnly || options.needs.length) throw new UsageError('--windows is a development copy on the PC; it does not go with --packaged, --mac or --needs');
     options.mode = 'windows';
@@ -479,21 +512,22 @@ function thisMacLoad() {
 
 /**
  * Sends the far script and asks how busy the computer is and about the copy on `port` there, if one lives there:
- * `{ machine, script, reachable, busy, copy, kept }`, `busy` null when it isn't, `copy` `{ tree, data, mode }` or null,
- * and `kept` whether that port's folder is there, running or not.
+ * `{ machine, script, reachable, busy, copy, kept, job }`, `reachable` whether it gave an answer (a connection that ends
+ * without a readable result line gave none, so it never counts as "nothing there"), `busy` null when it isn't, `copy`
+ * `{ tree, data, mode, fakeKeys, codexPin, job }` or null, `kept` whether that port's folder is there, running or not, and
+ * `job` that folder's job id, running or not, or null when there is none or it could not be read steadily.
  */
 async function lookAt(machine, port) {
   const { script, sent } = await sendScript(machine, `devapp-load ${port}`);
   if (sent.code !== 0 || sent.timedOut) {
-    return { machine, script, reachable: false, busy: `${machine.label} could not be reached`, copy: null, kept: false };
+    return { machine, script, reachable: false, busy: `${machine.label} could not be reached`, copy: null, kept: false, job: null };
   }
-  const line = sent.stdout.split('\n').find(row => row.startsWith(RESULT_PREFIX));
-  try {
-    const load = JSON.parse(line.slice(RESULT_PREFIX.length));
-    return { machine, script, reachable: true, busy: busyReason(machine.label, load), copy: load.copy ?? null, kept: load.kept === true };
-  } catch {
-    return { machine, script, reachable: true, busy: `${machine.label} did not say how busy it is`, copy: null, kept: false };
+  const load = resultOf(sent.stdout);
+  if (!Number.isFinite(load?.load) || !Number.isFinite(load?.cores)) {
+    return { machine, script, reachable: false, busy: `${machine.label} did not say how busy it is`, copy: null, kept: false, job: null };
   }
+  const job = typeof load.job === 'string' && JOB_ID.test(load.job) ? load.job : null;
+  return { machine, script, reachable: true, busy: busyReason(machine.label, load), copy: load.copy ?? null, kept: load.kept === true, job };
 }
 
 /**
@@ -551,21 +585,60 @@ function readState(env, port) {
   }
 }
 
+/**
+ * Runs `fn` while holding the lock on the port's record here (mac-turn.js's kernel file lock, which goes with the process
+ * holding it, so there is never a stale one to clear), which every check-then-change of that record takes, so no
+ * start (in this process or another) changes the record between another's read and its write. Resolves `{ held: true,
+ * value }` with what `fn` returned, or `{ held: false }`, without running `fn`, when the lock could not be taken.
+ */
+async function underRecordLock(env, port, fn) {
+  fs.mkdirSync(stateDir(env), { recursive: true });
+  const holder = spawn('perl', ['-e', HOLD_LOCK, path.join(stateDir(env), `${port}.lock`)], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const closed = new Promise(resolve => holder.once('close', resolve));
+  holder.stdin.on('error', () => { /* the helper has already gone */ });
+  const held = await new Promise((resolve) => {
+    holder.stdout.once('data', () => resolve(true));
+    holder.once('error', () => resolve(false));
+    holder.once('close', () => resolve(false));
+  });
+  try {
+    return held ? { held, value: fn() } : { held };
+  } finally {
+    holder.stdin.end();
+    await closed;
+  }
+}
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Whether the debugging port here answers as a browser's would, within `waitMs`. */
-async function answersOnPort(port, waitMs = ANSWER_WAIT_MS) {
+/** The browser id (see BROWSER_ID) in a debugging port's /json/version answer, or null. */
+function browserIdOf(body) {
+  let url;
+  try {
+    url = JSON.parse(body)?.webSocketDebuggerUrl;
+  } catch {
+    return null;
+  }
+  const id = typeof url === 'string' ? /\/devtools\/browser\/([^/]+)$/.exec(url)?.[1] : undefined;
+  return id && BROWSER_ID.test(id) ? id : null;
+}
+
+/** The id of the browser the debugging port here answers for, within `waitMs`; null when nothing answers there as one. */
+async function browserOnPort(port, waitMs = ANSWER_WAIT_MS) {
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const ok = await new Promise((resolve) => {
+    const id = await new Promise((resolve) => {
       const request = http.get({ host: '127.0.0.1', port, path: '/json/version', timeout: 2_000 }, (response) => {
-        response.resume();
-        resolve(response.statusCode === 200);
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => { if (body.length < 65_536) body += chunk; });
+        response.on('end', () => resolve(response.statusCode === 200 ? browserIdOf(body) : null));
+        response.on('close', () => resolve(null));
       });
       request.on('timeout', () => request.destroy());
-      request.on('error', () => resolve(false));
+      request.on('error', () => resolve(null));
     });
-    if (ok || Date.now() >= deadline) return ok;
+    if (id || Date.now() >= deadline) return id;
     await sleep(500);
   }
 }
@@ -661,8 +734,43 @@ function streamStart(machine, remoteCommand, data, write) {
   });
 }
 
-function tunnelLogPath(env, port) {
-  return path.join(stateDir(env), `${port}.tunnel.log`);
+/**
+ * Each copy's tunnel has a log of its own, named by `holder` (a queue copy's owner, any other copy's job id). One per port
+ * would be shared by two starts on that port at once, and the older could read the newer's tunnel saying held as its own.
+ */
+function tunnelLogPath(env, port, holder) {
+  return path.join(stateDir(env), `${port}.${holder}.tunnel.log`);
+}
+
+/** What names a tunnel log's holder: a queue copy's owner or another copy's job id. Anything else names no file. */
+const HOLDER = /^(?:[0-9a-f]{32}|[0-9a-f-]{36})$/;
+
+/**
+ * The one place a port's record here is removed (a spec fails if any other line removes one), so no older start or stop
+ * can remove a newer copy's. It runs under the record's lock and removes the record only while it still names the copy
+ * the caller chose before its remote call, `chosen`: `{ owner }` for a queue copy, `{ job }` for any other, and
+ * `{ record }`, the exact record read then, for one that names neither. A record that is none of those is a newer
+ * start's, and stays. With `log`, the removed copy's own tunnel log goes too, and the chosen copy's (each copy's log is
+ * named by its holder, see tunnelLogPath) when the record goes; another holder's log on the port is never touched. Resolves 'removed' (also
+ * when there was no record), 'kept' when another copy's record was there, or 'unlocked' when the lock could not be taken.
+ */
+async function forgetRecord(env, port, chosen, { log = false } = {}) {
+  const outcome = await underRecordLock(env, port, () => {
+    const current = readState(env, port);
+    const ours = current === null
+      || (chosen.owner !== undefined && current.owner === chosen.owner)
+      || (chosen.job !== undefined && current.job === chosen.job)
+      || (chosen.record !== undefined && JSON.stringify(current) === JSON.stringify(chosen.record));
+    if (!ours) return 'kept';
+    if (current) fs.rmSync(stateFile(env, port), { force: true });
+    if (log) {
+      for (const holder of new Set([chosen.owner, chosen.job, current?.owner, current?.job])) {
+        if (typeof holder === 'string' && HOLDER.test(holder)) fs.rmSync(tunnelLogPath(env, port, holder), { force: true });
+      }
+    }
+    return 'removed';
+  });
+  return outcome.held ? outcome.value : 'unlocked';
 }
 
 function tunnelWaitMs(env) {
@@ -672,18 +780,20 @@ function tunnelWaitMs(env) {
 
 /**
  * Opens the tunnel from this Mac's port to the copy's, as a process of its own that outlives this command. Its far end
- * (devapp-hold) says `held` once the forward is in place, and lasts as long as the copy. Its output and the reason for
- * any failure go to `logPath`, which is only ever added to. Resolves `{ child }` once the far end has spoken, or
- * `{ failure }`. A tunnel that did not speak in time is stopped here, so it cannot connect later and hold the
- * port against the next start.
+ * (devapp-hold) says `held <browser id>` once the forward is in place, naming the browser that copy's debugging port
+ * answers for, and lasts as long as the copy named by `holder` (a queue copy's owner, any other copy's job id): it
+ * refuses, or ends, when another copy has that port. Its output and the reason for any failure go to `logPath`, that
+ * copy's own log (see tunnelLogPath), which is only ever added to. Resolves `{ child, browser }` once the far end has
+ * spoken, or `{ failure }`. A tunnel that did not speak in time, or named no browser, is stopped here, so it cannot
+ * connect later and hold the port against the next start.
  */
-async function openTunnel(machine, script, port, logPath, waitMs, owner) {
+async function openTunnel(machine, script, port, logPath, waitMs, holder) {
   const from = fs.statSync(logPath).size;
   const out = fs.openSync(logPath, 'a');
   const child = spawn(machine.ssh || 'ssh', [
     ...(machine.sshConfig ? ['-F', machine.sshConfig] : []), ...SSH_OPTIONS,
     '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${port}:127.0.0.1:${port}`,
-    machine.host, `bash ${script} devapp-hold ${port}${owner ? ` ${owner}` : ''}`,
+    machine.host, `bash ${script} devapp-hold ${port} ${holder}`,
   ], { detached: true, stdio: ['ignore', out, out] });
   fs.closeSync(out);
   let exited = false;
@@ -694,7 +804,14 @@ async function openTunnel(machine, script, port, logPath, waitMs, owner) {
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
     const text = printed();
-    if (/^held$/m.test(text)) return { child };
+    const held = /^held(?: (.*))?$/m.exec(text);
+    // A connection that has already ended forwards nothing, whatever its far end said before it went.
+    if (held && exited) return { failure: 'the far end said it held the copy, but the connection then ended' };
+    if (held) {
+      if (held[1] && BROWSER_ID.test(held[1])) return { child, browser: held[1] };
+      await stopTunnel(child);
+      return { failure: 'the far end held the copy without naming the browser it answers for' };
+    }
     if (exited) {
       const lastLine = text.split('\n').pop();
       return { failure: `the connection to the far end ended before it was ready${spawnError ? ` (${spawnError})` : lastLine ? ` (${lastLine})` : ''}` };
@@ -724,13 +841,18 @@ async function probeFar(machine, script, port) {
 
 /**
  * Brings up the tunnel from this Mac's port to the copy's and checks the copy answers through it, trying again when it does
- * not (a slow far computer is the usual cause). `remember(pid)` is told each tunnel that comes up. Resolves `{ ok: true }`, or
+ * not (a slow far computer is the usual cause). It answers through it only when the port here names the browser the far end
+ * named for the copy: anything else answering there (a tunnel of the copy that replaced it, once this one has closed) is
+ * not this copy, and neither is a connection that has ended since it opened. `remember(pid, browser)` is told each tunnel
+ * that comes up, before it is checked, and resolves null once it has saved the port's record here, or why it could not:
+ * the record has since become another start's copy's (that copy has replaced this one), or its lock could not be taken.
+ * Either way this start gives way at once. Resolves `{ ok: true, browser }`, or
  * `{ ok: false, why }` with every attempt's reason and what the far computer says of the copy itself; the same lines are
- * added to the tunnel's log, which stays for whoever reads it afterwards.
+ * added to the copy's tunnel log, which stays for whoever reads it afterwards.
  */
-async function connectTunnel({ machine, script, port, env, answers, write, remember, owner }) {
+async function connectTunnel({ machine, script, port, env, browserOn, write, remember, holder }) {
   fs.mkdirSync(stateDir(env), { recursive: true });
-  const logPath = tunnelLogPath(env, port);
+  const logPath = tunnelLogPath(env, port, holder);
   fs.writeFileSync(logPath, '');
   const faults = [];
   const note = (text) => {
@@ -745,18 +867,29 @@ async function connectTunnel({ machine, script, port, env, answers, write, remem
         break;
       }
     }
-    const opened = await openTunnel(machine, script, port, logPath, tunnelWaitMs(env), owner);
+    const opened = await openTunnel(machine, script, port, logPath, tunnelWaitMs(env), holder);
     if (opened.child) {
-      let connected = false;
+      const refused = await remember(opened.child.pid, opened.browser);
+      if (refused) {
+        await stopTunnel(opened.child);
+        note(`attempt ${attempt}: ${refused}, so this start gave way`);
+        return { ok: false, why: faults.join('; ') };
+      }
+      let seen = null;
+      let alive = false;
       try {
-        remember(opened.child.pid);
-        connected = await answers(port);
+        seen = await browserOn(port);
       } finally {
-        if (connected) opened.child.unref();
+        alive = opened.child.exitCode === null && opened.child.signalCode === null;
+        if (seen === opened.browser && alive) opened.child.unref();
         else await stopTunnel(opened.child);
       }
-      if (connected) return { ok: true };
-      note(`attempt ${attempt}: the connection opened but nothing answered behind it on port ${port}`);
+      if (seen === opened.browser && alive) return { ok: true, browser: opened.browser };
+      note(!alive
+        ? `attempt ${attempt}: the connection ended right after it opened`
+        : seen
+          ? `attempt ${attempt}: port ${port} here answered for another browser than the copy's, so not through this connection`
+          : `attempt ${attempt}: the connection opened but nothing answered behind it on port ${port}`);
     } else {
       note(`attempt ${attempt}: ${opened.failure}`);
     }
@@ -794,6 +927,35 @@ function sameFakeKeys(recorded, wanted) {
   return have.length === wanted.length && have.every((name, index) => name === wanted[index]);
 }
 
+/** Whether a recorded copy was launched with the Codex pin this start asks for; a record without the field had none. */
+function sameCodexPin(recorded, wanted) {
+  return (typeof recorded === 'string' && recorded !== 'none' ? recorded : null) === (wanted ?? null);
+}
+
+/** What the start printed of a pinned copy's read-back: both versions must be the pin, or the copy is not the one asked for. */
+function codexPinProblem(readback, requested) {
+  const expected = `codex-cli ${requested}`;
+  if (!readback || typeof readback !== 'object') return 'the copy sent no read-back of its Codex pin';
+  if (readback.requested !== requested || readback.cli !== expected || readback.protocolStamp !== expected || readback.protocolCheck !== 'current') {
+    return `the copy's Codex pin reads back as CLI ${readback.cli ?? 'nothing'}, protocol ${readback.protocolStamp ?? 'nothing'}, not ${expected}`;
+  }
+  return null;
+}
+
+/**
+ * Stops the copy a start made or joined, and nothing else: by its job id, which the far side checks under its start lock,
+ * so a newer copy that has since replaced it on the same port is left alone. By port alone that newer copy would go
+ * instead. Resolves with a phrase saying what happened, for the start's own message.
+ */
+async function stopOwnCopy(machine, script, port, job) {
+  if (typeof job !== 'string' || !JOB_ID.test(job)) {
+    return `it sent no job id, so it was left running; stop it with stop --port ${port} if it is this test's`;
+  }
+  const stopped = await sshCommand(machine, `bash ${script} devapp-stop ${port} ${job}`);
+  const said = stopped.stdout.trim().split('\n').filter(line => line && !line.startsWith(RESULT_PREFIX)).at(-1);
+  return stopped.code === 0 && !stopped.timedOut && said ? said : `its stop could not be confirmed; run stop --port ${port} and check status`;
+}
+
 // The paired name must have one configured destination. A host alias by itself is never a pairing.
 function queueMachine(config, name) {
   const matches = config?.machines.filter(entry => entry.nodeName === name);
@@ -826,10 +988,7 @@ async function stopQueueCopy(options, env, write) {
     write('dev-app: could not confirm that the queue copy stopped. Its record was kept.\n');
     return 1;
   }
-  if (readState(env, port)?.owner === record.owner) {
-    fs.rmSync(tunnelLogPath(env, port), { force: true });
-    fs.rmSync(stateFile(env, port));
-  }
+  await forgetRecord(env, port, { owner: record.owner }, { log: true });
   write(`AIO_DEV_APP_STOP ${JSON.stringify({ computer: queueComputer, port, queueRun })}\n`);
   return 0;
 }
@@ -838,7 +997,7 @@ async function stopQueueCopy(options, env, write) {
  * Starts the copy on one computer, its far script already sent. Resolves `{ code }` when that settles it, or
  * `{ busy: reason }` when the computer turned it away for being busy or out of reach, so the next one can be tried.
  */
-async function startOn({ machine, script, own, previous, root, snapshot, options, signingPassword, env, write, answers, evaluate, started }) {
+async function startOn({ machine, script, own, previous, root, snapshot, options, signingPassword, env, write, browserOn, evaluate, started }) {
   const { port, data, mode, unlockSigning, owner, queueRun } = options;
   // The commits it already has, so only what is new travels.
   const bases = await sshCommand(machine, `bash ${script} bases`);
@@ -854,29 +1013,34 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
 
   const receipt = {
     tree: snapshot.tree, root, startedAt: new Date(started).toISOString(), computer: computerName(machine), mode, needs: options.needs,
-    fakeKeys: options.fakeKeys,
+    fakeKeys: options.fakeKeys, codexPin: options.codexPin,
     ...(owner ? { port, queueRun, data } : {}),
   };
   if (owner) {
     if (!stillChosen()) return { busy: 'the chosen computer changed or was paused' };
     // Claim the port before requesting the launch. A coordinator killed during the build can still stop it.
-    fs.mkdirSync(stateDir(env), { recursive: true });
-    try {
-      fs.writeFileSync(stateFile(env, port), JSON.stringify({ ...receipt, ...machine, owner }), { flag: 'wx' });
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      return { busy: 'another copy has claimed this port' };
-    }
+    const claim = await underRecordLock(env, port, () => {
+      try {
+        fs.writeFileSync(stateFile(env, port), JSON.stringify({ ...receipt, ...machine, owner }), { flag: 'wx' });
+        return true;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        return false;
+      }
+    });
+    if (!claim.held) return { busy: 'the lock on this port\'s record here could not be taken' };
+    if (!claim.value) return { busy: 'another copy has claimed this port' };
   }
-  const cleanup = async () => {
-    if (owner) return await stopQueueCopy(options, env, write) === 0;
-    const stopped = await sshCommand(machine, `bash ${script} devapp-stop ${port}`);
-    return stopped.code === 0 && !stopped.timedOut;
+  // Stops the copy this start made or joined and nothing else: a queue copy by its owner, any other by its job id (see
+  // stopOwnCopy). Resolves with a phrase saying what happened, for the start's own message.
+  const cleanup = async job => {
+    if (owner) return await stopQueueCopy(options, env, write) === 0 ? 'it was stopped' : 'its stop could not be confirmed';
+    return stopOwnCopy(machine, script, port, job);
   };
   write(`AIO_DEV_APP_START ${JSON.stringify(receipt)}\n`);
 
   const payload = signingPassword ? Buffer.concat([Buffer.from(`${data}\n`), signingPassword]) : data;
-  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'}${owner ? ` ${owner}` : ''}`, payload, write);
+  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'} ${owner ?? 'none'} ${options.codexPin ?? 'none'}`, payload, write);
   if (!result) {
     if (owner) {
       write('dev-app: the connection was lost during the queue launch. Checking cleanup.\n');
@@ -887,7 +1051,9 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
       + 'it joins the copy if it is still starting.\n');
     return { code: 1, reason: 'the connection was lost' };
   }
-  if (owner && ['taken', 'busy'].includes(result.status) && readState(env, port)?.owner === owner) fs.rmSync(stateFile(env, port));
+  if (owner && ['taken', 'busy'].includes(result.status)) {
+    await forgetRecord(env, port, { owner });
+  }
   if (result.status === 'busy') return { busy: `${machine.label}: ${result.reason}` };
   if (result.status === 'taken') {
     if (owner) write(`dev-app: ${result.reason}. No copy was started.\n`);
@@ -896,36 +1062,81 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
   }
   if (result.status !== 'ready') {
     write(`dev-app: Harness did not start on ${machine.label}: ${result.reason}. What it printed is above.\n`);
-    if (!await cleanup() && !owner) {
-      write(`dev-app: cleanup of the failed copy could not be confirmed; run stop --port ${port} and check status.\n`);
-    }
+    // A queue launch is always cleaned up, so a start still waiting for the far lock cannot launch afterwards. Otherwise a
+    // failure before the far side made a copy has no job id and nothing of this start's to stop.
+    if (owner) await cleanup();
+    else if (typeof result.job === 'string') write(`dev-app: the failed copy: ${await cleanup(result.job)}.\n`);
     return { code: 1, reason: result.reason };
   }
 
-  // A copy joined from this checkout's earlier start may still have its tunnel here.
-  const joined = own && previous.tree === snapshot.tree && previous.data === data && previous.mode === mode
-    && sameFakeKeys(previous.fakeKeys, options.fakeKeys) && await answers(port, 2_000);
-  // Written as soon as the tunnel exists, so a start cut off after this point can be run again and reuse it.
-  const remember = tunnelPid => !owner && fs.writeFileSync(stateFile(env, port), `${JSON.stringify({
-    host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, fakeKeys: options.fakeKeys, tunnelPid,
-    startedAt: new Date(started).toISOString(),
-  })}\n`);
+  if (!owner && (typeof result.job !== 'string' || !JOB_ID.test(result.job))) {
+    // Without it the tunnel could not be held to this copy, nor a stop kept off a copy that replaces it.
+    write(`dev-app: the copy on ${machine.label} was reported ready without its job id; ${await cleanup(result.job)}.\n`);
+    return { code: 1, reason: 'the copy was reported ready without its job id' };
+  }
+
+  if (options.codexPin) {
+    // The far job already refused a mismatch; this is the start's own check of what it was told.
+    const problem = codexPinProblem(result.codexPin, options.codexPin);
+    if (problem) {
+      write(`dev-app: ${problem}; ${await cleanup(result.job)}.\n`);
+      return { code: 1, reason: problem };
+    }
+    receipt.codexPin = { requested: result.codexPin.requested, cli: result.codexPin.cli, protocolStamp: result.codexPin.protocolStamp };
+    write(`dev-app: Codex pinned for this copy: ${receipt.codexPin.cli}, protocol ${receipt.codexPin.protocolStamp}.\n`);
+  }
+
+  // A copy joined from this checkout's earlier start may still have its tunnel here. Only the same copy, by its job id, and
+  // only while the port here still answers for the browser its tunnel was held for: a tunnel recorded for one that has
+  // since been replaced on the port is not this copy's.
+  const joined = own && previous.job === result.job && previous.tree === snapshot.tree && previous.data === data && previous.mode === mode
+    && sameFakeKeys(previous.fakeKeys, options.fakeKeys) && sameCodexPin(previous.codexPin, options.codexPin)
+    && typeof previous.browser === 'string' && BROWSER_ID.test(previous.browser) && await browserOn(port, 2_000) === previous.browser;
+  // Written as soon as a new tunnel exists, so a start cut off after this point can be run again and reuse it. A join
+  // writes nothing: the record it joined already describes this copy and its tunnel, and a newer start may have saved its
+  // own copy's record since that record was read, which rewriting it here would overwrite and then forget below. For the
+  // same reason a new tunnel's record replaces only the one this start found, or its own: anything else is a newer start's
+  // copy's, which tells connectTunnel to give way. The check and the write happen under the record's lock, so a newer
+  // start cannot save its record between them. A queue copy's record is the claim written before its launch.
+  const remember = async (tunnelPid, heldBrowser) => {
+    if (owner) return null;
+    const saved = await underRecordLock(env, port, () => {
+      const current = readState(env, port);
+      if (current && current.job !== result.job && JSON.stringify(current) !== JSON.stringify(previous)) return false;
+      fs.writeFileSync(stateFile(env, port), `${JSON.stringify({
+        host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, fakeKeys: options.fakeKeys, codexPin: options.codexPin, job: result.job, tunnelPid,
+        browser: heldBrowser, startedAt: new Date(started).toISOString(),
+      })}\n`);
+      return true;
+    });
+    if (!saved.held) return `the lock on port ${port}'s record here could not be taken`;
+    return saved.value ? null : `another start has saved its own copy's record for port ${port} here since this one began`;
+  };
+  // A failed start forgets the port's record only while it is still this copy's, checked under the record's lock: a newer
+  // start may have saved its own copy's record during the wait, and without it that copy's tunnel here would look like
+  // someone else's. A lock that could not be taken leaves the record, which a later start or stop clears.
+  const forget = async () => {
+    if (owner) return;
+    await forgetRecord(env, port, { job: result.job });
+  };
+  let browser = joined ? previous.browser : null;
   if (!joined) {
     if (!await waitForFreePort(port)) {
       write(`dev-app: port ${port} is in use on this Mac, perhaps by a copy started here. Stop that, then run this again.\n`);
-      await cleanup();
+      write(`dev-app: the copy on ${machine.label}: ${await cleanup(result.job)}.\n`);
       return { code: 1, reason: 'the port was in use here' };
     }
-    const tunnel = await connectTunnel({ machine, script, port, env, answers, write, remember, owner });
+    // The tunnel reaches only the copy the ready line was for, and names that copy's browser.
+    const tunnel = await connectTunnel({ machine, script, port, env, browserOn, write, remember, holder: owner ?? result.job });
     if (!tunnel.ok) {
       write(`dev-app: Harness started on ${machine.label}, but the connection to it from here did not work: ${tunnel.why}. `
-        + `The same is in ${tunnelLogPath(env, port)}.\n`);
-      await cleanup();
-      if (!owner) fs.rmSync(stateFile(env, port), { force: true });
+        + `The same is in ${tunnelLogPath(env, port, owner ?? result.job)}.\n`);
+      write(`dev-app: the copy on ${machine.label}: ${await cleanup(result.job)}.\n`);
+      await forget();
       return { code: 1, reason: 'the tunnel did not open' };
     }
+    browser = tunnel.browser;
   }
-  if (joined) remember(previous.tunnelPid);
   if (mode === 'windows') {
     // The test is of Windows itself, so a copy that doesn't say it is Windows is no result at all.
     // The window may still be loading its screens, which it cannot be asked until it has.
@@ -936,14 +1147,22 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
       await sleep(1_000);
     }
     if (typeof platform !== 'string' || !/^Win/.test(platform)) {
-      write(`dev-app: the copy on ${machine.label} reports its platform as ${platform ?? 'nothing'}, not Windows, so it was stopped.\n`);
-      await cleanup();
-      if (!owner) fs.rmSync(stateFile(env, port), { force: true });
+      write(`dev-app: the copy on ${machine.label} reports its platform as ${platform ?? 'nothing'}, not Windows: `
+        + `${await cleanup(result.job)}.\n`);
+      await forget();
       return { code: 1, reason: 'the copy did not report a Windows platform' };
     }
     write(`dev-app: the copy reports navigator.platform ${platform}.\n`);
   }
   if (owner && readState(env, port)?.owner !== owner) return { code: 1, reason: 'the queue launch was cancelled' };
+  // The receipt describes the copy from the ready line, so it is given only while the port here still answers for that
+  // copy's browser. A tunnel that closed since, with another copy's answering on the port, is no reason to describe that one.
+  if (await browserOn(port, 2_000) !== browser) {
+    write(`dev-app: port ${port} here no longer answers for the copy on ${machine.label} that this start launched, so there is `
+      + `no receipt; the copy: ${await cleanup(result.job)}.\n`);
+    await forget();
+    return { code: 1, reason: 'the port no longer answered for this copy' };
+  }
   if (!owner) write(`dev-app: Harness is running on ${machine.label}, reached here at http://127.0.0.1:${port} (CDP). Its data `
     + `folder there is ${data}; read it with dev-app shell. Stop it with: node ${__filename} stop --port ${port}\n`);
   write(`AIO_DEV_APP_RECEIPT ${JSON.stringify(receipt)}\n`);
@@ -953,36 +1172,38 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
 /**
  * Stops this test's copy on a computer this start passes by. Its tunnel here, if any, closes by itself as the copy
  * stops (devapp-hold ends with it), freeing the port; nothing on this Mac is ever signalled, as a recorded process id
- * may by now be another program's.
+ * may by now be another program's. The stop names the job id the look saw (see stopOwnCopy), so a copy that replaced
+ * that one on the port since is left alone.
  */
-async function stopOlderCopy(look, port, previous, why, write) {
-  write(`dev-app: stopping this test's older copy on ${look.machine.label}, ${why}\n`);
-  const stopped = await sshCommand(look.machine, `bash ${look.script} devapp-stop ${port}`);
-  if (stopped.code !== 0 || stopped.timedOut) {
-    write(`dev-app: the older copy on ${look.machine.label} could not be confirmed stopped; it stops by itself within 4 `
-      + 'hours.\n');
-  }
+async function stopOlderCopy(look, port, why, write) {
+  write(`dev-app: stopping this test's older copy on ${look.machine.label}, ${why}: `
+    + `${await stopOwnCopy(look.machine, look.script, port, look.copy?.job)}.\n`);
 }
 
 /**
  * Before this start's copy goes anywhere but where its earlier copy is, that copy goes, wherever it is: the computer may
  * since have been paused or left out of this start's choice, and its tunnel here would hold the port until it stops.
- * Only a copy of the recorded data folder is stopped: a record days old may name a port another test now uses there.
+ * Only the recorded copy itself is stopped, by its data folder and job id: a record days old may name a port another test
+ * now uses there, and a copy that has since replaced the recorded one on the port is not held by the tunnel here (that
+ * ended with the copy it was held to), so it has no reason to go.
  */
 async function leaveEarlierCopy(config, previous, port, write) {
   const machine = config?.machines.find(entry => entry.host === previous.host);
   if (!machine) return;
   const look = await lookAt(machine, port);
-  if (look.copy?.data === previous.data) await stopOlderCopy(look, port, previous, 'before starting elsewhere', write);
+  if (look.copy?.data === previous.data && typeof previous.job === 'string' && look.copy.job === previous.job) {
+    await stopOlderCopy(look, port, 'before starting elsewhere', write);
+  }
 }
 
-async function start({ options, root, env, write, answers, evaluate, localLoad }) {
+async function start({ options, root, env, write, browserOn, evaluate, localLoad }) {
   const { port, mode, checkedTree, unlockSigning, needs } = options;
   const windowsOnly = mode === 'windows';
   const only = options.macOnly || mode === 'packaged' ? 'mac' : options.pcOnly || windowsOnly ? 'pc' : null;
   // A signed package and a Windows desktop have no procedure on this Mac, and it can't be asked what it has installed,
   // so a start that needs tools never lands here either.
-  const remoteOnly = options.remoteOnly || mode === 'packaged' || options.pcOnly || windowsOnly || needs.length > 0;
+  // A copy started by hand on this Mac would have no Codex pin, so a pinned start waits for a remote computer too.
+  const remoteOnly = options.remoteOnly || mode === 'packaged' || options.pcOnly || windowsOnly || needs.length > 0 || Boolean(options.codexPin);
   const started = Date.now();
   // The port here may only be held by this checkout's own earlier copy's tunnel, which this start reuses or replaces.
   // Held by anything else, it is someone else's, and nothing is sent.
@@ -1015,7 +1236,7 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
       write('dev-app: the actual index snapshot does not match the checked tree; nothing was sent.\n');
       return false;
     }
-    const missing = LIVE_TEST_FILES.find(file => snapshotFileHash(root, snapshot, file) === 'none');
+    const missing = [...LIVE_TEST_FILES, ...(options.codexPin ? CODEX_PIN_FILES : [])].find(file => snapshotFileHash(root, snapshot, file) === 'none');
     if (missing) {
       write(`dev-app: this checkout has no ${missing}, which a live-test copy needs. It was probably cut before that landed: `
         + 'merge main into it, then run this again. Nothing was sent.\n');
@@ -1045,7 +1266,7 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
         const look = await lookAt(machine, port);
         const outcome = look.busy || look.copy
           ? { busy: look.busy || 'the debugging port is already taken' }
-          : await startOn({ machine, script: look.script, root, snapshot, options, env, write, answers, evaluate, started });
+          : await startOn({ machine, script: look.script, root, snapshot, options, env, write, browserOn, evaluate, started });
         if (outcome.busy) write(`dev-app: ${outcome.busy}. The queue must try again later.\n`);
         logRun(env, started, machine, outcome.code ?? 1, outcome.busy ?? outcome.reason);
         return outcome.code ?? 1;
@@ -1067,7 +1288,7 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
         const look = await lookAt(machine, port);
         if (eligible.includes(machine)) looks.push(look);
         // One that couldn't be asked what it has is not known to be unfit, so a copy on it is left running.
-        else if (look.copy?.data === options.data && !unasked.includes(machine)) await stopOlderCopy(look, port, previous, 'which this start can\'t use', write);
+        else if (look.copy?.data === options.data && !unasked.includes(machine)) await stopOlderCopy(look, port, 'which this start can\'t use', write);
       }
       if (needs.length) for (const machine of unasked) reasons.push(`${machine.label} could not be asked what is installed`);
       // A computer already running this port's copy goes first, busy or not, when the start would join it (same files,
@@ -1079,12 +1300,12 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
         const { copy } = look;
         if (!copy) continue;
         const joins = copy.tree === snapshot.tree && copy.data === options.data && copy.mode === mode
-          && sameFakeKeys(copy.fakeKeys, options.fakeKeys);
+          && sameFakeKeys(copy.fakeKeys, options.fakeKeys) && sameCodexPin(copy.codexPin, options.codexPin);
         // A copy in the other mode is never replaced (devapp-start answers "taken"), so it is tried there to say so.
         if (joins || copy.data !== options.data || copy.mode !== mode || !look.busy) {
           first.push(look);
         } else {
-          await stopOlderCopy(look, port, previous, 'which is busy', write);
+          await stopOlderCopy(look, port, 'which is busy', write);
         }
       }
       const order = [...first, ...looks.filter(look => !first.includes(look) && !look.busy)];
@@ -1093,7 +1314,7 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
         const own = tunnelHere && previous.host === machine.host;
         if (tunnelHere && !own) await leaveEarlierCopy(config, previous, port, write);
         const outcome = await startOn({
-          machine, script, own, previous, root, snapshot, options, signingPassword, env, write, answers, evaluate, started,
+          machine, script, own, previous, root, snapshot, options, signingPassword, env, write, browserOn, evaluate, started,
         });
         if (outcome.busy) {
           reasons.push(outcome.busy);
@@ -1143,67 +1364,135 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
 /**
  * The computer a copy is on: the one its record here names, if that one still has it (or can't be asked), else
  * whichever says it has a copy on that port. The record can be out of date: a later start that moved the copy elsewhere
- * and was cut off before connecting never rewrote it. `{ machine }`, or `{ reason }` when none can be named.
+ * and was cut off before connecting never rewrote it. `{ machine, copy, asked, job, answered }`, `copy` being what that
+ * computer said of its live copy on the port (with its job id), null when it has only the folder or couldn't be asked,
+ * `asked` whether it answered, and `job` the job id of what it has on the port, running or not (see lookAt); or
+ * `{ reason, answered }` when none can be named, with `none` when every computer asked answered that it has nothing on the
+ * port. `answered` is always the hosts of the computers asked before that answered they have nothing on the port (a
+ * paused one is never asked).
  */
 async function machineFor(env, port) {
   const config = readConfig(env);
   const state = readState(env, port);
   const named = state && config?.machines.find(entry => entry.host === state.host);
+  const answered = [];
   if (named) {
     const look = await lookAt(named, port);
-    if (look.copy || look.kept || !look.reachable) return { machine: named };
+    if (look.copy || look.kept || !look.reachable) return { machine: named, copy: look.copy, asked: look.reachable, job: look.job, answered };
+    answered.push(named.host);
   }
   const machines = copyMachines(config).filter(machine => machine !== named);
-  if (!machines.length && !named) return { reason: config ? 'every test machine is paused' : 'no test machines are set up' };
+  if (!machines.length && !named) return { reason: config ? 'every test machine is paused' : 'no test machines are set up', answered };
   const unreachable = [];
   for (const machine of machines) {
     const look = await lookAt(machine, port);
-    if (look.copy || look.kept) return { machine };
-    if (!look.reachable) unreachable.push(machine.label);
+    if (look.copy || look.kept) return { machine, copy: look.copy, asked: true, job: look.job, answered };
+    if (look.reachable) answered.push(machine.host);
+    else unreachable.push(machine.label);
   }
-  if (unreachable.length) return { reason: `${unreachable.join(' and ')} could not be reached to look for the copy on port ${port}` };
-  return { reason: `no computer has a Harness copy on port ${port}`, none: true };
+  if (unreachable.length) return { reason: `${unreachable.join(' and ')} could not be reached to look for the copy on port ${port}`, answered };
+  return { reason: `no computer has a Harness copy on port ${port}`, none: true, answered };
 }
 
 /**
  * A copy on a Mac may have a worker on the PC, which no stop on the Mac reaches. It goes first, while the copy still
- * answers on its debugging port and can revoke the worker's node. 0 when there was none or it is confirmed gone.
+ * answers on its debugging port and can revoke the worker's node, but only on evidence from the computer of the copy it
+ * was made for (its record's `copyHost` and `copyJob`): that this stop is for that very copy (`place` and `job`, see
+ * stop), or that the computer answered it has nothing running on the port. Anything else (that computer could not be
+ * asked, is paused, gave no readable answer, or has another copy; or the copy this stop is for is on another computer)
+ * leaves it running. So does a record from before workers had ids (`workerId`): the PC is only ever told to stop the
+ * worker that id names (see stopWorker), so a newer start's worker on the port is never stopped in its place. 0 when there
+ * was none, it is confirmed gone, or it was made for another copy that runs; 1 when it could not be stopped, or it was
+ * left because whether its copy still runs is not known.
  */
-async function stopLinkedWorker(env, port, write) {
+async function stopLinkedWorker(env, port, place, job, write) {
   const record = readWorkerRecord(env, port);
   if (!record) return 0;
+  const onItsComputer = place.machine?.host === record.copyHost;
+  const copyGone = onItsComputer ? place.asked && !place.copy : place.answered.includes(record.copyHost);
+  const itsCopy = onItsComputer && job !== null && record.copyJob === job;
+  if (!copyGone && !itsCopy) {
+    if (onItsComputer && place.copy && job !== null && typeof record.copyJob === 'string') {
+      write(`dev-app: the Windows worker recorded for port ${port} was made for another copy than the one this stop is for, so it was left running; its record is ${workerRecordFile(env, port)}. `
+        + `If no copy it was made for is still running, stop it with: node ${__filename} worker-stop --port ${port}\n`);
+      return 0;
+    }
+    write(`dev-app: the Windows worker recorded for port ${port} was left running, as whether the copy it was made for still runs is not known; its record is ${workerRecordFile(env, port)}. `
+      + `If that copy has gone, stop it with: node ${__filename} worker-stop --port ${port}\n`);
+    return 1;
+  }
+  if (!WORKER_ID.test(record.workerId ?? '')) {
+    write(`dev-app: the Windows worker recorded for port ${port} was made before workers had ids, so it cannot be told apart from a newer start's worker there and was left running; its record is ${workerRecordFile(env, port)}. `
+      + `If no copy it was made for is still running, stop it with: node ${__filename} worker-stop --port ${port}\n`);
+    return 1;
+  }
   const machine = readConfig(env)?.machines.find(entry => entry.host === record.host);
   if (!machine) {
     write(`dev-app: the copy's Windows worker was on a computer that is no longer in the test machines, so it was not stopped; its record is ${workerRecordFile(env, port)}.\n`);
     return 1;
   }
-  return stopWorker({ machine, port, env, write });
+  return stopWorker({ machine, port, env, write, record, retry: () => stopLinkedWorker(env, port, place, job, write) });
 }
 
+/**
+ * Stops the one copy on the port that this stop looked at before stopping anything: by the job id its computer gave for
+ * it, running or not, which the far script checks under its start lock, so a copy that has replaced it there since is
+ * left alone (that is said, and the stop fails). Nothing is ever stopped by port alone: when the computer could not be
+ * asked, or gave no steady id, nothing is stopped there and the stop fails. The record here goes only while it is that
+ * copy's, or unchanged since this stop read it (see forgetRecord), so a newer start's record stays.
+ */
 async function stop({ options, env, write }) {
+  const { port } = options;
   if (options.queueRun) return stopQueueCopy(options, env, write);
-  if (readState(env, options.port)?.queueRun) {
+  const record = readState(env, port);
+  if (record?.queueRun) {
     write('dev-app: stopping this queue copy needs its computer and run.\n');
     return 1;
   }
-  const workerCode = await stopLinkedWorker(env, options.port, write);
-  const place = await machineFor(env, options.port);
-  if (!place.machine) {
-    fs.rmSync(stateFile(env, options.port), { force: true });
-    write(`dev-app: ${place.reason}${place.none ? ', so there was nothing to stop' : ''}.\n`);
-    return place.none && !workerCode ? 0 : 1;
+  const place = await machineFor(env, port);
+  const { job = null } = place;
+  const workerCode = await stopLinkedWorker(env, port, place, job, write);
+  if (place.machine && !job) {
+    write(place.asked
+      ? `dev-app: ${place.machine.label} gave no steady job id for what is on port ${port} (it changed while this stop looked, or it is a stopped copy from before job ids), so nothing was stopped and the record here was kept.\n`
+      : `dev-app: ${place.machine.label} could not be reached. Its copy stops by itself at its time limit (4 hours, longer only if extended), and the `
+        + 'connection here closes when the link drops.\n');
+    return 1;
   }
-  const { sent } = await sendScript(place.machine, `devapp-stop ${options.port}`);
+  const chosen = job ? { job, record } : { record };
+  const newer = `dev-app: another start has saved a record for port ${port} here since this stop began, so it was kept.\n`;
+  const unlocked = `dev-app: the lock on port ${port}'s record here could not be taken, so the record was kept.\n`;
+  if (!place.machine) {
+    const forgotten = await forgetRecord(env, port, chosen);
+    write(`dev-app: ${place.reason}${place.none ? ', so there was nothing to stop' : ''}.\n`);
+    if (forgotten === 'kept') write(newer);
+    if (forgotten === 'unlocked') write(unlocked);
+    return place.none && !workerCode && forgotten === 'removed' ? 0 : 1;
+  }
+  const { sent } = await sendScript(place.machine, `devapp-stop ${port} ${job}`);
   if (sent.code !== 0 || sent.timedOut) {
     write(`dev-app: ${place.machine.label} could not be reached. Its copy stops by itself at its time limit (4 hours, longer only if extended), and the `
       + 'connection here closes when the link drops.\n');
     return 1;
   }
-  fs.rmSync(stateFile(env, options.port), { force: true });
-  fs.rmSync(tunnelLogPath(env, options.port), { force: true });
-  write(sent.stdout);
-  if (!await waitForFreePort(options.port)) write(`dev-app: port ${options.port} is still in use here; something else may hold it.\n`);
-  return workerCode;
+  write(sent.stdout.split('\n').filter(line => !line.startsWith(RESULT_PREFIX)).join('\n'));
+  const answer = resultOf(sent.stdout);
+  if (answer?.status === 'left') {
+    // The chosen copy is gone, so a record still naming it may go; the newer copy's, or any other, stays.
+    await forgetRecord(env, port, { job }, { log: true });
+    write(`dev-app: a newer copy has replaced the one this stop was for on ${place.machine.label}, so that copy and any record of it here were left alone. `
+      + 'Run stop again if it should go too.\n');
+    return 1;
+  }
+  if (answer?.status !== 'stopped' && answer?.status !== 'none') {
+    write(`dev-app: ${place.machine.label} did not confirm the stop, so the record here was kept.\n`);
+    return 1;
+  }
+  const forgotten = await forgetRecord(env, port, chosen, { log: true });
+  if (forgotten === 'kept') write(newer);
+  if (forgotten === 'unlocked') write(unlocked);
+  if (!await waitForFreePort(port)) write(`dev-app: port ${port} is still in use here; something else may hold it.\n`);
+  return forgotten === 'removed' ? workerCode : 1;
 }
 
 /**
@@ -1282,9 +1571,9 @@ function resultOf(stdout) {
 }
 
 /**
- * The PC (a computer with a Windows side) for the copy on this port: `{ machine, copyOn }`, `copyOn` being the Mac the copy
- * is on when `acrossComputers` lets a Mac's copy have its worker on the PC, and null when the copy is on the PC itself or
- * gone. A worker is only ever made for a live copy, so `needCopy` refuses where none is found; a stop has no such need,
+ * The PC (a computer with a Windows side) for the copy on this port: `{ machine, copyOn, copyJob }`, `copyOn` being the Mac
+ * the copy is on when `acrossComputers` lets a Mac's copy have its worker on the PC, and null when the copy is on the PC
+ * itself or gone; `copyJob` that copy's job id as its computer gave it, if it did. A worker is only ever made for a live copy, so `needCopy` refuses where none is found; a stop has no such need,
  * as the copy may have gone. Null when no PC can be named.
  */
 async function windowsMachineFor(env, port, needCopy, write, acrossComputers = false) {
@@ -1297,7 +1586,7 @@ async function windowsMachineFor(env, port, needCopy, write, acrossComputers = f
     }
     const pc = copyMachines(readConfig(env), 'pc')[0];
     if (!pc) write('dev-app: no PC is set up to run a Windows worker for the copy.\n');
-    return pc ? { machine: pc, copyOn: place.machine } : null;
+    return pc ? { machine: pc, copyOn: place.machine, copyJob: place.copy?.job } : null;
   }
   if (needCopy || !place.none) {
     write(`dev-app: ${place.reason}${needCopy ? `; start the copy with ${acrossComputers ? '--mac or --pc' : '--pc'} first` : ''}.\n`);
@@ -1665,7 +1954,7 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
   if (ownProgram && !bundle) return 1;
   const found = await windowsMachineFor(env, port, true, write, true);
   if (!found) return 1;
-  const { machine, copyOn } = found;
+  const { machine, copyOn, copyJob } = found;
   if (options.tls && !copyOn) {
     write('dev-app: --tls is for a copy on the test Mac (start it with --mac): a copy on the PC is reached over that computer\'s own loopback, where there is no certificate to verify.\n');
     return 1;
@@ -1694,12 +1983,27 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
       return 1;
     }
     const started = new Date().toISOString();
-    write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}${copyOn ? ` on ${copyOn.label}, at ${address}${authority ? ', over verified TLS' : ''}` : ''}\n`);
-    if (copyOn) {
-      // Written before anything starts, so a stop of the copy finds the worker even when this start is cut off.
-      fs.mkdirSync(stateDir(env), { recursive: true });
-      fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ host: machine.host, copyHost: copyOn.host, port, startedAt: started })}\n`);
+    // Names this start's worker on the PC, so a stop that names it never reaches a newer start's worker on the port.
+    const workerId = crypto.randomBytes(16).toString('hex');
+    // Recorded before anything starts, so a stop of the copy finds the worker even when this start is cut off. It names the
+    // copy by its job id, so a stop of another copy on the port leaves this worker alone (see stopLinkedWorker), and the
+    // worker by its id.
+    const own = copyOn ? {
+      host: machine.host, copyHost: copyOn.host, ...(typeof copyJob === 'string' && JOB_ID.test(copyJob) ? { copyJob } : {}), workerId, port, startedAt: started,
+    } : null;
+    if (own && !await recordWorker(env, port, own)) {
+      write(`dev-app: the lock on port ${port}'s record here could not be taken, so no worker was started.\n`);
+      return 1;
     }
+    // A stop that ran while this start was on its way to the PC found the earlier start's worker there and put its record
+    // back, or removed it (see stopWorker); the PC may have taken this start since. So once the PC has answered, unless
+    // this start's worker is known gone, the record names it again.
+    const recordAgain = async () => {
+      if (own && !await recordWorker(env, port, own)) {
+        write(`dev-app: the lock on port ${port}'s record here could not be taken to check it still names this start's worker; its record is ${workerRecordFile(env, port)}.\n`);
+      }
+    };
+    write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}${copyOn ? ` on ${copyOn.label}, at ${address}${authority ? ', over verified TLS' : ''}` : ''}\n`);
     // The pipe's lines in order: the token, the stand-in Claude (stand-in only), the worker program (stand-in, test browser or --checkout-program), the authority's public certificate (--tls only).
     const input = Buffer.concat([token.subarray(0, end), Buffer.from(`\n${standIn === null ? '' : `${standIn}\n`}${bundle === null ? '' : `${bundle.toString('base64')}\n`}${authority === null ? '' : `${authority}\n`}`)]);
     // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks, verified TLS, test browser, checkout program;
@@ -1707,24 +2011,27 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
     const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-', authority ? 'tls' : '-', options.testBrowser ? 'test-browser' : '-', options.checkoutProgram ? 'checkout-program' : '-'];
     while (positional.length && positional[positional.length - 1] === '-') positional.pop();
     const extra = positional.length ? ` ${positional.join(' ')}` : '';
-    const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${extra}`, { input, timeoutMs: options.testBrowser ? WORKER_BROWSER_LIMIT_MS : WORKER_LIMIT_MS });
+    const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort} ${workerId}${extra}`, { input, timeoutMs: options.testBrowser ? WORKER_BROWSER_LIMIT_MS : WORKER_LIMIT_MS });
     input.fill(0);
     const result = resultOf(ran.stdout);
     if (ran.code !== 0 || ran.timedOut || !result) {
       // The far script cleans up after itself when it is cut off, but the line to it may be what failed, so ask again.
-      const cleared = await stopRemoteWorker(machine, script, port);
+      const cleared = await stopRemoteWorker(machine, script, port, workerId);
       const clean = cleared?.status === 'stopped' && cleared.processGone === true && cleared.folderGone === true;
       write(`dev-app: the worker's start on ${machine.label} gave no answer${ran.timedOut ? ' in time' : ''}. `
         + (clean ? 'What it left was removed.\n'
           : `Its clean-up could not be confirmed: run worker-stop --port ${port}. If ${machine.label} stays unreachable it is removed when the copy stops${copyOn ? ' or, at the latest, 4 hours after it started' : ''}.\n`));
       if (cleared?.nodeId) await revokeWorkerNode(port, cleared.nodeId, write);
+      if (!clean) await recordAgain();
       return 1;
     }
     if (result.status !== 'ready') {
       write(`dev-app: the Windows worker did not start: ${result.reason}${result.folderGone === false || result.processGone === false ? ' (its clean-up could not be confirmed: run worker-stop)' : ''}\n`);
       if (result.nodeId) await revokeWorkerNode(port, result.nodeId, write);
+      if (!(result.processGone === true && result.folderGone === true)) await recordAgain();
       return 1;
     }
+    await recordAgain();
     // Only the Windows side can say the worker registered over the encrypted address, so a start that asked for it is not a success without that answer.
     const linkUrl = `wss://${address}:${coordinatorPort}`;
     if (options.tls && !(result.tls === true && result.tlsEnforced === true && result.coordinatorUrl === linkUrl)) {
@@ -1795,12 +2102,14 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
 }
 
 /**
- * Asks the far script to stop a port's worker and remove its folder; its answer, or null when there was none. A start
- * that was just cut off is still being undone there and holds the worker's lock, so a "busy" answer is asked again.
+ * Asks the far script to stop a port's worker and remove its folder; its answer, or null when there was none. With
+ * `workerId` only the worker of the start that made that id goes: the far script answers "left" for another start's, and
+ * "none" when none of that start is there. A start that was just cut off is still being undone there and holds the
+ * worker's lock, so a "busy" answer is asked again.
  */
-async function stopRemoteWorker(machine, script, port) {
+async function stopRemoteWorker(machine, script, port, workerId) {
   for (let attempt = 1; ; attempt += 1) {
-    const ran = await sshCommand(machine, `bash ${script} devapp-worker-stop ${port}`, { timeoutMs: WORKER_LIMIT_MS });
+    const ran = await sshCommand(machine, `bash ${script} devapp-worker-stop ${port}${workerId ? ` ${workerId}` : ''}`, { timeoutMs: WORKER_LIMIT_MS });
     const result = ran.code !== 0 || ran.timedOut ? null : resultOf(ran.stdout);
     if (result?.status !== 'busy' || attempt >= WORKER_STOP_ATTEMPTS) return result;
     await sleep(WORKER_STOP_PAUSE_MS);
@@ -1808,26 +2117,94 @@ async function stopRemoteWorker(machine, script, port) {
 }
 
 /**
- * Stops the worker of the copy on `port` on `machine`, removes its folder and revokes its node in the copy; says what
- * happened. 0 when the worker is confirmed gone and revoked (or there was none), else 1. The record that a copy on another
- * computer has a worker goes only then.
+ * Replaces this computer's record that a copy elsewhere has a worker with `next`, or removes it when `next` is null, under
+ * the record's lock, only while it is still `chosen`, the record read before a remote call (the same worker id, or the
+ * same record when it has none), so a newer start's record stays. 'done' (also when there was none to remove), 'kept', or
+ * 'unlocked'.
  */
-async function stopWorker({ machine, port, env, write }) {
+async function replaceWorkerRecord(env, port, chosen, next = null) {
+  const outcome = await underRecordLock(env, port, () => {
+    const current = readWorkerRecord(env, port);
+    if (!current) return next ? 'kept' : 'done';
+    const same = WORKER_ID.test(chosen?.workerId ?? '') ? current.workerId === chosen.workerId : JSON.stringify(current) === JSON.stringify(chosen);
+    if (!same) return 'kept';
+    if (next) fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify(next)}\n`);
+    else fs.rmSync(workerRecordFile(env, port), { force: true });
+    return 'done';
+  });
+  return outcome.held ? outcome.value : 'unlocked';
+}
+
+/**
+ * Records that a copy elsewhere has a worker, `own`, under the record's lock, over the current record, which it keeps as
+ * `replaces` (and so every earlier one), unless that record or one it replaced already names `own`'s worker. Until the PC
+ * has taken a start, the worker there is still an earlier start's, which a stop then finds by the id the PC names (see
+ * stopWorker). The PC names only the last start it took, so an entry whose worker has since been replaced is never
+ * matched, and the chain needs no trimming. False when the lock could not be taken.
+ */
+async function recordWorker(env, port, own) {
+  const outcome = await underRecordLock(env, port, () => {
+    const current = readWorkerRecord(env, port);
+    if (current?.workerId === own.workerId || replacedWorkerRecord(current, own.workerId)) return;
+    fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ ...own, ...(current ? { replaces: current } : {}) })}\n`);
+  });
+  return outcome.held;
+}
+
+/** The record of an earlier start that `record` replaced (see workerStart) whose worker has the id `workerId`, or null. */
+function replacedWorkerRecord(record, workerId) {
+  if (!WORKER_ID.test(workerId ?? '')) return null;
+  for (let entry = record?.replaces; entry; entry = entry.replaces) {
+    if (entry.workerId === workerId) return entry;
+  }
+  return null;
+}
+
+/**
+ * Stops the worker on `port` on `machine`, removes its folder and revokes its node in the copy; says what happened. With
+ * `record` (this computer's record of a worker for a copy elsewhere, read before this stop) only the worker that record
+ * names by its id is stopped (see stopRemoteWorker), and the record goes only while it is still that one (see
+ * replaceWorkerRecord). When the PC holds an earlier start's worker that the record replaced (a later start it never
+ * took), that start's record is put back and `retry` asked, which reads it again and decides afresh whether to stop that
+ * worker. 0 when the worker is confirmed gone and revoked (or there was none), else 1.
+ */
+async function stopWorker({ machine, port, env, write, record = null, retry }) {
   const { script, sent: placed } = await sendScript(machine, null);
   if (placed.code !== 0 || placed.timedOut) {
     write(`dev-app: ${machine.label} could not be reached. The worker stops by itself when its copy does, at its time limit (4 hours unless extended).\n`);
     return 1;
   }
-  const result = await stopRemoteWorker(machine, script, port);
+  const workerId = WORKER_ID.test(record?.workerId ?? '') ? record.workerId : null;
+  const result = await stopRemoteWorker(machine, script, port, workerId);
   if (!result) {
     write(`dev-app: ${machine.label} gave no answer to the stop. Look with: node ${__filename} status\n`);
     return 1;
   }
+  const kept = `dev-app: another start has saved a worker record for port ${port} here since this stop began, so it was kept.\n`;
+  if (result.status === 'left') {
+    write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result })}\n`);
+    const earlier = replacedWorkerRecord(record, result.worker);
+    if (earlier) {
+      const restored = await replaceWorkerRecord(env, port, record, earlier);
+      if (restored === 'done') {
+        write(`dev-app: the Windows worker on port ${port} is still an earlier start's, as the PC has not taken the later one, so that start's record is back.\n`);
+        return retry();
+      }
+      write(restored === 'kept' ? kept : `dev-app: the lock on port ${port}'s record here could not be taken, so the Windows worker on port ${port}, an earlier start's, was left running; its record is ${workerRecordFile(env, port)}.\n`);
+      return 1;
+    }
+    write(`dev-app: the Windows worker on port ${port} is now another start's, so it was left running. Run worker-stop --port ${port} if it should go too.\n`);
+    // The PC holds a worker of a start that took the port after the recorded one, so the recorded worker is gone and its
+    // record may go; a newer record here stays.
+    if (await replaceWorkerRecord(env, port, record) === 'kept') write(kept);
+    return 1;
+  }
   if (result.status === 'none') {
-    fs.rmSync(workerRecordFile(env, port), { force: true });
+    const forgotten = await replaceWorkerRecord(env, port, record);
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result })}\n`);
     write(`dev-app: ${result.reason}.\n`);
-    return 0;
+    if (forgotten === 'kept') write(kept);
+    return forgotten === 'unlocked' ? 1 : 0;
   }
   // `folderGone` also means the worker's own test host registry entry is gone. A change to the real workers' entries is never clean.
   const clean = result.status === 'stopped' && result.processGone === true && result.folderGone === true && result.installedRelayUnchanged !== false;
@@ -1835,8 +2212,10 @@ async function stopWorker({ machine, port, env, write }) {
     : `dev-app: the Windows worker for port ${port} could not be confirmed gone (${result.reason ?? (result.installedRelayUnchanged === false ? 'the real workers\' browser registrations changed while it ran' : 'see the receipt above')}).\n`);
   const revoked = result.nodeId ? await revokeWorkerNode(port, result.nodeId, write) : { ok: true, revoked: false };
   write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result, nodeRevoked: revoked.revoked })}\n`);
-  if (clean && revoked.ok) fs.rmSync(workerRecordFile(env, port), { force: true });
-  return clean && revoked.ok ? 0 : 1;
+  if (!clean || !revoked.ok) return 1;
+  const forgotten = await replaceWorkerRecord(env, port, record);
+  if (forgotten === 'kept') write(kept);
+  return forgotten === 'unlocked' ? 1 : 0;
 }
 
 /**
@@ -1871,10 +2250,12 @@ async function workerHoldOrResume(action, { options, env, write }) {
   return 0;
 }
 
+/** worker-stop: the worker this computer has a record of on the port, by its id, or with no record whatever worker is there. */
 async function workerStop({ options, env, write }) {
+  const record = readWorkerRecord(env, options.port);
   const found = await windowsMachineFor(env, options.port, false, write, true);
   if (!found) return 1;
-  return stopWorker({ machine: found.machine, port: options.port, env, write });
+  return stopWorker({ machine: found.machine, port: options.port, env, write, record, retry: () => workerStop({ options, env, write }) });
 }
 
 /**
@@ -2036,13 +2417,13 @@ async function seed({ options, env, write, evaluate }) {
 }
 
 /**
- * Resolves with the exit code. `commonDir` (the Harness repository's git folder), `answers` (whether a debugging port
- * answers), `localLoad` (this Mac's load), `secretInput` (where a pairing token is piped in), `buildBundle` (builds the
+ * Resolves with the exit code. `commonDir` (the Harness repository's git folder), `browserOn` (the browser a debugging port
+ * answers for), `localLoad` (this Mac's load), `secretInput` (where a pairing token is piped in), `buildBundle` (builds the
  * worker program a disposable worker runs) and `checkoutState` (the commit it is built from) are only ever different in tests.
  */
 async function main(argv, {
   cwd = process.cwd(), env = process.env, write = text => process.stdout.write(text),
-  commonDir = gitPath(__dirname, '--git-common-dir'), answers = answersOnPort, localLoad = thisMacLoad, evaluate = cdpEvaluate,
+  commonDir = gitPath(__dirname, '--git-common-dir'), browserOn = browserOnPort, localLoad = thisMacLoad, evaluate = cdpEvaluate,
   secretInput = process.stdin, buildBundle = buildWorkerBundle, checkoutState = readCheckoutState,
 } = {}) {
   try {
@@ -2064,7 +2445,7 @@ async function main(argv, {
     if (action.startsWith('sr-')) return await screenReader(action.slice(3), { options, env, write });
     const root = harnessRoot(cwd, commonDir);
     if (!root) throw new UsageError('run it from inside a Harness checkout (the main checkout or a queue worktree)');
-    return await start({ options, root, env, write, answers, evaluate, localLoad });
+    return await start({ options, root, env, write, browserOn, evaluate, localLoad });
   } catch (err) {
     if (err instanceof UsageError) {
       write(`dev-app: ${err.message}\n`);

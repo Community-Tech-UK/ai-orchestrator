@@ -74,4 +74,4 @@ function takeMacTurn({ dir, isLoop, log, waitLimitMs, noticeIntervalMs = NOTICE_
   });
 }
 
-module.exports = { takeMacTurn };
+module.exports = { HOLD_LOCK, takeMacTurn };

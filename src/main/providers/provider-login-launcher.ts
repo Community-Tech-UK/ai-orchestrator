@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { getLogger } from '../logging/logger';
+import { resolveLiveTestCodexPin } from '../app/live-test-context';
 import {
   assertSafeCopilotProfileId,
   resolveCopilotProfileHome,
@@ -278,6 +279,21 @@ export function buildClaudeProfileLoginCommand(
 }
 
 /**
+ * The Codex a sign-in terminal runs: plain `codex`, or in a live-test copy started with a Codex pin, that copy's pinned
+ * launcher, quoted, so signing in never runs a Codex the copy was not started with. A pinned copy whose launcher is lost
+ * or unsafe refuses the sign-in (resolveLiveTestCodexPin throws) rather than run the computer's own Codex.
+ */
+function codexLoginExecutable(platform: NodeJS.Platform): string {
+  const pinned = resolveLiveTestCodexPin();
+  return pinned ? quotePathForTerminal(pinned, platform) : 'codex';
+}
+
+/** `codex login` for the computer's own Codex home, run by the Codex this app starts. */
+export function buildCodexLoginCommand(platform: NodeJS.Platform = process.platform): ProviderLoginCommand {
+  return { provider: 'codex', command: `${codexLoginExecutable(platform)} login` };
+}
+
+/**
  * `CODEX_HOME=<derived home> codex login --device-auth` for one Codex account
  * profile. Refused when the home already holds a sign-in: `codex login` revokes
  * whatever tokens are already there (spec invariant 11). `--device-auth` keeps
@@ -288,9 +304,10 @@ export function buildCodexProfileLoginCommand(
   platform: NodeJS.Platform = process.platform,
 ): ProviderLoginCommand {
   assertSafeAccountProfileId(profileId);
+  const codex = codexLoginExecutable(platform);
   const resolved = resolveAccountProfileHome({ provider: 'codex', profileId });
   if (resolved.kind === 'legacy') {
-    return { provider: 'codex', command: 'codex login' };
+    return { provider: 'codex', command: `${codex} login` };
   }
   if (codexProfileHasAuth(resolved.home)) {
     throw new Error(
@@ -301,8 +318,8 @@ export function buildCodexProfileLoginCommand(
   const quoted = assertEmbeddablePath(resolved.home, platform);
   seedCodexProfileHome(resolved.home);
   const command = platform === 'win32'
-    ? `set "CODEX_HOME=${resolved.home}" && codex login --device-auth`
-    : `CODEX_HOME=${quoted} codex login --device-auth`;
+    ? `set "CODEX_HOME=${resolved.home}" && ${codex} login --device-auth`
+    : `CODEX_HOME=${quoted} ${codex} login --device-auth`;
   return {
     provider: 'codex',
     command,
@@ -500,6 +517,8 @@ export async function launchProviderLogin(
   // the browser session happens to be. Build that command here so it clears
   // CLAUDE_CONFIG_DIR and pins --email; the fixed table cannot carry either.
   const legacyClaude = !copilotProfile && !accountProfile && canonical === 'claude';
+  // Doctor "Sign in" for Codex runs the Codex this app starts: a pinned live-test copy's own, quoted.
+  const legacyCodex = !copilotProfile && !accountProfile && canonical === 'codex';
   const selectedOpenCode = canonical === 'opencode' ? await resolveOpenCodeLaunch() : undefined;
   const selectedAccountLogin = accountProfile?.provider === 'opencode'
     ? buildOpenCodeProfileLoginCommand(accountProfile.profileId, process.platform, lookupOpenCodeLoginRegion(accountProfile.profileId), selectedOpenCode)
@@ -510,7 +529,9 @@ export async function launchProviderLogin(
       ? buildAccountProfileLoginCommand(accountProfile)
       : legacyClaude
         ? buildClaudeProfileLoginCommand('legacy', process.platform, 'shared-store', lookupClaudeLoginEmail('legacy'))
-        : (() => { const fixed = getProviderLoginCommand(provider); return fixed ? { ...fixed } : null; })());
+        : legacyCodex
+          ? buildCodexLoginCommand()
+          : (() => { const fixed = getProviderLoginCommand(provider); return fixed ? { ...fixed } : null; })());
   if (login && selectedOpenCode && !accountProfile) {
     login.command = openCodeAccountLoginCommand({ id: LEGACY_ACCOUNT_PROFILE_ID, isLegacy: true }, selectedOpenCode);
   }
@@ -520,7 +541,7 @@ export async function launchProviderLogin(
   // The Copilot profile command legitimately carries quotes and `=` from the
   // audited quoting helper, so it is exempt from the fixed-table character
   // allowlist — its own inputs were validated above.
-  if (!copilotProfile && !accountProfile && !legacyClaude && !selectedOpenCode && !SAFE_COMMAND.test(login.command)) {
+  if (!copilotProfile && !accountProfile && !legacyClaude && !legacyCodex && !selectedOpenCode && !SAFE_COMMAND.test(login.command)) {
     // Unreachable with the table above; guards future edits from smuggling
     // shell metacharacters into the AppleScript/cmd wrappers.
     throw new Error(`Refusing to run an unsafe login command for "${provider}".`);
