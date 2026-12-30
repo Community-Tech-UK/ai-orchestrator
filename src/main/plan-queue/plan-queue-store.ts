@@ -26,6 +26,7 @@ import { getLogger } from '../logging/logger';
 import type { PlanQueueAutoCount, PlanQueueAutoStatePatch, PlanQueueItem, PlanQueueRelaxationSnapshot, PlanQueueRun, PlanQueueSpendEntry } from './plan-queue.types';
 import { PlanQueueHistoryStore, PLAN_QUEUE_CHECK_SUMMARIES_SQL } from './plan-queue-history-store';
 import { readQueueHealth } from './plan-queue-health';
+import { readFaultKinds, readFirstReviews } from './plan-queue-fault-kinds';
 import { PlanQueueSlotWaits } from './plan-queue-timings';
 import { itemHoldsWorkerSlot } from './plan-queue-state';
 import { PlanQueueCapabilityStore } from './plan-queue-capability-store';
@@ -78,6 +79,12 @@ export class PlanQueueStore {
 
   /** The "Queue health" measures for the recent window, computed from the stored events and verdicts. */
   queueHealth() { return readQueueHealth(this.db, this.now()); }
+
+  /** What Reviewers most often failed work for in a repository (`repoKey` as `normalizeProjectMemoryKey` gives it). */
+  faultKinds(repoKey: string, days?: number) { return readFaultKinds(this.db, repoKey, this.now(), days); }
+
+  /** Whether each job's first review passed, for the repository's jobs first reviewed since a time. */
+  firstReviews(repoKey: string, since: number) { return readFirstReviews(this.db, repoKey, since); }
 
   recordSpend(entry: PlanQueueSpendEntry): void {
     if (![entry.processed, entry.output].every(value => Number.isSafeInteger(value) && value >= 0)
