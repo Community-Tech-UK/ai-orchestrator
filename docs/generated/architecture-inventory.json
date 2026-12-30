@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generatedBy": "scripts/generate-architecture-inventory.js",
   "ipc": {
-    "channelCount": 1280,
+    "channelCount": 1273,
     "channels": [
       {
         "name": "INSTANCE_CREATE",
@@ -6305,104 +6305,69 @@
         "line": 1719
       },
       {
-        "name": "MAIL_WATCH_OVERVIEW",
-        "value": "mail-watch:overview",
-        "line": 1722
-      },
-      {
-        "name": "MAIL_WATCH_FAULTS",
-        "value": "mail-watch:faults",
-        "line": 1723
-      },
-      {
-        "name": "MAIL_WATCH_RULE",
-        "value": "mail-watch:rule",
-        "line": 1724
-      },
-      {
-        "name": "MAIL_WATCH_PREVIEW",
-        "value": "mail-watch:preview",
-        "line": 1725
-      },
-      {
-        "name": "MAIL_WATCH_ACT",
-        "value": "mail-watch:act",
-        "line": 1726
-      },
-      {
-        "name": "MAIL_WATCH_SESSION_WAITS",
-        "value": "mail-watch:session-waits",
-        "line": 1727
-      },
-      {
-        "name": "MAIL_WATCH_CHANGED",
-        "value": "mail-watch:changed",
-        "line": 1729
-      },
-      {
         "name": "SESSION_WATCHER_LIST_FLAGS",
         "value": "session-watcher:list-flags",
-        "line": 1732
+        "line": 1722
       },
       {
         "name": "SESSION_WATCHER_ANSWER_YES",
         "value": "session-watcher:answer-yes",
-        "line": 1733
+        "line": 1723
       },
       {
         "name": "SESSION_WATCHER_SET_MUTED",
         "value": "session-watcher:set-muted",
-        "line": 1734
+        "line": 1724
       },
       {
         "name": "SESSION_WATCHER_TYPING_HOLD",
         "value": "session-watcher:typing-hold",
-        "line": 1735
+        "line": 1725
       },
       {
         "name": "SESSION_WATCHER_FLAGS_CHANGED",
         "value": "session-watcher:flags-changed",
-        "line": 1737
+        "line": 1727
       },
       {
         "name": "SPARE_TIME_LIST",
         "value": "spare-time:list",
-        "line": 1739
+        "line": 1729
       },
       {
         "name": "SPARE_TIME_REFRESH",
         "value": "spare-time:refresh",
-        "line": 1740
+        "line": 1730
       },
       {
         "name": "SPARE_TIME_STOP",
         "value": "spare-time:stop",
-        "line": 1741
+        "line": 1731
       },
       {
         "name": "SPARE_TIME_ACCOUNTS",
         "value": "spare-time:accounts",
-        "line": 1742
+        "line": 1732
       },
       {
         "name": "SPARE_TIME_CHANGED",
         "value": "spare-time:changed",
-        "line": 1743
+        "line": 1733
       },
       {
         "name": "SINCE_LAST_LOOKED_GET",
         "value": "since-last-looked:get",
-        "line": 1745
+        "line": 1735
       },
       {
         "name": "SINCE_LAST_LOOKED_MARK",
         "value": "since-last-looked:mark",
-        "line": 1746
+        "line": 1736
       },
       {
         "name": "SINCE_LAST_LOOKED_SET_NEEDS_YOU",
         "value": "since-last-looked:set-needs-you",
-        "line": 1747
+        "line": 1737
       }
     ]
   },
