@@ -385,7 +385,6 @@ describe('CodexTestProfileService', () => {
   });
 
   it('settles a record written before its profile existed (a crash during create)', async () => {
-    const service = make();
     // A profile with the pending label exists, as if the process died after the store write.
     const pending = {
       id: 'abcdef9-0000', runId: 'run-1', itemId: 'item-a', ownerInstanceId: 'owner-1', createdAt: now, expiresAt: now + 60_000,

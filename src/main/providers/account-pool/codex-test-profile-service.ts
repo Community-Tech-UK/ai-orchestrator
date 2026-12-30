@@ -254,7 +254,7 @@ export class CodexTestProfileService implements CodexTestProfileOperations {
    */
   async sweep(): Promise<number> {
     let ended = 0;
-    for (const fixture of [...this.fixtures.values()]) {
+    for (const fixture of this.fixtures.values()) {
       if (this.ending.has(fixture.id)) continue;
       try {
         if (fixture.profileId === null) this.settleHalfMade(fixture);
