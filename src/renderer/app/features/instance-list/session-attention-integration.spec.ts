@@ -58,4 +58,29 @@ describe('session attention projection integration', () => {
       expect(groups.flatMap((g) => g.historyItems)).toEqual([]);
     }
   });
+  it('makes a temporary exception for the notified session, never for internal workers', () => {
+    const builder = TestBed.inject(ProjectRailBuilderService);
+    const request = {
+      ...input([instance('parent'), instance('child', 'idle', 'parent'), instance('other'),
+        { ...instance('internal'), metadata: { hideFromProjectRail: true } }], 'attn:working'),
+      filter: 'another project', location: 'remote' as const, selectedId: 'child', revealSelection: true,
+    };
+    const [project] = builder.buildProjectGroups(request);
+    expect(project?.liveItems.map(item => item.instance.id)).toEqual(['parent']);
+    expect(project?.liveItems[0].children).toMatchObject([{ instance: { id: 'child' } }]);
+    expect(builder.buildProjectGroups({ ...request, selectedId: 'internal' })).toEqual([]);
+    expect(builder.buildProjectGroups({ ...request, revealSelection: false })).toEqual([]);
+  });
+  it('shows just the notified closed session through the filters', () => {
+    const entry = { id: 'saved', originalInstanceId: 'old', displayName: 'Old', workingDirectory: '/project',
+      sessionId: 'old', status: 'completed', createdAt: 1, endedAt: 2, provider: 'claude', parentId: null } as ConversationHistoryEntry;
+    const request = {
+      ...input([], 'attn:working'), historyEntries: [entry, { ...entry, id: 'internal', hideFromProjectRail: true }],
+      filter: 'elsewhere', location: 'remote' as const, historyTimeWindow: 'day' as const,
+      selectedHistoryEntryId: entry.id, revealSelection: true,
+    };
+    const builder = TestBed.inject(ProjectRailBuilderService);
+    expect(builder.buildProjectGroups(request)[0]?.historyItems.map(item => item.entry.id)).toEqual(['saved']);
+    expect(builder.buildProjectGroups({ ...request, selectedHistoryEntryId: 'internal' })).toEqual([]);
+  });
 });

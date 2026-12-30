@@ -17,7 +17,7 @@
  *       session — it settles to idle with a notice so the user can resend)
  *   4. success                   → commit; nothing is torn down
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instance, InstanceCreateConfig } from '../../../shared/types/instance.types';
 import type { ExecutionLocation } from '../../../shared/types/worker-node.types';
 import type { SessionState } from '../../session/session-continuity.types';
@@ -538,23 +538,27 @@ describe('createInstance spawn transaction rollback', () => {
 
   it('starts a Plan Queue session with the push guard in its environment, and no other session', async () => {
     // A Plan Queue worker running this suite inherits the guard's own git settings; count from a clean environment.
-    for (const key of Object.keys(process.env)) if (/^GIT_CONFIG_/.test(key) || key === 'AIO_QUEUE_SESSION') vi.stubEnv(key, undefined);
+    for (const key of Object.keys(process.env)) if (key.startsWith('GIT_CONFIG_') || key === 'AIO_QUEUE_SESSION') vi.stubEnv(key, undefined);
     const harness = makeHarness();
     mocks.createAdapter.mockReturnValue(makeFakeAdapter());
     await (await harness.manager.createInstance({ workingDirectory: '/tmp', provider: 'claude', metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1' } })).readyPromise;
-    const queueOptions = (mocks.createAdapter.mock.calls.at(-1)?.[0] as { options: { env?: Record<string, string> } }).options;
+    const queueCall = mocks.createAdapter.mock.calls.at(-1);
+    assert.isDefined(queueCall);
+    const queueOptions = (queueCall[0] as { options: { env?: Record<string, string> } }).options;
     expect(queueOptions.env).toMatchObject({ AIO_QUEUE_SESSION: '1' });
     expect(queueOptions.env?.['GIT_CONFIG_KEY_0']).toMatch(/pushInsteadOf/);
     expect((queueOptions as { disallowedTools?: string[] }).disallowedTools).toContain('Bash(git push:*)');
 
     await (await harness.manager.createInstance({ workingDirectory: '/tmp', provider: 'claude' })).readyPromise;
-    const plainOptions = (mocks.createAdapter.mock.calls.at(-1)?.[0] as { options: { env?: Record<string, string> } }).options;
+    const plainCall = mocks.createAdapter.mock.calls.at(-1);
+    assert.isDefined(plainCall);
+    const plainOptions = (plainCall[0] as { options: { env?: Record<string, string> } }).options;
     expect(plainOptions.env?.['AIO_QUEUE_SESSION']).toBeUndefined();
     expect((plainOptions as { disallowedTools?: string[] }).disallowedTools ?? []).not.toContain('Bash(git push:*)');
   });
 
   it('sends a Plan Queue session on a worker node the guard flag and deny rules, not a local environment', async () => {
-    for (const key of Object.keys(process.env)) if (/^GIT_CONFIG_/.test(key) || key === 'AIO_QUEUE_SESSION') vi.stubEnv(key, undefined);
+    for (const key of Object.keys(process.env)) if (key.startsWith('GIT_CONFIG_') || key === 'AIO_QUEUE_SESSION') vi.stubEnv(key, undefined);
     mocks.resolveExecutionLocation.mockReturnValue({ type: 'remote', nodeId: 'worker-node' });
     const harness = makeHarness();
     mocks.createAdapter.mockReturnValue(makeFakeAdapter());

@@ -31,6 +31,7 @@ export const aliases = {
   '@contracts/schemas/plugin': resolve(configDir, './packages/contracts/src/schemas/plugin.schemas'),
   '@contracts/schemas/image': resolve(configDir, './packages/contracts/src/schemas/image.schemas'),
   '@contracts/schemas/automation': resolve(configDir, './packages/contracts/src/schemas/automation.schemas'),
+  '@contracts/schemas/mail-watch': resolve(configDir, './packages/contracts/src/schemas/mail-watch.schemas'),
   '@contracts/schemas/webhook': resolve(configDir, './packages/contracts/src/schemas/webhook.schemas'),
   '@contracts/schemas/quota': resolve(configDir, './packages/contracts/src/schemas/quota.schemas'),
   '@contracts/schemas/voice': resolve(configDir, './packages/contracts/src/schemas/voice.schemas'),

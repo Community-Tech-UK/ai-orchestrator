@@ -23,6 +23,7 @@ import { getMobileDeviceRegistry } from '../../mobile-gateway/mobile-device-regi
 import { memberAllowsAccount, memberAllowsProvider, memberSessionPolicy } from '../../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../../shared/utils/plan-queue-set-aside-agent';
 import { linearRunSessionMark } from '../../../shared/utils/linear-run-session';
+import { mailTriageMark } from '../../mail-watch/mail-triage-tools';
 import { restoreHistoryMessages, selectRestoredEntries } from './wake-buffer-restore';
 
 /** Messages a document-review revival restores into its visible buffer. */
@@ -362,6 +363,7 @@ async function reviveCrashRecovery(
         ...memberPolicy?.metadata,
         ...(state.planQueueSetAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: state.planQueueSetAsideFolder } : {}),
         ...linearRunSessionMark(state.linearRunSession === true),
+        ...mailTriageMark(state.mailTriage === true),
         continuityRevival: true,
         reason: request.reason,
         transcriptKnown: hasCompleteCheckpoint(state, initialOutputBuffer, resolved.candidate.recoveredMessageCount),
@@ -469,6 +471,7 @@ async function reviveDocReview(
     modelOverride: state.modelId || undefined,
     metadata: {
       ...linearRunSessionMark(state.linearRunSession === true),
+      ...mailTriageMark(state.mailTriage === true),
       continuityRevival: true,
       sourceInstanceId: request.sourceInstanceId,
       reason: request.reason,

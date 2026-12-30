@@ -27,6 +27,7 @@ import type { ExecutionLocation } from '../../shared/types/worker-node.types';
 import type { ActivityState } from '../../shared/types/activity.types';
 import { SET_ASIDE_FOLDER_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
 import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { LIMITS } from '../../shared/constants/limits';
 import {
   getRecoverySensitiveValues,
@@ -613,6 +614,7 @@ export class InstanceStateManager extends EventEmitter {
                   ...(setAsideFolderOf(metadata) ? { [SET_ASIDE_FOLDER_METADATA]: setAsideFolderOf(metadata) } : {}),
                   // A flag, not an identity: a revived Linear ticket session must still get no Linear tools.
                   ...linearRunSessionMark(isLinearRunSession(metadata)),
+                  ...mailTriageMark(isMailTriageSession(metadata)),
                 }
               : metadata,
           }

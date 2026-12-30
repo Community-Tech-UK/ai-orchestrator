@@ -5,6 +5,7 @@ import { sessionKindOf } from '../../../shared/types/session-kind.types';
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
 import type { UnifiedSpawnOptions } from '../../cli/adapters/adapter-factory.types';
 import { CLAUDE_REVIEWER_MAX_TURNS } from '../../cli/adapters/claude-machine-session-policy';
+import { isMailTriageSession } from '../../mail-watch/mail-triage-tools';
 import { applyProviderSessionDurability } from './provider-session-durability';
 import { createProviderPromptCheckpoint } from './instance-provider-prompt-checkpoint';
 import { requireOpenCodeNativeForkPlacement } from './opencode-native-fork-placement';
@@ -18,6 +19,10 @@ export function boundToAutomationAuthority(cliType:string,instance:Pick<Instance
 export function applyInstanceSpawnPolicy(cliType:string,instance:Pick<Instance,'depth'|'parentId'|'metadata'|'additionalDirectories'|'automationAuthority'> & {id?:string;executionLocation?:Instance['executionLocation']}|undefined,options:UnifiedSpawnOptions,livePermissionPromptsEnabled=false):UnifiedSpawnOptions {
   options = boundToAutomationAuthority(cliType, instance, options);
   const m = instance?.metadata;
+  const mailTriage = isMailTriageSession(m);
+  if (mailTriage && (cliType !== 'claude' || instance?.executionLocation?.type === 'remote')) {
+    throw new Error('An email started this session, and only Claude on this computer can be held to reading. It was not started.');
+  }
   const baseReason=machineSessionReasonOf(instance);
   const reason=(baseReason === null || baseReason === 'child') && m?.['loopRunId'] ? 'loop' : baseReason;
   const kind = options.sessionKind ?? sessionKindOf(options.machineSession ?? reason);
@@ -39,5 +44,5 @@ export function applyInstanceSpawnPolicy(cliType:string,instance:Pick<Instance,'
       contextCeilingTokens: durable.contextCeilingTokens ?? resolveContextCeilingTokens(Boolean(reason)),
       bashOutputMaxChars: durable.bashOutputMaxChars ?? resolveClaudeBashOutputMaxChars(),
     } : {}),
-    ...(cliType==='claude' && (reason==='ping-pong-review' || durable.readOnlyReview) ? {readOnlyReview:true,yoloMode:false,maxTurns:durable.maxTurns ?? CLAUDE_REVIEWER_MAX_TURNS} : {})};
+    ...(mailTriage ? {mailTriage:true,readOnlyReview:true,yoloMode:false,allowedTools:undefined} : cliType==='claude' && (reason==='ping-pong-review' || durable.readOnlyReview) ? {readOnlyReview:true,yoloMode:false,maxTurns:durable.maxTurns ?? CLAUDE_REVIEWER_MAX_TURNS} : {})};
 }

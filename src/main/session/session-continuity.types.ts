@@ -183,6 +183,8 @@ export interface SessionState {
   planQueueSetAsideFolder?: string;
   /** The session works on a Linear ticket, so a revived session still gets no Linear tools (`linear-run-session.ts`). */
   linearRunSession?: boolean;
+  /** An email started the session, so a revived one may still only read (`mail-triage-tools.ts`). */
+  mailTriage?: boolean;
   /** Failover preferences (Plan Queue account rules); see `Instance.accountPreferences`. */
   accountPreferences?: AccountPreferences;
   /**

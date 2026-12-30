@@ -19,7 +19,14 @@ async function start(failure: unknown, critical = true, smokeDirectory: string |
   const markDesktopUpdatesReady = vi.fn().mockResolvedValue(undefined);
   const step = vi.fn(() => { if (failure) throw failure; });
   const chdir = vi.fn();
-  let startup: Promise<void> | undefined;
+  // Each then or catch creates a new promise. Await the end of the entrypoint's chain.
+  const chain: Promise<unknown>[] = [];
+  class StartupPromise extends Promise<unknown> {
+    constructor(executor: ConstructorParameters<typeof Promise>[0]) {
+      super(executor);
+      chain.push(this);
+    }
+  }
   const app = {
     isPackaged: false,
     getPath: () => '/unused-startup-fixture',
@@ -27,13 +34,7 @@ async function start(failure: unknown, critical = true, smokeDirectory: string |
     commandLine: { appendSwitch: vi.fn() },
     requestSingleInstanceLock: () => true,
     on: (event: string, fn: (...args: unknown[]) => unknown) => events.set(event, fn),
-    whenReady: () => ({ then: (fn: () => Promise<void>) => {
-      startup = Promise.resolve().then(fn);
-      return { catch: (handler: (error: unknown) => void) => {
-        startup = startup!.catch(handler);
-        return startup;
-      } };
-    } }),
+    whenReady: () => new StartupPromise(resolve => resolve(undefined)),
     quit,
   };
   const modules: Record<string, unknown> = {
@@ -83,7 +84,7 @@ async function start(failure: unknown, critical = true, smokeDirectory: string |
   });
   // Attaching immediately also captures the old unhandled startup rejection.
   let rejected: unknown;
-  await startup!.catch((error: unknown) => { rejected = error; });
+  await chain.at(-1)!.catch((error: unknown) => { rejected = error; });
   await Promise.resolve();
   return { events, logger, showErrorBox, quit, openMainWindow, createMainWindow, markDesktopUpdatesReady, step, rejected, chdir };
 }

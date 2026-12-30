@@ -1,6 +1,6 @@
-import { failureGraceLine, monitorSuggestion, monitorSuggestionText, nextCheckExplanation } from './automation-run-presentation';
+import { failureGraceLine, monitorSuggestion, monitorSuggestionText, nextCheckExplanation, runStartLabel } from './automation-run-presentation';
 import type { AutomationUpdatePayload } from '@contracts/schemas/automation';
-import { AUTOMATIONS_CHOOSE_FOLDER, AUTOMATIONS_ENTER_PROMPT, AUTOMATIONS_PAUSE_SCHEDULE, AUTOMATIONS_RESUME_SCHEDULE } from './tooltip-copy-automations';
+import { AUTOMATIONS_CHOOSE_FOLDER, AUTOMATIONS_ENTER_PROMPT, AUTOMATIONS_FIXED_BY_EMAIL, AUTOMATIONS_NEWER_VERSION, AUTOMATIONS_PAUSE_JOB, AUTOMATIONS_PAUSE_SCHEDULE, AUTOMATIONS_RESUME_JOB, AUTOMATIONS_RESUME_SCHEDULE } from './tooltip-copy-automations';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -10,7 +10,7 @@ import type {
   AutomationRun,
 } from '../../../../shared/types/automation.types';
 import type { FileAttachment } from '../../../../shared/types/instance.types';
-import type { AutomationPreflightReport, AutomationTemplate } from '../../../../shared/types/task-preflight.types';
+import type { AutomationPreflightReport } from '../../../../shared/types/task-preflight.types';
 import {
   getPrimaryModelForProvider,
   type ReasoningEffort,
@@ -29,6 +29,8 @@ import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directi
 import { CompactModelPickerComponent } from '../models/compact-model-picker.component';
 import type { PendingSelection, PickerProvider } from '../models/compact-model-picker.types';
 import { AutomationWebhooksPanelComponent } from './automation-webhooks-panel.component';
+import { AutomationMailJobNoticeComponent } from './automation-mail-job-notice.component';
+import { MailWatchSectionComponent } from './mail-watch-section.component';
 import { AutomationAuthorityPanelComponent } from './automation-authority-panel.component';
 import { AutomationExecutionProfileSelectorComponent } from './automation-execution-profile-selector.component';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
@@ -56,16 +58,18 @@ import { AutomationIpcService } from '../../core/services/ipc/automation-ipc.ser
 import { FileIpcService } from '../../core/services/ipc/file-ipc.service';
 import { readStagedFiles, StagedFileError } from '../../core/state/instance/instance-attachments';
 import type { WebhookRouteConfig } from '../../../../shared/types/webhook.types';
-import { automationStatusWord, describeSchedule, describeScheduleEnd } from './schedule-format';
+import { automationStatusWord, describeSchedule, describeScheduleEnd, otherStart } from './schedule-format';
 import { AutomationCountdownComponent } from '../../shared/components/automation-countdown.component';
 import {
   automationByline,
   automationToForm,
+  commonWorkingDirectory,
   draftScheduleLabel as draftScheduleLabelImpl,
   draftToForm as draftToFormImpl,
   formToSchedule,
   projectSubtitle as projectSubtitleImpl,
   projectTitle as projectTitleImpl,
+  templateToForm,
 } from './automation-form-mappers';
 
 type OverlayMode = 'detail' | 'form' | 'chat' | null;
@@ -86,7 +90,7 @@ interface AutomationGroup {
     FormsModule,
     CompactModelPickerComponent,
     PageHeaderComponent,
-    AutomationWebhooksPanelComponent,
+    AutomationWebhooksPanelComponent, AutomationMailJobNoticeComponent, MailWatchSectionComponent,
     AutomationAuthorityPanelComponent, AutomationExecutionProfileSelectorComponent,
     AioTooltipDirective,
     AppIconButtonDirective,
@@ -100,8 +104,9 @@ interface AutomationGroup {
 export class AutomationsPageComponent {
   protected readonly tooltipChooseFolder = AUTOMATIONS_CHOOSE_FOLDER;
   protected readonly tooltipEnterPrompt = AUTOMATIONS_ENTER_PROMPT;
-  protected readonly tooltipPauseSchedule = AUTOMATIONS_PAUSE_SCHEDULE;
-  protected readonly tooltipResumeSchedule = AUTOMATIONS_RESUME_SCHEDULE;
+  protected readonly fixedByEmail = AUTOMATIONS_FIXED_BY_EMAIL;
+  protected readonly otherStart = otherStart;
+  protected readonly runStartLabel = runStartLabel;
 
   private readonly instances = inject(InstanceStore);
   private readonly automationIpc = inject(AutomationIpcService);
@@ -303,7 +308,17 @@ export class AutomationsPageComponent {
   // --- List ------------------------------------------------------------------
 
   scheduleLabel(automation: Automation): string {
-    return describeSchedule(automation.schedule);
+    return otherStart(automation) ?? describeSchedule(automation.schedule);
+  }
+
+  /** Why this job can't be changed here, or null when it can. */
+  lockedReason(automation: Automation): string | null {
+    return automation.trigger?.kind === 'unsupported' ? AUTOMATIONS_NEWER_VERSION : null;
+  }
+
+  pauseHint(automation: Automation): string {
+    if (otherStart(automation) !== null) return this.isActive(automation) ? AUTOMATIONS_PAUSE_JOB : AUTOMATIONS_RESUME_JOB;
+    return this.isActive(automation) ? AUTOMATIONS_PAUSE_SCHEDULE : AUTOMATIONS_RESUME_SCHEDULE;
   }
 
   byline(automation: Automation): string {
@@ -472,7 +487,7 @@ export class AutomationsPageComponent {
   // --- Model picker ----------------------------------------------------------
 
   /** Same concrete provider set offered by the main-session model picker. */
-  readonly modelPickerProviders = computed<PickerProvider[]>(() => [
+  readonly modelPickerProviders = computed<PickerProvider[]>(() => this.form().triggerKind === 'mail' ? ['claude'] : [
     'claude',
     'codex',
     'antigravity',
@@ -675,7 +690,9 @@ export class AutomationsPageComponent {
     if (!template) {
       return;
     }
-    this.applyTemplate(template);
+    this.form.update((current) => templateToForm(current, template));
+    this.preflightAcknowledged.set(false);
+    this.store.clearPreflight();
   }
 
   async runPreflight(): Promise<void> {
@@ -783,28 +800,7 @@ export class AutomationsPageComponent {
    */
   private defaultWorkingDirectory(): string {
     const current = this.currentProjectDir().trim();
-    return current || this.suggestWorkingDirectory();
-  }
-
-  private suggestWorkingDirectory(): string {
-    // Prefer the most common working directory across existing automations so a
-    // chat-created automation lands in a familiar workspace by default.
-    const counts = new Map<string, number>();
-    for (const automation of this.store.automations()) {
-      const wd = automation.action.workingDirectory?.trim();
-      if (wd) {
-        counts.set(wd, (counts.get(wd) ?? 0) + 1);
-      }
-    }
-    let best = '';
-    let bestCount = 0;
-    for (const [wd, count] of counts) {
-      if (count > bestCount) {
-        best = wd;
-        bestCount = count;
-      }
-    }
-    return best;
+    return current || commonWorkingDirectory(this.store.automations());
   }
 
   private async runPreflightForForm(): Promise<AutomationPreflightReport | null> {
@@ -825,20 +821,6 @@ export class AutomationsPageComponent {
       this.preflightAcknowledged.set(true);
     }
     return report;
-  }
-
-  private applyTemplate(template: AutomationTemplate): void {
-    this.form.update((current) => ({
-      ...current,
-      name: current.name || template.name,
-      description: current.description || template.description,
-      scheduleType: template.suggestedSchedule.type,
-      cronExpression: template.suggestedSchedule.expression,
-      timezone: current.timezone || template.suggestedSchedule.timezone,
-      prompt: template.prompt,
-    }));
-    this.preflightAcknowledged.set(false);
-    this.store.clearPreflight();
   }
 
   private readAttachment(file: File): Promise<FileAttachment> {

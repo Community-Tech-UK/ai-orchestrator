@@ -14,7 +14,7 @@ export interface StorageFile {
 }
 
 export async function mapStorageFiles<T, R>(items: readonly T[], fn: (item: T) => Promise<R>, concurrency = 8): Promise<R[]> {
-  const results = new Array<R>(items.length);
+  const results: R[] = [];
   let index = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
     while (index < items.length) { const current = index++; results[current] = await fn(items[current]); }

@@ -22,6 +22,7 @@ import { initializeProviderEventCaptureMaintenance } from '../conversation-ledge
 import { getGovernedProposalService } from '../memory/governed-proposal-service';
 import { getCodemem } from '../codemem';
 import { initializeAutomations } from '../automations';
+import { createMailWatchInitializationStep } from './mail-watch-step';
 import { installRuntimeDiagnostics } from './runtime-diagnostics';
 import { setupInstanceEventForwarding } from './instance-event-forwarding';
 import { initializePauseFeatureRuntime } from './pause-feature-bootstrap';
@@ -531,6 +532,8 @@ export function createInitializationSteps(
     createContinuationRuntimeInitializationStep(instanceManager),
     createSessionWatcherAttentionInitializationStep(windowManager),
     { name: 'Verification invokers', fn: () => registerDefaultMultiVerifyInvoker(instanceManager) },
+    // Before Automations: a missed review it catches up needs the emails collected for it.
+    createMailWatchInitializationStep(instanceManager, windowManager),
     { name: 'Automations', fn: () => initializeAutomations(instanceManager) },
     { name: 'Review invokers', fn: () => registerDefaultReviewInvoker(instanceManager) },
     { name: 'Debate invokers', fn: () => registerDefaultDebateInvoker(instanceManager) },

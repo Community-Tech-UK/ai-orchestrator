@@ -551,6 +551,30 @@ describe('InstanceProviderLimitHandler.holdAutomatedTurn', () => {
     h.db.close();
   });
 
+  it('holds an arrived email on a known limit without parking the session or keeping its prompt', () => {
+    const h = holdSetup({ kind: 'none', reason: 'no-candidate' }, { outcome: 'not-switched', reason: 'no-candidate', considered: [] });
+    expect(h.handler.holdAutomatedTurn('i1', 'send')).toBe(false);
+    recordLimit(h.ledger);
+    expect(h.handler.holdAutomatedTurn('i1', 'look')).toBe(true);
+    expect(h.handler.holdAutomatedTurn('i1', 'send')).toBe(true);
+    expect(h.handler.isParked('i1')).toBe(false);
+    expect(h.waitReasons.size).toBe(0);
+    expect(h.messages).toEqual([]);
+    h.db.close();
+  });
+
+  it('moves the session to another account when an email is sent, not when only looking', async () => {
+    const h = holdSetup({ kind: 'switch' }, { outcome: 'switched', toProfileId: 'max-b', continuity: 'native-resume' });
+    recordLimit(h.ledger);
+    expect(h.handler.holdAutomatedTurn('i1', 'look')).toBe(false);
+    await Promise.resolve();
+    expect(h.perform).not.toHaveBeenCalled();
+    expect(h.handler.holdAutomatedTurn('i1', 'send')).toBe(true);
+    await vi.waitFor(() => expect(h.perform).toHaveBeenCalledOnce());
+    expect(h.performed[0]).toMatchObject({ resumePrompt: null });
+    h.db.close();
+  });
+
   it('with automatic resume off, a refused automated turn is still held on the limit it recorded', () => {
     const h = holdSetup({ kind: 'none', reason: 'no-pool' }, { outcome: 'not-switched', reason: 'no-pool', considered: [] }, false);
     // The refusal's own park attempt is declined: automatic resume is off and nothing forces a hold.

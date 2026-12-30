@@ -46,6 +46,7 @@ import type { WindowManager } from '../../window-manager';
 import { type LoopState } from '../../../shared/types/loop.types';
 import type { InstanceManager } from '../../instance/instance-manager';
 import { getChatService } from '../../chats';
+import { isMailTriageSession, MAIL_SESSION_NO_LOOP } from '../../mail-watch/mail-triage-tools';
 import { buildExistingSessionContext } from '../../orchestration/loop-existing-session-context';
 import { loopCommitRatchetHook } from '../../orchestration/loop-commit-ratchet';
 import { VerificationRunStore, type VerificationRun } from '../../orchestration/verification-run-store';
@@ -141,6 +142,11 @@ export function registerLoopHandlers(deps: {
   // stays in `intents/` and the next boundary re-imports.
   coordinator.setIntentPersistHook((intent) => {
     store.upsertTerminalIntent(intent);
+  });
+
+  // Every way of starting a loop or goal ends at the coordinator, and a loop's own steps run with auto-approve.
+  coordinator.setStartGuard((chatId) => {
+    if (isMailTriageSession(deps.instanceManager.getInstance(chatId)?.metadata)) throw new Error(MAIL_SESSION_NO_LOOP);
   });
 
   // Forward state changes to renderer.

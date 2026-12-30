@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Automation } from '../../../../shared/types/automation.types';
-import { automationStatusWord, describeCron, describeSchedule, describeScheduleEnd } from './schedule-format';
+import { automationStatusWord, describeCron, describeSchedule, describeScheduleEnd, otherStart } from './schedule-format';
 
 describe('describeCron', () => {
   it('describes daily schedules with unpadded hour and padded minute', () => {
@@ -70,6 +70,15 @@ describe('describeScheduleEnd', () => {
   });
 });
 
+describe('otherStart', () => {
+  it('says how a job starts when its stored schedule is not used, and nothing for any other job', () => {
+    expect(otherStart({ trigger: { kind: 'mail', watchId: 'w' } })).toBe('When a matching email arrives');
+    expect(otherStart({ trigger: { kind: 'unsupported' } })).toBe('Set by a newer version of Harness');
+    expect(otherStart({ trigger: { kind: 'schedule' } })).toBeNull();
+    expect(otherStart({ trigger: { kind: 'webhook', routeId: 'r', filters: [] } })).toBeNull();
+  });
+});
+
 describe('automationStatusWord', () => {
   const job = (patch: Partial<Automation>) => ({
     enabled: true, active: true, nextFireAt: 5_000, consecutiveFailures: 0,
@@ -93,5 +102,6 @@ describe('automationStatusWord', () => {
   it('keeps Expired for a job whose end date has gone with nothing left to start', () => {
     const ended = job({ nextFireAt: null, schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: 500 } });
     expect(automationStatusWord(ended, 1_000)).toBe('Expired');
+    expect(automationStatusWord({ ...ended, trigger: { kind: 'mail', watchId: 'w' } }, 1_000)).toBe('Active');
   });
 });

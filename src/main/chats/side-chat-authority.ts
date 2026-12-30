@@ -10,6 +10,7 @@ import type {
 import { SIDE_CHAT_PROVIDERS } from '../../shared/types/side-chat.types';
 import { providerName } from '../../shared/display-names';
 import type { InstanceManager } from '../instance/instance-manager';
+import { isMailTriageSession, MAIL_SESSION_NO_SIDE_CHAT } from '../mail-watch/mail-triage-tools';
 import type { ChatStore } from './chat-store';
 import type { SideChatLinkStore } from './side-chat-link-store';
 
@@ -95,6 +96,8 @@ export class SideChatAuthorityResolver {
   ): Promise<SideChatAuthorityResolution | null> {
     const instance = this.findParentInstance(parent);
     if (instance) {
+      // Refused here, no policy is ever saved for it, so its sidechats stay refused after it closes.
+      if (isMailTriageSession(instance.metadata)) return unavailable(MAIL_SESSION_NO_SIDE_CHAT);
       const permissions = instance.toolPermissionsOverride
         ?? await this.deps.resolveAgentPermissions(instance.workingDirectory, instance.agentId ?? null);
       return {

@@ -114,6 +114,23 @@ describe('InstanceStateManager', () => {
     state.destroy();
   });
 
+  it('keeps the mark of a session that an email started on crash-recovery metadata', () => {
+    const state = new InstanceStateManager();
+    const sourceInstanceId = 'source-instance-placeholder';
+    const marked = makeInstance({
+      metadata: { reason: 'crash-recovery', continuityRevival: true, mailTriage: true, sourceInstanceId },
+      communicationTokens: new Map(),
+    });
+    const plain = makeInstance({
+      metadata: { reason: 'crash-recovery', continuityRevival: true, sourceInstanceId },
+      communicationTokens: new Map(),
+    });
+
+    expect(state.serializeForIpc(marked)['metadata']).toEqual({ reason: 'crash-recovery', continuityRevival: true, mailTriage: true });
+    expect(state.serializeForIpc(plain)['metadata']).toEqual({ reason: 'crash-recovery', continuityRevival: true });
+    state.destroy();
+  });
+
   it('redacts crash-recovery identities from batched renderer state updates', () => {
     vi.useFakeTimers();
     const state = new InstanceStateManager();

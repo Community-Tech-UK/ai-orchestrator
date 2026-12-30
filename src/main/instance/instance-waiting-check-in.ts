@@ -79,6 +79,7 @@ export class InstanceWaitingCheckIn {
     private readonly host: InstanceAnnounceThenHaltContinuationHost,
     private readonly dispatch: InstanceContinuationDispatch,
     private readonly delaysMs: readonly number[] = WAITING_CHECK_IN_DELAYS_MS,
+    private readonly isHeldForEmail: (instanceId: string) => boolean = () => false,
   ) {}
 
   start(): void {
@@ -115,6 +116,8 @@ export class InstanceWaitingCheckIn {
   private async checkIn(instanceId: string, state: WaitingState, excerpt: string): Promise<void> {
     const instance = this.host.getInstance(instanceId);
     if (!instance || this.states.get(instanceId) !== state) return;
+    // An email will wake it. The series picks up where it was if that wait ends or its mailbox can't be read.
+    if (this.isHeldForEmail(instanceId)) { this.arm(instanceId, state, excerpt); return; }
     const prompt = buildWaitingCheckInPrompt(excerpt);
     const reservation = this.dispatch.reserve({
       instanceId, trigger: 'waiting-check-in', requestCount: instance.requestCount,

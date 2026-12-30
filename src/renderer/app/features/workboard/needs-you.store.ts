@@ -13,6 +13,7 @@ import { PendingRequestStore } from '../../core/state/pending-request.store';
 import { LocalAiGuardStore } from '../../core/state/local-ai-guard.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
+import { MailAttentionStore } from '../../core/state/mail-attention.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
 import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { ElectronIpcService } from '../../core/services/ipc/electron-ipc.service';
@@ -49,6 +50,7 @@ export class NeedsYouStore {
   private readonly sidechats = inject(SideChatStore);
   private readonly tools = inject(ToolLoopAlertStore);
   private readonly sessionWatcher = inject(SessionWatcherStore);
+  private readonly mail = inject(MailAttentionStore);
   private readonly pending = inject(PendingRequestStore);
   private readonly loopIpc = inject(LoopIpcService);
   private readonly ipc = inject(ElectronIpcService);
@@ -148,6 +150,7 @@ export class NeedsYouStore {
       })), ...sideChatQuestions],
       automationNotes: this.automations.automations().flatMap(automation => (automation.notes ?? [])
         .map(note => ({ id: note.id, automationId: automation.id, kind: note.kind, text: note.text, createdAt: note.createdAt }))),
+      mail: this.mail.attention(),
     }, untracked(this.now));
     return sortNeedsYou([...work, ...requests]);
   });
@@ -223,7 +226,7 @@ export class NeedsYouStore {
     if (this.initialized) return;
     this.initialized = true;
     this.loops.ensureWired(); this.plans.ensureWired(); this.permissions.startPolling();
-    void this.sidechats.initialize();
+    void this.sidechats.initialize(); this.mail.initialize();
     void this.loops.refreshRecentRuns(100); void this.plans.load();
     if (this.automations.runs().length === 0) void this.automations.refresh();
     void this.refreshOutstanding(); void this.repos.refresh(false); void this.memories.refresh();

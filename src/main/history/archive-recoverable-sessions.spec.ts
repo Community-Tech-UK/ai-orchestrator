@@ -488,6 +488,19 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect(byInstance.get('own')?.linearRunSession).toBeUndefined();
   });
 
+  it('files a crash-recovered session that an email started as one, so reopening it still only reads', async () => {
+    const { history, run } = await setup([
+      continuityState('ticket', { mailTriage: true }),
+      continuityState('own'),
+    ]);
+
+    await run();
+
+    const byInstance = new Map(history.getEntries().map((item) => [item.originalInstanceId, item]));
+    expect(byInstance.get('ticket')?.mailTriage).toBe(true);
+    expect(byInstance.get('own')?.mailTriage).toBeUndefined();
+  });
+
   it('files a crash-recovered session the user switched off for the watcher with that switch, so reopening it keeps it off', async () => {
     const { history, run } = await setup([
       continuityState('muted', { watcherMuted: true }),

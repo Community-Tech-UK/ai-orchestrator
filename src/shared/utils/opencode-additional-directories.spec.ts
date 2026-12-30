@@ -9,7 +9,9 @@ describe('OpenCode additional directories', () => {
     expect(normalize(undefined, 'claude')).toBeUndefined();
     expect(normalize([], 'claude')).toEqual([]);
   });
-  it.each([null, '/repo', ['relative'], ['C:relative'], ['/repo/*'], ['/repo/?'], ['/repo\0hidden'], [''], [42], new Array(1), Array(65).fill('/repo'), ['/' + 'a'.repeat(4096)]])('rejects invalid folder input %j', value => {
+  const sparse: string[] = [];
+  sparse.length = 1;
+  it.each([null, '/repo', ['relative'], ['C:relative'], ['/repo/*'], ['/repo/?'], ['/repo\0hidden'], [''], [42], sparse, Array(65).fill('/repo'), ['/' + 'a'.repeat(4096)]])('rejects invalid folder input %j', value => {
     expect(() => normalize(value, 'opencode')).toThrow(/absolute paths/);
   });
   it.each(['claude', 'codex', 'auto', undefined])('refuses folder access for provider %s', provider => {

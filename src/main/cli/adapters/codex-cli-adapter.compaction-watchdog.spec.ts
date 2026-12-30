@@ -39,7 +39,8 @@ function createHarness(timeout?: number) {
     adapter, outputs, statuses,
     active: () => internals.appServerRuntime.hasActiveTurn(),
     emit(method: AppServerNotification['method'], params: Record<string, unknown>) {
-      for (const subscriber of [...subscribers]) subscriber({ method, params: { threadId: 'thread-1', ...params } });
+      const snapshot = [...subscribers];
+      for (const subscriber of snapshot) subscriber({ method, params: { threadId: 'thread-1', ...params } });
     },
     compact(method: 'item/started' | 'item/completed') {
       this.emit(method, { turnId: 'turn-1', item: { type: 'contextCompaction', id: 'compact-1' } });

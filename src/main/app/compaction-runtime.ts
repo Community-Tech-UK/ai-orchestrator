@@ -27,6 +27,7 @@ import {
 import { getCheckpointManager } from '../session/checkpoint-manager';
 import { CheckpointType } from '../../shared/types/error-recovery.types';
 import type { InstanceManager } from '../instance/instance-manager';
+import { getActiveMailWait } from '../instance/instance-continuation-runtime';
 import { internalInputMetadata } from '../instance/internal-input-provenance';
 import type { WindowManager } from '../window-manager';
 import type { ContextUsage, Instance } from '../../shared/types/instance.types';
@@ -429,9 +430,16 @@ export function setupCompactionCoordinator(
         });
         const previousProviderSessionId = instance.sessionId;
         owner?.assertBeforeRestart();
-        const restartArchiveId = owner
-          ? await instanceManager.restartFreshInstance(instanceId, owner.assertBeforeRestart)
-          : await instanceManager.restartFreshInstance(instanceId);
+        const previousThreadId = instance.historyThreadId;
+        let restartArchiveId: string | undefined;
+        try {
+          restartArchiveId = owner
+            ? await instanceManager.restartFreshInstance(instanceId, owner.assertBeforeRestart)
+            : await instanceManager.restartFreshInstance(instanceId);
+        } finally {
+          // The same work carries on under a new lasting id, even if the restart failed after giving it one.
+          getActiveMailWait()?.conversationMoved(previousThreadId, instance.historyThreadId);
+        }
         owner?.assertCurrent();
         let providerInputDelivered = false;
         await instanceManager.sendInput(instanceId, prepared.text, options?.resumeTurn?.attachments,
@@ -514,7 +522,7 @@ export function setupCompactionCoordinator(
             method: result.method,
             previousUsage: result.previousUsage,
             newUsage: result.newUsage,
-            ...(restartStats ?? {}),
+            ...restartStats,
             ...(markerId ? { compactionMarkerId: markerId } : {}),
             ...(checkpointId ? { checkpointId } : {}),
           },

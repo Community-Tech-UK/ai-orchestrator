@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import type { MobileQueuedMessageDto } from '../../core/models';
 
-/** Ordered queued drafts, with deliberate recovery and removal actions. */
+/** Ordered queued messages with per-message delivery, recovery and removal. */
 @Component({
   standalone: true,
   selector: 'app-composer-queue',
@@ -18,6 +18,9 @@ import type { MobileQueuedMessageDto } from '../../core/models';
         <p class="queue-error" role="status">Queue blocked. Return the first message to your draft or remove it so later messages can be sent in order.</p>
       }
       @if (expanded()) {
+        @if (sendMode() === 'steer') {
+          <p class="queue-flag">Send now interrupts the current turn.</p>
+        }
         <ol class="queue-list">
           @for (item of messages(); track item.id; let index = $index) {
             <li class="queue-row" [class.failed]="!!item.error">
@@ -30,6 +33,11 @@ import type { MobileQueuedMessageDto } from '../../core/models';
                 <p class="queue-error">Couldn't send: {{ item.error }}</p>
               }
               <div class="queue-actions" [attr.aria-busy]="pendingId() === item.id">
+                @if (sendMode()) {
+                  <button type="button" class="queue-send" (click)="sendNow.emit(item)"
+                    [disabled]="pendingId() !== null || sendDisabled()"
+                    [attr.aria-label]="'Send now, message ' + (index + 1)">Send now</button>
+                }
                 <button type="button" (click)="recover(item)" [disabled]="pendingId() !== null"
                   [attr.aria-label]="'Return to draft: message ' + (index + 1)">Return to draft</button>
                 <button type="button" (click)="remove(item)" [disabled]="pendingId() !== null"
@@ -66,9 +74,10 @@ import type { MobileQueuedMessageDto } from '../../core/models';
     .failed .queue-position { color: var(--accent-error); }
     .queue-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .queue-actions button {
-      min-width: 44px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--separator);
+      min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid var(--separator);
       border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px;
     }
+    .queue-actions .queue-send { color: var(--accent-action); font-weight: 600; border-color: currentColor; }
     button:disabled { opacity: 0.5; }
     button:focus-visible { outline: 2px solid var(--accent-action); outline-offset: -2px; }
   `],
@@ -76,6 +85,9 @@ import type { MobileQueuedMessageDto } from '../../core/models';
 export class ComposerQueueComponent {
   readonly messages = input.required<MobileQueuedMessageDto[]>();
   readonly pendingId = input<string | null>(null);
+  readonly sendMode = input<'steer' | 'send' | null>(null);
+  readonly sendDisabled = input(false);
+  readonly sendNow = output<MobileQueuedMessageDto>();
   /** Cancel one queued message and restore its complete draft in the parent. */
   readonly cancelMessage = output<MobileQueuedMessageDto>();
   /** Cancel one queued message and discard its content in the parent. */

@@ -4966,7 +4966,7 @@ describe('browser extension assets', () => {
         expect(result?.['ok']).toBe(true);
         expect(result?.['result']).toMatchObject({ focus: { tagName: 'INPUT', id } });
         expect(JSON.stringify(result)).not.toContain(fieldValue);
-        expect((result?.['result'] as Record<string, unknown>)['focus']).not.toHaveProperty('value');
+        expect((result?.['result'] as Record<string, unknown> | undefined)?.['focus']).not.toHaveProperty('value');
       }
     });
 
@@ -5080,7 +5080,7 @@ describe('browser extension assets', () => {
       await flushPromises();
       const sendCommand = harness.chrome.debugger.sendCommand;
       sendCommand.mockImplementation(
-        async (_debuggee: unknown, method: string, params?: Record<string, unknown>) => {
+        async (_debuggee: unknown, method: string) => {
           if (method === 'Input.dispatchKeyEvent') {
             return {};
           }
@@ -5106,7 +5106,7 @@ describe('browser extension assets', () => {
 
       expect(first?.['ok']).toBe(true);
       expect(first?.['result']).toMatchObject({ applied: true });
-      expect((first?.['result'] as Record<string, unknown>)['deduplicated']).toBeUndefined();
+      expect((first?.['result'] as Record<string, unknown> | undefined)?.['deduplicated']).toBeUndefined();
       expect(second?.['ok']).toBe(true);
       expect(second?.['result']).toMatchObject({ applied: true, deduplicated: true });
       // The retry pressed nothing.

@@ -1,0 +1,38 @@
+/* Shared by every part of the Email section. */
+:host { display: block; }
+.email { margin-top: 34px; padding-top: 24px; border-top: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent); }
+.part { margin-bottom: 22px; }
+.part-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h2 { margin: 0 0 3px; font-size: 15px; font-weight: 600; }
+h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+h4 { margin: 0; font-size: 13px; font-weight: 600; }
+h2:focus, h3:focus { outline: none; }
+p { margin: 4px 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
+ul { margin: 0; padding: 0; list-style: none; }
+.row { padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent); }
+.row strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.modes { display: inline-flex; gap: 4px; }
+.modes .btn[aria-pressed='true'] { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.btn { border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-tertiary); color: var(--text-primary); padding: 6px 12px; cursor: pointer; font: inherit; font-size: 12px; }
+.btn:hover { background: var(--bg-secondary); }
+.btn--primary { background: var(--primary-color); border-color: var(--primary-color); color: #fff; font-weight: 500; }
+.btn--primary:hover { background: var(--primary-color); filter: brightness(1.08); }
+.btn[aria-disabled='true'] { opacity: .55; cursor: not-allowed; }
+.error { color: var(--error-color); }
+.faults { margin: 10px 0 18px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--warning-color) 60%, transparent); border-radius: 8px; }
+.faults p { color: var(--text-primary); }
+.form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0 14px; padding: 14px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); }
+.wide { grid-column: 1 / -1; }
+.form label, .form fieldset { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--text-muted); }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { padding: 0; font-size: 13px; color: var(--text-primary); }
+.form label.check, .check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--text-primary); cursor: pointer; }
+.inline { display: flex; flex-wrap: wrap; gap: 10px; }
+input:not([type='checkbox']), select, textarea { width: 100%; border: 1px solid var(--border-color); border-radius: 8px; background-color: var(--bg-primary); color: var(--text-primary); padding: 8px; font: inherit; font-size: 13px; }
+select { padding-right: 32px; }
+textarea { min-height: 58px; resize: vertical; }
+details { margin-top: 6px; font-size: 12px; }
+summary { cursor: pointer; color: var(--text-muted); }
+@media (max-width: 920px) { .form { grid-template-columns: 1fr; } }
+.actions span { font-size: 12px; color: var(--text-muted); }

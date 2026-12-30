@@ -95,6 +95,15 @@ export function describeCron(expression: string): string | null {
   return null;
 }
 
+/**
+ * How a job starts when that is not its schedule, or null when it runs on one. Such a job still stores a schedule, which
+ * nothing uses, so no time from it may be shown.
+ */
+export function otherStart({ trigger }: Pick<Automation, 'trigger'>): string | null {
+  if (trigger?.kind === 'mail') return 'When a matching email arrives';
+  return trigger?.kind === 'unsupported' ? 'Set by a newer version of Harness' : null;
+}
+
 /** "Ends <date>" for a repeating job with an end date, otherwise null. */
 export function describeScheduleEnd(schedule: AutomationSchedule): string | null {
   if (schedule.type !== 'cron' || schedule.endsAt === undefined) return null;
@@ -108,7 +117,7 @@ export function describeScheduleEnd(schedule: AutomationSchedule): string | null
  */
 export function automationStatusWord(automation: Automation, now: number): 'Active' | 'Paused' | 'Expired' | 'Switched off' {
   if (!automation.enabled && (automation.consecutiveFailures ?? 0) >= AUTOMATION_FAILURE_LIMIT) return 'Switched off';
-  if (hasExpired(automation, now)) return 'Expired';
+  if (otherStart(automation) === null && hasExpired(automation, now)) return 'Expired';
   return automation.enabled && automation.active ? 'Active' : 'Paused';
 }
 

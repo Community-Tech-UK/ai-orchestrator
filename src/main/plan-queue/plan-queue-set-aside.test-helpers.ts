@@ -59,7 +59,7 @@ export class SetAsideWorld {
 
   /** What a restart of Harness leaves: the database and `kept` sessions, with nothing held in memory. */
   boot(kept: readonly string[] = [...this.sessions.keys()]): void {
-    for (const id of [...this.sessions.keys()]) if (!kept.includes(id)) this.sessions.delete(id);
+    for (const id of this.sessions.keys()) if (!kept.includes(id)) this.sessions.delete(id);
     const folderOf = (id: string): string | undefined => this.sessions.get(id)?.metadata?.[SET_ASIDE_FOLDER_METADATA] as string | undefined;
     const busy = (id: string): boolean => !['idle', 'ready', 'hibernated', 'superseded', 'failed', 'error', 'terminated'].includes(this.sessions.get(id)?.status ?? 'terminated');
     const deps: SetAsideFollowUpDeps = {

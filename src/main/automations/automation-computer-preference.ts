@@ -59,7 +59,7 @@ export function automationComputerRule(action: AutomationAction): InstanceCreate
  * is off, because that switch means jobs go to the test Mac.
  */
 export function automationPrefersOtherComputer(action: AutomationAction): boolean {
-  return !action.forceNodeId && !action.executionAuthority && action.executionProfile !== 'contained'
+  return !action.forceNodeId && !action.mailTriage && !action.executionAuthority && action.executionProfile !== 'contained'
     && !action.systemAction && !action.loop && (readSettings().on || automationComputerRule(action) !== undefined);
 }
 

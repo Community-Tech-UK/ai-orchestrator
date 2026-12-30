@@ -16,7 +16,7 @@ import type {
 import { DEFAULT_DESKTOP_COMPUTER_USE_SETTINGS } from './desktop-gateway-settings.types';
 import { defaultProviderAccountPools } from './provider-account.types';
 import type { RemoteReviewerProvider } from './reviewer-provider.types';
-import { CLAUDE_MODELS, COPILOT_MODELS, GOOGLE_MODELS, GROK_MODELS, OPENAI_MODELS } from './provider.types';
+import { CLAUDE_MODELS, COPILOT_MODELS, GROK_MODELS, OPENAI_MODELS } from './provider.types';
 
 export const DEFAULT_CONTEXT_EVIDENCE_MODE_BY_PROVIDER = Object.freeze({
   claude: 'off',

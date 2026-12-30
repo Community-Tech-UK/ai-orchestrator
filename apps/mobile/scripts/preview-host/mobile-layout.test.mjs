@@ -82,6 +82,27 @@ test('mobile project tree, keyboard and touch navigation, and rendered contrast'
   await page.type('input[type=search]', 'regression');
   await page.waitForSelector('.helpers .session-row');
   assert.equal((await page.$$('.helpers .session-row')).length, 1);
+  await tap('.session-row[aria-label^="Open Run regression suite"]');
+  await tap('.queue-head');
+  const sendNow = '.queue-send:enabled';
+  await page.waitForSelector(sendNow);
+  for (const width of [320, 360, 390]) {
+    await page.setViewport({ width, height: 812, hasTouch: true });
+    await checkContrast(page, sendNow);
+    assert.ok(await page.$$eval('.queue-actions button', buttons => buttons.length === 3 && buttons.every(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+    })));
+  }
+  await page.focus('.queue-head');
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('.queue-send:focus-visible');
+  const queued = await page.$eval('.queue-text', node => node.textContent);
+  await tap(sendNow);
+  await page.waitForSelector('.queue-head', { hidden: true });
+  await page.waitForFunction(text => document.querySelector('.transcript')?.textContent.includes(text), {}, queued);
+  await tap('[aria-label="Back to projects"]');
+  await page.waitForSelector('.helpers .session-row');
   for (const [width, height, theme] of [[320, 568, 'light'], [812, 375, 'dark'], [390, 844, 'system']]) {
     await page.setViewport({ width, height, hasTouch: true });
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }]);

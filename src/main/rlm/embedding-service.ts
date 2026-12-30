@@ -99,7 +99,7 @@ export class EmbeddingService extends EventEmitter {
     purpose: EmbeddingPurpose = 'document',
   ): Promise<EmbeddingResult[]> {
     const engine = await this.getEngine();
-    const results = new Array<EmbeddingResult>(texts.length);
+    const results: EmbeddingResult[] = [];
     const missing: number[] = [];
 
     texts.forEach((text, index) => {

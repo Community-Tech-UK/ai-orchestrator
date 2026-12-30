@@ -47,6 +47,7 @@ import { PROVIDER_ACCOUNT_CHANNELS } from './provider-account.channels';
 import { PROVIDER_KEY_CHANNELS } from './provider-key.channels';
 import { CLAUDE_COST_RECONCILE_CHANNELS } from './claude-cost-reconcile.channels';
 import { RUNTIME_CHANGE_PREVIEW_CHANNELS } from './runtime-change-preview.channels';
+import { MAIL_WATCH_CHANNELS } from './mail-watch.channels';
 import { SESSION_WATCHER_CHANNELS } from './session-watcher.channels';
 import { SPARE_TIME_CHANNELS } from './spare-time.channels';
 import { SINCE_LAST_LOOKED_CHANNELS } from './since-last-looked.channels';
@@ -94,6 +95,7 @@ export {
   CLAUDE_COST_RECONCILE_CHANNELS,
   RUNTIME_CHANGE_PREVIEW_CHANNELS,
   SESSION_WATCHER_CHANNELS,
+  MAIL_WATCH_CHANNELS,
   SPARE_TIME_CHANNELS,
   SINCE_LAST_LOOKED_CHANNELS,
 };
@@ -145,6 +147,7 @@ export const IPC_CHANNELS = {
   ...CLAUDE_COST_RECONCILE_CHANNELS,
   ...RUNTIME_CHANGE_PREVIEW_CHANNELS,
   ...SESSION_WATCHER_CHANNELS,
+  ...MAIL_WATCH_CHANNELS,
   ...SPARE_TIME_CHANNELS,
   ...SINCE_LAST_LOOKED_CHANNELS,
 } as const;

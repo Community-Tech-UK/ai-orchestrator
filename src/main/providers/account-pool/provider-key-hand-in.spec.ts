@@ -52,8 +52,8 @@ describe('the remote adapter\'s call before a spawn', () => {
     const hook = vi.fn(async () => 'held' as const);
     expect(await handInProviderKeyBeforeSpawn('pc', 'copilot', 'work-1a2b')).toBe('unsupported');
     setProviderKeyHandIn(hook);
-    await await prepareProviderKeyForSpawn('pc', 'claude', 'work-1a2b');
-    await await prepareProviderKeyForSpawn('pc', 'copilot', undefined);
+    await prepareProviderKeyForSpawn('pc', 'claude', 'work-1a2b');
+    await prepareProviderKeyForSpawn('pc', 'copilot', undefined);
     expect(hook).not.toHaveBeenCalled();
     setProviderKeyHandIn(null);
   });

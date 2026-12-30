@@ -120,6 +120,7 @@ let windowFocusReader: WindowFocusReader | null = null;
 function readWindowFocused(): boolean {
   if (windowFocusReader) return windowFocusReader();
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron is optional in worker processes.
     const { BrowserWindow } = require('electron') as typeof import('electron');
     return BrowserWindow.getAllWindows().some((w) => w.isFocused());
   } catch {
@@ -210,7 +211,7 @@ export function flushDeferredLoopPauseNotices(): void {
   try {
     const now = Date.now();
     pruneExpiredNotices(now);
-    for (const [loopRunId, entry] of [...deferredByLoop]) {
+    for (const [loopRunId, entry] of deferredByLoop) {
       if (focusedOnThisLoop(loopRunId)) continue;
       deferredByLoop.delete(loopRunId);
       if (!deferredRunStillPaused(loopRunId)) continue;
@@ -260,6 +261,7 @@ function wireWindowBlurFlush(): void {
   if (windowBlurFlushWired) return;
   windowBlurFlushWired = true;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron is optional in worker processes.
     const { app } = require('electron') as typeof import('electron');
     app.on('browser-window-blur', () => flushDeferredLoopPauseNotices());
   } catch {

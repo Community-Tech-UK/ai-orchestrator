@@ -125,7 +125,7 @@ export function discoverTickets(input: DiscoveryInput): DiscoveryResult {
     const team = teams.get(ticket.teamId);
     const waitingFor: string[] = [];
     const startsAfter: string[] = [];
-    for (const blocker of [...new Set(ticket.blockedBy)]) {
+    for (const blocker of new Set(ticket.blockedBy)) {
       if (blocker === ticket.identifier || blockerIsDone(blocker)) continue;
       (listed.has(blocker) ? startsAfter : waitingFor).push(blocker);
     }

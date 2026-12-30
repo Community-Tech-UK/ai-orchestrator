@@ -200,6 +200,7 @@ export interface InstanceTerminatePayload {
 
 export interface InstanceInterruptPayload {
   instanceId: string;
+  toSendQueued?: boolean;
 }
 
 export interface InstanceRestartPayload {

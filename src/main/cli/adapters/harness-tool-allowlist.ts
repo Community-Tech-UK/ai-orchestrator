@@ -1,15 +1,16 @@
 import { createBrowserMcpTools } from '../../browser-gateway/browser-mcp-tools';
 import { createOrchestratorToolsForwarderTools } from '../../mcp/orchestrator-tools-mcp-forwarder';
+import { MAIL_TOOL_NAMES } from '../../mcp/orchestrator-mail-tools';
 import { createDeferredOrchestratorTools } from '../../mcp/orchestrator-mcp-deferral';
 
 // Harness tools an ask-first Claude session may call without asking: reads, and
 // automation_result, which only records the outcome of the scheduled job that owns
 // the calling session (Harness refuses it anywhere else). Tools that act, including
 // plan_queue_answer (it can answer a worker's question meant for a person), are held
-// for approval instead. Names reaching argv are derived from the server catalogs below.
+// for approval instead. The mail tools touch only the calling session's own waits and matches, never a mailbox. Names reaching argv are derived from the server catalogs below.
 const ORCHESTRATOR_ALLOWED = [
   'list_remote_nodes', 'get_setting', 'list_settings', 'read_node_output', 'orchestrator.tool_search', 'orchestrator.tool_describe',
-  'automation_result', 'plan_queue_status',
+  'automation_result', 'plan_queue_status', ...MAIL_TOOL_NAMES,
 ];
 const BROWSER_READS = ['browser.health', 'browser.get_audit_log', 'browser.list_targets', 'browser.snapshot', 'browser.screenshot'];
 const ORCHESTRATOR_TOOL_PREFIX = 'mcp__orchestrator__';

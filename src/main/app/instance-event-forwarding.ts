@@ -1,6 +1,10 @@
 import type { InstanceInputContextDeliveredEvent } from '../../shared/types/input-context-delivery.types';
 import { isAutomationAttentionStatus } from '../../shared/types/instance-status-policy';
 import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
+import { machineSessionReasonOf } from '../../shared/utils/machine-session';
+import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
+import { isOperatorSession } from '../mobile-gateway/mobile-gateway-session-visibility';
+import { sessionHostsActiveLoop } from '../orchestration/session-hosts-active-loop';
 import { applyInputContextDelivery } from '../../shared/utils/input-context-delivery';
 import { getOutputStorageManager } from '../memory/output-storage';
 import { forwardCrossModelReviewEvents } from './cross-model-review-event-forwarding';
@@ -648,9 +652,6 @@ export function setupInstanceEventForwarding(options: InstanceEventForwardingOpt
   }) => {
     if (!payload.updates) return;
     for (const update of payload.updates) {
-      // Fire a desktop notification when an instance transitions from an active
-      // state to idle/completed. Skip if we haven't seen a previous status yet
-      // (startup) to avoid spurious notifications.
       if (update.status) {
         const prev = previousStatus.get(update.instanceId);
         const attention = isAutomationAttentionStatus(update.status);
@@ -663,13 +664,17 @@ export function setupInstanceEventForwarding(options: InstanceEventForwardingOpt
         }
         if (prev && ACTIVE_STATUSES.has(prev) && update.status === 'idle') {
           const instance = instanceManager.getInstance(update.instanceId);
-          if (instance) {
-            getContextEngine().afterTurn({ instance, status: update.status });
-          }
-          const displayName = instance?.displayName ?? update.instanceId;
+          if (instance) getContextEngine().afterTurn({ instance, status: update.status });
           routeFinishedNotice(update.instanceId, {
-            finished: () => windowManager.notifyAgentCompleted(update.instanceId, displayName),
-            needsYou: (flag) => windowManager.notifySessionNeedsYou(update.instanceId, displayName, flag.note ?? flag.question, flag.requestCount),
+            finished: () => {
+              // A helper on another computer can have no parent. Check ownership after the watcher settles.
+              const current = instanceManager.getInstance(update.instanceId);
+              if (!current || !isOperatorSession(current) || machineSessionReasonOf(current)
+                || memberProfileIdOf(current.metadata) || (current.cancelledForEdit && current.supersededBy)
+                || sessionHostsActiveLoop(current.id)) return;
+              windowManager.notifyAgentCompleted(current.id, current.displayName);
+            },
+            needsYou: (flag) => windowManager.notifySessionNeedsYou(update.instanceId, instance?.displayName ?? update.instanceId, flag.note ?? flag.question, flag.requestCount),
           });
         }
         previousStatus.set(update.instanceId, update.status);

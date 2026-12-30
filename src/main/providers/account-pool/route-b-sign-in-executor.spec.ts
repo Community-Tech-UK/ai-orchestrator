@@ -39,7 +39,7 @@ function setup(overrides: Partial<RouteBSignInDeps> = {}, controller: Partial<Mo
     ...overrides,
   };
   return { ctl, deps, release, listeners, executor: createRouteBSignInExecutor(deps),
-    permissionsChanged: () => { for (const listener of [...listeners]) listener(); } };
+    permissionsChanged: () => { for (const listener of listeners) listener(); } };
 }
 
 describe('Route B sign-in executor', () => {

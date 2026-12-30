@@ -100,7 +100,7 @@ const ALLOWLIST: Record<string, number> = {
   // silently downgrades).
   // Re-tightened 837 -> 749: terminal-run bookkeeping extracted to
   // automation-runner-terminal.ts.
-  'src/main/automations/automation-runner.ts': 871, // raised 749 -> 823 (2026-11-06): Phase 1 token levers merged on top of main's own growth; 823 -> 835: admission waits for the test Mac when "Use this Mac" is off (mac-still-pinned part B); 835 -> 860: a job whose computer fills up after admission goes back to waiting; 860 -> 871 (2026-12-13): a turn that ends on a usage limit waits for the account move before its run ends
+  'src/main/automations/automation-runner.ts': 878, // raised 871 -> 878 (2026-12-29): the email gate before a job's session is created; its logic is in automation-mail-gate.ts; raised 749 -> 823 (2026-11-06): Phase 1 token levers merged on top of main's own growth; 823 -> 835: admission waits for the test Mac when "Use this Mac" is off (mac-still-pinned part B); 835 -> 860: a job whose computer fills up after admission goes back to waiting; 860 -> 871 (2026-12-13): a turn that ends on a usage limit waits for the account move before its run ends
   // Main process — browser gateway
   // Raised 2284 -> 2400 for the execute_fill_plan + fill_credential service
   // methods (delegators to browser-form-fill-operations) + the credential

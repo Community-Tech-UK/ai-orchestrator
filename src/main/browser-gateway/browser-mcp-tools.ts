@@ -452,9 +452,9 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
           enum: ['username', 'password', 'totp', 'email_code'],
           description:
             'Which secret to type: a vault item field, or email_code — a one-time '
-            + 'verification code read from the agent mailbox (newest recent message from '
-            + "a sender domain related to the live page origin). Requires an 'email_code' "
-            + 'credential authorization. Never type a one-time code with browser.type (typing into '
+            + 'verification code read from the agent mailbox (the only recent message from a sender domain '
+            + "related to the live page origin). Requires an 'email_code' credential authorization. "
+            + 'Never type a one-time code with browser.type (typing into '
             + 'the page\'s code box is parked as a two-factor step): after an '
             + 'email_code or totp fill succeeds, the next browser.click on the same tab within 10 '
             + 'minutes that submits the code is checked as an ordinary submit instead of a parked '
@@ -474,7 +474,7 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
       },
       sinceMs: {
         ...numberProp,
-        description: 'Only consider mail received at/after this epoch-ms (default now - withinMs).',
+        description: 'Only mail received at/after this epoch-ms (default: when this sign-in began).',
       },
       withinMs: {
         ...numberProp,

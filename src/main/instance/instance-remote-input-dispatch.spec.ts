@@ -55,13 +55,13 @@ describe('communication to remote prompt admission', () => {
       setAdapter: vi.fn(), deleteAdapter: vi.fn(() => true), queueUpdate: vi.fn(), processOrchestrationOutput: vi.fn(),
       onInterruptedExit: vi.fn().mockResolvedValue(undefined), ingestToRLM: vi.fn(), ingestToUnifiedMemory: vi.fn() });
     const result = manager.sendInput(instance.id, 'next message').then(() => 'sent', error => (error as Error).message);
-    let lease: ReturnType<WorkAdmission['tryAcquireMaintenance']>;
+    let lease: ReturnType<WorkAdmission['tryAcquireMaintenance']> = null;
     try {
       await vi.waitFor(() => expect(checkpoint).toHaveBeenCalledOnce());
       lease = getWorkAdmission().tryAcquireMaintenance(); release();
       expect(await result).toContain('updating');
       expect(sendRpc.mock.calls.filter(call => (call as unknown[])[1] === 'instance.sendInput')).toHaveLength(0);
-    } finally { lease!?.release(); release?.(); adapter.forceCleanup(); manager.cleanupCircuitBreaker(instance.id); WorkAdmission._resetForTesting(); }
+    } finally { lease?.release(); release?.(); adapter.forceCleanup(); manager.cleanupCircuitBreaker(instance.id); WorkAdmission._resetForTesting(); }
   });
 
   it.each(['cross-session', 'timed-continuation'] as const)('holds %s delivery at a delayed native provider checkpoint', async mode => {

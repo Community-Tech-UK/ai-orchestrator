@@ -16,6 +16,7 @@ const hoisted = vi.hoisted(() => ({
     registerPreIterationHook: vi.fn(),
     registerIterationHook: vi.fn(),
     setIntentPersistHook: vi.fn(),
+    setStartGuard: vi.fn(),
     on: vi.fn(),
     startLoop: vi.fn(),
     pauseLoop: vi.fn(),
@@ -178,6 +179,14 @@ describe('buildExistingSessionContext', () => {
 
     expect(result).toBeUndefined();
   });
+});
+
+it('refuses a loop or goal in a session that an email started', () => {
+  const getInstance = (id: string) => ({ metadata: id === 'from-email' ? { mailTriage: true } : {} });
+  registerLoopHandlers({ windowManager: { sendToRenderer: vi.fn() } as never, instanceManager: { ...makeInstanceManager([]), getInstance } as never });
+  const guard = hoisted.coordinator.setStartGuard.mock.calls.at(-1)![0] as (chatId: string) => void;
+  expect(() => guard('from-email')).toThrow('An email started this session');
+  expect(() => guard('ordinary')).not.toThrow();
 });
 
 describe('registerLoopHandlers terminal summaries', () => {
@@ -536,7 +545,7 @@ describe('registerLoopHandlers terminal summaries', () => {
       expect.objectContaining({
         chatId: 'chat-1',
         nativeMessageId: 'loop-summary:loop-1',
-        content: expect.stringContaining("Stopped: the provider\'s usage limit"),
+        content: expect.stringContaining("Stopped: the provider's usage limit"),
       }),
     );
   });

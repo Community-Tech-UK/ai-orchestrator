@@ -44,7 +44,7 @@ export async function createAutomationWithScheduling(
   const events = getAutomationEvents();
   const now = Date.now();
   const missedRunPolicy = input.missedRunPolicy ?? getSettingsManager().get('defaultMissedRunPolicy');
-  const nextFireAt = input.enabled === false || input.trigger?.kind === 'webhook'
+  const nextFireAt = input.enabled === false || (input.trigger && input.trigger.kind !== 'schedule')
     ? null
     : computeNextFireAt(input.schedule, now);
   const automation = await store.create({

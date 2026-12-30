@@ -6,6 +6,8 @@ import { MobileGatewayHomeBaseHandlers } from './mobile-gateway-home-base-handle
 import { MobileDeviceRegistry, type MobileDevicePersistence } from './mobile-device-registry';
 import { sendMobilePairingInvitationPush } from './mobile-gateway-push';
 import { PhoneInvitations } from '../home-base/phone-invitations';
+import type { MailHealthReport } from '../mail-watch/mail-watch-views';
+import { MailLinkRefusal, type MailDeviceAccess } from '../mail-watch/mail-device-access';
 
 function memoryPersistence(): MobileDevicePersistence {
   let devices: string | undefined;
@@ -21,6 +23,9 @@ describe('home base routes on the phone connection', () => {
   let invitations: PhoneInvitations;
   let issuePhoneCode: ReturnType<typeof vi.fn<(operatorDeviceId: string) => { baseUrl: string; pairingToken: string; expiresAt: number }>>;
   let requestPhoneCode: ReturnType<typeof vi.fn>;
+  let mailAccess: Pick<MailDeviceAccess, 'handle'> | null;
+  let mailHealth: Promise<MailHealthReport> | null;
+  const answerMail = vi.fn<MailDeviceAccess['handle']>();
 
   beforeEach(async () => {
     issuePhoneCode = vi.fn((_operatorDeviceId: string) => ({ baseUrl: 'http://100.64.0.9:4879', pairingToken: 'phone-code', expiresAt: 42 }));
@@ -33,7 +38,10 @@ describe('home base routes on the phone connection', () => {
       notify: () => undefined,
       logger: { info: () => undefined },
     });
-    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode, getInvitations: () => invitations, getSignInsEnding: () => [ENDING] });
+    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode, getInvitations: () => invitations, getSignInsEnding: () => [ENDING], getMailAccess: () => mailAccess as MailDeviceAccess | null, getMailHealth: () => mailHealth });
+    answerMail.mockReset().mockResolvedValue({ v: 1, folders: [] });
+    mailAccess = { handle: answerMail };
+    mailHealth = null;
     // The test says who is calling in a header; the real gateway takes it from the device token.
     server = createServer((req, res) => {
       const role = req.headers['x-role'] === 'operator' ? 'operator' as const : undefined;
@@ -48,8 +56,8 @@ describe('home base routes on the phone connection', () => {
 
   afterEach(async () => { await new Promise<void>((resolve) => server.close(() => resolve())); });
 
-  const call = (path: string, method = 'GET', role?: string) =>
-    fetch(`${base}${path}`, { method, ...(role ? { headers: { 'x-role': role } } : {}) });
+  const call = (path: string, method = 'GET', role?: string, body?: string) =>
+    fetch(`${base}${path}`, { method, ...(role ? { headers: { 'x-role': role } } : {}), ...(body === undefined ? {} : { body }) });
 
   it('gives a phone pairing code only to a paired Harness, never to a phone', async () => {
     expect((await call('/api/pairing-codes', 'POST')).status).toBe(403);
@@ -67,11 +75,39 @@ describe('home base routes on the phone connection', () => {
     expect(await response.json()).toEqual({ error: 'Pairing another Harness is off.' });
   });
 
+  it('answers questions about email waits for a paired Harness only, under the id it signed in with', async () => {
+    const ask = (operation: string, role?: string, body = '{"v":1}') => call(`/api/mail-watch/${operation}`, 'POST', role, body);
+    expect((await ask('folders')).status).toBe(403);
+    expect(answerMail).not.toHaveBeenCalled();
+    const ok = await ask('folders', 'operator', '{"v":1,"deviceId":"someone-else"}');
+    expect([ok.status, await ok.json()]).toEqual([200, { v: 1, folders: [] }]);
+    expect(answerMail).toHaveBeenCalledWith('dev-1', 'folders', { v: 1, deviceId: 'someone-else' });
+    for (const [path, method] of [['search', 'POST'], ['folders/extra', 'POST'], ['folders', 'GET']]) {
+      expect((await call(`/api/mail-watch/${path}`, method, 'operator')).status).toBe(404);
+    }
+    answerMail.mockRejectedValueOnce(new MailLinkRefusal('This computer may not use that mailbox.', 404));
+    const refused = await ask('register', 'operator');
+    expect([refused.status, await refused.json()]).toEqual([404, { error: 'This computer may not use that mailbox.' }]);
+    answerMail.mockClear();
+    await expect(ask('register', 'operator', `{"v":1,"x":"${'a'.repeat(200_000)}"}`).then((response) => { if (!response.ok) throw new Error('refused'); })).rejects.toThrow();
+    expect(answerMail).not.toHaveBeenCalled();
+    mailAccess = null;
+    expect((await ask('folders', 'operator')).status).toBe(503);
+  });
+
   it('lists the sign-ins that are ending', async () => {
     const response = await call('/api/claude-sign-ins-ending');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([ENDING]);
     expect((await call('/api/claude-sign-ins-ending', 'POST')).status).toBe(404);
+  });
+
+  it('tells the checker what is wrong with email watching, and never answers for one that has not started', async () => {
+    expect((await call('/api/mail-watch-health')).status).toBe(503);
+    mailHealth = Promise.resolve({ problems: [{ id: 'reader-stopped', message: 'Harness has stopped checking email.', since: 42 }] });
+    const response = await call('/api/mail-watch-health');
+    expect(await response.json()).toEqual({ problems: [{ id: 'reader-stopped', message: 'Harness has stopped checking email.', since: 42 }] });
+    expect((await call('/api/mail-watch-health', 'POST')).status).toBe(404);
   });
 
   it('lists invitations to a phone without any code, and refuses a paired Harness', async () => {
@@ -128,7 +164,7 @@ describe('the invitation push', () => {
   });
 
   describe('what a paired Harness may do on the home base', () => {
-    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode: () => ({ baseUrl: 'x', pairingToken: 'y', expiresAt: 1 }), getInvitations: () => { throw new Error('not used by permits'); }, getSignInsEnding: () => [] });
+    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode: () => ({ baseUrl: 'x', pairingToken: 'y', expiresAt: 1 }), getInvitations: () => { throw new Error('not used by permits'); }, getSignInsEnding: () => [], getMailAccess: () => null, getMailHealth: () => null });
     const split = (path: string): string[] => path.split('/').filter(Boolean);
 
     it.each([
@@ -136,6 +172,7 @@ describe('the invitation push', () => {
       ['POST', '/api/instances'],
       ['POST', '/api/pairing-codes'],
       ['DELETE', '/api/devices/me'],
+      ...['folders', 'register', 'status', 'cancel', 'pull', 'confirm', 'acknowledge', 'read-match'].map((operation) => ['POST', `/api/mail-watch/${operation}`]),
     ])('allows %s %s', (method, path) => {
       expect(handlers.permits({ role: 'operator' }, method, split(path))).toBe(true);
     });
@@ -149,6 +186,9 @@ describe('the invitation push', () => {
       ['POST', '/api/automations'],
       ['GET', '/api/pairing-invitations'],
       ['DELETE', '/api/devices/other'],
+      ['GET', '/api/mail-watch/pull'],
+      ['POST', '/api/mail-watch/search'],
+      ['POST', '/api/mail-watch/pull/extra'],
     ])('refuses %s %s for a paired Harness, so a stolen operator token cannot approve or answer anything', (method, path) => {
       expect(handlers.permits({ role: 'operator' }, method, split(path))).toBe(false);
     });

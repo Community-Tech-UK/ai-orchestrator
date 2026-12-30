@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { assert, describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { generateKeyPairSync } from 'crypto';
 import { WebSocket } from 'ws';
@@ -455,7 +455,8 @@ describe('MobileGatewayServer with a second person', () => {
     expect(promptIds(ownerSocket.frames)).toEqual(['r-owner']);
     expect(promptIds(memberSocket.frames)).toEqual(['r-member']);
     const lastMemberSnapshot = memberSocket.frames.filter((f) => f['type'] === 'snapshot').at(-1);
-    const memberPrompts = (lastMemberSnapshot?.['data'] as { prompts: { requestId: string }[] }).prompts;
+    assert.isDefined(lastMemberSnapshot);
+    const memberPrompts = (lastMemberSnapshot['data'] as { prompts: { requestId: string }[] }).prompts;
     expect(memberPrompts.map((p) => p.requestId)).toEqual(['r-member']);
     expect((await (await call(member.token, '/api/prompts')).json()) as unknown[]).toHaveLength(1);
   });

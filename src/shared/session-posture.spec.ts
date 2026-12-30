@@ -9,6 +9,11 @@ describe('session posture', () => {
   ])('describes the effective built-in permissions', (instance, expected) => {
     expect(describePostureSentence(postureFromInstance(instance))).toBe(expected);
   });
+  it('says that a session an email started can only read, whatever its mode and settings are', () => {
+    const instance = { agentId: 'build', yoloMode: true, metadata: { mailTriage: true } };
+    expect(describePostureSentence({ ...postureFromInstance(instance), computerUseEnabled: true, computerUseMode: 'trusted' }))
+      .toBe('Can only read · no web · no browser tools');
+  });
   it('names the remote worker and shows desktop control only when enabled', () => {
     const posture = { ...postureFromInstance({ agentId: 'build' }), nodeName: 'Windows PC', computerUseMode: 'trusted' };
     expect(describePostureSentence(posture)).toMatch(/runs on Windows PC$/);

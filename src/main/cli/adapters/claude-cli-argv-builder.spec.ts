@@ -10,6 +10,7 @@ import type { ClaudeCliSpawnOptions } from './claude-cli-adapter.types';
 import { HELD_ORCHESTRATOR_TOOL_MATCHER } from './harness-tool-allowlist';
 import { CLAUDE_SUBAGENT_WAITING_RULE } from './claude-subagent-policy';
 import { CLAUDE_READ_ONLY_REVIEW_TOOLS } from './claude-machine-session-policy';
+import { MAIL_TRIAGE_ALLOWED_TOOLS } from '../../mail-watch/mail-triage-tools';
 import { readFileSync, statSync } from 'node:fs';
 import { _setOutputCapSettingsReaderForTesting } from './claude-output-caps';
 import { getLogger } from '../../logging/logger';
@@ -717,5 +718,20 @@ describe('Claude one-shot transcript persistence', () => {
     expect(persistenceWarnings).toHaveBeenCalledExactlyOnceWith(
       'Ignoring --no-session-persistence for a resumed or forked Claude session',
     );
+  });
+});
+
+describe('a session an email started', () => {
+  it('starts with reading tools and its own matches, no settings, hooks, commands or connectors, and no way to ask for more', () => {
+    const args = buildClaudeCliArgs(baseInput({ spawnOptions: { mailTriage: true, readOnlyReview: true, yoloMode: false, resume: true } as ClaudeCliSpawnOptions, sessionId: 'earlier' }));
+    const valueOf = (flag: string) => args[args.indexOf(flag) + 1];
+    expect(valueOf('--permission-mode')).toBe('dontAsk');
+    expect(valueOf('--tools')).toBe('Read,Grep,Glob,ToolSearch');
+    expect(valueOf('--allowedTools')).toBe(MAIL_TRIAGE_ALLOWED_TOOLS.join(','));
+    expect(valueOf('--setting-sources')).toBe('');
+    expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--disable-slash-commands']));
+    expect(args.filter((arg) => arg === '--allowedTools' || arg === '--permission-mode')).toHaveLength(2);
+    expect(args).not.toContain('--dangerously-skip-permissions');
+    expect(MAIL_TRIAGE_ALLOWED_TOOLS.join(' ')).not.toMatch(/Bash|Write|Edit|WebFetch|create_automation|run_on_node|connector|execute|mail_wait/);
   });
 });

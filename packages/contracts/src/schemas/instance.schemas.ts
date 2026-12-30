@@ -540,6 +540,11 @@ export const InstanceInterruptPayloadSchema = z.object({
   instanceId: InstanceIdSchema,
 });
 
+export const InstanceInterruptRequestPayloadSchema = InstanceInterruptPayloadSchema.extend({
+  /** Makes way for a queued message, so it isn't Stop. */
+  toSendQueued: z.boolean().optional(),
+});
+
 export const InstanceFailoverNowPayloadSchema = z.object({
   instanceId: InstanceIdSchema,
 });

@@ -36,6 +36,14 @@ const FAILURE_COPY = {
 /** Opens the stored error of a run the account rules refused; what follows is the routing service's own plain sentence. */
 export const ACCOUNT_RULES_REFUSED_PREFIX = 'Account rules refused the run: ';
 
+/** Opens the stored error of a run that an email would have started; what follows is Harness's own plain sentence, never the email's. */
+export const EMAIL_START_REFUSED_PREFIX = 'Email start refused: ';
+
+/** A scheduled check found nothing to do, so no AI was started. Nothing went wrong. */
+export function foundNothingToDo(run: Pick<AutomationRun, 'status' | 'error'>): boolean {
+  return run.status === 'skipped' && /^Checked at [^\n]{1,20}: (?:nothing changed|no new email), so the AI was not started\.$/.test(run.error ?? '');
+}
+
 /** Opens the stored error of a run a provider usage limit stopped when no other account took it over. */
 export const PROVIDER_LIMIT_ERROR_PREFIX = 'provider_limit:';
 
@@ -51,10 +59,11 @@ const PROVIDER_LIMIT_COPY = {
 /** Plain words for a stored error Harness recognises, otherwise null: the raw text can hold private content. */
 export function knownAutomationFailure(raw: string): Omit<UserMessage, 'detail'> | null {
   if (raw.startsWith(ACCOUNT_RULES_REFUSED_PREFIX)) return { text: raw.slice(ACCOUNT_RULES_REFUSED_PREFIX.length) };
+  if (raw.startsWith(EMAIL_START_REFUSED_PREFIX)) return { text: raw.slice(EMAIL_START_REFUSED_PREFIX.length) };
   if (isProviderLimitRunError(raw)) return PROVIDER_LIMIT_COPY;
   const minutes = /^Stopped after (\d+) minutes$/.exec(raw)?.[1];
   if (minutes) return { text: `The run reached its ${minutes}-minute limit, so Harness stopped it.` };
-  if (/^Checked at [^\n]{1,20}: nothing changed, so the AI was not started\.$/.test(raw)) return { text: raw };
+  if (foundNothingToDo({ status: 'skipped', error: raw })) return { text: raw };
   if (/^Instance exited with (?:code|signal) \w+$/.test(raw)) return { text: 'The AI tool closed unexpectedly before the run finished.' };
   return Object.hasOwn(FAILURE_COPY, raw) ? FAILURE_COPY[raw as keyof typeof FAILURE_COPY] : null;
 }

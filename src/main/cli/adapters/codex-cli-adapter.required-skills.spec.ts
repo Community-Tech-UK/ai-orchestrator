@@ -68,7 +68,8 @@ function connectedAdapter(config: CodexCliConfig) {
 
 function turnInput(client: TurnClient): Array<Record<string, unknown>> {
   const turn = client.request.mock.calls.find(([method]) => method === 'turn/start');
-  return (turn?.[1] as { input: Array<Record<string, unknown>> }).input;
+  if (!turn) throw new Error('Expected a turn/start request');
+  return (turn[1] as { input: Array<Record<string, unknown>> }).input;
 }
 
 async function sentInput(config: CodexCliConfig, message: string): Promise<Array<Record<string, unknown>>> {

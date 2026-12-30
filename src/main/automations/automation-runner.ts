@@ -14,7 +14,7 @@ import { harnessStopDetailsOf } from '../../shared/utils/harness-stop';
 import { getLogger } from '../logging/logger';
 import { ComputerBusyError } from '../instance/lifecycle/default-computer-placement';
 import { getWorkAdmission, type AdmissionContext } from '../work-admission/work-admission';
-import { automationComputerRule, automationPrefersOtherComputer, computerRuleConfig, automationRunsOnOtherComputer, automationWaitReason } from './automation-computer-preference';
+import { automationComputerRule, automationPrefersOtherComputer, automationRunsOnOtherComputer, automationWaitReason } from './automation-computer-preference';
 import type { InstanceManager } from '../instance/instance-manager';
 import { getInstanceProviderLimitHandler, type ProviderLimitParkedEvent } from '../instance/instance-provider-limit-handler';
 import type { Instance } from '../../shared/types/instance.types';
@@ -40,7 +40,7 @@ import {
   DEFAULT_MAX_RETRY_ATTEMPTS,
   DEFAULT_RETRY_BASE_DELAY_MS,
 } from './automation-retry';
-import { writeFullOutput, type RunTracking } from './automation-runner-helpers';
+import { otherComputerConfig, writeFullOutput, type RunTracking } from './automation-runner-helpers';
 import {
   automationFromSnapshot,
   automationShellFromRunSnapshot,
@@ -77,6 +77,7 @@ import { isProviderExcludedFromAutomation } from '../providers/automation-provid
 import { revealHiddenAutomationSession, stampHiddenAutomationOutcome } from './automation-hidden-outcome';
 import { defaultAutomationNetworkGate, type AutomationNetworkGate } from './automation-network-gate';
 import { runAutomationPreCheckGate, type AutomationPreCheckGate } from './automation-pre-check-gate';
+import { runAutomationMailGate, type AutomationMailGate } from './automation-mail-gate';
 import { appendRunReplyContract } from './automation-run-reply-ending';
 import { runReplyEnding, stripRunReplySentinel, wasTaughtReplyEnding } from '../../shared/automations/run-reply-ending';
 import { getAutomationCheckStore } from './automation-check-store';
@@ -135,6 +136,7 @@ export class AutomationRunner {
     private readonly networkGate: AutomationNetworkGate = defaultAutomationNetworkGate,
     private readonly accountPreferencesFor: AutomationAccountPreferencesResolver = automationAccountPreferences,
     private readonly preCheckGate: AutomationPreCheckGate = runAutomationPreCheckGate,
+    private readonly mailGate: AutomationMailGate = runAutomationMailGate,
   ) {}
 
   /**
@@ -455,6 +457,10 @@ export class AutomationRunner {
       return;
     }
 
+    const mailNote = await this.mailGate(claimed, { ...this.refusalHost(), store: this.store });
+    startup.signal.throwIfAborted();
+    if (mailNote === false) return;
+
     try {
       const spawnTarget = resolveSpawnTargetOrRefuse(this.refusalHost(), claimed.snapshot.action, claimed.run.id, this.automationModelDefaults());
       if (!spawnTarget) {
@@ -470,17 +476,17 @@ export class AutomationRunner {
         displayName: claimed.run.attempt > 1 ? `${claimed.snapshot.name} (retry ${claimed.run.attempt})` : claimed.snapshot.name,
         isRenamed: true,
         workingDirectory: claimed.snapshot.action.workingDirectory,
-        initialPrompt: appendRunReplyContract(claimed.snapshot.action.prompt, claimed.run.trigger),
+        initialPrompt: appendRunReplyContract(claimed.snapshot.action.prompt + mailNote, claimed.run.trigger),
         attachments: claimed.snapshot.action.attachments,
         // WS-C7: contained forces the CLI's sandbox read-only via yoloMode=false.
-        yoloMode: contained ? false : claimed.snapshot.action.yoloMode,
+        yoloMode: contained || claimed.snapshot.action.mailTriage ? false : claimed.snapshot.action.yoloMode,
         automationAuthority: claimed.snapshot.action.executionAuthority,
         agentId: claimed.snapshot.action.agentId,
         ...spawnTarget,
         ...(accountPreferences ? { accountPreferences } : {}),
         forceNodeId: claimed.snapshot.action.forceNodeId,
-        ...(automationPrefersOtherComputer(claimed.snapshot.action) ? { preferOtherComputer: true, ...computerRuleConfig(claimed.snapshot.action) } : {}),
-        ...(context.otherComputer && automationPrefersOtherComputer(claimed.snapshot.action) ? { admittedAsOtherComputer: true } : {}),
+        // Collected emails can only be read by a session on the computer that holds them.
+        ...(mailNote === '' ? otherComputerConfig(claimed.snapshot.action, context.otherComputer) : {}),
         reasoningEffort: claimed.snapshot.action.reasoningEffort,
         ...(contained ? { containedExecution: true } : {}),
         // Durable provenance so the rail can mark this session as
@@ -490,6 +496,7 @@ export class AutomationRunner {
           spendPurpose: 'automation',
           automationId: claimed.run.automationId,
           automationRunId: claimed.run.id,
+          ...(claimed.snapshot.action.mailTriage ? { mailTriage: true } : {}),
           // Snapshotted at fire time so the rail never has to join back to the
           // automation store, and archived threads keep behaving correctly after
           // the automation is edited or deleted.

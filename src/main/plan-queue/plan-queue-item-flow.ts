@@ -320,7 +320,7 @@ export class PlanQueueItemFlow {
       const patch = { workerInstanceId: instance.id,
         ...(instance.queueReadOnly ? { workerProvider: instance.queueProvider, workerModel: instance.queueModel } : {}), question: null, heldAt: null, pendingInstruction: null, workerReport: null,
         detail: this.host.remote?.strictPlacement() ? `Worker on ${instance.queueComputer ?? item.remote?.label ?? 'this Mac'}.`
-          : isHoldNote(current.detail) || /^Waiting for /.test(current.detail ?? '') ? null : current.detail };
+          : isHoldNote(current.detail) || current.detail?.startsWith('Waiting for ') ? null : current.detail };
       if (nextState && current.state !== nextState) this.host.transition(current, nextState, patch);
       else this.host.save({ ...current, ...patch });
       // A reopened conversation is sent the short continue prompt instead (`plan-queue-spawn.ts`).

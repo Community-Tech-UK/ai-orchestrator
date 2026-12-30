@@ -419,6 +419,7 @@ describe('WorkerSignInTask', () => {
     expect(stateScript).toContain("'ObjectNotFound'");
     const killScript = scripts.find((script) => script.includes('taskkill.exe'))!;
     expect(killScript).toContain("'orchestrator-worker-*.lock'");
+    expect(killScript).toContain("-split '\\s+' | Select-Object -First 1");
     expect(killScript).toContain('Remove-Item');
   });
 

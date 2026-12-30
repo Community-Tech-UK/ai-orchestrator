@@ -206,7 +206,8 @@ describe('device login runtime composition', () => {
     const withdraw = (s: ReturnType<typeof setup>, permission: typeof permissions[number][0]) => {
       if (permission === 'standing approval') delete s.profile.signInApprovedAt;
       else s.settings.browserAllowSharedTabCredentialFill = false;
-      for (const listener of [...permissionListeners]) listener();
+      const snapshot = [...permissionListeners];
+      for (const listener of snapshot) listener();
     };
     const sentMethods = (s: ReturnType<typeof setup>) => s.connection.sendRpc.mock.calls.map(([, method]) => method);
     /** Runs one Route B attempt against the real controller and returns what it sent the worker. */

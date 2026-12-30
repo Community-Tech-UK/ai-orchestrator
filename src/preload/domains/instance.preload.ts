@@ -118,6 +118,7 @@ export function createInstanceDomain(
      */
     interruptInstance: (payload: {
       instanceId: string;
+      toSendQueued?: boolean;
     }): Promise<IpcResponse> => {
       return ipcRenderer.invoke(ch.INSTANCE_INTERRUPT, payload);
     },

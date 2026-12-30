@@ -58,6 +58,11 @@ export class ConversationComposerComponent {
   readonly status = input('');
   protected readonly canSteer = computed(() =>
     ['busy', 'processing', 'thinking_deeply', 'waiting_for_permission'].includes(this.status()));
+  protected readonly queueSendMode = computed(() => {
+    if (this.stopping() || this.interrupting() || this.gateway.pause().isPaused) return null;
+    if (this.canSteer()) return 'steer';
+    return ['idle', 'ready', 'waiting_for_input'].includes(this.status()) ? 'send' : null;
+  });
 
   protected readonly draft = signal('');
   protected readonly forceCancelOpen = signal(false);
@@ -259,20 +264,32 @@ export class ConversationComposerComponent {
     }
   }
 
-  protected async cancelQueued(item: MobileQueuedMessageDto, remove = false): Promise<void> {
-    if (this.queuePending()) return;
+  protected async changeQueue(item: MobileQueuedMessageDto, action: 'send' | 'recover' | 'remove'): Promise<void> {
+    if (this.queuePending() || !this.queued().some(entry => entry.id === item.id)) return;
+    if (action === 'send' && (!this.queueSendMode() || !this.online() || this.sending())) return;
     const key = this.contextKey();
     const current = this.operationScope();
     this.queuePending.set(item.id);
     this.haptics.tap();
+    this.clearNotice();
     try {
+      if (action === 'send') {
+        this.pendingAction.set('Sending');
+        await this.gateway.sendQueuedNow(this.instanceId(), item.id);
+        if (current()) this.showNotice('Message sent.');
+        return;
+      }
       const restored = await this.gateway.cancelQueued(this.instanceId(), item.id);
-      if (!remove) await this.restoreDraft(key, restored.message, restored.attachments ?? []);
-      if (current()) this.showNotice(remove ? 'Queued message removed.' : 'Queued message added to your draft.');
+      if (action === 'recover') await this.restoreDraft(key, restored.message, restored.attachments ?? []);
+      if (current()) this.showNotice(action === 'remove' ? 'Queued message removed.' : 'Queued message added to your draft.');
     } catch (error) {
-      if (current()) this.showNotice(`Could not change the queue: ${errorText(error)}`, true);
+      const reason = action === 'send' ? 'Send not confirmed' : 'Could not change the queue';
+      if (current()) this.showNotice(`${reason}: ${errorText(error)}`, true);
     } finally {
-      if (current()) this.queuePending.set(null);
+      if (current()) {
+        this.queuePending.set(null);
+        if (action === 'send') this.pendingAction.set(null);
+      }
     }
   }
 

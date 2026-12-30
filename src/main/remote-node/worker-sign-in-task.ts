@@ -399,7 +399,7 @@ foreach ($p in $procs) { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction 
 $killed = @($procs | ForEach-Object { [string]$_.ProcessId })
 if ($killed.Count -gt 0) {
   Get-ChildItem -LiteralPath $env:TEMP -Filter 'orchestrator-worker-*.lock' -ErrorAction SilentlyContinue | ForEach-Object {
-    $holder = ([string](Get-Content -LiteralPath $_.FullName -TotalCount 1 -ErrorAction SilentlyContinue)).Trim() -split '\s+' | Select-Object -First 1
+    $holder = ([string](Get-Content -LiteralPath $_.FullName -TotalCount 1 -ErrorAction SilentlyContinue)).Trim() -split '\\s+' | Select-Object -First 1
     if ($killed -contains $holder) { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
   }
 }`);

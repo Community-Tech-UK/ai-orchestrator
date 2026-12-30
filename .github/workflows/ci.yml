@@ -48,9 +48,6 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Oxlint (main process + shared)
-        run: npm run lint:fast
-
       - name: Typecheck
         run: npm run typecheck
 

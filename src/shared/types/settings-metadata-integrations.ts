@@ -144,8 +144,8 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   },
   {
     key: 'notifyOnAgentCompletion',
-    label: 'Notify when an agent finishes',
-    description: 'Show a desktop notification when an agent goes from busy to idle (only when this window is not focused).',
+    label: 'Notify when a main session finishes',
+    description: 'When you’re away from this window, show a desktop alert when one of your main sessions finishes a turn on any computer. Helper agents and background jobs stay quiet.',
     type: 'boolean',
     category: 'general',
   },

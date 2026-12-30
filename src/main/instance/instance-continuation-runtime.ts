@@ -7,7 +7,8 @@ import { InstanceContinuationDispatch } from './instance-continuation-dispatch';
 import { InstanceReasoningCollapseContinuation, type InstanceReasoningCollapseContinuationHost } from './instance-reasoning-collapse-continuation';
 import { InstanceAnnounceThenHaltContinuation } from './instance-announce-then-halt-continuation';
 import { InstanceAsyncWorkContinuation } from './instance-async-work-continuation';
-import { InstanceWaitingCheckIn } from './instance-waiting-check-in';
+import { InstanceWaitingCheckIn, WAITING_CHECK_IN_DELAYS_MS } from './instance-waiting-check-in';
+import { InstanceMailWait } from './instance-mail-wait';
 import { InstanceSecondOpinionFollowUp, type SecondOpinionFollowUpExternals } from './instance-second-opinion-follow-up';
 import { getInstanceAsyncWorkRegistry, type InstanceAsyncWorkRegistry } from './instance-async-work-registry';
 
@@ -18,6 +19,7 @@ export class InstanceContinuationRuntime {
   private readonly announcements: InstanceAnnounceThenHaltContinuation;
   private readonly background: InstanceAsyncWorkContinuation;
   private readonly waiting: InstanceWaitingCheckIn;
+  readonly mail: InstanceMailWait;
   /** Present when the app supplied what the session watcher needs; absent in tests of the other listeners. */
   readonly watcher?: SessionWatcher;
   private readonly secondOpinions?: InstanceSecondOpinionFollowUp;
@@ -30,20 +32,22 @@ export class InstanceContinuationRuntime {
     watcherExternals?: SessionWatcherExternals,
     secondOpinionExternals?: SecondOpinionFollowUpExternals,
   ) {
-    this.dispatch = new InstanceContinuationDispatch(registry, host, isManagedLoopInstance, isPaused);
+    const isHeldForEmail = (instanceId: string): boolean => this.mail.ownsWait(instanceId);
+    this.dispatch = new InstanceContinuationDispatch(registry, host, isManagedLoopInstance, isPaused, isHeldForEmail);
+    this.mail = new InstanceMailWait(host, this.dispatch);
     this.cutoffs = new InstanceReasoningCollapseContinuation(registry, host, isManagedLoopInstance, isPaused, false, this.dispatch);
     // The rule-based answer to "shall I carry on?" is part of "Keep sessions going without me": the watcher says
     // which sessions it may answer, so the setting, the per-session switch and the typing hold cover it too.
     this.announcements = new InstanceAnnounceThenHaltContinuation(registry, host, isManagedLoopInstance, isPaused, this.dispatch,
       (instance) => this.watcher?.allowsRuleReply(instance) ?? false);
     this.background = new InstanceAsyncWorkContinuation(registry, host, { dispatch: this.dispatch, providerResumeGraceMs });
-    this.waiting = new InstanceWaitingCheckIn(host, this.dispatch);
+    this.waiting = new InstanceWaitingCheckIn(host, this.dispatch, WAITING_CHECK_IN_DELAYS_MS, isHeldForEmail);
     if (watcherExternals) {
       this.watcher = new SessionWatcher(host, this.dispatch, {
         ...watcherExternals,
         isLoopChat: isManagedLoopInstance,
         isPaused: (instanceId) => isPaused() || globalPauseHoldsAutomaticInput(instanceId),
-        hasInhibitor: (instanceId) => registry.hasInhibitor(instanceId),
+        hasInhibitor: (instanceId) => registry.hasInhibitor(instanceId) || isHeldForEmail(instanceId),
       });
     }
     if (secondOpinionExternals) this.secondOpinions = new InstanceSecondOpinionFollowUp(host, this.dispatch, secondOpinionExternals, isManagedLoopInstance);
@@ -57,6 +61,7 @@ export class InstanceContinuationRuntime {
     this.watcher?.start();
     this.background.start();
     this.waiting.start();
+    this.mail.start();
     this.secondOpinions?.start();
   }
   hasPendingWork(instanceId: string): boolean {
@@ -64,6 +69,7 @@ export class InstanceContinuationRuntime {
   }
   stop(): void {
     this.secondOpinions?.stop();
+    this.mail.stop();
     this.waiting.stop();
     this.background.stop();
     this.watcher?.stop();
@@ -94,6 +100,11 @@ export function initializeInstanceContinuationRuntime(
 /** The running session watcher, once the app has started it. */
 export function getActiveSessionWatcher(): SessionWatcher | undefined {
   return activeRuntime?.watcher;
+}
+
+/** Hands arrived email to the sessions waiting for it, once email watching connects to it. */
+export function getActiveMailWait(): InstanceMailWait | undefined {
+  return activeRuntime?.mail;
 }
 
 /** Existing continuation ownership, including anonymous watcher calls. */

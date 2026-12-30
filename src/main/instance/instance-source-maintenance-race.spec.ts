@@ -41,12 +41,12 @@ describe('source restart admission during real delayed lifecycle work', () => {
     Object.assign(h.lifecycle, { changeAgentMode: (id: string, agent: string) => InstanceLifecycleManager.prototype.changeAgentMode.call(h.lifecycle as never, id, agent) });
     const unlock = await getSessionMutex().acquire('one', 'existing-operation');
     const changing = h.manager.changeAgentMode('one', 'plan').catch(error => error);
-    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>>;
+    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>> = null;
     try {
       expect(h.instance.status).toBe('idle'); expect(resolveAgent).not.toHaveBeenCalled();
       expect(h.manager.hasPendingSourceUpdateOperations()).toBe(true);
       lease = await h.maintenance.tryAcquire(); expect(lease).toBeNull();
-    } finally { lease!?.release(); unlock(); await changing; h.maintenance.dispose(); }
+    } finally { lease?.release(); unlock(); await changing; h.maintenance.dispose(); }
     expect(h.manager.hasPendingSourceUpdateOperations()).toBe(false);
   });
 
@@ -56,14 +56,14 @@ describe('source restart admission during real delayed lifecycle work', () => {
     resolveAgent.mockImplementation(() => new Promise((_resolve, reject) => { rejectAgent = reject; }));
     Object.assign(h.lifecycle, { changeAgentMode: (id: string, agent: string) => InstanceLifecycleManager.prototype.changeAgentMode.call(h.lifecycle as never, id, agent) });
     const changing = h.manager.changeAgentMode('one', 'plan').catch(error => error);
-    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>>;
+    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>> = null;
     try {
       await vi.waitFor(() => expect(resolveAgent).toHaveBeenCalledOnce());
       expect(h.instance.status).toBe('idle');
       lease = await h.maintenance.tryAcquire();
       expect(lease).toBeNull();
       expect(h.manager.hasPendingSourceUpdateOperations()).toBe(true);
-    } finally { lease!?.release(); rejectAgent(stop); await changing; h.maintenance.dispose(); }
+    } finally { lease?.release(); rejectAgent(stop); await changing; h.maintenance.dispose(); }
     expect(h.manager.hasPendingSourceUpdateOperations()).toBe(false);
   });
   it('waits for restart teardown paused before the initializing status is published', async () => {
@@ -76,14 +76,14 @@ describe('source restart admission during real delayed lifecycle work', () => {
       disarmHoldsForRestart: () => undefined,
     });
     const restarting = h.manager.restartInstance('one').catch(error => error);
-    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>>;
+    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>> = null;
     try {
       await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce());
       expect(h.instance.status).toBe('idle');
       lease = await h.maintenance.tryAcquire();
       expect(lease).toBeNull();
       expect(h.manager.hasPendingSourceUpdateOperations()).toBe(true);
-    } finally { lease!?.release(); releaseTerminate(); await restarting; h.maintenance.dispose(); }
+    } finally { lease?.release(); releaseTerminate(); await restarting; h.maintenance.dispose(); }
     expect(h.manager.hasPendingSourceUpdateOperations()).toBe(false);
   });
 });
@@ -110,13 +110,13 @@ describe('admitted asynchronous session mutations', () => {
     const operation = new Promise<never>((_resolve, rejectOperation) => { reject = rejectOperation; });
     Object.assign(h.lifecycle, { [method]: () => operation });
     const outcome = mutations[method]!(h.manager).catch(error => error);
-    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>>;
+    let lease: Awaited<ReturnType<typeof h.maintenance.tryAcquire>> = null;
     try {
       expect(h.instance.status).toBe('idle');
       expect(h.manager.hasPendingSourceUpdateOperations()).toBe(true);
       lease = await h.maintenance.tryAcquire();
       expect(lease).toBeNull();
-    } finally { lease!?.release(); reject(new Error('Operation ended')); await outcome; }
+    } finally { lease?.release(); reject(new Error('Operation ended')); await outcome; }
     expect(h.manager.hasPendingSourceUpdateOperations()).toBe(false);
     const after = await h.maintenance.tryAcquire(); expect(after).not.toBeNull(); after?.release(); h.maintenance.dispose();
   });

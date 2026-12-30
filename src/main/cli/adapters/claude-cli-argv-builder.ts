@@ -1,5 +1,6 @@
 import { HARNESS_ALLOWED_TOOLS } from './harness-tool-allowlist';
 import { claudePermissionHooks, type CommandHookEntry } from './claude-permission-hooks';
+import { MAIL_TRIAGE_ALLOWED_TOOLS, MAIL_TRIAGE_CLAUDE_TOOLS } from '../../mail-watch/mail-triage-tools';
 import { CLAUDE_READ_ONLY_REVIEW_TOOLS, MACHINE_SESSION_DISABLED_PLUGINS } from './claude-machine-session-policy';
 /**
  * Claude CLI argv construction — extracted from `ClaudeCliAdapter.buildArgs()`
@@ -226,6 +227,11 @@ export function buildClaudeCliArgs(input: BuildClaudeCliArgsInput): string[] {
     // Nor does it leave a saved session behind: the text it was shown belongs to another session.
     args.push('--permission-mode', 'dontAsk', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands',
       '--no-session-persistence');
+  } else if (spawnOptions.mailTriage) {
+    // Someone outside set this session going, so it can read files and its own email matches and nothing else. None of
+    // the user's settings, hooks, commands or connectors are loaded, because any of them could allow more.
+    args.push('--permission-mode', 'dontAsk', '--tools', MAIL_TRIAGE_CLAUDE_TOOLS.join(','), '--allowedTools', MAIL_TRIAGE_ALLOWED_TOOLS.join(','),
+      '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands');
   } else if (spawnOptions.readOnlyReview) {
     // Claude refuses to read outside its working directory unless the folder is named here.
     args.push(...(spawnOptions.readOnlyReviewDirs ?? []).flatMap(dir => ['--add-dir', dir]),

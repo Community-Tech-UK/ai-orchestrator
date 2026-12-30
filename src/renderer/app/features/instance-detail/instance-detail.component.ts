@@ -26,6 +26,7 @@ import { buildSecondOpinionFollowUp, hasRepliedSinceReview } from '../../../../s
 import { Router } from '@angular/router';
 import { ContextWarningComponent } from './context-warning.component';
 import { IdleCacheHintComponent } from './idle-cache-hint.component';
+import { SessionMailWaitsComponent } from './session-mail-waits.component';
 import { RuntimeChangePreviewIpcService } from '../../core/services/ipc/runtime-change-preview-ipc.service';
 import type { RuntimeChangeCostNote } from '../../../../shared/utils/runtime-change-cost';
 import { RuntimeChangeConfirmComponent } from './runtime-change-confirm.component';
@@ -128,6 +129,7 @@ interface ResendEditedEvent {
   standalone: true,
   imports: [
     IdleCacheHintComponent,
+    SessionMailWaitsComponent,
     OutputStreamComponent,
     ContextWarningComponent,
     CompactionPreviewDialogComponent,

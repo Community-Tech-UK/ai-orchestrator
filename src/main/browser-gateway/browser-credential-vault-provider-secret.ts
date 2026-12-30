@@ -63,7 +63,7 @@ export class ProviderSecretItems {
       name,
       folderId,
       ...placement,
-      login: { ...(existing?.login ?? {}), username, password: secret, uris: [] },
+      login: { ...existing?.login, username, password: secret, uris: [] },
       fields: Object.entries(fields).map(([fieldName, value]) => ({ name: fieldName, value, type: 0 })),
     };
     const encoded = Buffer.from(JSON.stringify(body), 'utf-8').toString('base64');

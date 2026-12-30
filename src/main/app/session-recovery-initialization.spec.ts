@@ -141,6 +141,14 @@ describe('initializeSessionRecoveryRuntime', () => {
     expect(history.archiveInstance.mock.calls.map(([instance]) => instance.id)).toEqual(['root']);
   });
 
+  it('leaves a copy of a session an email started to the autosave archive, which keeps it to reading', async () => {
+    snapshotSessions.value = [lastStopSession('root'), lastStopSession('copy')];
+
+    await initialize(continuityWith({ root: { parentId: null }, copy: { parentId: null, mailTriage: true } }));
+
+    expect(history.archiveInstance.mock.calls.map(([instance]) => instance.id)).toEqual(['root']);
+  });
+
   it('does not ingest or offer a pre-marker sidechat after startup clears its runtime link', async () => {
     sideChatThreads.value = ['thread-crashed'];
     snapshotSessions.value = [lastStopSession('crashed')];

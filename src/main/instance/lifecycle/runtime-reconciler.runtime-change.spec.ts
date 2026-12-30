@@ -1590,6 +1590,19 @@ describe('RuntimeReconciler.applyRuntimeChange — an automation\'s saved limits
     expect(instance).toMatchObject({ status: 'idle', yoloMode: false, currentModel: 'sonnet', sessionId: LIVE_SESSION_ID });
   });
 
+  it('refuses Auto-approve for a session an email started, and still lets it be turned off', async () => {
+    const { reconciler, instance, oldAdapter } = limitedHarness([makeAdapter()]);
+    Object.assign(instance, { automationAuthority: undefined, metadata: { mailTriage: true } });
+
+    await expect(reconciler.applyRuntimeChange('inst-1', yoloOnly(true))).rejects.toThrow('it can only read');
+    expect(oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(instance).toMatchObject({ status: 'idle', yoloMode: false });
+
+    instance.yoloMode = true;
+    await reconciler.applyRuntimeChange('inst-1', yoloOnly(false));
+    expect(instance.yoloMode).toBe(false);
+  });
+
   it('refuses a more capable model on a running session that could switch live', async () => {
     const { reconciler, instance, oldAdapter, createCalls } = limitedHarness([makeAdapter()]);
     const live = oldAdapter as unknown as Record<string, unknown>;

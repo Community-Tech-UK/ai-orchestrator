@@ -298,6 +298,17 @@ export async function createPreviewHost(options = {}) {
         const updated = typeof body.model === 'string' ? state.changeModel(decodeURIComponent(segments[2]), body.model) : null;
         return sendJson(response, updated ? 200 : 404, updated ?? { error: 'Instance not found' });
       }
+      if (segments[1] === 'instances' && segments.length === 6 && segments[3] === 'queue'
+        && segments[5] === 'send-now' && method === 'POST') {
+        const instanceId = decodeURIComponent(segments[2]);
+        const queued = state.cancelQueue(instanceId, decodeURIComponent(segments[4]));
+        if (!queued) return sendJson(response, 404, { error: 'Queued input not found' });
+        state.appendMessage(instanceId, {
+          id: `preview-input-${Date.now()}`, timestamp: Date.now(), type: 'user', content: queued.message,
+        });
+        broadcast(wss.clients, { type: 'snapshot', data: state.snapshot() });
+        return sendJson(response, 200, { ok: true });
+      }
       if (segments[1] === 'instances' && segments.length === 5 && segments[3] === 'queue' && method === 'DELETE') {
         const cancelled = state.cancelQueue(decodeURIComponent(segments[2]), decodeURIComponent(segments[4]));
         return sendJson(response, cancelled ? 200 : 404, cancelled ?? { error: 'Queued input not found' });

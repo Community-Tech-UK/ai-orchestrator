@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Automation } from '../../../../shared/types/automation.types';
-import { failureGraceLine, monitorSuggestion, monitorSuggestionText } from './automation-run-presentation';
+import type { Automation, AutomationRun } from '../../../../shared/types/automation.types';
+import { failureGraceLine, monitorSuggestion, monitorSuggestionText, nextCheckExplanation, runStartLabel } from './automation-run-presentation';
 
 const DAY = 24 * 60 * 60 * 1000;
 const job = (overrides: Partial<Automation>): Automation => ({ enabled: true, ...overrides }) as Automation;
@@ -16,6 +16,20 @@ describe('failureGraceLine', () => {
     expect(failureGraceLine(job({ failureGraceStartedAt: null }))).toBeNull();
     expect(failureGraceLine(job({}))).toBeNull();
     expect(failureGraceLine(job({ failureGraceStartedAt: 5, enabled: false }))).toBeNull();
+  });
+});
+
+describe('a job an email starts', () => {
+  const job = { enabled: true, nextFireAt: null, trigger: { kind: 'mail', watchId: 'w' }, failureGraceStartedAt: Date.UTC(2026, 11, 1) } as unknown as Automation;
+
+  it('never claims a next check or a daily try', () => {
+    expect(nextCheckExplanation(job)).toBeNull();
+    expect(failureGraceLine(job)).toContain('Failing: it will be switched off if it still fails after ');
+  });
+
+  it('says a run was started by email', () => {
+    expect(runStartLabel({ trigger: 'orchestrationEvent', triggerSource: { type: 'orchestrationEvent', eventType: 'mail.match' } } as AutomationRun)).toBe('email');
+    expect(runStartLabel({ trigger: 'scheduled' } as AutomationRun)).toBe('scheduled');
   });
 });
 

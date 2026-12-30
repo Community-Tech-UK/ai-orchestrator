@@ -5,7 +5,9 @@ import { app } from 'electron';
 import { getLogger } from '../logging/logger';
 import { getArtifactAttributionStore } from '../session/artifact-attribution-store';
 import { getChannelManager } from '../channels/channel-manager';
-import type { AutomationRun } from '../../shared/types/automation.types';
+import type { AutomationAction, AutomationRun } from '../../shared/types/automation.types';
+import type { InstanceCreateConfig } from '../../shared/types/instance.types';
+import { automationPrefersOtherComputer, computerRuleConfig } from './automation-computer-preference';
 import type { CompletionReceipt } from './automation-completion-receipts';
 import type { ChannelPlatform } from '../../shared/types/channels';
 
@@ -151,4 +153,12 @@ function formatChannelRunSummary(run: AutomationRun): string {
   return text.length > CHANNEL_DELIVERY_MAX_CHARS
     ? `${text.slice(0, CHANNEL_DELIVERY_MAX_CHARS - 3)}...`
     : text;
+}
+
+/** What a job's new session asks for when it may run on another computer; nothing when it must stay here. */
+export function otherComputerConfig(
+  action: AutomationAction, admittedElsewhere: boolean | undefined,
+): Pick<InstanceCreateConfig, 'preferOtherComputer' | 'computerRule' | 'admittedAsOtherComputer'> {
+  if (!automationPrefersOtherComputer(action)) return {};
+  return { preferOtherComputer: true, ...computerRuleConfig(action), ...(admittedElsewhere ? { admittedAsOtherComputer: true } : {}) };
 }

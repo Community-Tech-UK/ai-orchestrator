@@ -331,11 +331,11 @@ export class PlanQueueSetAsideFollowUp {
 
   private openIn(folder: string): SetAsideRequest | null { return this.store.listOpen().find((open) => normalizeChecklistFolder(open.folder) === normalizeChecklistFolder(folder)) ?? null; }
 
-  // The scheduler
-
   /** One pass: only requests that changed, or whose agent did, are read in full. Never awaits a session, worker or Git. */
   reconcile(now: number): void {
-    for (const instanceId of [...this.ending.keys()]) {
+    // interruptOwnTurn may requeue a failed attempt. Retry it only on the next pass.
+    const pendingInterrupts = [...this.ending.keys()];
+    for (const instanceId of pendingInterrupts) {
       const status = this.deps.instances.getInstance(instanceId)?.status;
       if (!status) this.ending.delete(instanceId);
       else if (BUSY_AGAIN.has(status)) this.interruptOwnTurn(instanceId);

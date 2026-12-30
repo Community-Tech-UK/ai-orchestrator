@@ -56,7 +56,11 @@ export type AutomationConfiguredTrigger =
       kind: 'webhook';
       routeId: string;
       filters: AutomationWebhookFilter[];
-    };
+    }
+  /** Starts when an email matches the named rule. Only the email controls on the Automations page set or remove it. */
+  | { kind: 'mail'; watchId: string }
+  /** Saved by a newer Harness that knows a trigger this one doesn't. It never starts and can't be edited here. */
+  | { kind: 'unsupported' };
 
 export interface AutomationTriggerSource {
   type: AutomationTrigger;
@@ -148,6 +152,8 @@ export function isShellPreCheck(check: AutomationPreCheck): check is AutomationS
 }
 
 export interface AutomationAction {
+  /** Worked out from an email trigger each time a job is read, never chosen: the session may only read. */
+  readonly mailTriage?: true;
   executionAuthority?: Readonly<AutomationExecutionAuthority>;
   maxRunMinutes?: number;
   maxProcessedTokens?: number;
@@ -228,7 +234,7 @@ export interface AutomationConfigSnapshot {
 }
 
 /** What a note on a scheduled job is about. Steps that move a job's model or instructions add their own kinds. */
-export type AutomationNoteKind = 'limit-hit' | 'model-moved' | 'instructions-changed';
+export type AutomationNoteKind = 'limit-hit' | 'model-moved' | 'instructions-changed' | 'email-rule-ended';
 
 /** A short message about a job, shown once on the needs-you list until the user taps "Got it". */
 export interface AutomationNote {

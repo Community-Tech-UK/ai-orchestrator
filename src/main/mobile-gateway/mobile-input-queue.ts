@@ -20,7 +20,7 @@
 import type { ServerResponse } from 'http';
 import type { FileAttachment, Instance } from '../../shared/types/instance.types';
 import type { MobileCancelledInputDto, MobileQueuedMessageDto } from '../../shared/types/mobile-gateway.types';
-import { sendJsonResponse } from './mobile-gateway-http-utils';
+import { MobileRouteError, sendJsonResponse } from './mobile-gateway-http-utils';
 
 /** Per-instance cap. Attachments sit in memory until delivered, so this is bounded. */
 export const MAX_QUEUED_PER_INSTANCE = 20;
@@ -32,6 +32,9 @@ export const MAX_DELIVERY_ATTEMPTS = 3;
  */
 export const FOLLOW_UP_DRAIN_MS = 2000;
 
+/** Active turns that InstanceManager.steerInput can interrupt. */
+const STEER_STATUSES = new Set<string>(['busy', 'processing', 'thinking_deeply', 'waiting_for_permission']);
+
 /**
  * Statuses where the session cannot take a new prompt right now but is expected
  * to become ready on its own. Mirrors the renderer's `isTransientQueueStatus`,
@@ -39,10 +42,7 @@ export const FOLLOW_UP_DRAIN_MS = 2000;
  * behaviour we leave untouched).
  */
 const QUEUE_STATUSES = new Set<string>([
-  'busy',
-  'processing',
-  'thinking_deeply',
-  'waiting_for_permission',
+  ...STEER_STATUSES,
   'respawning',
   'interrupting',
   'cancelling',
@@ -139,7 +139,7 @@ export interface MobileInputQueueDeps {
 
 export class MobileInputQueue {
   private readonly queues = new Map<string, QueuedInput[]>();
-  /** Instances with a drain running, so concurrent ready edges don't double-send. */
+  /** Automatic and manual delivery share this lock, including during an interrupt. */
   private readonly draining = new Set<string>();
   /** Exact items whose provider delivery has started and cannot be cancelled. */
   private readonly delivering = new Set<QueuedInput>();
@@ -208,13 +208,44 @@ export class MobileInputQueue {
   cancel(instanceId: string, queueId: string): QueuedInput | null {
     const queue = this.queues.get(instanceId);
     if (!queue) return null;
-    const index = queue.findIndex((item) => item.id === queueId);
-    if (index < 0) return null;
-    if (this.delivering.has(queue[index])) throw new QueueDeliveryInProgressError();
-    const [removed] = queue.splice(index, 1);
+    const item = queue.find(entry => entry.id === queueId);
+    if (!item) return null;
+    if (this.delivering.has(item)) throw new QueueDeliveryInProgressError();
+    this.remove(instanceId, item);
+    return item;
+  }
+
+  /** Send the stored item ahead of the queue. A refusal leaves it in its original position. */
+  async sendNow(instanceId: string, queueId: string, send: (item: QueuedInput) => Promise<void>): Promise<void> {
+    const item = this.queues.get(instanceId)?.find(entry => entry.id === queueId);
+    const instance = this.deps.getInstance(instanceId);
+    if (!item || !instance) throw new MobileRouteError('This message is no longer in the queue.', 404);
+    if (this.draining.has(instanceId) || this.deps.isPaused(instanceId) || isQuotaParked(instance)
+      || !(STEER_STATUSES.has(instance.status) || READY_STATUSES.has(instance.status))) {
+      throw new MobileRouteError('This session cannot take a message right now. Check the queue before trying again.', 409);
+    }
+
+    this.draining.add(instanceId);
+    this.delivering.add(item);
+    try {
+      await send(item);
+      this.remove(instanceId, item);
+    } finally {
+      this.delivering.delete(item);
+      this.draining.delete(instanceId);
+      if (this.size(instanceId) > 0) this.scheduleFollowUp(instanceId);
+    }
+  }
+
+  private remove(instanceId: string, item: QueuedInput): void {
+    // Other items may have been cancelled, or the whole queue replaced, during delivery.
+    const queue = this.queues.get(instanceId);
+    if (!queue) return;
+    const index = queue.indexOf(item);
+    if (index === -1) return;
+    queue.splice(index, 1);
     if (queue.length === 0) this.queues.delete(instanceId);
     this.deps.onChange(instanceId);
-    return removed;
   }
 
   /** Drop everything parked for an instance (session removed, gateway stopping). */
@@ -305,18 +336,12 @@ export class MobileInputQueue {
       this.delivering.delete(head);
     }
 
-    // Re-read: the queue may have been cancelled/cleared while we awaited.
-    const current = this.queues.get(instanceId);
-    if (current?.[0]?.id === head.id) {
-      current.shift();
-      if (current.length === 0) this.queues.delete(instanceId);
-    }
+    this.remove(instanceId, head);
     this.deps.logger.info('Delivered queued mobile message', {
       instanceId,
       queueId: head.id,
       remaining: this.size(instanceId),
     });
-    this.deps.onChange(instanceId);
   }
 
   private scheduleFollowUp(instanceId: string): void {

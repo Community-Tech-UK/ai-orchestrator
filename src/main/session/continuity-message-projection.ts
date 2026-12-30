@@ -110,7 +110,7 @@ export function outputMessageToContinuityEntry(
   // `read_session`'s before-last-compaction read at the reset.
   const sessionBoundaryArchived = metadataBoolean(message.metadata, ['archived']);
   const sessionBoundary = message.metadata?.['kind'] === 'session-boundary'
-    ? { ...(sessionBoundaryArchived === undefined ? {} : { archived: sessionBoundaryArchived }) }
+    ? (sessionBoundaryArchived === undefined ? {} : { archived: sessionBoundaryArchived })
     : undefined;
   // A command's own exit status and check verdict ride beside `is_error` (which only
   // means "could not run"), so a failed check is still failed after a restore.

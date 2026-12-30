@@ -181,8 +181,8 @@ export class SessionWatcher extends EventEmitter {
     this.host.off('instance:input-started', this.onInputStarted);
     this.host.off('instance:interrupt-requested', this.onInterrupt);
     this.host.off('instance:removed', this.onRemoved);
-    for (const [instanceId, job] of [...this.jobs]) this.settle(instanceId, job, { outcome: 'not_sent', outcomeReason: 'shutdown' });
-    for (const instanceId of [...this.idleWaiters.keys()]) this.resolveIdle({ instanceId, requestCount: -1, outcome: 'not_sent' });
+    for (const [instanceId, job] of this.jobs) this.settle(instanceId, job, { outcome: 'not_sent', outcomeReason: 'shutdown' });
+    for (const instanceId of this.idleWaiters.keys()) this.resolveIdle({ instanceId, requestCount: -1, outcome: 'not_sent' });
     this.flagged.clear();
     this.lastOutcome.clear();
     this.followedUp.clear();

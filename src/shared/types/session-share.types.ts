@@ -11,6 +11,8 @@ export interface SessionShareBundleSource {
   createdAt?: number;
   endedAt?: number;
   status?: ConversationEndStatus | 'active';
+  /** An email started it, so a replayed copy is held to reading too. */
+  mailTriage?: boolean;
 }
 
 export interface SessionShareSnapshotSummary {

@@ -39,8 +39,9 @@ describe('sign-in audit record', () => {
   });
 
   it('cuts a computer name to plain text, so nothing odd reaches the log', () => {
-    const entry = signInUseToAuditEntry({ ...base, computer: 'Mac\n"`x' + 'y'.repeat(100), browserComputer: undefined });
-    expect(entry.summary).not.toMatch(/[\n"`]/);
+    const entry = signInUseToAuditEntry({ ...base, computer: 'Mac\n"`x\u0085' + 'y'.repeat(100), browserComputer: undefined });
+    expect(entry.summary).not.toMatch(/[\p{Cc}"`]/u);
+    expect(entry.summary).toContain('Mac x y');
     expect(entry.summary.length).toBeLessThan(200);
   });
 

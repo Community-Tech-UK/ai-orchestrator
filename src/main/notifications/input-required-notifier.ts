@@ -30,7 +30,7 @@ export function registerInputRequiredNotifier(options: {
   const lastStatus = new Map<string, string | undefined>();
 
   const resolveAllFor = (instanceId: string): void => {
-    for (const [key, entry] of [...outstanding]) {
+    for (const [key, entry] of outstanding) {
       if (entry.instanceId !== instanceId) continue;
       outstanding.delete(key);
       notifications.resolve(entry.resolveKey);

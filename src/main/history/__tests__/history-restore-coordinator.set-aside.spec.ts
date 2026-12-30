@@ -128,6 +128,22 @@ describe('HistoryRestoreCoordinator for the Sort out agent', () => {
     expect(configs()[0]!.metadata).not.toHaveProperty('linearRunSession');
   });
 
+  it('keeps a session that an email started to reading on a native resume, a replay and a fork', async () => {
+    loadConversation.mockResolvedValue(conversation({ planQueueSetAsideFolder: undefined, mailTriage: true }));
+
+    await coordinator.restore(manager, 'entry-1');
+    await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+    await coordinator.restore(manager, 'entry-1', { forkAs: { sessionId: 'fork-session', historyThreadId: 'fork-thread' } });
+
+    expect(configs()).toHaveLength(3);
+    for (const config of configs()) expect(config.metadata).toMatchObject({ mailTriage: true });
+
+    createInstance.mockClear();
+    loadConversation.mockResolvedValue(conversation());
+    await coordinator.restore(manager, 'entry-1');
+    expect(configs()[0]!.metadata).not.toHaveProperty('mailTriage');
+  });
+
   it('keeps the Linear run mark on a fork even though the fork drops the set-aside folder', async () => {
     loadConversation.mockResolvedValue(conversation({ linearRunSession: true }));
 

@@ -47,7 +47,7 @@ export interface ClaudeSubagentRef {
 }
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const SAFE_LABEL = /^[A-Za-z0-9._\[\]:-]{1,100}$/;
+const SAFE_LABEL = /^[A-Za-z0-9._[\]:-]{1,100}$/;
 const MAX_META_BYTES = 64 * 1024;
 const TRANSCRIPT_TAIL_BYTES = 128 * 1024;
 const MAX_SCANNED_METAS = 60;

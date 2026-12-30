@@ -320,11 +320,9 @@ export function getConnectorAuthService(): ConnectorAuthService {
   if (!instance) {
     // Resolve application singletons only when used; tests construct the service with explicit dependencies.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getRLMDatabase } =
-      require('../persistence/rlm-database') as typeof import('../persistence/rlm-database');
+    const { getRLMDatabase } = require('../persistence/rlm-database') as typeof import('../persistence/rlm-database');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getOrchestratorMcpRepository } =
-      require('./mcp-multi-provider-singletons') as typeof import('./mcp-multi-provider-singletons');
+    const { getOrchestratorMcpRepository } = require('./mcp-multi-provider-singletons') as typeof import('./mcp-multi-provider-singletons');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { shell } = require('electron') as typeof import('electron');
     instance = new ConnectorAuthService({

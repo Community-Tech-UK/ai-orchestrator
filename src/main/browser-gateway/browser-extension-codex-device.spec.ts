@@ -29,7 +29,6 @@ function harness() {
   let enabled = true;
   let generation = 'test-generation';
   let frame: Frame = { documentId: binding.documentId, url: 'https://auth.openai.com/test-consent' };
-  let handoff: Handoff;
   const deps = {
     now: () => now,
     runtime: () => ({ extensionInstanceId: 'test-install', extensionGeneration: generation }),
@@ -51,7 +50,7 @@ function harness() {
   };
   const source = readFileSync('resources/browser-extension/codex-device-handoff.js', 'utf8');
   const factory = runInNewContext(`${source}\ncreateCodexDeviceHandoff;`, { setTimeout, clearTimeout, URL }) as (input: typeof deps) => Handoff;
-  handoff = factory(deps);
+  const handoff: Handoff = factory(deps);
   return { handoff, deps, setFrame: (value: Frame) => { frame = value; },
     setNow: (value: number) => { now = value; }, setEnabled: () => { enabled = false; },
     restart: () => { generation = 'replacement-generation'; } };

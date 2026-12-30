@@ -14,6 +14,7 @@ import { markFreshInitialSubmission } from './initial-submission-capture';
 import { crossPlatformBasename } from '../../../shared/utils/cross-platform-path';
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
 import { isLinearRunSession, linearRunSessionMark } from '../../../shared/utils/linear-run-session';
+import { isMailTriageSession, mailTriageMark } from '../../mail-watch/mail-triage-tools';
 import {
   generateId,
   generateInstanceId,
@@ -59,6 +60,8 @@ export function buildInstanceRecord(
     ? buildLocalModelRuntimeSummary(localModelTarget)
     : config.runtimeSummary;
 
+  const metadata = inheritParentMarks(config, options);
+  const failoverProviders = isMailTriageSession(metadata) ? undefined : config.failoverProviders ?? options.defaultFailoverProviders;
   const instance: Instance = {
     id: generateInstanceId(providerKey),
     displayName: config.displayName
@@ -103,7 +106,7 @@ export function buildInstanceRecord(
     adapterGeneration: 0,
     workingDirectory: parentContext.workingDirectory,
     additionalDirectories: normalizeOpenCodeAdditionalDirectories(config.additionalDirectories, localModelTarget ? 'local-model' : config.provider),
-    yoloMode: parentContext.yoloMode,
+    yoloMode: !isMailTriageSession(metadata) && parentContext.yoloMode,
     ...(config.toolPermissionsOverride ? { toolPermissionsOverride: config.toolPermissionsOverride } : {}),
     ...(config.computerUseMode ? { computerUseMode: config.computerUseMode } : {}),
     launchMode: config.launchMode ?? 'orchestrated',
@@ -128,9 +131,8 @@ export function buildInstanceRecord(
       ? { accountPreferences: { avoid: [...config.accountPreferences.avoid], last: [...config.accountPreferences.last] } }
       : {}),
     // WS7 Phase B: per-instance override wins; else seed from the global list.
-    ...((config.failoverProviders ?? options.defaultFailoverProviders)?.length
-      ? { failoverProviders: config.failoverProviders ?? options.defaultFailoverProviders }
-      : {}),
+    // A session an email started has none, because only Claude can be held to reading.
+    ...(failoverProviders?.length ? { failoverProviders } : {}),
     // Seed from the caller's explicit pick so the renderer chip matches the
     // draft composer before Phase-2 async init resolves settings fallbacks.
     ...(localModelTarget
@@ -177,20 +179,23 @@ export function buildInstanceRecord(
     errorCount: 0,
     restartCount: 0,
     ...(config.automationAuthority ? { automationAuthority: Object.freeze({ ...config.automationAuthority }) } : {}),
-    metadata: inheritLinearRunMark(config, options),
+    metadata,
   };
   if (isFreshSession && currentSubmission) markFreshInitialSubmission(instance, currentSubmission);
   return instance;
 }
 
-/** A session a Linear run session starts is one too, at any depth (`linear-run-session.ts`). */
-function inheritLinearRunMark(
+/**
+ * A session a Linear run session starts is one too, at any depth (`linear-run-session.ts`). So is one that a session
+ * held to reading an email starts (`mail-triage-tools.ts`): its task can repeat what the email said.
+ */
+function inheritParentMarks(
   config: InstanceCreateConfig,
   options: BuildInstanceRecordOptions,
 ): InstanceCreateConfig['metadata'] {
   const parent = config.parentId ? options.getParent(config.parentId) : undefined;
-  if (!isLinearRunSession(parent?.metadata) || isLinearRunSession(config.metadata)) return config.metadata;
-  return { ...config.metadata, ...linearRunSessionMark(true) };
+  const marks = { ...linearRunSessionMark(isLinearRunSession(parent?.metadata)), ...mailTriageMark(isMailTriageSession(parent?.metadata)) };
+  return Object.keys(marks).length > 0 ? { ...config.metadata, ...marks } : config.metadata;
 }
 
 function getLocalModelRuntimeTarget(

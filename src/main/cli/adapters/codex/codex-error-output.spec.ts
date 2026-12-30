@@ -26,7 +26,7 @@ describe('codexErrorOutput', () => {
   it('passes the kept text through the secret screen', () => {
     const text = 'request failed with token sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD';
     const row = codexErrorOutput(new Error(text));
-    expect((row.metadata?.['errorPresentation'] as { rawDetail: string }).rawDetail).toBe(redactSecrets(text));
+    expect(row.metadata).toMatchObject({ errorPresentation: { rawDetail: redactSecrets(text) } });
   });
 
   it('reads a sign-out as a sign-out', () => {

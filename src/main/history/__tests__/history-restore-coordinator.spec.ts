@@ -624,7 +624,7 @@ describe('HistoryRestoreCoordinator', () => {
 
       expect(result.restoreMode).toBe('replay-fallback');
       expect(createInstance.mock.calls[0]?.[0]).toMatchObject({ resume: true });
-      expect((createInstance.mock.calls[0]?.[0] as { initialRetainedPrompts?: OutputMessage[] }).initialRetainedPrompts?.length)
+      expect((createInstance.mock.calls[0]?.[0] as { initialRetainedPrompts?: OutputMessage[] } | undefined)?.initialRetainedPrompts?.length)
         .toBeGreaterThan(0);
       expect(terminateInstance).toHaveBeenCalledWith('native-instance', false);
       expect(retainedAtTermination).toBeUndefined();

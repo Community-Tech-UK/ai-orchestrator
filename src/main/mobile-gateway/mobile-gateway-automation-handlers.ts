@@ -17,7 +17,7 @@ import type { AutomationFireOptions } from '../automations/automation-runner';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { sendJsonResponse } from './mobile-gateway-http-utils';
 import { withRunLimits } from '../automations/automation-run-policy';
-import { isProviderLimitRunError, knownAutomationFailure } from '../../shared/copy/automation-failure-copy';
+import { isProviderLimitRunError, foundNothingToDo, knownAutomationFailure } from '../../shared/copy/automation-failure-copy';
 import { detectAuthFailureSignal } from '../instance/instance-auth-failure-detection';
 import { automationRunDeadline, isAutomationRunPaused } from '../automations/automation-run-clock';
 
@@ -88,6 +88,16 @@ function failureReason(run: AutomationRun): string | null {
   return detectAuthFailureSignal(run.error) ? 'The AI account it used is signed out on that computer.' : null;
 }
 
+/** A phone app from before `startsFrom` prints the schedule's own words, so it is given the true ones and not the unused schedule. */
+function startOf({ trigger, schedule }: Automation): Pick<MobileAutomationDto, 'schedule' | 'startsFrom'> {
+  if (trigger.kind !== 'mail' && trigger.kind !== 'unsupported') return { schedule };
+  const email = trigger.kind === 'mail';
+  return {
+    startsFrom: email ? 'email' : 'unknown',
+    schedule: { type: 'cron', expression: email ? 'When a matching email arrives' : 'Set by a newer version of Harness', timezone: 'no set time' },
+  };
+}
+
 function lastRunProjection(run: AutomationRun | undefined): MobileAutomationDto['lastRun'] {
   if (!run) return null;
   const snapshot = run.configSnapshot;
@@ -100,6 +110,7 @@ function lastRunProjection(run: AutomationRun | undefined): MobileAutomationDto[
     paused: isAutomationRunPaused(run),
     deadlineAt: run.status === 'running' && run.startedAt !== null && maxRunMinutes !== null
       ? automationRunDeadline(run, maxRunMinutes, Date.now()) : null,
+    ...(foundNothingToDo(run) ? { nothingToDo: true as const } : {}),
     failureReason: failureReason(run),
   };
 }
@@ -160,7 +171,7 @@ export class MobileGatewayAutomationHandlers {
       return {
         id: automation.id,
         name: automation.name,
-        schedule: automation.schedule,
+        ...startOf(automation),
         enabled: automation.enabled,
         active: automation.active,
         nextRunAt: automation.nextFireAt,

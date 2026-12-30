@@ -367,7 +367,8 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
   async sweep(): Promise<number> {
     const now = this.now();
     let ended = 0;
-    for (const lease of [...this.leases.values()]) {
+    const leasesAtStart = [...this.leases.values()];
+    for (const lease of leasesAtStart) {
       const reason: AccountTrialReleaseReason | null = lease.expiresAt <= now
         ? 'expired'
         : (this.deps.isInstanceLive(lease.ownerInstanceId) ? null : 'owner-gone');
@@ -389,7 +390,8 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
   /** At app start nothing a lease owned is running any more, so every leftover lease is ended. */
   async recover(): Promise<number> {
     let ended = 0;
-    for (const lease of [...this.leases.values()]) {
+    const leftoverLeases = [...this.leases.values()];
+    for (const lease of leftoverLeases) {
       try {
         await this.endLease(lease, 'startup');
         ended += 1;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentModeName,
-  autoApproveForbidden,
+  autoApproveRefusal,
   copilotAccountBadgeFor,
   remoteNodeTooltip,
   waitReasonDetail,
@@ -97,17 +97,17 @@ describe('remoteNodeTooltip', () => {
   });
 });
 
-describe('autoApproveForbidden', () => {
+describe('autoApproveRefusal', () => {
   const authority = (yoloMode: boolean) => ({ provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode }) as const;
 
   it('is true only for a session whose scheduled job was saved without Auto-approve and that has it off', () => {
-    expect(autoApproveForbidden({ yoloMode: false, automationAuthority: authority(false) })).toBe(true);
-    expect(autoApproveForbidden({ yoloMode: false, automationAuthority: authority(true) })).toBe(false);
-    expect(autoApproveForbidden({ yoloMode: false })).toBe(false);
-    expect(autoApproveForbidden(undefined)).toBe(false);
+    expect(autoApproveRefusal({ yoloMode: false, automationAuthority: authority(false) })).toContain('does not allow Auto-approve');
+    expect(autoApproveRefusal({ yoloMode: false, automationAuthority: authority(true) })).toBeNull();
+    expect(autoApproveRefusal({ yoloMode: false })).toBeNull();
+    expect(autoApproveRefusal(undefined)).toBeNull();
   });
 
   it('never traps a session that already has Auto-approve on: turning it off stays possible', () => {
-    expect(autoApproveForbidden({ yoloMode: true, automationAuthority: authority(false) })).toBe(false);
+    expect(autoApproveRefusal({ yoloMode: true, automationAuthority: authority(false) })).toBeNull();
   });
 });

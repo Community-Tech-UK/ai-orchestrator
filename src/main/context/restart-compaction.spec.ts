@@ -50,7 +50,7 @@ describe('restart compaction handoff', () => {
       message('old-nudge', 'user', 'Earlier automatic notice', { internalInput: { actor: 'harness', source: 'plan-queue' } }),
       message('answer', 'assistant', 'Work so far '.repeat(10000)),
       message('nudge', 'system', 'Continue working', { internalInput: { actor: 'harness', source: 'plan-queue' } })];
-    const prepared = await prepareRestartCompaction(instance('provenance', messages), { keepLatestExchanges: 0 });
+    await prepareRestartCompaction(instance('provenance', messages), { keepLatestExchanges: 0 });
     expect(models.generate.mock.calls[0]![2]).toContain('[harness]: Earlier automatic notice');
     expect(models.generate.mock.calls[0]![2]).not.toContain('[user]: Earlier automatic notice');
     expect(models.generate.mock.calls[0]![2]).toContain('[harness]: Continue working');

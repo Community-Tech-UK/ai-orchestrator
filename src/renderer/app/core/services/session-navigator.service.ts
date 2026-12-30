@@ -1,4 +1,4 @@
-import { Injectable, Injector, inject } from '@angular/core';
+import { Injectable, Injector, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { HistoryRailService } from '../../features/instance-list/history-rail.service';
 import { ChatStore } from '../state/chat.store';
@@ -15,11 +15,20 @@ import { ToastService } from './toast.service';
 export class SessionNavigator {
   private readonly injector = inject(Injector);
   private openRequests = 0;
+  private readonly pendingReveal = signal<{ kind: 'live' | 'history'; id: string } | null>(null);
+
+  /** A notice can arrive before the home page has mounted its session list. */
+  takeRailReveal() {
+    const target = this.pendingReveal();
+    if (target) this.pendingReveal.set(null);
+    return target;
+  }
 
   /** Opens what a notice is about: usually a session, but a loop can belong to a chat, an automation or a campaign.
    * `leadId` is the session a helper agent works for, for a window that never saw the helper close. */
   openSession(id: string, leadId?: string): void {
     this.openRequests += 1;
+    this.pendingReveal.set(null);
     const page = id.startsWith('automation:') ? '/automations' : id.startsWith('campaign:') ? '/campaigns' : '/';
     if (page === '/' && !this.openListed(id)) void this.openUnlisted(id, leadId);
     void this.injector.get(Router).navigate([page]);
@@ -35,6 +44,7 @@ export class SessionNavigator {
       if (this.isSideChatRuntime(instance)) return false;
       history.clearSelection();
       instances.setSelectedInstance(id);
+      this.pendingReveal.set({ kind: 'live', id });
       return true;
     }
     const chats = this.injector.get(ChatStore);
@@ -107,6 +117,7 @@ export class SessionNavigator {
     rail.clearThreadUnread(entry);
     rail.markHistoryEntriesSeen([entry]);
     instances.setSelectedInstance(null);
+    this.pendingReveal.set({ kind: 'history', id: entry.id });
   }
 
   /**

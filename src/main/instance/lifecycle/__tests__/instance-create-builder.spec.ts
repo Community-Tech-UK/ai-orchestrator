@@ -303,7 +303,7 @@ describe('buildInstanceRecord', () => {
     expect(instance.yoloMode).toBe(true);
   });
 
-  describe('Linear run mark inheritance', () => {
+  describe('inheriting a parent\'s marks', () => {
     const build = (parentMetadata: Record<string, unknown> | undefined, config: Partial<InstanceCreateConfig>) =>
       buildInstanceRecord(buildConfig({ provider: 'claude', ...config }), buildAgent(), {
         defaultYoloMode: false,
@@ -317,6 +317,24 @@ describe('buildInstanceRecord', () => {
 
     it('gives a marked parent\'s child with no metadata the mark', () => {
       expect(build({ linearRunSession: true }, { parentId: 'parent-1' }).metadata).toEqual({ linearRunSession: true });
+    });
+
+    it('holds whatever a session that an email started starts to reading as well', () => {
+      expect(build({ mailTriage: true }, { parentId: 'parent-1', metadata: { own: 'kept' } }).metadata).toEqual({ own: 'kept', mailTriage: true });
+      expect(build({ mailTriage: true, linearRunSession: true }, { parentId: 'parent-1' }).metadata).toEqual({ mailTriage: true, linearRunSession: true });
+    });
+
+    it('gives a session an email started no other provider to fall back to', () => {
+      const failoverProviders = ['codex'];
+      expect(build(undefined, { metadata: { mailTriage: true }, failoverProviders })).not.toHaveProperty('failoverProviders');
+      expect(build(undefined, { failoverProviders })).toMatchObject({ failoverProviders });
+    });
+
+    it('never shows Auto-approve as on for a session an email started, even when it is the default', () => {
+      const build = (config: Partial<InstanceCreateConfig>) => buildInstanceRecord(buildConfig(config), buildAgent(), { defaultYoloMode: true, getParent: () => undefined });
+      expect(build({ metadata: { mailTriage: true } }).yoloMode).toBe(false);
+      expect(build({ metadata: { mailTriage: true }, yoloMode: true }).yoloMode).toBe(false);
+      expect(build({}).yoloMode).toBe(true);
     });
 
     it('leaves metadata exactly as passed for an unmarked parent or no parent', () => {

@@ -14,11 +14,14 @@
  * A phone-app member's session stays put too: the owner ticks their accounts per provider, and the session's account
  * fence names ids of the provider it started on (the default Claude and Codex accounts share one).
  *
+ * A session an email started stays on Claude, the only provider Harness can hold to reading.
+ *
  * The session carries its marks, so this needs no look-up of the run or the person and no dependency on the queue.
  */
 import type { Instance } from '../../../shared/types/instance.types';
 import { isLinearRunSession } from '../../../shared/utils/linear-run-session';
 import { memberProfileIdOf } from '../../../shared/utils/mobile-profile-stamp';
+import { isMailTriageSession, MAIL_SESSION_NO_AUTO_APPROVE, MAIL_SESSION_PROVIDER_FIXED } from '../../mail-watch/mail-triage-tools';
 
 export const LINEAR_SESSION_PROVIDER_FIXED =
   'This session works on a Linear ticket, so its provider can\'t be changed while it runs. For a Plan Queue run, change the run\'s provider on the Plan Queue page; its next session uses it.';
@@ -30,4 +33,10 @@ export const MEMBER_SESSION_PROVIDER_FIXED =
 export function assertSessionKeepsProvider(instance: Pick<Instance, 'metadata'>): void {
   if (isLinearRunSession(instance.metadata)) throw new Error(LINEAR_SESSION_PROVIDER_FIXED);
   if (memberProfileIdOf(instance.metadata)) throw new Error(MEMBER_SESSION_PROVIDER_FIXED);
+  if (isMailTriageSession(instance.metadata)) throw new Error(MAIL_SESSION_PROVIDER_FIXED);
+}
+
+/** A session an email started is held to reading, so showing Auto-approve as on would be untrue. */
+export function assertSessionMayAutoApprove(instance: Pick<Instance, 'metadata'>): void {
+  if (isMailTriageSession(instance.metadata)) throw new Error(MAIL_SESSION_NO_AUTO_APPROVE);
 }

@@ -59,7 +59,7 @@ export function applyOpenCodeContextCeiling(base: Record<string, unknown>, model
   return { key, root, provider, models, entry, config, limit: openCodeRecord(config['limit']) };
  });
  const effectiveLimit = openCodeRecord(openCodeModelConfig(effectiveConfig ?? {}, model)['limit']);
- const nativeLimit: Record<string, unknown> = { ...(nativeLimits ?? {}) };
+ const nativeLimit: Record<string, unknown> = { ...nativeLimits };
  const known = [positive(nativeLimit['context']), openCodePositive(effectiveLimit['context']), ...shapes.map(({ limit }) => openCodePositive(limit['context']))]
   .filter((value): value is number => value !== undefined);
  const current = known.length ? Math.min(...known) : undefined;

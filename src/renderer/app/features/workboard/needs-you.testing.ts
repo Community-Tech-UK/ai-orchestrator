@@ -7,6 +7,7 @@ import { PlanQueueStore } from '../../core/state/plan-queue.store';
 import { PendingRequestStore } from '../../core/state/pending-request.store';
 import { LocalAiGuardStore } from '../../core/state/local-ai-guard.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
+import { MailAttentionStore } from '../../core/state/mail-attention.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { ElectronIpcService } from '../../core/services/ipc/electron-ipc.service';
@@ -22,6 +23,7 @@ export function needsYouTestSources(now: number) {
     { provide: LocalAiGuardStore, useValue: { pendingFallbacks: signal([]) } },
     { provide: SideChatStore, useValue: { attentionList: signal([]) } },
     { provide: ToolLoopAlertStore, useValue: { liveIds: signal(new Set()), alertFor: () => null } },
+    { provide: MailAttentionStore, useValue: { attention: signal({ faults: [], reviews: 0, reviewsSince: null }), initialize: vi.fn() } },
     { provide: LoopIpcService, useValue: {} },
     { provide: ElectronIpcService, useValue: { getApi: () => ({ setAttentionBadge: vi.fn().mockResolvedValue({ success: true }) }) } },
     { provide: DocReviewStore, useValue: { sessions: signal([]) } },

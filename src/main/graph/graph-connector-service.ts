@@ -12,9 +12,13 @@ import { GraphClient, type GraphRequestContext } from './graph-client';
 import { GraphTokenStore, type GraphAccount } from './graph-token-store';
 import { AlwaysAllowedChangesSchema, GRAPH_MUTATION_TOOLS, type AlwaysAllowedChanges } from './graph-settings-rules';
 
+export type GraphMailFolderClient = Pick<GraphClient, 'mailFolderId' | 'listMailFolders' | 'readMailDelta' | 'readMailHeaders'>;
+
 export interface GraphConnectorServiceOptions {
   authManager: Pick<GraphAuthManager, 'connectAccount' | 'listAccounts' | 'removeAccount'>;
   createGraphClient: (context: GraphRequestContext) => NonNullable<GraphConnectorDependencies['graphClient']>;
+  /** Header-only folder reads for email watching. */
+  createMailFolderClient: (context: GraphRequestContext) => GraphMailFolderClient;
   writableAccountEmails: () => readonly string[];
   updateWritableAccountEmails: (emails: string[]) => void;
   alwaysAllowedChanges: () => AlwaysAllowedChanges;
@@ -39,6 +43,7 @@ export class GraphConnectorService {
       this.instance = new GraphConnectorService({
         authManager,
         createGraphClient: (requestContext) => new GraphClient({ tokenProvider: authManager, requestContext }),
+        createMailFolderClient: (requestContext) => new GraphClient({ tokenProvider: authManager, requestContext }),
         listStoredAccounts: () => tokenStore.listAccounts(),
         updateWritableAccountEmails: (emails) => settings.set('graphAgentWritableAccountsJson', JSON.stringify(emails)),
         writableAccountEmails: () => {
@@ -121,6 +126,10 @@ export class GraphConnectorService {
     if (!email) return;
     const { [email]: _forgotten, ...rest } = this.options.alwaysAllowedChanges();
     this.options.updateAlwaysAllowedChanges(rest);
+  }
+
+  mailFolderClient(context: GraphRequestContext): GraphMailFolderClient {
+    return this.options.createMailFolderClient(context);
   }
 
   listTools(accountKey: string, mailEnabled = false) {

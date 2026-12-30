@@ -45,15 +45,18 @@ export function notifyAutomationDisabled(automationId: string, consecutiveFailur
  * Sent once, when a repeating job's fifth failure in a row starts its grace period. It uses the breaker notice's kind
  * and fingerprint, so the real switch-off 14 days later folds into the same entry instead of adding a second one.
  */
-export function notifyAutomationInGrace(automationId: string, name: string): void {
+export function notifyAutomationInGrace({ id, name, trigger }: Pick<Automation, 'id' | 'name' | 'trigger'>): void {
+  const scheduled = trigger.kind === 'schedule';
   try {
     getNotificationService().notify({
       kind: 'automation-breaker',
-      title: 'A scheduled job keeps failing',
-      body: `${name} has failed 5 times in a row. Harness will keep trying it, at most once a day, for up to 14 more days `
-        + 'and then switch it off. It goes back to its own timing the first time a run works.',
+      title: scheduled ? 'A scheduled job keeps failing' : 'A job keeps failing',
+      body: scheduled
+        ? `${name} has failed 5 times in a row. Harness will keep trying it, at most once a day, for up to 14 more days `
+          + 'and then switch it off. It goes back to its own timing the first time a run works.'
+        : `${name} has failed 5 times in a row. It still starts as usual, and Harness will switch it off if it keeps failing for 14 more days.`,
       urgency: 'normal',
-      fingerprintFields: { automationId },
+      fingerprintFields: { automationId: id },
     });
   } catch {
     // Notification failure must never affect run bookkeeping.
@@ -90,7 +93,7 @@ export interface AutomationTerminalRunHost {
   now(): number;
   isOneTimeRun(run: AutomationRun): boolean;
   notifyAutoDisabled(automationId: string, consecutiveFailures?: number, reason?: string): void;
-  notifyInGrace(automationId: string, name: string): void;
+  notifyInGrace(automation: Automation): void;
   emitAutomationState(automationId: string): void;
   untrackInstances(instanceIds: string[]): void;
   promotePendingIfAny(automationId?: string): Promise<void>;
@@ -181,7 +184,7 @@ export function recordGiveUpOutcomeImpl(host: AutomationTerminalRunHost, origina
       host.emitAutomationState(originalRun.automationId);
       host.events.emitScheduleDeactivated({ automationId: originalRun.automationId });
     } else if (outcome.automation?.failureGraceStartedAt != null) {
-      if (outcome.enteredGrace) host.notifyInGrace(originalRun.automationId, outcome.automation.name);
+      if (outcome.enteredGrace) host.notifyInGrace(outcome.automation);
       host.emitAutomationState(originalRun.automationId);
     }
   }
@@ -265,7 +268,7 @@ export function handleTerminalRun(
         host.events.emitScheduleDeactivated({ automationId: run.automationId });
       } else if (outcome.automation?.failureGraceStartedAt != null) {
         // Still being tried: the spaced-out next run needs its timer re-armed, and the page's line needs updating.
-        if (outcome.enteredGrace) host.notifyInGrace(run.automationId, outcome.automation.name);
+        if (outcome.enteredGrace) host.notifyInGrace(outcome.automation);
         host.emitAutomationState(run.automationId);
       }
     }

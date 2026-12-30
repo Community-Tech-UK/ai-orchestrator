@@ -2,6 +2,7 @@ import {
   isShellPreCheck,
   type AutomationAction,
   type AutomationConcurrencyPolicy,
+  type AutomationConfiguredTrigger,
   type AutomationExecutionProfile,
   type AutomationMissedRunPolicy,
   type AutomationWebhookFilter,
@@ -26,8 +27,10 @@ export interface AutomationFormModel {
   endsOnLocal: string;
   missedRunPolicy: AutomationMissedRunPolicy;
   concurrencyPolicy: AutomationConcurrencyPolicy;
-  /** WS5: what starts this automation — the schedule, or a webhook route. */
-  triggerKind: 'schedule' | 'webhook';
+  /** What starts this automation. Only `schedule` and `webhook` can be chosen here. */
+  triggerKind: AutomationConfiguredTrigger['kind'];
+  /** Set where this form can't set it (an email rule, or a newer Harness), so it is saved back exactly as it came. */
+  keptTrigger?: Extract<AutomationConfiguredTrigger, { kind: 'mail' | 'unsupported' }>;
   webhookRouteId: string;
   webhookFilters: AutomationWebhookFilter[];
   prompt: string;
@@ -179,9 +182,8 @@ export function showsCheckModelSuggestion(model: AutomationFormModel, modelChose
 }
 
 /** Build the persisted trigger from the form (WS5). */
-export function formToTrigger(model: AutomationFormModel):
-  | { kind: 'schedule' }
-  | { kind: 'webhook'; routeId: string; filters: AutomationWebhookFilter[] } {
+export function formToTrigger(model: AutomationFormModel): AutomationConfiguredTrigger {
+  if (model.keptTrigger) return model.keptTrigger;
   if (model.triggerKind === 'webhook' && model.webhookRouteId.trim()) {
     return {
       kind: 'webhook',

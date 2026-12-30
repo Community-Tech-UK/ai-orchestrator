@@ -241,4 +241,21 @@ describe('SessionShareService', () => {
 
     expect(bundle.messages).toHaveLength(1);
   });
+
+  it('keeps a session an email started held to reading in a shared copy, from a live session or History', async () => {
+    childResultsMock.mockResolvedValue([]);
+    listSnapshotsMock.mockReturnValue([]);
+    getSessionsForInstanceMock.mockReturnValue([]);
+    const { getSessionShareService } = await import('../session-share-service');
+    const service = getSessionShareService();
+    const base = { id: 'instance-4', displayName: 'Support', createdAt: 1, status: 'idle', workingDirectory: os.tmpdir(), outputBuffer: [] };
+    const marked = async (target: object) =>
+      service.toExportedSession(JSON.parse(JSON.stringify(await service.createBundle(target))), os.tmpdir()).metadata.mailTriage;
+
+    expect(await marked({ instance: { ...base, metadata: { mailTriage: true } } })).toBe(true);
+    expect(await marked({ instance: base })).toBeUndefined();
+    const conversation = (mailTriage?: boolean) => ({ conversation: { entry: { ...base, originalInstanceId: 'instance-4', mailTriage }, messages: [] } });
+    expect(await marked(conversation(true))).toBe(true);
+    expect(await marked(conversation())).toBeUndefined();
+  });
 });

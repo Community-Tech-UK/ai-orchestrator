@@ -1,7 +1,10 @@
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MobileDeviceRegistry, type MobileDevicePersistence } from '../mobile-gateway/mobile-device-registry';
 import { HomeBaseService } from './home-base-service';
-import { HomeBaseStore, type HomeBaseTokenCipher } from './home-base-store';
+import { fileHomeBasePersistence, HomeBaseStore, type HomeBaseTokenCipher } from './home-base-store';
 
 const BASE = 'https://home.tail1234.ts.net:4879';
 
@@ -203,11 +206,82 @@ describe('HomeBaseService', () => {
     });
   });
 
+  describe('asking about email waits', () => {
+    const pairedAt = async (baseUrl: string, reply = new Response('{"v":1}')) => {
+      const asked: { url: string; init: RequestInit }[] = [];
+      const name = 'test-mac';
+      const asking = new HomeBaseService({
+        store: new HomeBaseStore({ load: () => JSON.stringify([{ name, baseUrl, deviceId: 'd', pairedAt: 1, encryptedToken: cipher.encrypt('placeholder') }]), save: () => undefined }, cipher),
+        fetch: (async (url: string | URL | Request, init?: RequestInit) => { asked.push({ url: String(url), init: init! }); return reply; }) as typeof fetch,
+        enabled: () => enabled, logger: { info: () => undefined, warn: () => undefined },
+      });
+      return { asked, ask: () => asking.mailWatch(name, 'pull', { v: 1 }, new AbortController().signal), asking };
+    };
+
+    it.each(['http://192.168.1.20:4879', 'http://10.1.2.3:4879', 'http://test-mac.local:4879', 'http://[fd00::1]:4879', 'http://169.254.1.1:4879'])(
+      'refuses %s, which others on the network could read, before sending anything', async (baseUrl) => {
+        const { asked, ask, asking } = await pairedAt(baseUrl);
+        expect(asking.mailWatchHomeBases()).toEqual({ names: [], fault: null, note: expect.stringMatching(/test-mac can't read email.*Tailscale or https/) as string });
+        await expect(ask()).rejects.toThrow(/protected connection/);
+        expect(asked).toEqual([]);
+      });
+
+    it.each(['https://192.168.1.20:4879', 'https://home.tail1234.ts.net:4879', 'http://home.tail1234.ts.net:4879', 'http://100.64.0.9:4879', 'http://[fd7a:115c:a1e0::1]:4879', 'http://127.0.0.1:4879', 'http://[::1]:4879', 'http://localhost:4879'])(
+      'uses %s, and never follows it elsewhere', async (baseUrl) => {
+        const { asked, ask } = await pairedAt(baseUrl);
+        await expect(ask()).resolves.toEqual({ v: 1 });
+        expect(asked).toMatchObject([{ url: `${baseUrl}/api/mail-watch/pull`, init: { method: 'POST', redirect: 'error' } }]);
+      });
+
+    it('tells a refusal from a failure, and offers no home base while the setting is off', async () => {
+      const { ask, asking } = await pairedAt('https://home.tail1234.ts.net:4879', new Response('{"error":"no"}', { status: 404 }));
+      await expect(ask()).rejects.toMatchObject({ status: 404 });
+      expect(asking.mailWatchHomeBases()).toEqual({ names: ['test-mac'], fault: null, note: null });
+      enabled = false;
+      expect(asking.mailWatchHomeBases()).toEqual({ names: [], fault: null, note: null });
+      await expect(ask()).rejects.toThrow(/off/);
+    });
+  });
+
   it('asks the named home base, and only it, for a phone pairing code', async () => {
     await pairAsMain();
     const code = await service.requestPhonePairingCode('test-mac', 'invitation 1');
     expect(code).toMatchObject({ homeBase: 'test-mac', baseUrl: BASE });
     expect(homeRegistry.pair({ pairingToken: code.pairingToken }).status).toBe('paired');
     await expect(service.requestPhonePairingCode('other', 'invitation 2')).rejects.toThrow(/No home base called other/);
+  });
+
+  it('lists, removes and pairs again a home base whose saved sign-in can no longer be read', async () => {
+    await pairAsMain();
+    const [entry] = JSON.parse(saved!) as object[];
+    saved = JSON.stringify([{ ...entry, name: 'studio' }, { ...entry, encryptedToken: 'x' }]);
+    const service = new HomeBaseService({
+      store: new HomeBaseStore({ load: () => saved, save: (json) => { saved = json; } }, { ...cipher, decrypt: (stored) => { if (stored === 'x') throw new Error('locked'); return cipher.decrypt(stored); } }),
+      fetch: home.fetch, enabled: () => true, logger: { info: () => undefined, warn: () => undefined },
+    });
+    expect(service.mailWatchHomeBases()).toEqual({ names: ['studio', 'test-mac'], fault: expect.stringMatching(/can't read its saved sign-in for test-mac.*pair it again/) as string, note: null });
+    await expect(service.status('studio')).resolves.toMatchObject({ homeBase: 'studio' });
+    await expect(service.status('test-mac')).rejects.toThrow(/saved sign-in for test-mac/);
+    expect(await service.revoke('test-mac', 'a')).toEqual({ homeBase: 'test-mac', revokedOnHomeBase: false });
+    await service.pair({ name: 'test-mac', baseUrl: BASE, code: newCode(), actor: 'a' });
+    expect(service.mailWatchHomeBases()).toMatchObject({ names: ['studio', 'test-mac'], fault: null });
+  });
+
+  it('says what to do when the saved list is damaged, instead of failing or reporting that nothing is paired', () => {
+    saved = '[{"name":"test-';
+    expect(service.mailWatchHomeBases()).toEqual({ names: null, fault: expect.stringMatching(/saved list of home bases.*home-bases.json/) as string, note: null });
+    expect(() => service.list()).toThrow(/saved list of home bases/);
+  });
+
+  it('saves the list for its owner only, replacing it in one step', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'home-base-store-')), 'home-bases.json');
+    const persistence = fileHomeBasePersistence(file);
+    expect(persistence.load()).toBeUndefined();
+    persistence.save('one');
+    persistence.save('two');
+    expect(persistence.load()).toBe('two');
+    expect(readdirSync(dirname(file))).toEqual(['home-bases.json']);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    rmSync(dirname(file), { recursive: true });
   });
 });

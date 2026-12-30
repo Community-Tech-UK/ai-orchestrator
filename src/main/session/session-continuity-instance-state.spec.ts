@@ -62,6 +62,14 @@ describe('instanceToContinuityState', () => {
     expect('linearRunSession' in instanceToContinuityState(plain, CONFIG)).toBe(false);
   });
 
+  it('records that an email started the session, so a revived one still only reads', () => {
+    const marked = createInstance({ workingDirectory: '/workspace', metadata: { mailTriage: true } });
+    const plain = createInstance({ workingDirectory: '/workspace', metadata: { other: 1 } });
+
+    expect(instanceToContinuityState(marked, CONFIG).mailTriage).toBe(true);
+    expect('mailTriage' in instanceToContinuityState(plain, CONFIG)).toBe(false);
+  });
+
   it('leaves the flag off ordinary and automation sessions', () => {
     const own = createInstance({ workingDirectory: '/workspace' });
     const automation = createInstance({

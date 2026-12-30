@@ -4,9 +4,8 @@ import { pauseConsults, trackConsult } from './consult-admission';
 describe('restart pause for anonymous reviews', () => {
   afterEach(() => vi.useRealTimers());
   it('interrupts running consults and waits for their teardown', async () => {
-    let stop!: () => void;
     const interrupt = vi.fn(() => stop());
-    stop = trackConsult(interrupt);
+    const stop = trackConsult(interrupt);
     await pauseConsults();
     expect(interrupt).toHaveBeenCalledOnce();
     await pauseConsults();

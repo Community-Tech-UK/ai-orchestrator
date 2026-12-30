@@ -113,3 +113,13 @@ it('carries the large-document exemption through respawns', () => {
   expect(applyInstanceSpawnPolicy('codex', queue, { resume: true })).toMatchObject({ planQueueLargeDocument: true });
   expect(applyInstanceSpawnPolicy('codex', { ...queue, metadata: {} }, { resume: true }).planQueueLargeDocument).toBe(false);
 });
+
+it('holds a session an email started to reading on every start, whatever it asks for, and refuses anything that can\'t be held', () => {
+  const mail = { id: 'mail', depth: 0, parentId: null, metadata: { automationId: 'job', automationRunId: 'run', mailTriage: true } };
+  for (const asked of [{ yoloMode: true, allowedTools: ['Bash'] }, { resume: true, sessionId: 'earlier' }]) {
+    expect(applyInstanceSpawnPolicy('claude', mail, asked)).toMatchObject({ mailTriage: true, readOnlyReview: true, yoloMode: false, allowedTools: undefined });
+  }
+  expect(() => applyInstanceSpawnPolicy('codex', mail, {})).toThrow('only Claude on this computer');
+  expect(() => applyInstanceSpawnPolicy('claude', { ...mail, executionLocation: { type: 'remote', nodeId: 'pc' } as never }, {})).toThrow('only Claude on this computer');
+  expect(applyInstanceSpawnPolicy('claude', { ...mail, metadata: { automationRunId: 'run' } }, { yoloMode: true })).toMatchObject({ yoloMode: true });
+});

@@ -65,6 +65,7 @@ export class ProjectGroupComputationService {
       activityCutoff: number | null;
       /** The open session. Exempt from the activity window so it never leaves the rail. */
       selectedId?: string | null;
+      revealId?: string | null;
     }
   ): HierarchicalInstance | null {
     if (this.isSupersededEditSourceWithReplacement(instance, context.instanceMap)) {
@@ -100,7 +101,7 @@ export class ProjectGroupComputationService {
       context.activityCutoff === null ||
       instance.id === context.selectedId ||
       Math.max(instance.lastActivity, instance.createdAt) >= context.activityCutoff;
-    const selfVisible = textMatches && statusMatches && locationMatches && activityMatches;
+    const selfVisible = instance.id === context.revealId || (textMatches && statusMatches && locationMatches && activityMatches);
 
     if (!selfVisible && visibleLiveChildren.length === 0 && visibleHistoryChildren.length === 0) {
       return null;

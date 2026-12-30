@@ -2,6 +2,8 @@ import { BUILTIN_AGENTS, type AgentProfile, type AgentToolPermissions, type Tool
 import type { SideChatAuthorityPolicy } from './types/side-chat.types';
 
 export interface SessionPostureInput {
+  /** An email started the session, so Harness holds it to reading whatever its mode and settings say. */
+  startedByEmail?: boolean;
   yoloMode?: boolean;
   hardened?: boolean;
   /** The CLI runs with a filtered environment, so inherited secrets never reach it. */
@@ -42,11 +44,13 @@ export function postureFromInstance(instance: {
   agentId?: string; yoloMode?: boolean; hardened?: boolean; computerUseMode?: string;
   containedExecution?: boolean; browserToolsMode?: string;
   executionLocation?: { type: string; nodeId?: string };
+  metadata?: Readonly<Record<string, unknown>>;
 }, agents: readonly AgentProfile[] = BUILTIN_AGENTS,
 nodeName: (nodeId: string) => string | undefined = () => undefined): SessionPostureInput {
   const id = instance.agentId ?? 'build';
   const agent = agents.find(candidate => candidate.id === id);
   return {
+    startedByEmail: instance.metadata?.['mailTriage'] === true,
     yoloMode: instance.yoloMode, hardened: instance.hardened,
     containedExecution: instance.containedExecution, browserToolsMode: instance.browserToolsMode,
     permissions: agent?.permissions ?? null,
@@ -58,6 +62,7 @@ nodeName: (nodeId: string) => string | undefined = () => undefined): SessionPost
 }
 
 export function describePostureSentence(input: SessionPostureInput): string {
+  if (input.startedByEmail) return 'Can only read · no web · no browser tools';
   const parts = [input.yoloMode ? 'Acts without asking' : 'Asks before acting'];
   const permissions = input.permissions;
   if (!permissions) parts.push(`permissions set by the ${input.modeName ?? 'Custom'} mode`);

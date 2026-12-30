@@ -296,7 +296,8 @@ describe('BrowserLiveTestChromeControl recovery actions', () => {
     const reviewGuard = async () => {
       const { control, recover } = make();
       await control.recoveryRequest(request);
-      return (recover.mock.calls[0]?.[2] as { assertReview: ReviewGuard }).assertReview;
+      expect(recover).toHaveBeenCalled();
+      return (recover.mock.calls[0][2] as { assertReview: ReviewGuard }).assertReview;
     };
 
     it('hands the gateway a guard that accepts only loopback reviewed origins, so no request exists for another site', async () => {

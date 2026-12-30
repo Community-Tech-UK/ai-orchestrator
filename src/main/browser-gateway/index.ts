@@ -42,7 +42,9 @@ import {
 } from './browser-autonomy-config';
 import { registerCleanup } from '../util/cleanup-registry';
 import { BrowserEmailCodeReader } from './browser-email-code-reader';
-import { ImapMcpMailboxReader, type ImapMcpServerCommand } from './browser-imap-mailbox-reader';
+import { getBrowserEmailWaits } from './browser-email-wait';
+import { ImapMcpClient, ImapMcpMailboxReader, type ImapMcpServerCommand } from './browser-imap-mailbox-reader';
+import { ImapMailSource } from '../mail-watch/imap-mail-source';
 import { MCP_CONFIG_PATH } from '../instance/lifecycle/spawn-config-builder';
 import { deriveManagedDebugPort } from './chrome-devtools-attach';
 import { getLogger } from '../logging/logger';
@@ -83,6 +85,7 @@ export * from './browser-target-registry';
 export * from './browser-types';
 export * from './browser-autonomy-config';
 export * from './browser-campaign-runtime';
+export * from './browser-email-wait';
 export * from './browser-imap-mailbox-reader';
 export * from './browser-session-relogin';
 export * from './browser-unattended-services';
@@ -152,9 +155,16 @@ function buildEmailCodeReader(): Pick<BrowserGatewayServiceOptions, 'emailCodeRe
       .split(',')
       .map((account) => account.trim())
       .filter(Boolean);
-    const emailCodeReader = new BrowserEmailCodeReader({
-      reader: new ImapMcpMailboxReader({ server, accounts }),
+    getBrowserEmailWaits().setMailboxes(accounts);
+    const client = new ImapMcpClient(server);
+    const headers = new ImapMailSource({
+      callTool: (name, args, signal) => client.callTool(name, args, signal),
+      listTools: (signal) => client.listTools(signal),
+      failed: () => client.replaceWhenIdle(),
+      // The credential fill checks its own approval around every read.
+      assertGranted: () => undefined,
     });
+    const emailCodeReader = new BrowserEmailCodeReader({ reader: new ImapMcpMailboxReader({ client, headers, accounts }) });
     return { emailCodeReader };
   } catch (error) {
     logger.warn('Failed to configure email-code reader; email_code fills unavailable', {
@@ -264,7 +274,10 @@ export async function initializeBrowserGatewayRuntime(
     },
   });
   // A session that ends leaves no one to clear the protected tabs it opened (see browser-protected-tab-hygiene).
-  options.onSessionRemoved?.((instanceId) => void service.closeEndedSessionTabs(instanceId));
+  options.onSessionRemoved?.((instanceId) => {
+    getBrowserEmailWaits().endSession(instanceId);
+    void service.closeEndedSessionTabs(instanceId);
+  });
   const server = await initializeBrowserGatewayRpcServer({
     ...options,
     service: options.service ?? service,

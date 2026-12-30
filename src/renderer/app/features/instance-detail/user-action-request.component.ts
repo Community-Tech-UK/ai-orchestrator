@@ -72,7 +72,7 @@ import { copyFor } from '../../shared/tooltip/tooltip-copy';
 import { RuntimeChangeConfirmComponent } from './runtime-change-confirm.component';
 import { UserActionYoloCost } from './user-action-request.yolo-cost';
 import { ModifyDrafts, parseModifiedInput } from './user-action-request.modify-drafts';
-import { autoApproveForbidden } from './instance-header-presentation';
+import { autoApproveRefusal } from './instance-header-presentation';
 
 export type { UserActionRequest } from './user-action-request.types';
 
@@ -478,7 +478,7 @@ export class UserActionRequestComponent implements OnInit, OnDestroy {
 
   canResolveWithYolo(request: UserActionRequest): boolean {
     // Not offered where Harness would refuse it: the refusal used to stop the held session.
-    return canResolveInputRequiredWithYolo(request) && !autoApproveForbidden(this.instanceStore.getInstance(request.instanceId));
+    return canResolveInputRequiredWithYolo(request) && autoApproveRefusal(this.instanceStore.getInstance(request.instanceId)) === null;
   }
 
   scopesFor(request: UserActionRequest): InputRequiredScope[] {

@@ -153,7 +153,7 @@ describe('Codex exec stderr lines', () => {
     const lines = result!.diagnostics;
     expect(lines.length).toBeGreaterThan(8);
     expect(lines.filter(d => d.level !== 'info' && !d.streamed)).toEqual([]);
-    expect(outputs.some(o => /^\[codex\]/.test(o.content))).toBe(false);
+    expect(outputs.some(o => o.content.startsWith('[codex]'))).toBe(false);
     for (const shown of diagnosticOutputs(outputs)) {
       expect(shown.content).not.toMatch(/codex_core|2026-10-18T/);
     }

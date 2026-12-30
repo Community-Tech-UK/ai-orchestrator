@@ -49,6 +49,7 @@ export class FakeRuntimeManager extends EventEmitter {
     agentId?: string;
     yoloMode?: boolean;
     executionLocation?: Instance['executionLocation'];
+    metadata?: Instance['metadata'];
     transcript?: Array<{ type: 'user' | 'assistant'; content: string }>;
   }): Instance {
     const instance = createInstance({
@@ -57,6 +58,7 @@ export class FakeRuntimeManager extends EventEmitter {
       historyThreadId: input.historyThreadId,
       agentId: input.agentId,
       yoloMode: input.yoloMode ?? true,
+      metadata: input.metadata,
     });
     instance.status = 'busy';
     instance.executionLocation = input.executionLocation ?? { type: 'local' };

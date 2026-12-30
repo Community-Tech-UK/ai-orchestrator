@@ -74,6 +74,18 @@ describe('InstanceSpawnPreflightChain', () => {
     expect(deps.consumeWarmAdapter).not.toHaveBeenCalled();
   });
 
+  it('never adopts a warm process for a session an email started', async () => {
+    const deps = makeDeps();
+    deps.consumeWarmAdapter.mockReturnValue({ getName: () => 'claude' } as CliAdapter);
+    const result = await new InstanceSpawnPreflightChain(deps).prepare({
+      config: { workingDirectory: '/tmp/project', provider: 'claude' },
+      instance: { workingDirectory: '/tmp/project', metadata: { mailTriage: true } }, provider: 'claude',
+      spawnOptions: makeSpawnOptions({ browserGatewayMcp: undefined }),
+    });
+    expect(result.kind).toBe('fresh');
+    expect(deps.consumeWarmAdapter).not.toHaveBeenCalled();
+  });
+
   it('does not adopt an unfiltered warm process for contained execution', async () => {
     const deps = makeDeps();
     deps.consumeWarmAdapter.mockReturnValue({ getName: () => 'claude' } as CliAdapter);

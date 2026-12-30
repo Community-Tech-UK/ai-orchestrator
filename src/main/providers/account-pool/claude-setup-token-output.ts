@@ -21,6 +21,7 @@ export const CLAUDE_SETUP_TOKEN_OUTPUT_LIMIT = 256 * 1024;
 const WINDOW = 16 * 1024;
 // eslint-disable-next-line no-control-regex
 const TERMINAL_CODES = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[()][0-9A-Za-z]|\u001b[=>]/g;
+// eslint-disable-next-line no-control-regex -- A partial terminal escape must end the URL even across chunks.
 const ADDRESS = /https:\/\/[^\s"'<>\u001b]+/g;
 const PASTE_PROMPT = /paste\s+code\s+here/i;
 

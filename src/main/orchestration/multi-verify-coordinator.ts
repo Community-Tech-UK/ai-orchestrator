@@ -178,8 +178,8 @@ export class MultiVerifyCoordinator extends EventEmitter {
 
   /** Drops a settled run's retry counts and failed agents, so they neither stay in memory nor slow later runs. */
   private forgetAgentHealth(requestId: string): void {
-    for (const key of [...this.agentRetryCount.keys()]) if (key.includes(requestId)) this.agentRetryCount.delete(key);
-    for (const key of [...this.failedAgents]) if (key.includes(requestId)) this.failedAgents.delete(key);
+    for (const key of this.agentRetryCount.keys()) if (key.includes(requestId)) this.agentRetryCount.delete(key);
+    for (const key of this.failedAgents) if (key.includes(requestId)) this.failedAgents.delete(key);
   }
 
   private emitProgress(

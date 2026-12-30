@@ -8,7 +8,7 @@
  *   - process-exits-after-interrupt: non-interruptible status → interrupt() returns false
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { assert, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { InterruptRespawnDeps } from './interrupt-respawn-handler';
 import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from '../turn-start-registry';
 import type {
@@ -331,10 +331,11 @@ describe('InterruptRespawnHandler.interrupt()', () => {
     await vi.waitFor(() => expect(instance.status).toBe('idle'));
 
     const interrupting = state.queueUpdateCalls.find((call) => call[1] === 'interrupting');
-    expect((interrupting?.[7] as { activeTurnId?: string }).activeTurnId).toBe('turn-codex-1');
+    assert.isDefined(interrupting);
+    expect((interrupting[7] as { activeTurnId?: string }).activeTurnId).toBe('turn-codex-1');
     const settled = state.queueUpdateCalls.filter((call) => call[1] === 'idle').at(-1);
-    expect(settled).toBeDefined();
-    expect((settled?.[7] as { activeTurnId?: string }).activeTurnId).toBeUndefined();
+    assert.isDefined(settled);
+    expect((settled[7] as { activeTurnId?: string }).activeTurnId).toBeUndefined();
     expect(instance.activeTurnId).toBeUndefined();
     expect(instance.lastTurnOutcome).toBe('interrupted');
   });
@@ -352,7 +353,8 @@ describe('InterruptRespawnHandler.interrupt()', () => {
     await Promise.resolve();
 
     const cancelled = state.queueUpdateCalls.filter((call) => call[1] === 'cancelled').at(-1);
-    expect((cancelled?.[7] as { activeTurnId?: string }).activeTurnId).toBeUndefined();
+    assert.isDefined(cancelled);
+    expect((cancelled[7] as { activeTurnId?: string }).activeTurnId).toBeUndefined();
   });
 
   it('accepted-without-completion: transitions to interrupting and creates respawnPromise', () => {

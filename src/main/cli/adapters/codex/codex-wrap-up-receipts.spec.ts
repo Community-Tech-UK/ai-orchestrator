@@ -61,7 +61,8 @@ function setup() {
     });
     if (!capture) throw new Error('Expected native capture');
     return async () => {
-      for (const handler of [...subscribers]) handler({ method: 'turn/completed', params: { threadId: 'root', turn: { id: turnId, status: 'completed' } } });
+      const snapshot = [...subscribers];
+      for (const handler of snapshot) handler({ method: 'turn/completed', params: { threadId: 'root', turn: { id: turnId, status: 'completed' } } });
       await capture;
       controller.finishTurn(turnId);
     };

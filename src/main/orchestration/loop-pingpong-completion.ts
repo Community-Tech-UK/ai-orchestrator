@@ -25,13 +25,11 @@ import type { LoopCleanReviewClassifier } from './loop-clean-review-classifier';
 import { emitBuilderDoneSignalActivity, resolvePingPongBuilderDone } from './loop-pingpong-builder-done';
 import {
   agenticPingPongReviewer,
-  type PingPongReviewFinding,
   type PingPongReviewer,
   type PingPongReviewResult,
 } from './agentic-pingpong-reviewer';
 import {
   runLocalOnlyFreshEyesReview,
-  type FreshEyesFinding,
   type LocalFreshEyesAdvisoryResult,
   type LocalFreshEyesAdvisoryReviewer,
 } from './loop-fresh-eyes-reviewer';

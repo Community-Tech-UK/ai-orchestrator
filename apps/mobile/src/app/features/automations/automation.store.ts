@@ -6,7 +6,7 @@ import type { MobileAutomationDto, MobileAutomationRunResponse } from '../../cor
 type AutomationLoadStatus = 'loading' | 'loaded' | 'error';
 
 export function canStartAutomation(item: MobileAutomationDto): boolean {
-  return item.enabled && item.active !== false && item.lastRun?.status !== 'running' && item.lastRun?.status !== 'pending';
+  return !item.startsFrom && item.enabled && item.active !== false && item.lastRun?.status !== 'running' && item.lastRun?.status !== 'pending';
 }
 
 function outcomeLabel(outcome: MobileAutomationRunResponse): string {

@@ -26,6 +26,7 @@ function setup(options: { connected?: boolean; expired?: boolean } = {}) {
     writableAccountEmails: () => [], updateWritableAccountEmails: vi.fn(),
     alwaysAllowedChanges: () => ({}), updateAlwaysAllowedChanges: vi.fn(),
     listStoredAccounts: () => accounts,
+    createMailFolderClient: vi.fn(),
     createGraphClient: (requestContext) => new GraphClient({
       tokenProvider: { getAccessToken }, requestContext,
       fetch: async (url, init) => { requests.push({ url: String(url), init }); return Response.json({ value: [] }); },
@@ -59,6 +60,6 @@ describe('Microsoft 365 connector health', () => {
       ['GET', 'https://graph.microsoft.com/v1.0/me/calendars'],
       ['GET', 'https://graph.microsoft.com/v1.0/me/mailFolders'],
     ]);
-    expect(test.requests.every(({ init }) => (init?.headers as Record<string, string>)['authorization'] === 'Bearer TOKEN_PLACEHOLDER')).toBe(true);
+    expect(test.requests.every(({ init }) => (init?.headers as Record<string, string> | undefined)?.['authorization'] === 'Bearer TOKEN_PLACEHOLDER')).toBe(true);
   });
 });

@@ -658,7 +658,7 @@ export class PlanQueueRemoteTurns {
 
   /** Remove what computers still hold for jobs that carried on here. Called by the scheduler; an away computer waits. */
   async retryRemovals(): Promise<void> {
-    for (const entry of [...this.removals.list()]) {
+    for (const entry of this.removals.list()) {
       const id = entry.item.id;
       if (!this.deps.nodes.isConnected(entry.nodeId) || this.removing.has(id) || this.reserved.has(id)) continue;
       const current = this.host.store.getItem?.(id);

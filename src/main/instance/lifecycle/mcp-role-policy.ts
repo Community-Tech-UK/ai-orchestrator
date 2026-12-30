@@ -16,6 +16,7 @@
 
 import { readFileSync } from 'fs';
 import { getLogger } from '../../logging/logger';
+import { isMailTriageSession } from '../../mail-watch/mail-triage-tools';
 import { isLinearRunSession } from '../../../shared/utils/linear-run-session';
 
 export type RoleSkippableMcpServer = 'browser' | 'desktop' | 'imap' | 'codemem';
@@ -44,6 +45,7 @@ const STATIC_SERVER_CLASS: Readonly<Record<string, RoleSkippableMcpServer>> = { 
 export function mcpServersSkippedForRole(
   subject: McpRoleSubject | undefined,
 ): ReadonlySet<RoleSkippableMcpServer> {
+  if (isMailTriageSession(subject?.metadata)) return EXPENSIVE;
   const skipped = skippedForQueueRole(subject);
   return isLinearRunSession(subject?.metadata) ? new Set([...skipped, ...NOT_FOR_LINEAR_RUN]) : skipped;
 }

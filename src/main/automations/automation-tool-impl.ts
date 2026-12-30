@@ -120,11 +120,16 @@ const ONE_TIME_HAS_AN_END = 'A one-time job already has an end.';
  * `list_automations` (enabled = enabled && active) so an agent gets a
  * consistent view regardless of which tool it called.
  */
+/** A job that something else starts still stores a schedule, which must never be shown as real. */
+function startSummaryOf({ trigger, schedule }: Automation): string {
+  return trigger.kind === 'mail' ? 'When a matching email arrives' : trigger.kind === 'unsupported' ? 'Set by a newer version of Harness' : scheduleSummaryOf(schedule);
+}
+
 function summarizeAutomation(automation: Automation): AutomationMutationResult {
   return {
     id: automation.id,
     name: automation.name,
-    scheduleSummary: scheduleSummaryOf(automation.schedule),
+    scheduleSummary: startSummaryOf(automation),
     nextRunAt: automation.nextFireAt,
     enabled: automation.enabled && automation.active,
     workingDirectory: automation.action.workingDirectory,
@@ -340,7 +345,7 @@ export function createAutomationToolImplementations(
           id: a.id,
           name: a.name,
           ...(a.description ? { description: a.description } : {}),
-          scheduleSummary: scheduleSummaryOf(a.schedule),
+          scheduleSummary: startSummaryOf(a),
           enabled: a.enabled && a.active,
           nextRunAt: a.nextFireAt,
           lastRunAt: a.lastFiredAt,
@@ -377,6 +382,10 @@ export function createAutomationToolImplementations(
       const existing = await store.get(args.id);
       if (!existing) {
         throw new Error(`Automation not found: ${args.id}`);
+      }
+      const { id: _id, enabled: _enabled, decisionNote: _note, ...otherEdits } = args;
+      if (existing.trigger.kind === 'mail' && (args.enabled === true || Object.values(otherEdits).some((value) => value !== undefined))) {
+        throw new Error('This job starts from an email, so only James can change it, on the Automations page. You can turn it off with { enabled: false }.');
       }
 
       const timezone = args.timezone?.trim() || existing.schedule.timezone || resolveTimezone();
@@ -483,6 +492,7 @@ export function createAutomationToolImplementations(
       // monitor backoff by recomputing its next fire from the base cadence.
       const nextFireAt =
         !enabled || !existing.active ? null
+          : existing.trigger.kind !== 'schedule' ? null
           : scheduleChanged || enabling ? computeNextFireAt(effectiveSchedule, now()) : existing.nextFireAt;
 
       assertWritablePayload(
@@ -510,6 +520,7 @@ export function createAutomationToolImplementations(
       if (!existing) {
         throw new Error(`Automation not found: ${args.id}`);
       }
+      if (existing.trigger.kind !== 'schedule') throw new Error('Cannot postpone a job that has no schedule: something else starts it.');
       if (!existing.enabled || !existing.active) {
         throw new Error(
           'Cannot postpone a disabled/inactive automation. Enable it first with update_automation { enabled: true }.',

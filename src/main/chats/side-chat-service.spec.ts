@@ -444,6 +444,20 @@ describe('SideChatService', () => {
         .rejects.toThrow('no verified permission policy');
     });
 
+    it('refuses a sidechat of a session that an email started, open or closed', async () => {
+      const h = harness();
+      const session = h.runtimes.addSession({
+        historyThreadId: 'thread-mail', workingDirectory: '/work/aio', displayName: 'Support email', yoloMode: false, metadata: { mailTriage: true },
+      });
+      const ref: SideChatParentRef = { kind: 'session', historyThreadId: 'thread-mail', originNodeId: null };
+      const create = () => h.service.sideChats.create({ parent: ref, selection: CLAUDE, currentCwd: '/work/aio' });
+      expect(await h.service.sideChats.permissions(ref)).toMatchObject({ ok: false, error: expect.stringContaining('An email started this session') as string });
+      await expect(create()).rejects.toThrow('An email started this session');
+      await h.runtimes.terminateInstance(session.id);
+      await expect(create()).rejects.toThrow('no verified permission policy');
+      expect(h.runtimes.creates).toEqual([]);
+    });
+
     it('treats a tampered persisted policy as absent', async () => {
       const h = harness();
       const ref: SideChatParentRef = { kind: 'session', historyThreadId: 'thread-x', originNodeId: null };

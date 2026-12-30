@@ -3,6 +3,8 @@ import { portalPathMatches } from './browser-login-recipe-store';
 
 export interface CredentialFillLivePage {
   origin: string;
+  /** The page without its query, when it was asked for and the tab can say. */
+  address?: string;
   /** True only when a portal path was required and the live URL is not under it. */
   outsidePortal: boolean;
 }
@@ -16,6 +18,8 @@ interface LivePageTarget {
   profileId: string;
   targetId: string;
   requiredPortalPath?: string;
+  /** An emailed code belongs to one page, not just one site. */
+  needsAddress?: boolean;
 }
 
 /**
@@ -29,7 +33,7 @@ export async function readCredentialFillLivePage(
   readers: LivePageReaders,
   target: LivePageTarget,
 ): Promise<CredentialFillLivePage> {
-  if (!target.requiredPortalPath) {
+  if (!target.requiredPortalPath && !(target.needsAddress && readers.readTargetUrl)) {
     return { origin: await readers.refreshTargetOrigin(target.profileId, target.targetId), outsidePortal: false };
   }
   if (!readers.readTargetUrl) {
@@ -37,7 +41,11 @@ export async function readCredentialFillLivePage(
   }
   const url = tryParseWebUrl(await readers.readTargetUrl(target.profileId, target.targetId));
   if (!url) {
-    return { origin: '', outsidePortal: true };
+    return { origin: '', outsidePortal: Boolean(target.requiredPortalPath) };
   }
-  return { origin: url.origin, outsidePortal: !portalPathMatches(target.requiredPortalPath, url.pathname) };
+  return {
+    origin: url.origin,
+    address: `${url.origin}${url.pathname}`,
+    outsidePortal: Boolean(target.requiredPortalPath && !portalPathMatches(target.requiredPortalPath, url.pathname)),
+  };
 }

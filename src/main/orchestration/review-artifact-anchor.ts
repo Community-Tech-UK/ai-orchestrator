@@ -254,7 +254,7 @@ export function verifyAnchor(artifact: string, anchor: FindingAnchor): AnchorVer
   const prefixes = new Set(quotedLines.map(line => line[0]));
   // Never classify metadata, mixed added/context quotes, or arbitrary output
   // as unchanged code. The quote must occur after a hunk header in its file.
-  const inHunk = foundSegment && originalLines.slice(foundSegment.startLine - 1, startLine - 1).some(line => /^@@ /.test(line));
+  const inHunk = foundSegment && originalLines.slice(foundSegment.startLine - 1, startLine - 1).some(line => line.startsWith('@@ '));
   const matchedLineKind = inHunk && prefixes.size === 1
     ? prefixes.has('+') ? 'added' as const : prefixes.has('-') ? 'removed' as const : prefixes.has(' ') ? 'context' as const : undefined
     : undefined;

@@ -91,6 +91,19 @@ describe('SessionOptionsMenuComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Runs tools and edits without asking you');
   });
 
+  it('says that a session an email started can only read, and does nothing on click', () => {
+    const fixture = open(session({ yoloMode: false, metadata: { mailTriage: true } }));
+    const events: string[] = [];
+    fixture.componentInstance.toggleYolo.subscribe(() => events.push('yolo'));
+    const button = option(fixture, 'Auto-approve: off')!;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    button.click();
+    expect(events).toEqual([]);
+    expect(fixture.nativeElement.textContent).toContain('An email started this session, so it can only read');
+    expect(fixture.nativeElement.textContent).toContain('Can only read · no web · no browser tools');
+    expect(fixture.nativeElement.textContent).not.toMatch(/can edit files|web allowed/);
+  });
+
   it('keeps Auto-approve available when the scheduled job allows it', () => {
     const automationAuthority = { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: true } as const;
     const fixture = open(session({ yoloMode: false, automationAuthority }));

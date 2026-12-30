@@ -1,4 +1,5 @@
 import { createSessionReadToolDefinitions } from './orchestrator-session-read-tools';
+import { createMailTools, type MailToolOperations } from './orchestrator-mail-tools';
 import { createProjectSessionTools, type StartProjectSession } from './orchestrator-project-session-tool';
 import { getSessionTranscriptReader, type SessionTranscriptReader } from '../session/session-transcript-reader';
 import { z } from 'zod';
@@ -400,6 +401,7 @@ export interface OrchestratorToolRuntimeContext
   listRemoteNodes?: ListRemoteNodesFn | null;
   spawnRemoteInstance?: SpawnRemoteInstanceFn | null;
   startProjectSession?: StartProjectSession;
+  mail?: MailToolOperations;
   readInstanceOutput?: ReadInstanceOutputFn | null;
   terminateNodeInstances?: TerminateNodeInstancesFn | null;
   settingsManager?: SettingsManagerForTools | null;
@@ -795,6 +797,7 @@ export function createOrchestratorToolDefinitions(
     }),
     ...createSessionReadToolDefinitions({ instanceId: context.instanceId, getReader: () => context.sessionTranscriptReader ?? getSessionTranscriptReader() }),
     ...createProjectSessionTools(context),
+    ...createMailTools(context),
     ...createFileTransferToolDefinitions(context),
     ...createSettingsToolDefinitions(context),
     ...createAutomationToolDefinitions(context),

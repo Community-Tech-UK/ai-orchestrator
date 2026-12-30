@@ -1,6 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface, type Interface } from 'node:readline';
+import type { MailFolderScope } from '../../shared/types/mail-watch.types';
+import { MailSourceError, type MailSource } from '../mail-watch/mail-source';
 import {
+  EmailCodeReaderError,
   MailboxReaderError,
   senderMatchesDomains,
   type MailboxMessage,
@@ -17,6 +20,9 @@ import { getLogger } from '../logging/logger';
  * (its accounts.json / IMAP_* env) — this module never sees or stores a mail
  * password. The child server is spawned lazily on first use, reused across
  * calls, and respawned transparently if it dies.
+ *
+ * Receipt times come from the server's header pages, never the sender's Date
+ * header. A server too old to offer them is refused, by name.
  *
  * Never logs message subjects, bodies, or senders — 2FA/verification mails are
  * one-time secrets. Logs are limited to counts and error categories.
@@ -44,13 +50,13 @@ interface JsonRpcResponse {
 }
 
 interface McpToolCallResult {
-  content?: Array<{ type: string; text?: string }>;
+  content?: { type: string; text?: string }[];
   isError?: boolean;
 }
 
 /**
  * Minimal MCP stdio client: newline-delimited JSON-RPC over a spawned child
- * process, with the standard initialize handshake. Only what tools/call needs.
+ * process, with the standard initialize handshake. Only tools/list and tools/call.
  */
 export class ImapMcpClient {
   private child: ChildProcess | null = null;
@@ -61,15 +67,26 @@ export class ImapMcpClient {
     { resolve: (value: JsonRpcResponse) => void; reject: (error: Error) => void }
   >();
   private initializing: Promise<void> | null = null;
+  private calls = 0;
+  private outOfDate = false;
 
   constructor(
     private readonly server: ImapMcpServerCommand,
     private readonly callTimeoutMs = DEFAULT_CALL_TIMEOUT_MS,
   ) {}
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-    await this.ensureStarted();
-    const response = await this.request('tools/call', { name, arguments: args }, `tools/call:${name}`);
+  /** The names of the tools the server offers. */
+  async listTools(signal?: AbortSignal): Promise<string[]> {
+    const response = await this.ask('tools/list', {}, 'tools/list', signal);
+    const tools = (response.result as { tools?: { name: string }[] } | undefined)?.tools;
+    if (response.error || !Array.isArray(tools)) {
+      throw new MailboxReaderError('mailbox_unavailable', 'rpc_error');
+    }
+    return tools.map((tool) => tool.name);
+  }
+
+  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    const response = await this.ask('tools/call', { name, arguments: args }, `tools/call:${name}`, signal);
     if (response.error) {
       throw new MailboxReaderError('mailbox_unavailable', 'rpc_error');
     }
@@ -88,6 +105,15 @@ export class ImapMcpClient {
     }
   }
 
+  /**
+   * The server reads its accounts only when it starts, so a corrected password needs a new one. The next request
+   * starts it, once those already under way have finished.
+   */
+  replaceWhenIdle(): void {
+    this.outOfDate = this.calls > 0;
+    if (!this.outOfDate) this.dispose();
+  }
+
   dispose(): void {
     const child = this.child;
     this.child = null;
@@ -99,6 +125,17 @@ export class ImapMcpClient {
     }
     this.pending.clear();
     child?.kill();
+  }
+
+  private async ask(method: string, params: Record<string, unknown>, label: string, signal?: AbortSignal): Promise<JsonRpcResponse> {
+    this.calls += 1;
+    try {
+      await untilAborted(this.ensureStarted(), signal);
+      return await this.request(method, params, label, signal);
+    } finally {
+      this.calls -= 1;
+      if (this.outOfDate) this.replaceWhenIdle();
+    }
   }
 
   private async ensureStarted(): Promise<void> {
@@ -121,17 +158,21 @@ export class ImapMcpClient {
       this.failAllPending(new MailboxReaderError('mailbox_unavailable', `process_error${errno}`));
     });
     child.on('exit', (code, signal) => {
-      if (this.child === child) {
-        this.child = null;
-        this.initializing = null;
-      }
+      // A replaced server's exit says nothing about requests to the new one.
+      if (this.child !== child) return;
+      this.child = null;
+      this.initializing = null;
       this.failAllPending(
         new MailboxReaderError('mailbox_unavailable', `server_exited:${code ?? signal ?? 'unknown'}`),
       );
     });
+    // Writing to a server that has just died fails here too; 'exit' already reports it.
+    child.stdin?.on('error', () => undefined);
     // Surface startup problems (missing accounts.json etc.) without leaking mail.
+    // The server names its accounts when it starts, and those can be addresses.
     child.stderr?.on('data', (chunk: Buffer) => {
-      logger.warn('imap MCP server stderr', { line: chunk.toString('utf-8').slice(0, 300) });
+      const line = chunk.toString('utf-8').replace(/[^\s,<>"']+@[^\s,<>"']+/g, '[address]').slice(0, 300);
+      logger.warn('imap MCP server stderr', { line });
     });
 
     this.reader = createInterface({ input: child.stdout! });
@@ -150,7 +191,7 @@ export class ImapMcpClient {
     })().catch((error: unknown) => {
       // A failed handshake must not poison every later call — drop the child
       // so the next call respawns cleanly.
-      this.disposeChildOnly();
+      if (this.child === child) this.disposeChildOnly();
       throw error;
     });
     return this.initializing;
@@ -196,25 +237,38 @@ export class ImapMcpClient {
     method: string,
     params: Record<string, unknown>,
     label: string = method,
+    signal?: AbortSignal,
   ): Promise<JsonRpcResponse> {
+    signal?.throwIfAborted();
     const id = this.nextId++;
     const child = this.child;
     if (!child?.stdin?.writable) {
       return Promise.reject(new MailboxReaderError('mailbox_unavailable', 'not_running'));
     }
     return new Promise<JsonRpcResponse>((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      const settle = () => {
         this.pending.delete(id);
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', cancel);
+      };
+      const cancel = () => {
+        settle();
+        this.notify('notifications/cancelled', { requestId: id });
+        reject(signal?.reason as Error);
+      };
+      const timeout = setTimeout(() => {
+        settle();
         reject(new MailboxReaderError('mailbox_timeout', label));
       }, this.callTimeoutMs);
       timeout.unref?.();
+      signal?.addEventListener('abort', cancel, { once: true });
       this.pending.set(id, {
         resolve: (value) => {
-          clearTimeout(timeout);
+          settle();
           resolve(value);
         },
         reject: (error) => {
-          clearTimeout(timeout);
+          settle();
           reject(error);
         },
       });
@@ -222,160 +276,162 @@ export class ImapMcpClient {
     });
   }
 
-  private notify(method: string): void {
-    this.child?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method })}\n`);
+  private notify(method: string, params?: Record<string, unknown>): void {
+    this.child?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
+  }
+}
+
+/** Stops waiting for shared work without stopping the work, which other callers may still need. */
+async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  let stop = (): void => undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    stop = () => reject(signal.reason as Error);
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
 }
 
 interface ImapSearchSummary {
   uid: number;
   from?: string;
-  subject?: string;
-  date?: string;
   snippet?: string;
 }
 
 interface ImapReadMessage {
-  from?: string;
-  subject?: string;
-  date?: string;
   text?: string;
   html?: string;
 }
 
 export interface ImapMcpMailboxReaderOptions {
-  server: ImapMcpServerCommand;
-  /**
-   * Account selectors (id / email / fragment) searched on every call, so a code
-   * is found whichever of the agent mailboxes a site sends it to. Omitted or
-   * empty: the server's default account only.
-   */
-  accounts?: string[];
+  client: Pick<ImapMcpClient, 'callTool' | 'replaceWhenIdle'>;
+  /** Reads headers with the time the mailbox received each message, which a search does not give. */
+  headers: MailSource;
+  /** The agent mailboxes by address or account id. A code can reach any of them. */
+  accounts: string[];
   mailbox?: string;
-  /** Max messages whose bodies are fetched per search (newest first). */
+  /** Max messages considered per mailbox. More recent mail than this from one site is refused, not cut short. */
   bodyFetchLimit?: number;
-  /** Injectable for tests. */
-  client?: Pick<ImapMcpClient, 'callTool'>;
   now?: () => number;
 }
 
-/** A search hit and the account it came from (undefined = the server default). */
-interface AccountSummary {
-  account: string | undefined;
-  summary: ImapSearchSummary;
-  receivedAt: number;
-}
-
 export class ImapMcpMailboxReader implements MailboxReader {
-  private readonly client: Pick<ImapMcpClient, 'callTool'>;
-  private readonly accounts: (string | undefined)[];
+  private readonly client: Pick<ImapMcpClient, 'callTool' | 'replaceWhenIdle'>;
+  private readonly headers: MailSource;
+  private readonly accounts: string[];
   private readonly mailbox: string;
   private readonly bodyFetchLimit: number;
   private readonly now: () => number;
 
   constructor(options: ImapMcpMailboxReaderOptions) {
-    this.client = options.client ?? new ImapMcpClient(options.server);
-    this.accounts = options.accounts?.length ? [...new Set(options.accounts)] : [undefined];
+    this.client = options.client;
+    this.headers = options.headers;
+    this.accounts = options.accounts;
     this.mailbox = options.mailbox ?? 'INBOX';
     this.bodyFetchLimit = options.bodyFetchLimit ?? DEFAULT_BODY_FETCH_LIMIT;
     this.now = options.now ?? (() => Date.now());
   }
 
+  /**
+   * A mailbox that cannot be read fails the whole search: a second code could be in it, and then nobody could say which
+   * one belongs to this sign-in.
+   */
   async search(criteria: MailboxSearchCriteria): Promise<MailboxMessage[]> {
-    const limit = Math.min(criteria.limit ?? this.bodyFetchLimit, this.bodyFetchLimit);
     const senderDomains = [...new Set(criteria.senderDomains.map((domain) => domain.toLowerCase()))];
+    if (senderDomains.length === 0) return [];
+    const accounts = await this.accountIds(criteria.mailboxes ?? this.accounts);
+    const messages: MailboxMessage[] = [];
+    for (const account of accounts) {
+      messages.push(...(await this.searchAccount(account, criteria.sinceMs, senderDomains)));
+    }
+    logger.info('Mailbox search completed', {
+      accounts: accounts.length,
+      senderDomains: senderDomains.length,
+      withinWindow: messages.length,
+    });
+    return messages.sort((a, b) => b.receivedAt - a.receivedAt);
+  }
 
-    const found: AccountSummary[] = [];
-    const failures: unknown[] = [];
-    for (const account of this.accounts) {
-      try {
-        found.push(...(await this.searchAccount(account, criteria.sinceMs, senderDomains, limit)));
-      } catch (error) {
-        // Only a tool error belongs to one account (unknown account, failed
-        // login). A dead or wedged server would fail every account the same
-        // way, one timeout at a time, so stop and report it.
-        if (!(error instanceof MailboxReaderError && error.detail === 'tool_error')) {
-          throw error;
-        }
-        failures.push(error);
+  /** The mail server's own ids, so two names for one mailbox are read once. */
+  private async accountIds(selectors: string[]): Promise<string[]> {
+    const listed = await this.client.callTool('list_accounts', {});
+    if (!Array.isArray(listed)) throw new MailboxReaderError('mailbox_unavailable', 'invalid_account_list');
+    const known = listed as { id: string; user: string }[];
+    return [...new Set(selectors.map((selector) => {
+      const wanted = selector.trim().toLowerCase();
+      const account = known.find(({ id }) => id.toLowerCase() === wanted) ?? known.find(({ user }) => user.toLowerCase() === wanted);
+      if (!account) {
+        // It may have been added since the server started.
+        this.client.replaceWhenIdle();
+        throw new MailboxReaderError('mailbox_unavailable', 'unknown_account');
       }
-    }
+      return account.id;
+    }))];
+  }
 
-    const now = this.now();
-    const recent = found
-      .filter((entry) => entry.receivedAt >= criteria.sinceMs && entry.receivedAt <= now)
-      .sort((a, b) => b.receivedAt - a.receivedAt)
-      .slice(0, limit);
-
-    // One unreadable mailbox must not hide a code that arrived in another. But
-    // when nothing recent was found, the code may be in the mailbox that could
-    // not be read, so report that instead of "no message".
-    if (failures.length > 0 && recent.length === 0) {
-      throw failures[0];
-    }
-    if (failures.length > 0) {
-      logger.warn('Mailbox search failed for some accounts; using the others', {
-        failedAccounts: failures.length,
-        accounts: this.accounts.length,
+  private async searchAccount(account: string, sinceMs: number, senderDomains: string[]): Promise<MailboxMessage[]> {
+    const signal = new AbortController().signal; // The client puts its own time limit on every call.
+    const scope: MailFolderScope = {
+      scopeRef: 'sign-in-code', provider: 'imap', connectorId: 'imap', accountKey: account, folderId: this.mailbox, grantVersion: 0,
+    };
+    // Asked first: a server too old to give receipt times must say so rather than look like an empty mailbox.
+    const { next } = await this.headers.readPage(scope, { since: this.now() }, signal).catch(toReaderError);
+    const hits = await this.searchSenders(account, sinceMs, senderDomains);
+    const newest = [...hits.values()].sort((a, b) => b.uid - a.uid).slice(0, this.bodyFetchLimit);
+    const messages: MailboxMessage[] = [];
+    for (const { uid, snippet } of newest) {
+      const header = await this.headers.readOne(scope, `${next['uidValidity']}:${uid}`, signal).catch(toReaderError);
+      if (!header?.from || !senderMatchesDomains(header.from, senderDomains)) continue;
+      if (header.receivedAt === null) throw new MailboxReaderError('receipt_time_unavailable', 'no_receipt_time');
+      if (header.receivedAt < sinceMs || header.receivedAt > this.now()) continue;
+      messages.push({
+        // UIDs are per mailbox, so name the account when several are searched.
+        id: this.accounts.length > 1 ? `${account}#${uid}` : String(uid),
+        from: header.from,
+        subject: header.subject ?? '',
+        textBody: await this.readBody(account, uid, snippet ?? ''),
+        receivedAt: header.receivedAt,
       });
     }
-
-    logger.info('Mailbox search completed', {
-      accounts: this.accounts.length,
-      senderDomains: senderDomains.length,
-      candidates: found.length,
-      withinWindow: recent.length,
-    });
-
-    const messages: MailboxMessage[] = [];
-    for (const entry of recent) {
-      messages.push(await this.toMessage(entry));
+    if (hits.size > newest.length && messages.length === newest.length) {
+      throw new EmailCodeReaderError('Too much recent mail from this site to be sure of one message', 'several_messages');
     }
     return messages;
   }
 
-  /** Sender-filtered search hits in one account, deduplicated by UID. */
-  private async searchAccount(
-    account: string | undefined,
-    sinceMs: number,
-    senderDomains: string[],
-    limit: number,
-  ): Promise<AccountSummary[]> {
-    // One server-side search per sender domain, so unrelated mail is never
-    // fetched and a busy inbox cannot push the code out of the result window.
+  /** One server-side search per sender domain, so a busy inbox cannot push the code out of the results. */
+  private async searchSenders(account: string, sinceMs: number, senderDomains: string[]): Promise<Map<number, ImapSearchSummary>> {
     const byUid = new Map<number, ImapSearchSummary>();
     for (const domain of senderDomains) {
       const summaries = await this.client.callTool('search_messages', {
-        ...(account ? { account } : {}),
+        account,
         mailbox: this.mailbox,
         // IMAP FROM is a substring match on the whole header, so it is only a
-        // pre-filter: the exact domain check below decides.
+        // pre-filter: the exact domain check decides.
         from: domain,
-        // IMAP SINCE is date-granular; post-filter by exact receivedAt below.
+        // IMAP SINCE is date-granular; the receipt time decides.
         since: new Date(sinceMs).toISOString().slice(0, 10),
-        limit: Math.min(Math.max(limit * 2, 10), 100),
+        limit: Math.min(Math.max(this.bodyFetchLimit * 2, 10), 100),
       });
       if (!Array.isArray(summaries)) {
         throw new MailboxReaderError('mailbox_unavailable', 'invalid_search_result');
       }
       for (const summary of summaries as ImapSearchSummary[]) {
-        byUid.set(summary.uid, summary);
+        if (senderMatchesDomains(summary.from ?? '', senderDomains)) byUid.set(summary.uid, summary);
       }
     }
-    return [...byUid.values()]
-      .filter((summary) => senderMatchesDomains(summary.from ?? '', senderDomains))
-      .map((summary) => ({ account, summary, receivedAt: parseDate(summary.date) }));
+    return byUid;
   }
 
-  private async toMessage({ account, summary, receivedAt }: AccountSummary): Promise<MailboxMessage> {
-    let textBody = summary.snippet ?? '';
+  private async readBody(account: string, uid: number, snippet: string): Promise<string> {
     try {
-      const full = (await this.client.callTool('read_message', {
-        ...(account ? { account } : {}),
-        mailbox: this.mailbox,
-        uid: summary.uid,
-      })) as ImapReadMessage;
-      textBody = full.text?.trim() || stripHtml(full.html) || textBody;
+      const full = (await this.client.callTool('read_message', { account, mailbox: this.mailbox, uid })) as ImapReadMessage;
+      return full.text?.trim() || stripHtml(full.html) || snippet;
     } catch (error) {
       // A per-message tool error (the message moved, a parse problem) falls
       // back to the search snippet; the code may still be extractable there. A
@@ -385,24 +441,18 @@ export class ImapMcpMailboxReader implements MailboxReader {
         throw error;
       }
       logger.warn('Failed to read full message body; using snippet', { failure: error.detail });
+      return snippet;
     }
-    return {
-      // UIDs are per mailbox, so name the account when several are searched.
-      id: this.accounts.length > 1 && account ? `${account}#${summary.uid}` : String(summary.uid),
-      from: summary.from ?? '',
-      subject: summary.subject ?? '',
-      textBody,
-      receivedAt: receivedAt || this.now(),
-    };
   }
 }
 
-function parseDate(value: string | undefined): number {
-  if (!value) {
-    return 0;
+/** The header reader's fixed reasons, as this reader's own fixed categories. */
+function toReaderError(error: unknown): never {
+  if (!(error instanceof MailSourceError)) throw error;
+  if (error.reason === 'server-too-old' || error.reason === 'server-version-unsupported') {
+    throw new MailboxReaderError('receipt_time_unavailable', error.reason);
   }
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  throw new MailboxReaderError(error.reason === 'timed-out' ? 'mailbox_timeout' : 'mailbox_unavailable', error.reason);
 }
 
 function stripHtml(html: string | undefined): string {

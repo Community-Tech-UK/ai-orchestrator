@@ -7,6 +7,7 @@ import { isProjectRailHiddenSession } from '../../shared/utils/project-rail-hidd
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { hasFreshInitialSubmission } from '../instance/lifecycle/initial-submission-capture';
 import { retainedPromptsMissingFrom } from '../instance/prompt-retention';
 import { automationProvenanceFromMetadata } from './continuity-automation-provenance';
@@ -96,6 +97,8 @@ export function instanceToContinuityState(instance: Instance, config: Pick<Conti
     ...(setAsideFolderOf(instance.metadata) ? { planQueueSetAsideFolder: setAsideFolderOf(instance.metadata) } : {}),
     // And the Linear run mark, or a revived ticket session would get Linear's tools back.
     ...(isLinearRunSession(instance.metadata) ? { linearRunSession: true } : {}),
+    // And the mark of a session an email started, or a revived one could do more than read.
+    ...mailTriageMark(isMailTriageSession(instance.metadata)),
   };
 
   return normalizeStateForContinuity(state, config.redactToolOutputs);

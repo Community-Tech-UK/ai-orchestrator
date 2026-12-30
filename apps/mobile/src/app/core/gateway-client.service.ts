@@ -374,6 +374,18 @@ export class GatewayClient {
     return { queued: false };
   }
 
+  /** The host already has the complete message, including any attachments. */
+  async sendQueuedNow(instanceId: string, queueId: string): Promise<void> {
+    const current = this.requestScope();
+    await this.request<MobileSteerResponse>(
+      'POST',
+      `/api/instances/${encodeURIComponent(instanceId)}/queue/${encodeURIComponent(queueId)}/send-now`,
+    );
+    if (!current()) return;
+    this.removeQueued(instanceId, queueId);
+    void this.loadMessages(instanceId);
+  }
+
   /** Recover a parked draft, including attachments; delivery conflicts reject. */
   async cancelQueued(instanceId: string, queueId: string): Promise<MobileCancelledInputDto> {
     const current = this.requestScope();
@@ -383,14 +395,18 @@ export class GatewayClient {
       undefined,
       true,
     );
-    if (current()) this._snapshot.update((snapshot) => snapshot ? {
+    if (current()) this.removeQueued(instanceId, queueId);
+    return { message: result.message, ...(result.attachments ? { attachments: result.attachments } : {}) };
+  }
+
+  private removeQueued(instanceId: string, queueId: string): void {
+    this._snapshot.update((snapshot) => snapshot ? {
       ...snapshot,
       instances: snapshot.instances.map((instance) => instance.id === instanceId ? {
         ...instance,
         queuedMessages: instance.queuedMessages?.filter((item) => item.id !== queueId),
       } : instance),
     } : snapshot);
-    return { message: result.message, ...(result.attachments ? { attachments: result.attachments } : {}) };
   }
 
   async respond(instanceId: string, body: MobileRespondRequest): Promise<void> {

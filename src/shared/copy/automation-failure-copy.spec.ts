@@ -23,6 +23,8 @@ describe('automation failure copy', () => {
     ['Automation run was skipped by missed-run policy', /set to skip missed runs/],
     ['The check could not run, so this run stopped.', /check this job makes first/],
     ['Checked at 14:05: nothing changed, so the AI was not started.', /nothing changed/],
+    ['Checked at 14:05: no new email, so the AI was not started.', /no new email/],
+    ['Email start refused: The email rule that started this job was edited before it began.', /^The email rule that started this job was edited/],
     ['Instance exited with signal SIGKILL', /closed unexpectedly/],
   ])('explains %s in plain words', (raw, words) => {
     expect(presentAutomationFailure(raw)).toMatchObject({ text: expect.stringMatching(words), detail: raw });

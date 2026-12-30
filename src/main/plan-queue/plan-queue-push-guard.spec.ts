@@ -11,7 +11,7 @@ const git = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
 
 beforeEach(() => {
   // A Plan Queue worker running this suite inherits the guard's own git settings; the tests count from a clean environment.
-  for (const key of Object.keys(process.env)) if (/^GIT_CONFIG_/.test(key) || key === QUEUE_SESSION_ENV) vi.stubEnv(key, undefined);
+  for (const key of Object.keys(process.env)) if (key.startsWith('GIT_CONFIG_') || key === QUEUE_SESSION_ENV) vi.stubEnv(key, undefined);
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'queue-push-guard-')));
   git(['init', '-q', '-b', 'main']);
   git(['config', 'user.name', 'T']); git(['config', 'user.email', 't@example.invalid']);

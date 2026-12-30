@@ -35,6 +35,8 @@ vi.mock('electron', () => ({
 // ============================================================
 
 const mockHeldDecisionWarn = vi.hoisted(() => vi.fn());
+const mailWait = vi.hoisted(() => ({ conversationEnded: vi.fn() }));
+vi.mock('../../../instance/instance-continuation-runtime', async (original) => ({ ...await original<object>(), getActiveMailWait: () => mailWait }));
 vi.mock('../../../logging/logger', () => ({
   getLogger: () => ({
     info: vi.fn(),
@@ -974,6 +976,14 @@ describe('instance-handlers', () => {
       expect(mockInstanceManager.interruptInstance).toHaveBeenCalledWith('inst-11', 'renderer-ipc');
     });
 
+    it('tells making way for a queued message apart from Stop', async () => {
+      vi.mocked(mockInstanceManager.interruptInstance).mockReturnValue(true);
+
+      await invoke(IPC_CHANNELS.INSTANCE_INTERRUPT, { instanceId: 'inst-11', toSendQueued: true });
+
+      expect(mockInstanceManager.interruptInstance).toHaveBeenCalledWith('inst-11', 'queued-send');
+    });
+
     it('returns { interrupted: false } when instance cannot be interrupted', async () => {
       vi.mocked(mockInstanceManager.interruptInstance).mockReturnValue(false);
 
@@ -1070,6 +1080,20 @@ describe('instance-handlers', () => {
 
       expect(result.success).toBe(true);
       expect(mockInstanceManager.restartFreshInstance).toHaveBeenCalledWith('inst-34');
+    });
+
+    it('ends the old conversation\'s email waits once the session has a new lasting id, even if the restart then fails', async () => {
+      const instance = { id: 'inst-34', historyThreadId: 'thread-before' };
+      vi.mocked(mockInstanceManager.getInstance).mockReturnValue(instance as never);
+      vi.mocked(mockInstanceManager.restartFreshInstance).mockRejectedValueOnce(new Error('Cannot restart fresh'));
+      await invoke(IPC_CHANNELS.INSTANCE_RESTART_FRESH, { instanceId: 'inst-34' });
+      expect(mailWait.conversationEnded).not.toHaveBeenCalled();
+      vi.mocked(mockInstanceManager.restartFreshInstance).mockImplementationOnce(async () => { instance.historyThreadId = 'thread-after'; return undefined; });
+      await invoke(IPC_CHANNELS.INSTANCE_RESTART_FRESH, { instanceId: 'inst-34' });
+      expect(mailWait.conversationEnded).toHaveBeenCalledExactlyOnceWith('thread-before');
+      vi.mocked(mockInstanceManager.restartFreshInstance).mockImplementationOnce(async () => { instance.historyThreadId = 'thread-later'; throw new Error('The tool would not start'); });
+      await invoke(IPC_CHANNELS.INSTANCE_RESTART_FRESH, { instanceId: 'inst-34' });
+      expect(mailWait.conversationEnded).toHaveBeenLastCalledWith('thread-after');
     });
 
     it('drops a pending tool-loop stop note only once the fresh restart has succeeded', async () => {

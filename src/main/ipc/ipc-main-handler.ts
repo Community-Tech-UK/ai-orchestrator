@@ -115,6 +115,7 @@ import {
   registerConversationMiningHandlers,
   registerWakeContextHandlers,
   registerAutomationHandlers,
+  registerMailWatchHandlers,
   registerWebhookHandlers,
   registerVoiceHandlers,
   registerConversationLedgerHandlers,
@@ -632,6 +633,7 @@ export class IpcMainHandler {
 
     // Automation handlers (scheduled prompt runs)
     registerAutomationHandlers();
+    registerMailWatchHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerWebhookHandlers();
     registerVoiceHandlers({
       ensureAuthorized: this.ensureAuthorized.bind(this)

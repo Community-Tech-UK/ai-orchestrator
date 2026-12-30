@@ -123,13 +123,14 @@ import { dispatchAdminActionCliRpc, isAdminActionCliRpcMethod } from './orchestr
 import { dispatchHomeBaseCliRpc, isHomeBaseCliRpcMethod } from './orchestrator-tools-rpc-home-base';
 import { dispatchCopilotAccountCliRpc, isCopilotAccountCliRpcMethod, type CopilotAccountCliOperations } from './orchestrator-tools-rpc-copilot-account';
 import { dispatchBrowserCredentialsCliRpc, isBrowserCredentialsCliRpcMethod } from './orchestrator-tools-rpc-browser-credentials';
+import { MAIL_TOOL_NAMES } from './orchestrator-mail-tools';
 import { dispatchToolRevealRpc, isToolRevealRpcMethod, OrchestratorToolRevealStore } from './orchestrator-tools-rpc-tool-reveal';
 
 const logger = getLogger('OrchestratorToolsRpcServer');
 
 /** Per-surface tool scoping for spawn-depth defense-in-depth. */
 const ORCHESTRATOR_TOOLSETS = createToolsetRegistry([
-  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', 'exec_on_node', 'account_trial', 'codex_test_profile', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
+  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', ...MAIL_TOOL_NAMES, 'exec_on_node', 'account_trial', 'codex_test_profile', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
   { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial', '!codex_test_profile', '!start_project_session'] },
 ]);
 
@@ -170,6 +171,7 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   /** Backs `run_on_node`; injected to avoid importing instance/remote-node singletons. */
   spawnRemoteInstance?: SpawnRemoteInstanceFn | null;
   startProjectSession?: OrchestratorToolRuntimeContext['startProjectSession'];
+  mail?: OrchestratorToolRuntimeContext['mail'];
   /** Backs `exec_on_node`; service-scoped worker node.exec only. */
   execOnNode?: ExecOnNodeFn | null;
   readInstanceOutput?: ReadInstanceOutputFn | null;
@@ -243,6 +245,7 @@ export class OrchestratorToolsRpcServer {
   private readonly fileTransferTools: FileTransferToolContext;
   private readonly spawnRemoteInstance: SpawnRemoteInstanceFn | null;
   private readonly startProjectSession: OrchestratorToolRuntimeContext['startProjectSession'];
+  private readonly mail: OrchestratorToolRuntimeContext['mail'];
   private readonly execOnNode: ExecOnNodeFn | null;
   private readonly readInstanceOutput: ReadInstanceOutputFn | null;
   private readonly terminateNodeInstances: TerminateNodeInstancesFn | null;
@@ -319,6 +322,7 @@ export class OrchestratorToolsRpcServer {
     };
     this.spawnRemoteInstance = options.spawnRemoteInstance ?? null;
     this.startProjectSession = options.startProjectSession;
+    this.mail = options.mail;
     this.execOnNode = options.execOnNode ?? null;
     this.readInstanceOutput = options.readInstanceOutput ?? null;
     this.terminateNodeInstances = options.terminateNodeInstances ?? null;
@@ -536,6 +540,12 @@ export class OrchestratorToolsRpcServer {
       case 'orchestrator_tools.account_trial':
       case 'orchestrator_tools.codex_test_profile':
       case 'orchestrator_tools.start_project_session':
+      case 'orchestrator_tools.mail_wait':
+      case 'orchestrator_tools.mail_wait_status':
+      case 'orchestrator_tools.mail_wait_cancel':
+      case 'orchestrator_tools.mail_matches':
+      case 'orchestrator_tools.mail_read_match':
+      case 'orchestrator_tools.mail_acknowledge':
       case 'orchestrator_tools.connector_status':
       case 'orchestrator_tools.connector_sign_in':
       case 'orchestrator_tools.connector_sign_in_status':
@@ -808,6 +818,7 @@ export class OrchestratorToolsRpcServer {
         ...this.fileTransferTools,
         spawnRemoteInstance: this.spawnRemoteInstance,
         startProjectSession: this.startProjectSession,
+        mail: this.mail,
         execOnNode: this.execOnNode,
         readInstanceOutput: this.readInstanceOutput,
         terminateNodeInstances: this.terminateNodeInstances,
@@ -852,6 +863,7 @@ export class OrchestratorToolsRpcServer {
       ...this.fileTransferTools,
       spawnRemoteInstance: this.spawnRemoteInstance,
       startProjectSession: this.startProjectSession,
+      mail: this.mail,
       execOnNode: this.execOnNode,
       readInstanceOutput: this.readInstanceOutput,
       terminateNodeInstances: this.terminateNodeInstances,

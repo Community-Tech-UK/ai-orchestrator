@@ -17,6 +17,7 @@ import type { Automation } from '../../../../shared/types/automation.types';
 const BASE_INPUT: AutomationAuthorityInput = {
   workingDirectory: '/repo/project',
   yoloMode: false,
+  startedByEmail: false,
   concurrencyPolicy: 'skip',
   destinationKind: 'newInstance',
   scheduleType: 'cron',
@@ -46,6 +47,15 @@ describe('deriveAutomationAuthority', () => {
       'verification',
       'reportDestination',
     ]);
+  });
+
+  it('says a job that an email starts can only read and never asks', () => {
+    const cards = cardsByKind({ ...BASE_INPUT, startedByEmail: true, scheduleType: 'none' });
+    expect(cards['mayChange'].statements).toEqual([expect.objectContaining({ enforcement: 'technical', source: 'trigger', statement: expect.stringContaining('can read files but can\'t change them') })]);
+    expect(cards['mustAskBefore'].statements).toEqual([expect.objectContaining({ enforcement: 'technical', statement: expect.stringContaining('never asks') })]);
+    const trigger = { kind: 'mail', watchId: 'rule-1' } as const;
+    expect(formToAuthorityInput({ ...emptyForm(), keptTrigger: trigger }).startedByEmail).toBe(true);
+    expect(formToAuthorityInput(emptyForm()).startedByEmail).toBe(false);
   });
 
   it('every statement is honestly classified as technical or instruction-only', () => {
@@ -227,6 +237,7 @@ describe('formToAuthorityInput', () => {
     expect(input).toEqual({
       workingDirectory: '',
       yoloMode: false,
+      startedByEmail: false,
       forceNodeId: undefined,
       concurrencyPolicy: 'skip',
       destinationKind: 'newInstance',

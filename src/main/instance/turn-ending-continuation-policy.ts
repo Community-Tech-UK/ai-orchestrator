@@ -84,7 +84,9 @@ export function turnNoticeMetadata(policy: Pick<TurnContinuationPolicy, 'source'
 }
 
 /** Source-specific admission rules; all prompt delivery goes through one owner. */
-export type ContinuationTrigger = 'cutoff' | 'cursor-transport' | 'announce' | 'async-result' | 'async-check-in' | 'waiting-check-in' | 'watcher' | 'second-opinion';
+export type ContinuationTrigger = 'cutoff' | 'cursor-transport' | 'announce' | 'async-result' | 'async-check-in' | 'waiting-check-in' | 'watcher' | 'second-opinion' | 'mail-match';
+/** These guess that a session needs a nudge, so they hold off while a confirmed email wait will wake it (`isHeldForEmail`). */
+export const GUESSED_CONTINUATIONS: ReadonlySet<ContinuationTrigger> = new Set<ContinuationTrigger>(['announce', 'waiting-check-in', 'watcher']);
 export const CONTINUATION_DISPATCH_POLICY = {
   cutoff: { rootOnly: true, allowWake: false, allowInhibitor: false, priority: 4, budget: 'cutoff', limit: 2 },
   'cursor-transport': { rootOnly: true, allowWake: true, allowInhibitor: false, priority: 2, budget: 'transport', limit: 2 },
@@ -97,4 +99,13 @@ export const CONTINUATION_DISPATCH_POLICY = {
   // A second opinion's concerns go back to the agent every round, with no limit (James, 25 Dec 2026: correct over
   // cheap). A chain ends when a second opinion finds nothing or the agent's reply changes no files.
   'second-opinion': { rootOnly: true, allowWake: true, allowInhibitor: false, priority: 0, budget: undefined, limit: undefined },
+  // The email a session asked to wait for. Ordinary background work of its own must not hold it back.
+  'mail-match': { rootOnly: true, allowWake: true, allowInhibitor: true, priority: 3, budget: undefined, limit: undefined },
 } as const;
+/**
+ * How a session's last turn ended when only a person can put it right: the same provider would refuse another message, or
+ * the work was going round in circles. Any other bad ending was a passing fault, so an email it asked for still goes to it.
+ */
+export const ENDINGS_THAT_HOLD_EMAIL: ReadonlySet<ProviderTurnEndingReason> = new Set<ProviderTurnEndingReason>(['quota', 'auth', 'billing', 'context_overflow', 'doom_loop']);
+/** Kept after an interrupt. A person's Stop ends the email waits themselves, and any other interrupt gives up nothing. */
+export const CONTINUATIONS_KEPT_AFTER_INTERRUPT: ReadonlySet<ContinuationTrigger> = new Set<ContinuationTrigger>(['mail-match']);

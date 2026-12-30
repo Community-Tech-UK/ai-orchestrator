@@ -30,6 +30,8 @@ import { buildWaitingCheckInPrompt } from '../instance/instance-waiting-check-in
 import { buildSecondOpinionFollowUp } from '../../shared/utils/second-opinion-follow-up';
 import { loopPromptSurface } from '../orchestration/loop-child-invoker';
 import { queuePromptSurface } from '../plan-queue/plan-queue-prompt-surface';
+import type { MailDeliveryItem } from '../mail-watch/mail-delivery-store';
+import { buildMailJobNote, buildMailMatchPrompt } from '../mail-watch/mail-wait-prompts';
 import { CONNECTOR_TOOL_DESCRIPTIONS } from '../mcp/connector-agent-tools';
 import { appendRunReplyContract } from '../automations/automation-run-reply-ending';
 
@@ -80,6 +82,12 @@ function secondOpinionFollowUp(notes: string[]): string {
   return buildSecondOpinionFollowUp({ reviews: [{ reviewerId: 'codex', reviewType: 'structured', overallVerdict: 'CONCERNS', summary: '',
     timestamp: 0, durationMs: 1, parseSuccess: true, criticalIssues: notes,
     scores: { correctness: score, completeness: score, security: score, consistency: score } }] }) ?? '';
+}
+function mailMatch(): string {
+  const item = (purpose: string, end_reason: string) => ({ purpose, end_reason, watch_purpose: 'application' }) as MailDeliveryItem;
+  return buildMailMatchPrompt({ batchId: '00000000-0000-0000-0000-000000000000', items: [
+    item('application', 'matched'), item('timeout', 'no-match'), item('timeout', 'incomplete-check'), item('timeout', 'permission-lost'),
+  ] });
 }
 const BUDGET = {
   guide: { chars: 1600, render: () => HARNESS_GUIDE },
@@ -227,6 +235,10 @@ const BUDGET = {
   toolLoopStopNote: { chars: 500, render: () => toolLoopStopNote({ detector: 'ping-pong', toolName: `${'x'.repeat(200)}/${'x'.repeat(200)}`, count: 6 }) },
   // Check-in on a session that stopped to wait: the quoted wait is cut to 160 characters (measured 593 on 24 Nov 2026).
   waitingCheckIn: { chars: 650, render: () => buildWaitingCheckInPrompt('x'.repeat(160)) },
+  // An email a session waited for: the worst case is one batch with every kind of news in it.
+  mailMatch: { chars: 1100, render: () => mailMatch() },
+  // Added to a job that an email started, or that reviews collected email. The longer of the two.
+  mailJobNote: { chars: 700, render: () => (['matched', 'review'] as const).map(buildMailJobNote).sort((a, b) => b.length - a.length)[0] },
   // A second opinion's concerns handed back to the agent; the button and the automatic send share the text. The logged
   // key covers every send, so its ceiling is the worst case: notes that exactly fill the 24,000-character ceiling plus
   // the "left out" line (measured 24,419 on 25 Dec 2026). An ordinary review with three notes measures 692.

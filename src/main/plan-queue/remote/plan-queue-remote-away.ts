@@ -50,7 +50,7 @@ export class PendingRemovals {
     this.persist();
   }
 
-  list(): readonly PendingRemoval[] { return this.load(); }
+  list(): readonly PendingRemoval[] { return this.load().slice(); }
 
   delete(itemId: string, nodeId: string): void {
     this.entries = this.load().filter(entry => !(entry.item.id === itemId && entry.nodeId === nodeId));
@@ -93,6 +93,6 @@ export class AwayWatch {
     this.timers.delete(itemId);
   }
 
-  stopAll(): void { for (const id of [...this.timers.keys()]) this.stop(id); }
+  stopAll(): void { for (const id of this.timers.keys()) this.stop(id); }
   isWatching(itemId: string): boolean { return this.timers.has(itemId); }
 }

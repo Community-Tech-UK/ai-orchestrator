@@ -263,6 +263,19 @@ describe('reviveContinuitySession session watcher mute', () => {
     expect(plain.createInstance.mock.calls[0][0].metadata).not.toHaveProperty('linearRunSession');
   });
 
+  it('keeps a session that an email started to reading when a document review wakes it', async () => {
+    const marked = makeDeps(10);
+    marked.deps.resumeSession.mockResolvedValueOnce({
+      sessionId: 'sess-1', workingDirectory: '/repo', displayName: 'Revived', conversationHistory: history(10), mailTriage: true,
+    } as unknown as SessionState);
+    await reviveContinuitySession(marked.deps, { sourceInstanceId: 'src-1', initialPrompt: 'continue', reason: 'doc-review-submission' });
+    expect(marked.createInstance.mock.calls[0][0].metadata).toMatchObject({ mailTriage: true, continuityRevival: true });
+
+    const plain = makeDeps(10);
+    await reviveContinuitySession(plain.deps, { sourceInstanceId: 'src-1', initialPrompt: 'continue', reason: 'doc-review-submission' });
+    expect(plain.createInstance.mock.calls[0][0].metadata).not.toHaveProperty('mailTriage');
+  });
+
   it('recovers a crashed session whose saved state an older build marked as a job tied to one account', async () => {
     const { deps, createRecoveryInstance } = makeCrashDeps();
     const oldState = { accountTied: true } as Partial<SessionState>;
@@ -527,6 +540,16 @@ describe('reviveContinuitySession crash recovery', () => {
     const plain = makeCrashDeps();
     await reviveContinuitySession(plain.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate() });
     expect(plain.createRecoveryInstance.mock.calls[0][0].metadata).not.toHaveProperty('linearRunSession');
+  });
+
+  it('revives a session that an email started as one that only reads', async () => {
+    const marked = makeCrashDeps();
+    await reviveContinuitySession(marked.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate({ state: { mailTriage: true } }) });
+    expect(marked.createRecoveryInstance.mock.calls[0][0].metadata).toMatchObject({ mailTriage: true, continuityRevival: true });
+
+    const plain = makeCrashDeps();
+    await reviveContinuitySession(plain.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate() });
+    expect(plain.createRecoveryInstance.mock.calls[0][0].metadata).not.toHaveProperty('mailTriage');
   });
 
   it('gives no other revived session the Set aside marker', async () => {

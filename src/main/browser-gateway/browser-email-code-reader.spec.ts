@@ -14,8 +14,7 @@ class FakeMailboxReader implements MailboxReader {
 
   async search(criteria: MailboxSearchCriteria): Promise<MailboxMessage[]> {
     const matching = this.messages.filter((m) => m.receivedAt >= criteria.sinceMs);
-    const sorted = [...matching].sort((a, b) => b.receivedAt - a.receivedAt);
-    return criteria.limit ? sorted.slice(0, criteria.limit) : sorted;
+    return matching.sort((a, b) => b.receivedAt - a.receivedAt);
   }
 }
 
@@ -149,7 +148,7 @@ describe('BrowserEmailCodeReader.fetchCode', () => {
     expect(result.code).toBe('482913');
   });
 
-  it('picks the newest matching message when several match', async () => {
+  it('refuses to choose when several matching messages hold a code', async () => {
     const reader = new BrowserEmailCodeReader({
       reader: new FakeMailboxReader([
         message({
@@ -175,14 +174,26 @@ describe('BrowserEmailCodeReader.fetchCode', () => {
         }),
       ]),
     });
-    const result = await reader.fetchCode({
+    const error = await reader.fetchCode({
       expectedSenderDomains: ['example.gov.uk'],
       sinceMs: 900_000,
       withinMs: 300_000,
       now: 1_000_000,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'several_messages' });
+    expect(String(error)).not.toMatch(/111111|222222|333333/);
+  });
+
+  it('uses the only message with a code when the site also sent one without', async () => {
+    const reader = new BrowserEmailCodeReader({
+      reader: new FakeMailboxReader([
+        message({ id: 'with-code', receivedAt: 950_000 }),
+        message({ id: 'welcome', receivedAt: 990_000, subject: 'New sign-in', textBody: 'Someone is signing in to your account.' }),
+      ]),
     });
-    expect(result.messageId).toBe('newest');
-    expect(result.code).toBe('222222');
+    expect(await reader.fetchCode({
+      expectedSenderDomains: ['example.gov.uk'], sinceMs: 900_000, withinMs: 300_000, now: 1_000_000,
+    })).toMatchObject({ messageId: 'with-code' });
   });
 
   it('throws no_matching_message when no message matches sender or window', async () => {

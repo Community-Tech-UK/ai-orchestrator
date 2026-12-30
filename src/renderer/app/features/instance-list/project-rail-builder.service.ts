@@ -42,6 +42,7 @@ export interface ProjectRailBuildInput {
   historyVisibility: HistoryVisibilityMode;
   historyTimeWindow: HistoryTimeWindow;
   selectedId: string | null;
+  revealSelection?: boolean;
   selectedHistoryEntryId: string | null;
   collapsed: Set<string>;
   collapsedProjects: Set<string>;
@@ -68,7 +69,7 @@ export class ProjectRailBuilderService {
     // The open session is exempt from the implicit visibility rules (hidden
     // automations here, the activity window in buildVisibleItems): a session
     // must never vanish from the rail while the operator is looking at it.
-    // Explicit text/status/location filters still apply.
+    // Explicit filters apply unless opening a notice.
     const hiddenAutomationSessionIds =
       getHiddenAutomationSessionIds(input.instances, input.showHiddenAutomations, input.selectedId);
     const hiddenAutomationHistoryIds =
@@ -108,6 +109,16 @@ export class ProjectRailBuilderService {
       forcedHistoryParentIds,
       input.historySortMode,
     );
+    // Put a notified closed session inside the first page, after excluding internal workers.
+    if (input.revealSelection && !input.selectedId && input.selectedHistoryEntryId) {
+      const entry = historyPartition.rootEntries.find(item => item.id === input.selectedHistoryEntryId);
+      if (entry) {
+        const key = this.paths.getProjectKey(this.paths.getSessionProjectPath(entry.workingDirectory));
+        const thread = this.historyRail.getHistoryThreadId(entry);
+        const rest = (historyByProject.get(key) ?? []).filter(item => this.historyRail.getHistoryThreadId(item) !== thread);
+        historyByProject.set(key, [entry, ...rest]);
+      }
+    }
     const orphanedChildHistoryItems = this.buildOrphanedChildHistoryItems(
       historyPartition.orphanedChildEntries,
       forcedHistoryParentIds,
@@ -160,6 +171,7 @@ export class ProjectRailBuilderService {
           instanceMap,
           activityCutoff,
           selectedId: input.selectedId,
+          revealId: input.revealSelection ? input.selectedId : null,
         },
       );
       const liveItems = liveRoot
@@ -266,6 +278,7 @@ export class ProjectRailBuilderService {
             instanceMap,
             activityCutoff,
             selectedId: input.selectedId,
+            revealId: input.revealSelection ? input.selectedId : null,
           },
         )
       )
@@ -677,20 +690,10 @@ export class ProjectRailBuilderService {
   }
 
   private getProjectSortTimestamp(group: ProjectGroup, historySortMode: HistorySortMode): number {
-    if (historySortMode === 'created') {
-      return group.createdAt;
-    }
-
-    return group.lastActivity;
+    return historySortMode === 'created' ? group.createdAt : group.lastActivity;
   }
 
-  /**
-   * A finished Plan Queue session archived without a parent. A queue session
-   * nested under the session that started its run is never archived (children
-   * are not), so it leaves the rail when it ends; one that lost its parent
-   * (the parent was not restored yet, or never was) is archived as a root and
-   * would otherwise pile up in its project's history. It stays in History.
-   */
+  /** Finished queue sessions that lost their parent belong in History, outside the project list. */
   private isFinishedOrphanQueueSession(entry: ConversationHistoryEntry): boolean {
     return !entry.parentId && this.paths.isPlanQueueWorktreePath(entry.workingDirectory);
   }

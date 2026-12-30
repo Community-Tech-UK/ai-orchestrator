@@ -74,7 +74,7 @@ describe('live-test Codex stand-in handler', () => {
   });
   afterEach(async () => {
     // Leave no server behind whatever a test did.
-    for (const id of [...live]) await call({ action: 'remove', instanceId: id }).catch(() => undefined);
+    for (const id of live) await call({ action: 'remove', instanceId: id }).catch(() => undefined);
     liveTest.dataPath = null;
     rmSync(dataPath, { recursive: true, force: true });
   });

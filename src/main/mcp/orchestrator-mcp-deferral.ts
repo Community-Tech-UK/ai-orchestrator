@@ -130,7 +130,7 @@ export function createDeferredOrchestratorTools(
     name: ORCHESTRATOR_TOOL_SEARCH_NAME,
     description:
       `Search the ${deferredCount} deferred Harness tools (file transfer, settings writes, `
-      + 'automations, calendar, app-store release, evidence, node config, git_batch_pull, '
+      + 'automations, email waits, calendar, app-store release, evidence, node config, git_batch_pull, '
       + 'exec_on_node, doc review, connector sign-in, host process CPU/memory listing and leftover-process cleanup). Returns names and short descriptions; use tool_describe for schemas. Matched tools become callable '
       + `immediately and are added to the visible tool list.${remoteWorkerSearchHint(options)}`,
     inputSchema: {

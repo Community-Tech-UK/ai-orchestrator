@@ -2,12 +2,16 @@ import { NEEDS_YOU_RECENCY_MS, sessionQuestionLine, type NeedsYouEntry } from '.
 import { countsTowardNeedsYou, loopQuestionLabel, loopQuestionNeed } from '../../../../shared/attention/question-need';
 import { sideChatParentKey, type SideChatAttention } from '../../../../shared/types/side-chat.types';
 import type { AutomationNoteKind } from '../../../../shared/types/automation.types';
+import type { MailAttention } from '../../../../shared/types/mail-watch.types';
 import type { WorkboardItem } from './workboard.types';
 import { planQueueDocumentLabel } from '../../../../shared/utils/plan-queue-item-display';
 import type { LoopOutstandingItem } from '../../../../shared/types/loop-outstanding.types';
 import type { PendingRequest } from '../../core/state/pending-request.store';
 import { friendlyToolName } from '../../../../shared/permissions/friendly-tool-name';
 import { TOOL_LOOP_TITLE, describeToolLoop, type ToolLoopSummaryInput } from '../../../../shared/tool-loop-summary';
+
+/** The Email section of the Automations page. */
+const EMAIL_ROUTE = '/automations#email';
 
 export type OutstandingNeed = Pick<LoopOutstandingItem, 'id' | 'kind' | 'status' | 'riskClass' | 'firstSeenRound'
   | 'userResponse' | 'text' | 'chatId' | 'createdAt' | 'updatedAt'>;
@@ -28,6 +32,8 @@ export interface NeedsYouSources {
   sessionQuestions: readonly { instanceId: string; sessionName?: string; question: string; note?: string; questionCard?: boolean; requestCount: number; since: number }[];
   /** Notes on scheduled jobs the user has not dismissed; `Got it` needs the job's id. */
   automationNotes: readonly { id: string; automationId: string; kind: AutomationNoteKind; text: string; createdAt: number }[];
+  /** Problems with email watching, and how many emails wait for the user to say where they go. */
+  mail: MailAttention;
 }
 
 export function workboardEntry(item: WorkboardItem): NeedsYouEntry {
@@ -120,5 +126,10 @@ export function requestEntries(sources: NeedsYouSources, now: number): NeedsYouE
   // Tells the user something Harness did or noticed; it leaves when the note is dismissed, not when a source clears.
   for (const item of sources.automationNotes) add('automation-note', item.id, item.text, item.createdAt,
     { kind: 'applied', version: item.id, noteKind: item.kind });
+  // Each problem keeps its place until it is put right: it can't be marked as seen, and it leaves by itself.
+  for (const item of sources.mail.faults) add('mail-fault', item.id, item.message, item.since, { kind: 'applied', route: EMAIL_ROUTE });
+  const { reviews, reviewsSince } = sources.mail;
+  if (reviews > 0) add('mail-review', 'all', reviews === 1 ? '1 email needs you to choose where it goes' : `${reviews} emails need you to choose where they go`,
+    reviewsSince ?? now, { route: EMAIL_ROUTE, version: String(reviews) });
   return entries;
 }

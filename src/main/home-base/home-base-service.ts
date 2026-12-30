@@ -1,5 +1,7 @@
 import * as os from 'node:os';
 import { z } from 'zod';
+import type { MailLinkOperation } from '@contracts/schemas/mail-watch';
+import { isTailscaleIpv4Address, isTailscaleIpv6Address } from '../util/network-addresses';
 import {
   HOME_BASE_NAME_PATTERN,
   type HomeBaseLink,
@@ -53,6 +55,15 @@ export interface HomeBaseServiceDeps {
   };
   /** How this Harness introduces itself in the home base's device list. */
   deviceLabel?: string;
+}
+
+export interface MailHomeBases {
+  /** Those that can be asked. Null when the saved list can't be read, which doesn't mean that they have gone. */
+  names: string[] | null;
+  /** What stops one from working, and what to do, ready to show. */
+  fault: string | null;
+  /** Why a paired one is never asked about email, ready to show. */
+  note: string | null;
 }
 
 /**
@@ -119,7 +130,7 @@ export class HomeBaseService {
     const link = this.requireLink(name);
     let revokedOnHomeBase = false;
     try {
-      await this.send(link.baseUrl, '/api/devices/me', { method: 'DELETE', token: link.token });
+      await this.send(link.baseUrl, '/api/devices/me', { method: 'DELETE', token: this.deps.store.token(link.name) });
       revokedOnHomeBase = true;
     } catch (error) {
       // 401 means the home base already dropped this pairing, which is the outcome we wanted.
@@ -144,22 +155,56 @@ export class HomeBaseService {
     return this.deps.store.get(name) !== undefined;
   }
 
+  /** Home bases this Harness may ask about email. None while the setting is off. */
+  mailWatchHomeBases(): MailHomeBases {
+    if (!this.deps.enabled()) return { names: [], fault: null, note: null };
+    try {
+      const paired = this.list();
+      const usable = paired.filter(mayCarryEmail);
+      const unprotected = paired.find((homeBase) => !mayCarryEmail(homeBase));
+      return {
+        names: usable.map(({ name }) => name),
+        fault: usable.map(({ name }) => this.unreadableToken(name)).find((problem) => problem !== null) ?? null,
+        note: unprotected ? needsProtection(unprotected) : null,
+      };
+    } catch (error) {
+      return { names: null, fault: (error as Error).message, note: null };
+    }
+  }
+
+  /** One question about email waits (see mail-watch-link.ts). Refused over a connection others on the network could read. */
+  async mailWatch(name: string, operation: MailLinkOperation, body: unknown, signal: AbortSignal): Promise<unknown> {
+    this.requireEnabled();
+    const link = this.requireLink(name);
+    if (!mayCarryEmail(link)) throw new Error(needsProtection(link));
+    return this.callLink(link, `/api/mail-watch/${operation}`, { method: 'POST', body, signal, redirect: 'error' });
+  }
+
   private requireEnabled(): void {
     if (!this.deps.enabled()) {
       throw new Error('Using other Harnesses is off. Turn on "Let agents here use my other Harnesses" in Settings first.');
     }
   }
 
-  private requireLink(name: string): HomeBaseLink {
+  private unreadableToken(name: string): string | null {
+    try {
+      this.deps.store.token(name);
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
+
+  private requireLink(name: string): HomeBaseSummary {
     const link = this.deps.store.get(name);
     if (!link) throw new Error(`No home base called ${name.trim()} is paired. List them with: aio-mcp home-base list`);
     return link;
   }
 
   /** A call as the paired operator. A 401 means the home base revoked us, so the saved pairing is dropped. */
-  private async callLink(link: HomeBaseLink, route: string, init: { method: string; body?: unknown }): Promise<unknown> {
+  private async callLink(link: HomeBaseSummary, route: string, init: HomeBaseRequest): Promise<unknown> {
     try {
-      return await this.send(link.baseUrl, route, { ...init, token: link.token });
+      return await this.send(link.baseUrl, route, { ...init, token: this.deps.store.token(link.name) });
     } catch (error) {
       if (error instanceof HomeBaseRevokedError) {
         this.deps.store.remove(link.name);
@@ -173,7 +218,7 @@ export class HomeBaseService {
   private async send(
     baseUrl: string,
     route: string,
-    init: { method: string; body?: unknown; token?: string; refusal?: string },
+    init: HomeBaseRequest & { token?: string; refusal?: string },
   ): Promise<unknown> {
     let response: Response;
     try {
@@ -184,7 +229,8 @@ export class HomeBaseService {
           ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
         },
         ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...(init.redirect ? { redirect: init.redirect } : {}),
+        signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), ...(init.signal ? [init.signal] : [])]),
       });
     } catch {
       throw new Error(`Could not reach the home base at ${baseUrl}. Check that it is on, Harness is running there and Tailscale is connected.`);
@@ -195,13 +241,20 @@ export class HomeBaseService {
       const detail = payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
         ? (payload as { error: string }).error.slice(0, 200)
         : `status ${response.status}`;
-      throw new Error(init.refusal && response.status === 403 ? init.refusal : `The home base refused the request: ${detail}`);
+      throw new HomeBaseRefusedError(init.refusal && response.status === 403 ? init.refusal : `The home base refused the request: ${detail}`, response.status);
     }
     return payload;
   }
 }
 
+interface HomeBaseRequest { method: string; body?: unknown; signal?: AbortSignal; redirect?: 'error' }
+
 class HomeBaseRevokedError extends Error {}
+
+/** The home base answered and said no, as opposed to not being reached. */
+export class HomeBaseRefusedError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 function toSession(instance: z.infer<typeof InstanceSchema>): HomeBaseSession {
   return {
@@ -227,6 +280,19 @@ function normalizeBaseUrl(raw: string): string {
     throw new Error('The home base address must be on your own network or Tailscale (a private address, a .local name or a .ts.net name), not a public one.');
   }
   return url.origin;
+}
+
+function needsProtection({ name }: HomeBaseSummary): string {
+  return `${name} can't read email for this computer, because that needs a protected connection. Remove ${name} from this computer's home bases, then pair it again using its Tailscale or https address.`;
+}
+
+function mayCarryEmail({ baseUrl }: HomeBaseSummary): boolean { return isProtected(new URL(baseUrl)); }
+
+/** Encrypted by https or Tailscale, or never leaving this computer. */
+function isProtected({ protocol, hostname }: URL): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return protocol === 'https:' || host === 'localhost' || host === '::1' || /^127\.\d+\.\d+\.\d+$/.test(host)
+    || host.endsWith('.ts.net') || isTailscaleIpv4Address(host) || isTailscaleIpv6Address(host);
 }
 
 /** Your own network or tailnet only: an agent must not be able to point a pairing, and then a phone invitation, at the internet. */

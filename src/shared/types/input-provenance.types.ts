@@ -18,6 +18,7 @@ export type InternalInputSource =
   | 'announce-then-halt-continuation'
   | 'continue-question-reply'
   | 'waiting-check-in'
+  | 'mail-match'
   | 'second-opinion-follow-up'
   | 'session-watcher'
   | 'crash-turn-continuation'

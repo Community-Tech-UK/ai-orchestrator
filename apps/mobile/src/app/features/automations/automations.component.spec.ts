@@ -35,6 +35,21 @@ describe('AutomationsComponent', () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
   });
 
+  it('says that an email starts a job, and offers no time and no Run now', async () => {
+    const mail: MobileAutomationDto = { ...ITEM, name: 'Support', startsFrom: 'email', nextRunAt: null, lastRun: null };
+    const gateway = { online: signal(true), dataHostId: signal('a'), connectionEpoch: signal(1), automations: vi.fn().mockResolvedValue([mail]), runAutomation: vi.fn() };
+    TestBed.configureTestingModule({ imports: [AutomationsComponent], providers: [
+      { provide: HostStore, useValue: { activeHost: signal({ id: 'a', name: 'Host A' }) } }, { provide: GatewayClient, useValue: gateway },
+      { provide: AppLockService, useValue: { locked: signal(false) } },
+    ] });
+    const fixture = TestBed.createComponent(AutomationsComponent);
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent!;
+    expect(text).toContain('Starts when a matching email arrives');
+    expect(text).not.toContain('0 8 * * *');
+    expect(text).not.toContain('Run now');
+  });
+
   it.each(['recover', 'switch-host'])('retains a lost-response intent through a failed reconnect list until %s', async next => {
     const activeHost = signal({ id: 'a', name: 'Host A' });
     const gateway = { online: signal(true), dataHostId: signal('a'), connectionEpoch: signal(1),

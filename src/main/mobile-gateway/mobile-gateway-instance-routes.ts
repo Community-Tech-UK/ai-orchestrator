@@ -133,7 +133,7 @@ export class MobileGatewayInstanceRoutes {
       isPaused: (instanceId) =>
         this.deps.getPauseState().isPaused || this.sendInFlight.has(instanceId),
       deliver: (instanceId, message, attachments, typedAt) =>
-        this.dispatchSend(instanceId, message, attachments, typedAt),
+        this.dispatchSend("input", instanceId, message, attachments, typedAt),
       onChange: () => this.deps.scheduleSnapshotBroadcast(),
       logger: deps.logger,
     });
@@ -216,6 +216,13 @@ export class MobileGatewayInstanceRoutes {
       }
     }
 
+    if (method === "POST" && segments.length === 6 && segments[3] === "queue" && segments[5] === "send-now") {
+      const instanceId = decodeURIComponent(segments[2]);
+      await this.inputQueue.sendNow(instanceId, decodeURIComponent(segments[4]), item =>
+        this.dispatchSend("steer", instanceId, item.message, item.attachments, item.enqueuedAt));
+      sendJsonResponse(res, 200, { ok: true } satisfies MobileSteerResponse);
+      return true;
+    }
     return handleMobileQueueRoutes(this.inputQueue, res, segments, method);
   }
 
@@ -353,7 +360,7 @@ export class MobileGatewayInstanceRoutes {
       return;
     }
 
-    await this.dispatchSend(instanceId, message, attachments, Date.now());
+    await this.dispatchSend("input", instanceId, message, attachments, Date.now());
     const sent: MobileInputResponse = { ok: true };
     sendJsonResponse(res, 200, sent);
   }
@@ -368,15 +375,16 @@ export class MobileGatewayInstanceRoutes {
       sendJsonResponse(res, 404, { error: 'Instance not found' });
       return;
     }
-    this.deps.markCompletionViewed(instanceId);
-    revealHiddenAutomationSession(this.source(), instanceId); // operator took it over
-    // The manager owns status races and compaction; do not queue or interrupt here.
-    await this.source().steerInput(instanceId, body.message, body.attachments, { kind: 'person', typedAt: Date.now() });
-    const response: MobileSteerResponse = { ok: true };
-    sendJsonResponse(res, 200, response);
+    if (this.sendInFlight.has(instanceId)) {
+      sendJsonResponse(res, 409, { error: "Another message is still being sent. Try again in a moment." });
+      return;
+    }
+    await this.dispatchSend("steer", instanceId, body.message, body.attachments, Date.now());
+    sendJsonResponse(res, 200, { ok: true } satisfies MobileSteerResponse);
   }
 
   private async dispatchSend(
+    action: "input" | "steer",
     instanceId: string,
     message: string,
     attachments: FileAttachment[] | undefined,
@@ -385,8 +393,14 @@ export class MobileGatewayInstanceRoutes {
     this.sendInFlight.add(instanceId);
     try {
       revealHiddenAutomationSession(this.source(), instanceId); // operator took it over
-      // The phone's message box is a person typing, whether it sends or steers (handleSteer).
-      await this.source().sendInput(instanceId, message, attachments, { origin: { kind: 'person', typedAt } });
+      const origin: PersonInputOrigin = { kind: 'person', typedAt };
+      if (action === "steer") {
+        this.deps.markCompletionViewed(instanceId);
+        // The manager owns status races and compaction, including a turn that just finished.
+        await this.source().steerInput(instanceId, message, attachments, origin);
+      } else {
+        await this.source().sendInput(instanceId, message, attachments, { origin });
+      }
     } finally {
       this.sendInFlight.delete(instanceId);
     }

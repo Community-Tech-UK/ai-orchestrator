@@ -866,4 +866,18 @@ describe('createAutomationToolImplementations', () => {
       });
     });
   });
+
+  it('shows an agent that an email starts a job, and lets it do nothing to that job but switch it off', async () => {
+    const { id } = await seed({ name: 'Support', concurrencyPolicy: 'queue' });
+    db.prepare(`UPDATE automations SET trigger_json = ?, next_fire_at = NULL WHERE id = ?`).run('{"kind":"mail","watchId":"rule"}', id);
+    const listed = await impls.listAutomations();
+    expect(JSON.stringify(listed)).toContain('When a matching email arrives');
+    expect(JSON.stringify(listed)).not.toContain('0 9 * * *');
+    for (const edit of [{ prompt: 'Do something else' }, { enabled: true }, { name: 'New name' }]) {
+      await expect(impls.updateAutomation({ id, ...edit } as never)).rejects.toThrow('only James can change it');
+    }
+    await expect(impls.postponeAutomation({ id, until: new Date(NOW + 2 * HOUR).toISOString(), reason: 'later' } as never)).rejects.toThrow('no schedule');
+    await impls.updateAutomation({ id, enabled: false } as never);
+    expect(await store.get(id)).toMatchObject({ enabled: false, nextFireAt: null, trigger: { kind: 'mail', watchId: 'rule' } });
+  });
 });

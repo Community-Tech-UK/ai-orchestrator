@@ -195,4 +195,20 @@ describe('InstanceWaitingCheckIn', () => {
     expect(wakeInstance).toHaveBeenCalledTimes(1);
     expect(sendInput).toHaveBeenCalledTimes(1);
   });
+
+  it('stays quiet while an email wait will wake the session, and carries on once that ends', async () => {
+    let held = true;
+    checkIn.stop(); dispatch.stop();
+    const host = { on: events.on.bind(events), off: events.off.bind(events), getInstance: () => instance, waitForInstanceSettled: async () => instance, sendInput };
+    dispatch = new InstanceContinuationDispatch(registry, host, () => false, () => paused, () => held);
+    dispatch.start();
+    checkIn = new InstanceWaitingCheckIn(host, dispatch, WAITING_CHECK_IN_DELAYS_MS, () => held);
+    checkIn.start();
+    finishTurn();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(sendInput).not.toHaveBeenCalled();
+    held = false;
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(sendInput).toHaveBeenCalled();
+  });
 });

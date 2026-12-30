@@ -12,6 +12,11 @@ const GRAPH_REQUEST_TIMEOUT_MS = 30_000;
  * before the orchestrator-tools RPC client's own five-minute limit so the agent gets this error.
  */
 const GRAPH_DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
+/** Headers only. A folder watch never asks for a body or a preview of one. */
+const MAIL_HEADER_SELECT = 'id,parentFolderId,receivedDateTime,from,toRecipients,ccRecipients,subject,internetMessageId,conversationId,isDraft';
+const MAIL_DELTA_PAGE_SIZE = 50;
+/** Ids that stay the same when a message moves between folders of its mailbox. */
+const IMMUTABLE_IDS = 'IdType="ImmutableId"';
 const ATTACHMENT_METADATA_SELECT = 'id,name,contentType,size,isInline';
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -82,6 +87,18 @@ interface GraphCollectionResponse {
   '@odata.nextLink'?: unknown;
 }
 
+/** One page of changes to a folder. Exactly one link is present: more pages now, or where to start next time. */
+export interface GraphMailDeltaPage {
+  rows: GraphRecord[];
+  nextLink?: string;
+  deltaLink?: string;
+}
+
+/** Microsoft 365 refused a folder read. Its own wording is left out, because it can quote an address or folder name. */
+export class GraphMailWatchError extends Error {
+  constructor(readonly status: number, readonly code: string, readonly retryAfterMs: number | null) { super(`graph_api_error:${status}`); }
+}
+
 export class GraphClient {
   private readonly tokenProvider: GraphAccessTokenProvider;
   private readonly fetchImpl: FetchLike;
@@ -143,6 +160,72 @@ export class GraphClient {
   listMailFolders(accountKey: string, folderId?: string): Promise<GraphRecord[]> {
     return this.listCollection(accountKey, folderId
       ? `/me/mailFolders/${encode(folderId)}/childFolders` : '/me/mailFolders');
+  }
+
+  /** A well-known folder's lasting id, so a watch keeps to one folder even if it is renamed. */
+  async mailFolderId(accountKey: string, folder: string): Promise<string> {
+    const { response, token } = await this.send(accountKey, 'GET', `/me/mailFolders/${encode(folder)}?$select=id`, {
+      accept: 'application/json', prefer: IMMUTABLE_IDS,
+    });
+    if (!response.ok) throw await this.mailWatchError(response);
+    const id = (await parseGraphResponse<GraphRecord>(response, token))['id'];
+    if (typeof id !== 'string' || !id) throw new Error('graph_api_error:folder_id_missing');
+    return id;
+  }
+
+  async readMailHeaders(accountKey: string, messageId: string): Promise<GraphRecord> {
+    const { response, token } = await this.send(accountKey, 'GET', `/me/messages/${encode(messageId)}?$select=${MAIL_HEADER_SELECT}`, {
+      accept: 'application/json', prefer: IMMUTABLE_IDS,
+    });
+    if (!response.ok) throw await this.mailWatchError(response);
+    return parseGraphResponse<GraphRecord>(response, token);
+  }
+
+  /**
+   * One page of a folder's changes, from `since` or from a link Graph gave earlier. A saved link is followed only when it
+   * still points at this folder. Nothing is retried here: the folder watch keeps its own timetable.
+   */
+  async readMailDelta(accountKey: string, folderId: string, from: { since: number } | { link: string }): Promise<GraphMailDeltaPage> {
+    let target: string;
+    if ('link' in from) {
+      target = this.mailDeltaLink(from.link, folderId);
+    } else {
+      const url = new URL(`${this.baseUrl}/me/mailFolders/${encode(folderId)}/messages/delta`);
+      url.searchParams.set('$select', MAIL_HEADER_SELECT);
+      url.searchParams.set('$filter', `receivedDateTime ge ${new Date(from.since).toISOString()}`);
+      target = url.toString();
+    }
+    const { response, token } = await this.send(accountKey, 'GET', target, {
+      accept: 'application/json', prefer: `${IMMUTABLE_IDS}, odata.maxpagesize=${MAIL_DELTA_PAGE_SIZE}`, singleAttempt: true,
+    });
+    if (!response.ok) throw await this.mailWatchError(response);
+    const page = await parseGraphResponse<GraphCollectionResponse & { '@odata.deltaLink'?: unknown }>(response, token);
+    const [nextLink, deltaLink] = [page['@odata.nextLink'], page['@odata.deltaLink']];
+    if (!Array.isArray(page.value) || (typeof nextLink === 'string') === (typeof deltaLink === 'string')) {
+      throw new Error('graph_api_error:incomplete_delta_page');
+    }
+    return {
+      rows: collectionValues(page),
+      ...(typeof nextLink === 'string' ? { nextLink: this.mailDeltaLink(nextLink, folderId) } : { deltaLink: this.mailDeltaLink(deltaLink as string, folderId) }),
+    };
+  }
+
+  private async mailWatchError(response: Response): Promise<GraphMailWatchError> {
+    const retryAfter = response.headers.get('retry-after');
+    const body = parseJson(await response.text()) as { error?: { code?: unknown } } | null;
+    const code = body?.error?.code;
+    return new GraphMailWatchError(response.status, typeof code === 'string' ? code : '', retryAfter ? retryDelay(retryAfter, 0, this.now()) : null);
+  }
+
+  /** Graph writes the folder as `/mailFolders/ID` or `/mailFolders('ID')`. Anything else is not our folder. */
+  private mailDeltaLink(link: string, folderId: string): string {
+    const url = URL.canParse(link) ? new URL(link) : null;
+    const base = new URL(this.baseUrl);
+    const folder = url && url.origin === base.origin && url.pathname.startsWith(`${base.pathname.replace(/\/$/, '')}/`)
+      ? /^\/(?:me|users(?:\/[^/]+|\('[^/]+'\)))\/mailfolders(?:\/([^/]+)|\('([^/]+)'\))\/messages\/(?:microsoft\.graph\.)?delta(?:\(\))?$/i
+        .exec(url.pathname.slice(base.pathname.replace(/\/$/, '').length)) : null;
+    if (!folder || decodeURIComponent(folder[1] ?? folder[2]) !== folderId) throw new Error('graph_api_error:invalid_delta_link');
+    return link;
   }
 
   async listMailAttachments(accountKey: string, messageId: string): Promise<GraphMailAttachmentSummary[]> {
@@ -300,7 +383,7 @@ export class GraphClient {
     accountKey: string,
     method: string,
     pathOrUrl: string,
-    options: { json?: unknown; accept: string; timeoutMs?: number },
+    options: { json?: unknown; accept: string; timeoutMs?: number; prefer?: string; singleAttempt?: boolean },
   ): Promise<{ response: Response; token: string }> {
     const deadline = AbortSignal.timeout(options.timeoutMs ?? this.requestTimeoutMs);
     const signal = this.requestContext.signal
@@ -315,11 +398,12 @@ export class GraphClient {
     const headers = {
       accept: options.accept,
       authorization: `Bearer ${token}`,
-      prefer: GRAPH_TIME_ZONE_PREFERENCE,
+      prefer: options.prefer ?? GRAPH_TIME_ZONE_PREFERENCE,
       ...(options.json === undefined ? {} : { 'content-type': 'application/json' }),
     };
 
-    for (let attempt = 0; attempt < GRAPH_MAX_RETRY_ATTEMPTS; attempt++) {
+    const attempts = options.singleAttempt ? 1 : GRAPH_MAX_RETRY_ATTEMPTS;
+    for (let attempt = 0; attempt < attempts; attempt++) {
       signal.throwIfAborted();
       this.requestContext.assertActive?.();
       if (method !== 'GET') this.requestContext.beforeMutation?.();
@@ -327,12 +411,13 @@ export class GraphClient {
         method,
         headers,
         signal,
+        ...(options.singleAttempt ? { redirect: 'error' as const } : {}),
         ...(options.json === undefined ? {} : { body: JSON.stringify(options.json) }),
       });
       if (
         method === 'GET' &&
         (response.status === 429 || response.status === 503) &&
-        attempt < GRAPH_MAX_RETRY_ATTEMPTS - 1
+        attempt < attempts - 1
       ) {
         await this.sleep(retryDelay(response.headers.get('retry-after'), attempt, this.now()), signal);
         continue;

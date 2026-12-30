@@ -72,6 +72,9 @@ export const AutomationConfiguredTriggerSchema = z.discriminatedUnion('kind', [
     routeId: z.string().min(1).max(100),
     filters: z.array(AutomationWebhookFilterSchema).max(10).default([]),
   }),
+  // These two are accepted so an edit can send back what it was given. The store refuses to add, change or remove one.
+  z.object({ kind: z.literal('mail'), watchId: z.string().min(1).max(100) }),
+  z.object({ kind: z.literal('unsupported') }),
 ]);
 
 export const AutomationExecutionAuthoritySchema = z.object({
@@ -306,7 +309,7 @@ export const AutomationMonitorStateSchema = z.object({
 
 export const AutomationNoteSchema = z.object({
   id: z.string().min(1).max(200),
-  kind: z.enum(['limit-hit', 'model-moved', 'instructions-changed']),
+  kind: z.enum(['limit-hit', 'model-moved', 'instructions-changed', 'email-rule-ended']),
   text: z.string().min(1).max(2000),
   createdAt: z.number().int().nonnegative(),
 });

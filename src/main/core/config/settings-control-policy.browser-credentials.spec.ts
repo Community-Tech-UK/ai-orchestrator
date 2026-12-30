@@ -17,12 +17,6 @@ import {
   getSettingsToolPolicy,
 } from './settings-control-policy';
 
-const WIDENED_KEYS = [
-  'browserVaultMasterPasswordFile',
-  'browserVaultAutoUnlock',
-  'browserAllowSharedTabCredentialFill',
-] as const;
-
 describe('browser credential settings: closed to the safe settings tool', () => {
   it('still refuses the safe MCP tool surface for all three', () => {
     // The widening is scoped to the privileged local CLI. An agent calling the

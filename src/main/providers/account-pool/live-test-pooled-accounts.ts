@@ -237,7 +237,7 @@ export class LiveTestPooledAccounts {
   /** Ends every timer and stops watching the pool; the figures stay until the copy stops. */
   dispose(): void {
     this.stopWatchingAccounts();
-    for (const id of [...this.held.keys()]) this.stopHolding(id);
+    for (const id of this.held.keys()) this.stopHolding(id);
   }
 }
 

@@ -338,7 +338,7 @@ describe('browser-mcp-tools', () => {
     const setViewport = tools.find((tool) => tool.name === 'browser.set_viewport');
     const setZoom = tools.find((tool) => tool.name === 'browser.set_zoom');
 
-    const keyEnum = (pressKey?.inputSchema['properties'] as Record<string, { enum?: string[] }>)['key']?.enum;
+    const keyEnum = (pressKey?.inputSchema['properties'] as Record<string, { enum?: string[] }> | undefined)?.['key']?.enum;
     expect(keyEnum).toEqual([
       'Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
       'Home', 'End', 'PageUp', 'PageDown', 'Space', 'Backspace', 'Delete',

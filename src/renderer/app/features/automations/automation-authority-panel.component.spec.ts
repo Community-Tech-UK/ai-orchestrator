@@ -23,6 +23,7 @@ await resolveComponentResources((url) => {
 const SAMPLE_INPUT: AutomationAuthorityInput = {
   workingDirectory: '/repo/project',
   yoloMode: false,
+  startedByEmail: false,
   concurrencyPolicy: 'skip',
   destinationKind: 'newInstance',
   scheduleType: 'cron',

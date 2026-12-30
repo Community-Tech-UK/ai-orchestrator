@@ -16,6 +16,7 @@ import type { SpawnConfigBuilder } from './spawn-config-builder';
 import type { SwapSystemPromptBuilder } from './swap-system-prompt';
 import { attachToolFilterMetadata, buildToolPermissionConfig } from './tool-permission-config';
 import { removeTurnStart } from '../turn-start-registry';
+import { isMailTriageSession } from '../../mail-watch/mail-triage-tools';
 
 const logger = getLogger('InstanceLifecycle');
 
@@ -38,7 +39,8 @@ export interface AgentModeChangeDeps extends Pick<LifecycleDependencies,
 }
 
 /** Describe the permissions actually passed to the replacement runtime. */
-function modeReceipt(agent: AgentProfile, permissions: AgentToolPermissions, yoloMode: boolean): string {
+function modeReceipt(agent: AgentProfile, permissions: AgentToolPermissions, { yoloMode, metadata }: Instance): string {
+  if (isMailTriageSession(metadata)) return `Switched to ${agent.name} mode. An email started this session, so it can still only read.`;
   const edits = permissions.write === 'deny' ? 'edits are off' : 'edits are allowed';
   const reading = permissions.read === 'deny' ? 'file reading is off'
     : agent.mode === 'custom' || agent.mode === 'observer' ? 'file reading is allowed'
@@ -244,7 +246,7 @@ Proceed with implementation. Do NOT request to switch modes - you are already in
         // Only acknowledge a mode message the CLI accepted. This receipt is
         // transcript-only; it must never be appended to the model-facing text.
         try {
-          deps.emitSystemNotice(instance, modeReceipt(newAgent, effectivePermissions, instance.yoloMode), {
+          deps.emitSystemNotice(instance, modeReceipt(newAgent, effectivePermissions, instance), {
             kind: 'agent-mode-changed', displayOnly: true,
           });
         } catch (error) {

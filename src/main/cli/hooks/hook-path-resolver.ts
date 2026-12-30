@@ -121,6 +121,7 @@ export function buildPreCompactRoleHookCommand(
   try {
     // Lazy and worker-only: Electron need not provide node:sea. A SEA executable
     // cannot run `-e`, so it keeps the existing external-Node-on-PATH requirement.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep node:sea lazy for Electron and visible to the worker bundler.
     if (!process.versions.electron && !require('node:sea').isSea()
       && !(platform === 'win32' && /[%!"]/.test(process.execPath))) node = process.execPath;
   } catch { /* Without proof this is plain Node, keep the external Node command. */ }

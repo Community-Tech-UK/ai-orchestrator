@@ -64,6 +64,14 @@ describe('PlanBuildHandoff', () => {
     expect(createInstance).not.toHaveBeenCalled();
   });
 
+  it('does not take the plan of a session an email started into one that builds', async () => {
+    const { handoff, createInstance } = harness(planInstance({ metadata: { mailTriage: true } }));
+
+    expect(handoff.preview('plan-1')).toMatchObject({ canStart: false, reason: expect.stringContaining('An email started this session') });
+    expect(await handoff.start({ sourceId: 'plan-1' })).toMatchObject({ ok: false, reason: expect.stringContaining('An email started this session') });
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['never reported occupancy', { used: 14_200 }],
     ['an estimate placeholder of 0', { used: 0 }],

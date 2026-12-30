@@ -75,6 +75,24 @@ describe('MobileGatewayAutomationHandlers', () => {
     expect(await handlers.list()).toMatchObject([{ enabled: true, active: false }, { enabled: false, active: true }]);
   });
 
+  it('never shows the unused schedule of a job that an email starts, even to an older phone app', async () => {
+    const { handlers, list } = setup();
+    list.mockResolvedValue([automation({ trigger: { kind: 'mail', watchId: 'rule' }, nextFireAt: null }), automation({ id: 'newer', trigger: { kind: 'unsupported' }, nextFireAt: null }), automation({ id: 'plain' })]);
+    const [mail, newer, plain] = await handlers.list();
+    expect(mail).toMatchObject({ startsFrom: 'email', nextRunAt: null, schedule: { type: 'cron', expression: 'When a matching email arrives' } });
+    expect(newer.startsFrom).toBe('unknown');
+    expect(JSON.stringify([mail, newer])).not.toMatch(/0 8|"rule"/);
+    expect(plain).not.toHaveProperty('startsFrom');
+  });
+
+  it('marks a run that found nothing to do, so nobody is warned about it', async () => {
+    const { handlers, listLatestRuns } = setup();
+    listLatestRuns.mockReturnValue(new Map([['daily-review', run({ status: 'skipped', error: 'Checked at 09:00: no new email, so the AI was not started.' })]]));
+    expect((await handlers.list())[0].lastRun).toMatchObject({ status: 'skipped', nothingToDo: true });
+    listLatestRuns.mockReturnValue(new Map([['daily-review', run({ status: 'skipped', error: 'Previous automation run is still active' })]]));
+    expect((await handlers.list())[0].lastRun).not.toHaveProperty('nothingToDo');
+  });
+
   it('caps the mobile list at 100 and requests latest runs in exactly one bulk call', async () => {
     const { handlers, list, listRuns, listLatestRuns } = setup();
     const items = Array.from({ length: 250 }, (_, index) => automation({ id: `job-${index}` }));

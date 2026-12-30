@@ -34,6 +34,8 @@ export type InstanceStatus =
  */
 export type InterruptOrigin =
   | 'renderer-ipc'
+  /** The turn is ended only so that a message James queued in the window can be sent. */
+  | 'queued-send'
   | 'mobile-gateway'
   | 'channel-command'
   | 'thin-client'

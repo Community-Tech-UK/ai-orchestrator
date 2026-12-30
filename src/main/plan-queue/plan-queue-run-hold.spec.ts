@@ -207,7 +207,7 @@ describe('paused runs never continue work or park it', () => {
     vi.spyOn(gitCommands, 'gitExec').mockResolvedValue('checkpoint');
     const ready = Promise.reject(new Error('startup failed'));
     void ready.catch(() => undefined);
-    vi.mocked(host.instances.createInstance).mockResolvedValueOnce({ id: 'fresh', ...{ readyPromise: ready } });
+    vi.mocked(host.instances.createInstance).mockResolvedValueOnce({ id: 'fresh', readyPromise: ready });
     vi.mocked(host.instances.terminateInstance).mockRejectedValueOnce(new Error('checker stop failed'));
     await spawnQueueChecker({ host, snapshots: new Map(), checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),

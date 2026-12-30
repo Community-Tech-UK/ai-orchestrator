@@ -6,6 +6,7 @@ const LATE_MS = 30 * 60_000;
 const RUN_STATUSES = new Set(['pending', 'running', 'succeeded', 'failed', 'skipped', 'cancelled', 'needs-attention']);
 const RESULTS = new Set(['no_change', 'done', 'needs_attention']);
 const SIGN_IN_KEY = /^sign-in:(.+):(\d+)$/;
+const MAIL_KEY = 'mail-watch:';
 const DAY_MS = 24 * 60 * 60_000;
 const SIGN_IN_MEMORY_MS = 30 * DAY_MS;
 const RENEW_COMMAND = "ssh -t ct-test-mac 'python3 ~/work/harness-home-base/scripts/home-base/renew-claude-sign-ins.py'";
@@ -66,6 +67,15 @@ function validateSignIns(value) {
   return value;
 }
 
+/** What is wrong with email watching. A home base without email watching answers with an error instead. */
+function validateMailHealth(value) {
+  if (!value || !Array.isArray(value.problems) || value.problems.length >= 100 || value.problems.some(item => !item
+    || !shortText(item.id) || !shortText(item.message) || !timestamp(item.since))) {
+    throw new Error('The authenticated email-watching report is invalid');
+  }
+  return value.problems;
+}
+
 function validateMonitorState(state) {
   if (!state || state.version !== 1 || !nullableTimestamp(state.downSince) || typeof state.outageNotified !== 'boolean'
     || !state.enabledById || typeof state.enabledById !== 'object' || Array.isArray(state.enabledById)
@@ -96,7 +106,7 @@ function jobProblems(item, previous, now) {
   }
   const run = item.lastRun;
   if (!run) return problems;
-  if (run.status === 'failed' || run.status === 'skipped') {
+  if (run.status === 'failed' || (run.status === 'skipped' && run.nothingToDo !== true)) {
     add(`${run.status}:${run.at}`, `its last run ${run.status}. ${run.failureReason ? oneLine(run.failureReason)
       : 'Harness has no plain reason for it; open the job on the home base to see the error.'}`);
   }
@@ -133,6 +143,17 @@ function addSignInWarnings(state, previous, signIns, now) {
     }\n\nTo renew them, run this in Terminal on the MacBook and follow the steps:\n${RENEW_COMMAND}`, now);
 }
 
+/** One warning per problem until it clears. No answer changes nothing: an outage has its own warning. */
+function addMailWarnings(state, previous, problems, now) {
+  const remembered = previous.activeAlerts.filter(key => key.startsWith(MAIL_KEY));
+  if (problems === undefined) { state.activeAlerts.push(...remembered); return; }
+  state.activeAlerts.push(...problems.map(item => `${MAIL_KEY}${item.id}`));
+  const added = problems.filter(item => !remembered.includes(`${MAIL_KEY}${item.id}`));
+  if (!added.length) return;
+  appendAlert(state, `mail:${added.map(item => item.id).sort().join('|')}`, 'Email watching on the home base needs attention',
+    `${added.map(item => oneLine(item.message)).join('\n')}\n\nOpen Automations in Harness on the home base to see the details.`, now);
+}
+
 function evaluateMonitorCheck(previous, observation, now) {
   const state = { ...previous, outbox: [...previous.outbox] };
   const peer = observation.peerReachable ? 'The other computer answered the independent probe.'
@@ -161,6 +182,7 @@ function evaluateMonitorCheck(previous, observation, now) {
       `${added.map(problem => problem.text).join('\n')}${observation.peerReachable ? '' : '\n\nThe other computer did not answer the independent probe; the home base did answer.'}`, now);
   }
   addSignInWarnings(state, previous, observation.signIns ?? [], now);
+  addMailWarnings(state, previous, observation.mailProblems, now);
   return state;
 }
 
@@ -174,6 +196,7 @@ module.exports = {
   validateGatewayUrl,
   validateJobs,
   validateSignIns,
+  validateMailHealth,
   validateMonitorState,
   acknowledgeAlert,
 };

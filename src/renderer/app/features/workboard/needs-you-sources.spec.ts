@@ -6,7 +6,7 @@ import type { NeedsYouSources } from './needs-you-sources';
 const now = 30 * 86400_000;
 const entry = (source: NeedsYouEntry['source'], extra: Partial<NeedsYouEntry> = {}): NeedsYouEntry =>
   ({ key: `${source}:x`, source, kind: 'answer', title: 'Session title', since: 1, version: '1', instanceId: 'i', ...extra });
-const empty = (): NeedsYouSources => ({ permissions: [], browsers: [], fallbacks: [], plans: [], documents: [], memories: [], sidechats: [], outstanding: [], toolLoops: [], sessionQuestions: [], automationNotes: [] });
+const empty = (): NeedsYouSources => ({ permissions: [], browsers: [], fallbacks: [], plans: [], documents: [], memories: [], sidechats: [], outstanding: [], toolLoops: [], sessionQuestions: [], automationNotes: [], mail: { faults: [], reviews: 0, reviewsSince: null } });
 
 describe('needs-you source mapping', () => {
   it('links a grouped Plan Queue card to its exact document, encoding punctuation and Unicode', () => {
@@ -176,6 +176,14 @@ describe('needs-you source mapping', () => {
     ];
     expect(sortNeedsYou(requestEntries(sources, now)).map((entry) => entry.key))
       .toEqual(['sidechat:chat:older', 'sidechat:chat:newer']);
+  });
+  it('lists each problem with email once, and one entry for all the emails to place, both opening the Email section', () => {
+    const sources = empty();
+    sources.mail = { faults: [{ id: 'folder:1', kind: 'not-checked', message: 'Work mail: Inbox hasn\'t been checked for an hour.', since: 70 }], reviews: 1, reviewsSince: 60 };
+    expect(requestEntries(sources, now)).toEqual([
+      { key: 'mail-fault:folder:1', source: 'mail-fault', kind: 'applied', title: 'Work mail: Inbox hasn\'t been checked for an hour.', since: 70, version: '70', route: '/automations#email' },
+      { key: 'mail-review:all', source: 'mail-review', kind: 'answer', title: '1 email needs you to choose where it goes', since: 60, version: '1', route: '/automations#email' },
+    ]);
   });
   it('lists each note on a scheduled job once, as an applied entry that says what the note is about', () => {
     const sources = empty();

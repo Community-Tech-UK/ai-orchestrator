@@ -48,6 +48,12 @@ describe('agent mode change extraction', () => {
     expect(adapter.sendInput.mock.calls[0][0]).not.toContain('Switched to Build mode');
     expect(adapter.sendInput.mock.invocationCallOrder[0]).toBeLessThan(deps.emitSystemNotice.mock.invocationCallOrder[0]);
   });
+  it('does not say that edits are allowed in a session an email started', async () => {
+    const { instance, deps } = harness();
+    instance.metadata = { mailTriage: true };
+    await changeAgentModeImpl(deps, instance.id, 'build');
+    expect(deps.emitSystemNotice).toHaveBeenCalledExactlyOnceWith(instance, 'Switched to Build mode. An email started this session, so it can still only read.', expect.anything());
+  });
   it('reports Plan and Review restrictions without changing their model-facing message', async () => {
     for (const mode of ['plan', 'review'] as const) {
       const { instance, adapter, deps } = harness(); instance.agentId = 'build';

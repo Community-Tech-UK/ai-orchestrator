@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IPC_CHANNELS } from '@contracts/channels';
 
-type Response = { success: boolean; data?: any; error?: { code: string; message: string } };
+type Response = { success: boolean; data?: unknown; error?: { code: string; message: string } };
 type Handler = (event: unknown, payload: unknown) => Promise<Response>;
 const handlers = vi.hoisted(() => new Map<string, Handler>());
 const liveTest = vi.hoisted(() => ({ on: false, dataPath: '' as string | null }));
@@ -227,10 +227,11 @@ describe('live-test multi-verify handler', () => {
       totalTokens: 22, totalCost: { total: 0.03 }, completedAt: 1,
     });
     const done = await call({ action: 'result', verificationId: 'verify-1' });
-    expect(done.data.status).toBe('complete');
-    expect(done.data.result).toMatchObject({ synthesisMethod: 'merge', totalTokens: 22, totalCost: { total: 0.03 } });
-    expect(done.data.result.synthesizedResponse).toHaveLength(2000);
-    expect(done.data.result.agents).toEqual([
+    const data = done.data as { status: string; result: { synthesizedResponse: string; agents: unknown[] } };
+    expect(data.status).toBe('complete');
+    expect(data.result).toMatchObject({ synthesisMethod: 'merge', totalTokens: 22, totalCost: { total: 0.03 } });
+    expect(data.result.synthesizedResponse).toHaveLength(2000);
+    expect(data.result.agents).toEqual([
       { agentId: 'a0', model: 'default', tokens: 10, cost: 0.01 },
       { agentId: 'a1', model: 'default', tokens: 12, cost: 0.02, error: 'Agent timed out' },
     ]);

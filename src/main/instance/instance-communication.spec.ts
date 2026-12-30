@@ -3875,6 +3875,14 @@ describe('budget gate', () => {
     expect(idleCall).toBeDefined();
   });
 
+  it('sends an arrived email when context is 90%+ full, because it is one message the session asked for', async () => {
+    build({ used: 184_000, total: 200_000 });
+
+    await comm.sendInput(instance.id, 'An email you were waiting for has arrived.', undefined, undefined, { autoContinuation: true, internalSource: 'mail-match' });
+
+    expect(adapter.sendInput).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps queued continuity and prior send state when the auto-continuation budget gate blocks', async () => {
     build({ used: 50_000, total: 200_000 });
     await comm.sendInput(instance.id, 'original user turn');

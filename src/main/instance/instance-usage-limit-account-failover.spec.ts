@@ -57,7 +57,7 @@ function setup(options: Options = {}) {
     applyCount: 0,
     limitAtApply: null as ProviderLimitEvent | null,
     sent: [] as Array<{ profileId: string | null | undefined; prompt: string }>,
-    gates: [] as ProviderLimitTurnOutcome[],
+    gates: [] as (ProviderLimitTurnOutcome | 'held')[],
     notices: [] as Array<{ content: string; metadata: Record<string, unknown> }>,
     notifications: [] as string[],
     schedules: [] as InstanceProviderLimitResumeRequest[],

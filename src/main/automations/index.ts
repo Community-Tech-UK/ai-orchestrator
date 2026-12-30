@@ -22,6 +22,16 @@ let runner: AutomationRunner | null = null;
 let catchUp: CatchUpCoordinator | null = null;
 let scheduler: AutomationScheduler | null = null;
 let stopResumeReconciler: (() => void) | null = null;
+let recovered = createRecoverySignal();
+
+function createRecoverySignal(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = (): void => undefined;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+/** Resolves once interrupted and missed runs have been dealt with after a start, whether or not that worked. */
+export function whenAutomationsRecovered(): Promise<void> { return recovered.promise; }
 
 export function getAutomationAttachmentService(): AutomationAttachmentService {
   if (!attachmentService) {
@@ -119,6 +129,7 @@ async function runCatchUpThenArmScheduler(automationScheduler: AutomationSchedul
   } catch (error) {
     logger.error('Automation scheduler failed to initialize', error instanceof Error ? error : undefined);
   }
+  recovered.resolve();
 }
 
 export function resetAutomationsForTesting(): void {
@@ -130,6 +141,7 @@ export function resetAutomationsForTesting(): void {
   runner = null;
   catchUp = null;
   scheduler = null;
+  recovered = createRecoverySignal();
 }
 
 export { computeMissedFireTimes, computeNextFireAt, validateCronExpression } from './automation-schedule';

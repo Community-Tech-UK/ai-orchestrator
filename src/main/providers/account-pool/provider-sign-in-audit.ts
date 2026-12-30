@@ -20,7 +20,7 @@ const REASON_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,99}$/;
 
 /** A computer's display name as plain text: no control characters, no quotes, at most 60 characters. */
 function plainName(name: string): string {
-  return name.replace(/[\u0000-\u001f\u007f"`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'unnamed computer';
+  return name.replace(/[\p{Cc}"`]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'unnamed computer';
 }
 
 /** The audit entry for one use. Throws on a profile id or reason that isn't in the safe shape. */

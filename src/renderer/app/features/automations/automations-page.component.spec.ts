@@ -938,6 +938,71 @@ describe('AutomationsPageComponent row actions', () => {
     });
   });
 
+  describe('a job this form can\'t give a start to', () => {
+    const byMail = { trigger: { kind: 'mail', watchId: 'rule-1' }, concurrencyPolicy: 'queue', nextFireAt: 1_900_000_000_000 } as const;
+    const text = () => (fixture.nativeElement.textContent as string).replace(/\s+/g, ' ');
+
+    function open(overrides: Partial<Automation>, how: 'list' | 'detail' | 'form'): void {
+      automations.set([makeAutomation(overrides)]);
+      if (how !== 'list') fixture.componentInstance.select(automations()[0]);
+      if (how === 'form') fixture.componentInstance.editSelected();
+      fixture.detectChanges();
+    }
+
+    it('lists it without a time or a way to run it now', () => {
+      open(byMail, 'list');
+      expect(text()).toContain('When a matching email arrives');
+      expect(text()).not.toContain('Daily at 9:00');
+      expect(fixture.nativeElement.querySelector('.row-play, app-automation-countdown')).toBeNull();
+      open({ trigger: { kind: 'unsupported' } }, 'list');
+      expect(text()).toContain('Set by a newer version of Harness');
+      expect(findButton('Pause Daily check').getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('shows no time, countdown or Run now in its details', () => {
+      open({ ...byMail, schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: 1_900_000_000_000 } }, 'detail');
+      const detail = fixture.nativeElement.querySelector('.modal') as HTMLElement;
+      expect(detail.textContent).toContain('When a matching email arrives');
+      expect(detail.textContent).not.toMatch(/Daily at|Run now|Next|Ends/);
+    });
+
+    it('can\'t be edited when a newer Harness set how it starts', () => {
+      open({ trigger: { kind: 'unsupported' } }, 'detail');
+      const edit = [...fixture.nativeElement.querySelectorAll('.modal button')].find((button) => button.textContent.trim() === 'Edit') as HTMLButtonElement;
+      expect(edit.getAttribute('aria-disabled')).toBe('true');
+      edit.click();
+      expect(fixture.componentInstance.overlay()).toBe('detail');
+    });
+
+    it('hides what email fixes in the form, says so, and saves the start as it was', async () => {
+      open(byMail, 'form');
+      await fixture.whenStable();
+      const form = fixture.nativeElement.querySelector('form.form') as HTMLElement;
+      for (const name of ['triggerKind', 'scheduleType', 'cronExpression', 'missedRunPolicy', 'concurrencyPolicy', 'preCheckKind', 'slowWhenUnchanged']) {
+        expect(form.querySelector(`[name="${name}"]`)).toBeNull();
+      }
+      expect(form.querySelector('app-automation-mail-job-notice')).not.toBeNull();
+      for (const name of ['yoloMode', 'loopEnabled']) {
+        const box = form.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+        expect(box.getAttribute('aria-disabled')).toBe('true');
+        box.click();
+        expect(box.checked).toBe(false);
+      }
+      expect(fixture.componentInstance.modelPickerProviders()).toEqual(['claude']);
+      fixture.componentInstance.patchForm({ name: 'Renamed' });
+      await fixture.componentInstance.save();
+      expect(store.update).toHaveBeenCalledWith('automation-1', expect.objectContaining({
+        name: 'Renamed', trigger: { kind: 'mail', watchId: 'rule-1' }, concurrencyPolicy: 'queue',
+      }));
+    });
+
+    it('offers only what the form can set, and points to Email for the rest', () => {
+      open({}, 'form');
+      expect([...fixture.nativeElement.querySelectorAll('[name="triggerKind"] option')].map((option) => option.value)).toEqual(['schedule', 'webhook']);
+      expect(text()).toContain('Then add a rule for it on this page, under Email.');
+    });
+  });
+
   function findButton(label: string): HTMLButtonElement {
     const button = fixture.nativeElement.querySelector(
       `button[aria-label="${label}"]`,

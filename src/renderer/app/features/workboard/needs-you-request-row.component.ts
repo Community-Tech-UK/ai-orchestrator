@@ -27,6 +27,7 @@ const REQUEST_KIND_LABELS: Partial<Record<NeedsYouEntry['source'], string>> = {
   'memory-review': 'Memory waiting for your review',
   'sidechat': 'Sidechat',
   'automation-note': 'Scheduled job note',
+  'mail-fault': 'Problem with email',
 };
 
 @Component({

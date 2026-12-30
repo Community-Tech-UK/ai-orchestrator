@@ -783,7 +783,7 @@ describe('InstanceMessagingStore', () => {
 
     expect(ipcMock.sendInput).not.toHaveBeenCalled();
     expect(listStoreMock.interruptInstance).toHaveBeenCalledTimes(1);
-    expect(listStoreMock.interruptInstance).toHaveBeenCalledWith('inst-1');
+    expect(listStoreMock.interruptInstance).toHaveBeenCalledWith('inst-1', { toSendQueued: true });
     expect(currentStore.getMessageQueue('inst-1')).toEqual([
       { message: 'second passive', files: undefined, kind: 'steer', userMessageId: expect.any(String) },
       { message: 'first passive', files: undefined, userMessageId: expect.any(String) },

@@ -4,6 +4,7 @@ import {
   MailboxReaderError,
   type BrowserEmailCodeReader,
 } from './browser-email-code-reader';
+import { EmailWaitError, type BrowserEmailWaits, type EmailWait } from './browser-email-wait';
 import { getLogger } from '../logging/logger';
 
 /**
@@ -16,6 +17,10 @@ import { getLogger } from '../logging/logger';
 const logger = getLogger('BrowserCredentialEmailCode');
 
 const DEFAULT_EMAIL_CODE_WINDOW_MS = 15 * 60 * 1000;
+/** How long one fill waits for the code email. Well inside the gateway's own call limit. */
+const ARRIVAL_WAIT_MS = 30_000;
+/** The watcher can see a message a moment before a search does. */
+const LOOK_AGAIN_MS = 3_000;
 
 // allowPrivateDomains: platform suffixes (github.io, netlify.app, …) are
 // boundaries too — two tenants of one platform are unrelated parties.
@@ -88,28 +93,74 @@ export const EMAIL_CODE_FAILURE_CODES = {
   code_not_found: 'email_code_not_found_in_message',
   mailbox_unavailable: 'email_code_mailbox_unavailable',
   mailbox_timeout: 'email_code_mailbox_timeout',
+  receipt_time_unavailable: 'email_code_receipt_time_unavailable',
+  several_messages: 'email_code_several_messages',
+  sign_in_changed: 'email_code_sign_in_changed',
+  two_sign_ins: 'email_code_two_sign_ins',
+  sign_in_ended: 'email_code_sign_in_ended',
 } as const;
 
+const NEEDS_FRESH_CODE: ReadonlySet<string> = new Set([
+  EMAIL_CODE_FAILURE_CODES.several_messages, EMAIL_CODE_FAILURE_CODES.sign_in_changed,
+  EMAIL_CODE_FAILURE_CODES.two_sign_ins, EMAIL_CODE_FAILURE_CODES.sign_in_ended,
+]);
+
+/** What the agent should do next, added after the fixed code. */
+export function emailCodeAdvice(code: string): string {
+  if (NEEDS_FRESH_CODE.has(code)) {
+    return '. Harness could not be sure which code belongs to this sign-in, so none was used. Ask the site to send a new code, '
+      + 'then call browser.fill_credential again. Never read or type the code yourself.';
+  }
+  return code === EMAIL_CODE_FAILURE_CODES.receipt_time_unavailable
+    ? '. The mail server program on this computer cannot say when mail arrived, so no emailed code can be used until it is updated. Tell the user.'
+    : '';
+}
+
+/** The earliest mail a fill may consider when nobody saw the sign-in begin. */
+export function emailCodeWindowStart(options: { sinceMs?: number; withinMs?: number } | undefined): number {
+  return Math.max(options?.sinceMs ?? 0, Date.now() - (options?.withinMs ?? DEFAULT_EMAIL_CODE_WINDOW_MS));
+}
+
 /**
- * Read the code, translating every known failure into one fixed code (thrown
- * as the Error message the fill boundary allowlists) and logging only its
- * category. Mail text and server messages never leave this function.
+ * Read the code for one sign-in, translating every known failure into one fixed
+ * code (thrown as the Error message the fill boundary allowlists) and logging
+ * only its category. Mail text and server messages never leave this function.
+ *
+ * While the central watcher covers the mailbox this waits a short while for the
+ * email, so the agent's one call is told only that the code was filled.
  */
 export async function resolveEmailCode(
   reader: Pick<BrowserEmailCodeReader, 'fetchCode'>,
   senderDomains: string[],
   options: { sinceMs?: number; withinMs?: number } | undefined,
+  waits: BrowserEmailWaits,
+  wait: EmailWait,
 ): Promise<string> {
-  const withinMs = options?.withinMs ?? DEFAULT_EMAIL_CODE_WINDOW_MS;
-  try {
+  const giveUpAt = Date.now() + ARRIVAL_WAIT_MS;
+  const look = async (): Promise<string> => {
+    waits.assertLive(wait);
     const result = await reader.fetchCode({
       expectedSenderDomains: senderDomains,
-      sinceMs: options?.sinceMs ?? Date.now() - withinMs,
-      withinMs,
+      ...(wait.mailboxes.length > 0 ? { mailboxes: [...wait.mailboxes] } : {}),
+      sinceMs: Math.max(wait.requestedAt, options?.sinceMs ?? 0),
+      withinMs: options?.withinMs ?? DEFAULT_EMAIL_CODE_WINDOW_MS,
     });
     return result.code;
+  };
+  try {
+    for (;;) {
+      try {
+        return await look();
+      } catch (error) {
+        const left = giveUpAt - Date.now();
+        const notYet = error instanceof EmailCodeReaderError && error.code === 'no_matching_message';
+        if (!notYet || left <= 0 || !waits.isWatched(wait)) throw error;
+        await waits.untilArrival(wait, waits.hasArrival(wait) ? LOOK_AGAIN_MS : left);
+      }
+    }
   } catch (error) {
-    if (error instanceof EmailCodeReaderError || error instanceof MailboxReaderError) {
+    if (error instanceof EmailCodeReaderError && error.code === 'several_messages') waits.end(wait);
+    if (error instanceof EmailCodeReaderError || error instanceof MailboxReaderError || error instanceof EmailWaitError) {
       const code = EMAIL_CODE_FAILURE_CODES[error.code];
       logger.warn('Email code read failed', {
         failure: code,

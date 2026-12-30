@@ -68,9 +68,8 @@ export function remoteCliSpawnParams(
         }
       : {}),
     ...(claudeSpawnPolicy ? { claudeSpawnPolicy } : {}),
-    ...(capabilities?.claudeSpawnPolicy === 2
-      ? {
-          ...(options.rtk ? { rtk: { enabled: options.rtk.enabled } } : {}),
-        } : {}),
+    ...(capabilities?.claudeSpawnPolicy === 2 && options.rtk
+      ? { rtk: { enabled: options.rtk.enabled } }
+      : {}),
   };
 }

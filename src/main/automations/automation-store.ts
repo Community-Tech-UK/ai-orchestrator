@@ -5,6 +5,8 @@ import { withFullModelEveryTenth } from './automation-model-move';
 import { applyUpdateEffects, readActionJson } from './automation-update-effects';
 import { interruptRunningJobs, RESTART_INTERRUPTION } from './automation-restart-retry';
 import { withRunLimits } from './automation-run-policy';
+import { EMAIL_START_REFUSED_PREFIX } from '../../shared/copy/automation-failure-copy';
+import { assertMailTriggerKept, isMailRun, mailFireRefusal } from './automation-mail-rules';
 import { readRunFacts, writeRunResult, markDeliveryStarted, addProcessedUsage, recordStopFailure } from './automation-run-facts';
 import type { AutomationResult } from '@contracts/schemas/automation';
 import type { SqliteDriver } from '../db/sqlite-driver';
@@ -91,6 +93,7 @@ export class AutomationStore {
     const missedRunPolicy = input.missedRunPolicy ?? 'runOnce';
     const concurrencyPolicy = input.concurrencyPolicy ?? 'skip';
     const destination = normalizeDestination(input.destination);
+    assertMailTriggerKept({ trigger, action: input.action, destination, concurrencyPolicy });
 
     const insert = this.db.transaction(() => {
       this.db.prepare(`
@@ -151,6 +154,7 @@ export class AutomationStore {
     const trigger = normalizeConfiguredTrigger(updates.trigger ?? existing.trigger);
     const setNextFireAt = nextFireAt !== undefined ? nextFireAt : existing.nextFireAt;
     const destination = updates.destination ? normalizeDestination(updates.destination) : existing.destination;
+    assertMailTriggerKept({ trigger, action: mergedAction, destination, concurrencyPolicy: updates.concurrencyPolicy ?? existing.concurrencyPolicy }, existing.trigger);
 
     const write = this.db.transaction(() => {
       const previousActionJson = readActionJson(this.db, id);
@@ -290,6 +294,8 @@ export class AutomationStore {
         ...(options.promptOverride === undefined ? {} : { prompt: options.promptOverride }),
       };
 
+      const refusal = mailFireRefusal(current.trigger, trigger, options.triggerSource);
+      if (refusal && !isMailRun({ trigger, triggerSource: options.triggerSource })) return { kind: 'skipped', reason: refusal };
       if (!current.enabled || !current.active) {
         const run = this.insertRun(current, 'skipped', trigger, fireTime, now, {
           finishedAt: now,
@@ -307,14 +313,15 @@ export class AutomationStore {
         }
       }
 
-      if (options.preflightSkipReason) {
+      const skipReason = refusal ? `${EMAIL_START_REFUSED_PREFIX}${refusal}` : options.preflightSkipReason;
+      if (skipReason) {
         const run = this.insertRun(current, 'skipped', trigger, fireTime, now, {
           finishedAt: now,
-          error: options.preflightSkipReason,
+          error: skipReason,
           ...options,
         });
         this.advanceScheduleBaselineIfNeeded(current.id, run.id, trigger, fireTime);
-        return { kind: 'skipped', reason: options.preflightSkipReason, run };
+        return { kind: 'skipped', reason: skipReason, run };
       }
 
       if (this.isScheduleTrigger(trigger) && current.lastFiredAt !== null && fireTime <= current.lastFiredAt) {

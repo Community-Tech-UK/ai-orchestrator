@@ -202,7 +202,7 @@ export class ProviderSignInRepair {
       }
     }
     // A cause is resolved once its account needs no repair on any computer, or, for a missing approval, once it is given.
-    for (const [key, notice] of [...this.raised]) {
+    for (const [key, notice] of this.raised) {
       const approved = notice.cause === 'needs-approval'
         && this.accountOf(notice.tool, notice.profileId)?.signInApprovedAt !== undefined;
       if (approved || !needing.has(`${notice.tool}/${notice.profileId}`)) this.clearNotice(key);
@@ -234,7 +234,7 @@ export class ProviderSignInRepair {
    * account change, or only those for `cause` when that one thing is known to be fixed.
    */
   releaseHeldRepairs(cause?: string): void {
-    for (const [key, entry] of [...this.backoff]) {
+    for (const [key, entry] of this.backoff) {
       if (entry.heldFor !== null && (cause === undefined || entry.heldFor === cause)) this.backoff.delete(key);
     }
   }

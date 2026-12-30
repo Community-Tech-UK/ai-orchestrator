@@ -86,7 +86,7 @@ export class ClaudeSignInEndNotifier {
     const statuses = await Promise.all(profiles.map(async (profile) => ({ profile, status: await this.deps.checkBinding(profile) })));
     const now = (this.deps.now ?? Date.now)();
     const current = new Set(profiles.map((profile) => profile.id));
-    for (const profileId of [...this.raised.keys()]) {
+    for (const profileId of this.raised.keys()) {
       if (!current.has(profileId)) this.clear(profileId);
     }
     for (const { profile, status } of statuses) {

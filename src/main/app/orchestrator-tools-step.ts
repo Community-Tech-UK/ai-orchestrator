@@ -86,6 +86,10 @@ import { createSendNodeInput } from './send-node-input';
 import { createProjectSessionStarter } from './start-project-session';
 import { configureAutomationInvocationMcp } from '../automations/automation-invocation-mcp';
 import { approvedToolsOf } from '../mcp/livetest-child-tool-approval';
+import { createMailToolOperations } from '../mail-watch/mail-tool-operations';
+import { MAIL_TRIAGE_HARNESS_TOOLS, isMailTriageSession } from '../mail-watch/mail-triage-tools';
+import { requireMailWatch } from '../mail-watch/mail-watch-host';
+import { mailCallerOf } from './mail-caller';
 const logger = getLogger('AppInitialization');
 const isRemoteSpawn = (instance: Instance): boolean => typeof instance.metadata?.['spawnDepth'] === 'number';
 const nodeControl = () => ({ server: getWorkerNodeConnectionServer(), registry: getWorkerNodeRegistry() });
@@ -204,7 +208,9 @@ export function createOrchestratorToolsStep(
             instance.waitReason?.kind !== 'terminating' && !instance.abortController?.signal.aborted);
         },
         restrictedTools: (instanceId) => {
-          const tools = approvedToolsOf(instanceManager.getInstance(instanceId)?.metadata);
+          const { metadata } = instanceManager.getInstance(instanceId) ?? {};
+          if (isMailTriageSession(metadata)) return MAIL_TRIAGE_HARNESS_TOOLS;
+          const tools = approvedToolsOf(metadata);
           return tools.length > 0 ? tools : undefined;
         },
         getInstanceGeneration: (instanceId) => {
@@ -217,6 +223,7 @@ export function createOrchestratorToolsStep(
         loopOperations: createDefaultLoopCliOperations(),
         sessionOperations: createSessionCliOperations(instanceManager),
         startProjectSession: createProjectSessionStarter(instanceManager),
+        mail: createMailToolOperations({ host: requireMailWatch, callerOf: mailCallerOf(instanceManager) }),
         prepareEvidenceSource: flushChatTranscriptSource,
         resolveContextEvidence: (instanceId) =>
           resolveOrchestratorToolsEvidenceContext(instanceManager.getInstance(instanceId)),

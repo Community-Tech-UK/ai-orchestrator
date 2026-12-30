@@ -12,6 +12,7 @@ import { PlanQueueStore } from '../../core/state/plan-queue.store';
 import { PendingRequestStore } from '../../core/state/pending-request.store';
 import { LocalAiGuardStore } from '../../core/state/local-ai-guard.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
+import { MailAttentionStore } from '../../core/state/mail-attention.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { ElectronIpcService } from '../../core/services/ipc/electron-ipc.service';
@@ -20,6 +21,7 @@ import { MemoryReviewStore } from '../memory-review/memory-review.store';
 import type { Instance } from '../../core/state/instance/instance.types';
 import type { LoopOutstandingItemPayload, LoopRunSummaryPayload, LoopStatePayload } from '@contracts/schemas/loop';
 import type { LoopBanner } from '../../core/state/loop-store.types';
+import type { MailAttention } from '../../../../shared/types/mail-watch.types';
 import type { AutomationRun } from '../../../../shared/types/automation.types';
 
 type OutstandingReply = Awaited<ReturnType<LoopIpcService['listOutstanding']>>;
@@ -36,6 +38,7 @@ describe('NeedsYouStore', () => {
   const activeStates = signal(new Map<string, LoopStatePayload>()), banners = signal(new Map<string, LoopBanner | null>());
   const recentRuns = signal<LoopRunSummaryPayload[]>([]);
   const automationRuns = signal<AutomationRun[]>([]);
+  const mail = signal<MailAttention>({ faults: [], reviews: 0, reviewsSince: null }), startMail = vi.fn();
   const setAttentionBadge = vi.fn().mockResolvedValue({ success: true });
   const refreshRecentRuns = vi.fn().mockResolvedValue({ ok: true });
   const listOutstanding = vi.fn().mockResolvedValue({ success: true, data: { items: [] } });
@@ -60,6 +63,7 @@ describe('NeedsYouStore', () => {
       { provide: LocalAiGuardStore, useValue: { pendingFallbacks: signal([]) } },
       { provide: SideChatStore, useValue: { attentionList: signal([]), initialize: vi.fn().mockResolvedValue(undefined) } },
       { provide: ToolLoopAlertStore, useValue: { liveIds: signal(new Set()), alertFor: () => null } },
+      { provide: MailAttentionStore, useValue: { attention: mail, initialize: startMail } },
       { provide: LoopIpcService, useValue: { listOutstanding, onOutstandingChanged: vi.fn(() => vi.fn()) } },
       { provide: ElectronIpcService, useValue: { getApi: () => ({ setAttentionBadge }) } },
       { provide: DocReviewStore, useValue: { sessions: signal([]) } },
@@ -67,6 +71,18 @@ describe('NeedsYouStore', () => {
     ] });
   });
   afterEach(() => { TestBed.resetTestingModule(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  it('lists each problem with email until it is put right, and never lets it be marked as seen', () => {
+    const store = TestBed.inject(NeedsYouStore);
+    store.init();
+    expect(startMail).toHaveBeenCalled();
+    instances.set([]);
+    mail.set({ faults: [{ id: 'connection:work', kind: 'connection-lost', message: 'Work mail needs signing in again.', since: 5 }], reviews: 2, reviewsSince: 9 });
+    expect(store.entries().map(entry => entry.title)).toEqual(['2 emails need you to choose where they go', 'Work mail needs signing in again.']);
+    store.markSeen('mail-fault:connection:work');
+    expect(store.count()).toBe(2);
+    mail.set({ faults: [], reviews: 0, reviewsSince: null });
+    expect(store.count()).toBe(0);
+  });
   it('keeps a hidden sidechat approval grouped under its parent without a standalone runtime card', () => {
     const parent = { kind: 'session' as const, historyThreadId: 'parent-thread', originNodeId: null };
     instances.set([{ ...failure('waiting_for_permission'), metadata: { hideFromProjectRail: true, sideChatId: 'sidechat' } }]);

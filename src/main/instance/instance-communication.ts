@@ -747,7 +747,7 @@ export class InstanceCommunicationManager extends EventEmitter {
       instanceId,
       provider: instance.provider,
       model: instance.currentModel ?? null,
-      prompt: message,
+      prompt: message, autoContinuation: options?.autoContinuation,
       resumeTurn: { message, attachments, contextBlock, internalSource: options?.internalSource,
         inputMessageId: options?.inputMessageId, inputContextDelivery: options?.inputContextDelivery },
     })) {
@@ -781,7 +781,7 @@ export class InstanceCommunicationManager extends EventEmitter {
     // Budget gate: silent. Never throws a message at the user; the CLI
     // handles its own context and the CompactionCoordinator auto-compacts
     // at 80/95% thresholds. For auto-continuation loops we still hard-block
-    // (agentic runaway protection), but silently — no user-visible message.
+    // (runaway protection), but silently. An arrived email the session asked for goes through like typed input.
     const budgetTracker = this.deps.getBudgetTracker?.(instanceId);
     if (budgetTracker) {
       const contextUsage = this.deps.getContextUsage?.(instanceId);
@@ -792,7 +792,7 @@ export class InstanceCommunicationManager extends EventEmitter {
         totalBudget: contextTotal && contextTotal > 0 ? contextTotal : undefined,
       });
 
-      if (budgetCheck.action === BudgetAction.STOP && isAutoContinuation) {
+      if (budgetCheck.action === BudgetAction.STOP && isAutoContinuation && options?.internalSource !== 'mail-match') {
         logger.warn('[BUDGET_GATE] hard-block (auto-continuation)', {
           instanceId,
           reason: budgetCheck.reason,

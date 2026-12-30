@@ -68,7 +68,9 @@ describe('ledger space reclaim', () => {
     const prepare = vi.spyOn(db, 'prepare');
     const stats = getLedgerStorageStats(db);
     expect(stats.providerEvents).toMatchObject({ lowestRowid: 1, highestRowid: 200, oldestCreatedAt: 0, newestCreatedAt: 199, estimatedRows: 200, averageRowBytes: 16384 });
-    for (const [sql] of [...prepare.mock.calls]) {
+    // Capture the queries before the EXPLAIN calls below reach the same spy.
+    const queries = prepare.mock.calls.map(([sql]) => sql);
+    for (const sql of queries) {
       expect(sql).not.toMatch(/COUNT\s*\(|dbstat/i);
       expect(sql).toMatch(/LIMIT (1|32)/);
       expect(db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>().some((row) => /TEMP B-TREE/.test(row.detail))).toBe(false);

@@ -9,6 +9,7 @@ import { getLogger } from '../../logging/logger'; import { addInstanceWritableRo
 import { getIdempotencyStore, IdempotencyStore } from '../../transport/idempotency-store';
 import { registerInstanceProviderLimitHandlers } from './instance-provider-limit-ipc';
 import { revealHiddenAutomationSession } from '../../automations/automation-hidden-outcome';
+import { getActiveMailWait } from '../../instance/instance-continuation-runtime';
 import { getInterruptedContextQueue } from '../../instance/instance-interrupted-context';
 import { IPC_CHANNELS } from '@contracts/channels';
 import type { IpcResponse } from '../../../shared/types/ipc.types';
@@ -21,6 +22,7 @@ import {
   InstanceCreateWithMessagePayloadSchema,
   InstanceGetPromptIndexPayloadSchema,
   InstanceInterruptPayloadSchema,
+  InstanceInterruptRequestPayloadSchema,
   InstanceLoadOlderMessagesPayloadSchema,
   InstanceRenamePayloadSchema,
   InstanceRestartFreshPayloadSchema,
@@ -350,8 +352,8 @@ export function registerInstanceHandlers(deps: {
       payload: unknown
     ): Promise<IpcResponse> => {
       try {
-        const validated = validateIpcPayload(InstanceInterruptPayloadSchema, payload, 'INSTANCE_INTERRUPT');
-        const success = instanceManager.interruptInstance(validated.instanceId, 'renderer-ipc');
+        const validated = validateIpcPayload(InstanceInterruptRequestPayloadSchema, payload, 'INSTANCE_INTERRUPT');
+        const success = instanceManager.interruptInstance(validated.instanceId, validated.toSendQueued ? 'queued-send' : 'renderer-ipc');
 
         return {
           success,
@@ -471,7 +473,14 @@ export function registerInstanceHandlers(deps: {
           'INSTANCE_RESTART_FRESH'
         );
         revealHiddenAutomationSession(instanceManager, validated.instanceId); // operator took it over
-        await instanceManager.restartFreshInstance(validated.instanceId);
+        const instance = instanceManager.getInstance(validated.instanceId);
+        const previousThreadId = instance?.historyThreadId;
+        try {
+          await instanceManager.restartFreshInstance(validated.instanceId);
+        } finally {
+          // The old conversation is over once the session has a new lasting id, even if the restart then failed.
+          if (previousThreadId && instance.historyThreadId !== previousThreadId) getActiveMailWait()?.conversationEnded(previousThreadId);
+        }
         // A restart the user chose starts a new conversation with no previous turn for a
         // tool-loop note to describe. Compaction's restart fallback keeps the note.
         getInterruptedContextQueue().dropStopNote(validated.instanceId);

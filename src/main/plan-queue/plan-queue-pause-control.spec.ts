@@ -194,7 +194,7 @@ describe('Plan Queue pause controls in the coordinator', () => {
     expect(snapshot.filter(entry => entry.status === 'completed' || entry.status === 'cancelled')).toHaveLength(50);
     expect(snapshot.at(-1)?.items[0].id).toBe(item.id);
     expect(snapshot.find(entry => entry.id === paused.id)?.kind).toBe('livetests');
-    expect(snapshot.map(entry => entry.startedAt)).toEqual([...snapshot.map(entry => entry.startedAt)].sort((a, b) => b - a));
+    expect(snapshot.map(entry => entry.startedAt)).toEqual(snapshot.map(entry => entry.startedAt).sort((a, b) => b - a));
 
     await coordinator.control({ action: 'pause-all' });
     expect(store.getRun(run.id)?.status).toBe('paused');

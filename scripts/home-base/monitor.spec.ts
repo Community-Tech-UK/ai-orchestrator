@@ -5,20 +5,22 @@ const require = createRequire(import.meta.url);
 interface Job {
   id: string; name: string; enabled: boolean; nextRunAt: number | null; maxRunMinutes: number;
   lastRun: { status: string; at: number; result: { outcome: string; notify: boolean } | null;
-    maxRunMinutes: number | null; paused: boolean; deadlineAt: number | null; failureReason?: string | null } | null;
+    maxRunMinutes: number | null; paused: boolean; deadlineAt: number | null; failureReason?: string | null; nothingToDo?: true } | null;
 }
 interface SignIn { id: string; label: string; endsAt: number; ends: string }
+interface MailProblem { id: string; message: string; since: number }
 interface Alert { id: string; subject: string; text: string }
 interface State {
   version: 1; downSince: number | null; outageNotified: boolean;
   enabledById: Record<string, boolean>; activeAlerts: string[]; outbox: Alert[];
 }
-const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, validateSignIns, acknowledgeAlert } = require('./monitor-core.js') as {
+const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, validateSignIns, validateMailHealth, acknowledgeAlert } = require('./monitor-core.js') as {
   initialMonitorState(): State;
-  evaluateMonitorCheck(state: State, observation: { jobs?: Job[]; signIns?: SignIn[]; peerReachable: boolean }, now: number): State;
+  evaluateMonitorCheck(state: State, observation: { jobs?: Job[]; signIns?: SignIn[]; mailProblems?: MailProblem[]; peerReachable: boolean }, now: number): State;
   validateGatewayUrl(value: string): URL;
   validateJobs(value: unknown): Job[];
   validateSignIns(value: unknown): SignIn[];
+  validateMailHealth(value: unknown): MailProblem[];
   acknowledgeAlert(state: State, id: string): State;
 };
 const MINUTE = 60_000;
@@ -119,6 +121,33 @@ describe('home-base monitor', () => {
 
   it('accepts a job that is paused for James instead of refusing the whole list', () => {
     expect(validateJobs([job({ lastRun: lastRun({ status: 'needs-attention' }) })])).toHaveLength(1);
+  });
+
+  it('stays quiet about a run that was skipped because there was nothing to do', () => {
+    const quiet = job({ lastRun: lastRun({ status: 'skipped', nothingToDo: true, failureReason: 'Checked at 09:00: no new email, so the AI was not started.' }) });
+    expect(evaluateMonitorCheck(initialMonitorState(), { jobs: validateJobs([quiet]), peerReachable: true }, 31 * MINUTE).outbox).toEqual([]);
+  });
+
+  it('warns when email checking has stopped while the home base still answers, once, and again only after it recovers', () => {
+    const stopped: MailProblem = { id: 'reader-stopped', message: 'Harness has stopped checking email.', since: 500 };
+    const check = (state: State, mailProblems: MailProblem[] | undefined, now: number) =>
+      evaluateMonitorCheck(state, { jobs: [job({ nextRunAt: null })], mailProblems, peerReachable: true }, now);
+    let state = check(initialMonitorState(), [], 1000);
+    expect(state.outbox).toEqual([]);
+    state = check(state, [stopped], 2000);
+    expect(state.outbox).toHaveLength(1);
+    expect(state.outbox[0]).toMatchObject({ subject: 'Email watching on the home base needs attention', text: expect.stringContaining('has stopped checking email') as string });
+    state = acknowledgeAlert(state, state.outbox[0].id);
+    for (const answer of [[stopped], undefined, [stopped]]) {
+      state = check(state, answer, 3000);
+      expect(state.outbox).toEqual([]);
+    }
+    state = check(check(state, [], 4000), [stopped], 5000);
+    expect(state.outbox).toHaveLength(1);
+  });
+
+  it.each([null, {}, { problems: 'none' }, { problems: [{ id: 'x', message: '', since: 1 }] }, { problems: [{ id: 'x', message: 'y' }] }])('refuses an unreadable email-watching report: %j', (value) => {
+    expect(() => validateMailHealth(value)).toThrow();
   });
 
   it('warns once per sign-in end date, through missing answers and restarts, and again for the next date', () => {

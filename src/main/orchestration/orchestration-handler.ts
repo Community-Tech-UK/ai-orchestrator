@@ -49,6 +49,7 @@ import { evaluateOrchestrationCapability, inferRoleFromContext } from './role-ca
 import { createAutomationWithScheduling } from '../automations/automation-create-service';
 import { enforceAutomationAuthority, LINEAR_SESSION_NO_SCHEDULED_JOBS, type AutomationCallerAuthority } from '../automations/automation-agent-authority';
 import { assertBoundedAutomationDestination } from '../automations/automation-execution-authority';
+import { isMailTriageSession } from '../mail-watch/mail-triage-tools';
 import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
 import { assertAgentCadenceAllowed } from '../../shared/automations/automation-cadence';
 import type {
@@ -393,6 +394,10 @@ export class OrchestrationHandler extends EventEmitter {
       return;
     }
 
+    if (isMailTriageSession(this.resolveCaller(instanceId)?.metadata)) {
+      this.injectResponse(instanceId, command.action, false, { error: 'An email started this session, so it can only read. Say in your reply what should happen next.' });
+      return;
+    }
     const capability = evaluateOrchestrationCapability(inferRoleFromContext(ctx.parentId), command);
     if (!capability.allowed) {
       this.injectResponse(instanceId, command.action, false, {

@@ -17,7 +17,8 @@ import {
   resolveFillOrigin,
   type CredentialFillStep,
 } from './browser-credential-fill-targeting';
-import { resolveEmailCode, resolveEmailSenderDomains } from './browser-credential-email-senders';
+import { emailCodeAdvice, emailCodeWindowStart, resolveEmailCode, resolveEmailSenderDomains } from './browser-credential-email-senders';
+import { getBrowserEmailWaits, type BrowserEmailWaits, type EmailCodePage, type EmailSignIn, type EmailWait } from './browser-email-wait';
 import type { CredentialAuthorizationService } from './browser-credential-authorization-store';
 import { buildCredentialAuthorizationDenial } from './browser-credential-authorization-denial';
 import { readCredentialFillLivePage } from './browser-credential-fill-live-page';
@@ -180,6 +181,8 @@ export interface FillOperationDeps {
   };
   /** Mailbox one-time-code reader; absent = email_code fills unavailable. */
   emailCodeReader?: Pick<BrowserEmailCodeReader, 'fetchCode'>;
+  /** Sign-ins expecting an emailed code; the app's own when absent. */
+  emailWaits?: BrowserEmailWaits;
   /** Note a completed email_code/totp fill so the click that submits it is released. */
   recordOneTimeCodeFill?: (scope: OneTimeCodeFillScope) => void;
   /** Count successful agent-owned account creation against a campaign lease. */
@@ -309,6 +312,9 @@ export async function fillCredentialOperation(
   const toolName = 'browser.fill_credential';
   const action = 'fill_credential';
   const context = contextOf(request);
+  const startedAt = Date.now();
+  const hasEmailCodeField = request.fields.some((field) => field.kind === 'email_code');
+  const livePageTarget = { ...request, needsAddress: hasEmailCodeField };
   let origin = '';
   const deny = (reason: string, summary: string): BrowserGatewayResult<null> =>
     deps.result({
@@ -358,9 +364,11 @@ export async function fillCredentialOperation(
   }
 
   let pageOrigin = '';
+  let pageAddress: string | undefined;
   try {
-    const livePage = await readCredentialFillLivePage(deps, request);
+    const livePage = await readCredentialFillLivePage(deps, livePageTarget);
     pageOrigin = livePage.origin;
+    pageAddress = livePage.address;
     if (livePage.outsidePortal) {
       return deny('portal_changed_before_fill', `${toolName} aborted: the tab is not in the required portal`);
     }
@@ -399,7 +407,6 @@ export async function fillCredentialOperation(
   // The denial/audit `origin` is the origin that would receive the secret.
   origin = fillOrigin;
 
-  const hasEmailCodeField = request.fields.some((field) => field.kind === 'email_code');
   if (hasEmailCodeField && !deps.emailCodeReader) {
     return deny('email_code_reader_unavailable', `${toolName} has no mailbox reader configured`);
   }
@@ -408,11 +415,21 @@ export async function fillCredentialOperation(
   // by its stable node scope (its own profileId is per-tab/ephemeral).
   const authProfileId = deps.resolveCredentialProfileScope?.(request.profileId) ?? request.profileId;
 
+  const computerId = (): string | undefined =>
+    deps.resolveCredentialComputerId?.(request.profileId, request.targetId) ?? resolveCredentialComputerId(request.profileId, request.targetId);
   const checkField = (purpose: CredentialPurpose, selector?: string) => authorizations.check({
     profileId: authProfileId, origin, purpose, selector,
     taskScope: resolveCredentialTaskScope(request.instanceId), vaultItemRef: request.vaultItemRef,
-    computerId: deps.resolveCredentialComputerId?.(request.profileId, request.targetId) ?? resolveCredentialComputerId(request.profileId, request.targetId),
+    computerId: computerId(),
   });
+  const emailWaits = deps.emailWaits ?? getBrowserEmailWaits();
+  const signIn = (): EmailSignIn => ({
+    instanceId: request.instanceId, computerId: computerId(), profileId: request.profileId, targetId: request.targetId, vaultItemRef: request.vaultItemRef,
+  });
+  const approvedSenders = (selector?: string): string[] | null => {
+    const decision = checkField('email_code', selector);
+    return decision.authorized ? resolveEmailSenderDomains(origin, request.emailCode?.senderDomains, decision.allowedSenderDomains) : null;
+  };
 
   const purposes = new Set<CredentialPurpose>();
   for (const field of request.fields) {
@@ -462,6 +479,8 @@ export async function fillCredentialOperation(
   // 1-based index of the field being worked on; starts at 1 so a failure before
   // the loop (e.g. the fill guard itself) still names a real field position.
   let fieldIndex = 1;
+  let loginName: string | undefined;
+  let emailWait: EmailWait | undefined;
   try {
     const assertFillUnlocked = request.fields.some((field) => field.kind !== 'email_code')
       ? vault.captureFillGuard?.() : undefined;
@@ -486,24 +505,30 @@ export async function fillCredentialOperation(
       // page and never returned or logged. Resolve it first (no page contact) so the
       // origin re-check below sits back-to-back with the type command.
       step = 'vault_resolve';
+      let codePage: EmailCodePage = { pageOrigin, frameOrigin: origin, address: pageAddress };
+      if (field.kind === 'email_code') {
+        emailWait = emailWaits.open(signIn(), codePage, () => approvedSenders(field.selector), emailCodeWindowStart(request.emailCode));
+      }
       const secret =
-        field.kind === 'email_code'
-          ? await resolveEmailCode(deps.emailCodeReader!, emailSenderDomains!, request.emailCode)
+        emailWait && field.kind === 'email_code'
+          ? await resolveEmailCode(deps.emailCodeReader!, emailSenderDomains!, request.emailCode, emailWaits, emailWait)
           : await vault.getSecretForFill({
               vaultItemRef: request.vaultItemRef,
               origin,
               kind: field.kind as CredentialFieldKind,
             });
+      if (field.kind === 'username') loginName = secret;
       // A shared tab is the user's real browser: they can navigate it between the
       // authorization check and this type. Re-confirm the live origin still matches the
       // authorized one immediately before typing, so a secret can never land on a page we
       // never authorized (TOCTOU). Managed profiles are agent-controlled — left untouched.
       // The check watches the PAGE origin (the tab must not have navigated away);
       // the receiving frame's own origin is re-verified in-page immediately before
-      // the DOM write.
+      // the DOM write. An emailed code can take a while to arrive, so its page and
+      // frame are checked again on managed profiles too.
       step = 'origin_recheck';
-      if ((isExistingTab || request.requiredPortalPath) && !secretObservationBlocked) {
-        const livePage = await readCredentialFillLivePage(deps, request).catch(() => null);
+      if ((isExistingTab || request.requiredPortalPath || field.kind === 'email_code') && !secretObservationBlocked) {
+        const livePage = await readCredentialFillLivePage(deps, livePageTarget).catch(() => null);
         if (!livePage) {
           return deny('target_unavailable', `${toolName} could not re-confirm the live page origin before filling`);
         }
@@ -511,7 +536,15 @@ export async function fillCredentialOperation(
           ? 'portal_changed_before_fill'
           : livePage.origin !== pageOrigin ? 'origin_changed_during_fill' : null;
         if (moved) {
+          if (emailWait) emailWaits.end(emailWait);
           return deny(moved, `${toolName} aborted: the tab left ${pageOrigin} or its portal before the secret was typed`);
+        }
+        if (emailWait && field.kind === 'email_code') {
+          const frame = await resolveFillOrigin({
+            toolName, profileId: request.profileId, targetId: request.targetId, fields: [field], pageOrigin,
+            ...(deps.resolveFieldFrameOrigin ? { resolveFieldFrameOrigin: deps.resolveFieldFrameOrigin } : {}),
+          });
+          codePage = { pageOrigin: livePage.origin, frameOrigin: frame.fillOrigin ?? '', address: livePage.address };
         }
       }
       step = 'secure_extension';
@@ -530,6 +563,7 @@ export async function fillCredentialOperation(
           : 'secret';
       step = 'pre_dispatch_guard';
       assertFillUnlocked?.();
+      if (emailWait && field.kind === 'email_code') emailWaits.take(emailWait, codePage);
       step = 'dispatch';
       await deps.driverType(
         request.profileId,
@@ -543,6 +577,7 @@ export async function fillCredentialOperation(
           assertFillUnlocked?.();
           if (!checkField(purpose, field.selector).authorized) throw new Error('credential_authorization_changed');
           if (isExistingTab && !secureTabSupported()) throw new Error('shared_tab_secure_credential_fill_unavailable');
+          if (emailWait && field.kind === 'email_code') emailWaits.assertLive(emailWait);
           step = 'dispatch';
         },
         pageOrigin,
@@ -561,6 +596,8 @@ export async function fillCredentialOperation(
     const code = credentialFailureCode(error, 'credential_fill_failed');
     const failureStep = credentialFailureStep(step, code);
     const failing = request.fields[fieldIndex - 1];
+    // Typed or not, a code that got as far as the page is spent.
+    if (emailWait && emailWaits.isTaken(emailWait)) emailWaits.end(emailWait);
     return deps.result({
       context,
       profileId: request.profileId,
@@ -571,7 +608,7 @@ export async function fillCredentialOperation(
       decision: 'denied',
       outcome: 'failed',
       ...(origin ? { origin } : {}),
-      reason: `${failureStep}:${code}`,
+      reason: `${failureStep}:${code}${emailCodeAdvice(code)}`,
       summary: `${toolName} failed at ${failureStep} on field ${fieldIndex} of ${request.fields.length} `
         + `(${failing?.selector ?? 'unknown'}, ${failing?.kind ?? 'unknown'}) `
         + `after filling ${filled} field(s): ${code}`,
@@ -579,6 +616,11 @@ export async function fillCredentialOperation(
     });
   }
 
+  if (emailWait) {
+    emailWaits.end(emailWait);
+  } else if (deps.emailCodeReader && purposes.has('login')) {
+    emailWaits.start(signIn(), startedAt, approvedSenders, loginName);
+  }
   if (request.fields.some((field) => field.kind === 'email_code' || field.kind === 'totp')) {
     deps.recordOneTimeCodeFill?.({ instanceId: request.instanceId, profileId: request.profileId, targetId: request.targetId, origin: pageOrigin });
   }

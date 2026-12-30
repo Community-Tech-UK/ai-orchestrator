@@ -43,6 +43,7 @@ import { createCommunicationDomain } from './domains/communication.preload';
 import { createLearningDomain } from './domains/learning.preload';
 import { createWorkspaceDomain } from './domains/workspace.preload';
 import { createAutomationDomain } from './domains/automation.preload';
+import { createMailWatchDomain } from './domains/mail-watch.preload';
 import { createVoiceDomain } from './domains/voice.preload';
 import { createBrowserDomain } from './domains/browser.preload';
 import { createDesktopDomain } from './domains/desktop.preload';
@@ -116,6 +117,7 @@ const electronAPI = {
   ...createLearningDomain(ipcRenderer, IPC_CHANNELS),
   ...createWorkspaceDomain(ipcRenderer, IPC_CHANNELS),
   ...createAutomationDomain(ipcRenderer, IPC_CHANNELS),
+  ...createMailWatchDomain(ipcRenderer, IPC_CHANNELS),
   ...createVoiceDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createBrowserDomain(ipcRenderer, IPC_CHANNELS),
   ...createDesktopDomain(ipcRenderer, IPC_CHANNELS),

@@ -484,7 +484,7 @@ export class InstanceMessagingStore {
     }
 
     this.noteInterruptRequested(instanceId);
-    const interrupted = await this.listStore.interruptInstance(instanceId);
+    const interrupted = await this.listStore.interruptInstance(instanceId, { toSendQueued: true });
     if (!interrupted) {
       this.addErrorToOutput(
         instanceId,

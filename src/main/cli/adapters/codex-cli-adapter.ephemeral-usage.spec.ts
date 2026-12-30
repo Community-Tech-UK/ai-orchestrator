@@ -26,7 +26,10 @@ function fixture(ephemeral = true, configOverrides: Partial<CodexCliConfig> = {}
   let events: AppServerNotification[] = [];
   let exitDuringSend = false;
   const listeners = new Set<(n: AppServerNotification) => void>();
-  const notify = (n: AppServerNotification) => { for (const listener of [...listeners]) listener(n); };
+  const notify = (n: AppServerNotification) => {
+    const snapshot = [...listeners];
+    for (const listener of snapshot) listener(n);
+  };
   const client = {
     exitPromise: new Promise<void>(resolve => { exit = resolve; }),
     subscribeNotifications: (listener: (n: AppServerNotification) => void) => { listeners.add(listener); return () => listeners.delete(listener); },

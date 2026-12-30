@@ -28,6 +28,8 @@ const settingsManagerMock = vi.hoisted(() => ({
   on: vi.fn(),
 }));
 
+const mailWait = vi.hoisted(() => ({ conversationMoved: vi.fn() }));
+vi.mock('../instance/instance-continuation-runtime', async (original) => ({ ...await original<object>(), getActiveMailWait: () => mailWait }));
 vi.mock('../rlm/llm-service', () => ({ getLLMService: () => ({ isAvailable: async () => false }) }));
 
 vi.mock('../core/config/settings-manager', () => ({
@@ -789,6 +791,24 @@ describe('setupCompactionCoordinator', () => {
     expect(prompt.match(/Advance plan queue\./g)).toHaveLength(1);
     expect(prompt).toContain('Original input was sent by Harness (source: plan-queue).');
     expect(sendInput.mock.calls[0]?.[3]).toEqual({ automatedInput: true, internalSource: 'plan-queue', onProviderInputDelivered: expect.any(Function) });
+  });
+
+  it.each([['works', undefined], ['fails after the change', new Error('inert restart failure')]])('takes a chat\'s email waits to its new lasting id before the summary is sent, when the restart %s', async (_name, failure) => {
+    mailWait.conversationMoved.mockClear();
+    const instance = { id: 'inst-waiting', historyThreadId: 'thread-before', provider: 'copilot', status: 'idle', outputBuffer: [
+      { id: 'u', type: 'user' as const, content: 'Tell me when the build finishes.', timestamp: 1 }, { id: 'a', type: 'assistant' as const, content: 'Waiting for the email.', timestamp: 2 },
+    ] };
+    const sendInput = vi.fn(async () => undefined);
+    const manager = {
+      getAdapterRuntimeCapabilities: () => ({ supportsNativeCompaction: false }), getAdapter: () => ({}), getInstance: () => instance,
+      restartFreshInstance: vi.fn(async () => { instance.historyThreadId = 'thread-after'; if (failure) throw failure; }),
+      sendInput, emitOutputMessage: vi.fn(), updateInstanceStatus: vi.fn(),
+    } as unknown as InstanceManager;
+    setupCompactionCoordinator(manager, makeWindowManager());
+    await CompactionCoordinator.getInstance().compactInstance(instance.id);
+    expect(mailWait.conversationMoved).toHaveBeenCalledExactlyOnceWith('thread-before', 'thread-after');
+    expect(sendInput).toHaveBeenCalledTimes(failure ? 0 : 1);
+    if (!failure) expect(mailWait.conversationMoved.mock.invocationCallOrder[0]).toBeLessThan(sendInput.mock.invocationCallOrder[0]!);
   });
 
   it('leaves the original session and input intact when summary preparation fails', async () => {

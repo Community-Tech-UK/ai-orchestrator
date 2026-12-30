@@ -3,6 +3,7 @@ import { getInstanceCreateIdempotencyCache } from '../../ipc/handlers/instance-c
 import type { Instance, InstanceCreateConfig, OutputMessage } from '../../../shared/types/instance.types';
 import { isOccupancyPressureReading } from '../../../shared/utils/context-occupancy';
 import { memberProfileIdOf } from '../../../shared/utils/mobile-profile-stamp';
+import { isMailTriageSession, MAIL_SESSION_NO_BUILD } from '../../mail-watch/mail-triage-tools';
 import { buildPlanSeed } from './build-plan-seed';
 import { extractPlanText } from './extract-plan-text';
 
@@ -10,6 +11,12 @@ const logger = getLogger('PlanBuildHandoff');
 
 // The new session would be the owner's, on the owner's account rules and in the owner's memory.
 const MEMBER_PLAN = 'This session belongs to another person on your phone app, so its plan cannot be taken to a new session.';
+
+/** Why this session's plan can't be taken to a new session, whatever the plan is. */
+function handoffRefusal(source: Instance): string | null {
+  if (memberProfileIdOf(source.metadata)) return MEMBER_PLAN;
+  return isMailTriageSession(source.metadata) ? MAIL_SESSION_NO_BUILD : null;
+}
 
 export interface PlanBuildPreview {
   planText: string;
@@ -70,7 +77,7 @@ export class PlanBuildHandoff {
       planModeContent: source.planMode?.planContent,
     });
     const planText = extracted.text;
-    const isMembers = memberProfileIdOf(source.metadata) !== undefined;
+    const refusal = handoffRefusal(source);
     return {
       planText,
       truncated: extracted.truncated,
@@ -80,19 +87,20 @@ export class PlanBuildHandoff {
       provider: source.provider,
       model: source.currentModel,
       reasoningEffort: source.reasoningEffort ?? null,
-      canStart: !isMembers && isPlanSession && planText.trim().length > 0,
-      reason: isMembers ? MEMBER_PLAN : !isPlanSession
+      canStart: refusal === null && isPlanSession && planText.trim().length > 0,
+      reason: refusal ?? (!isPlanSession
         ? 'This session is not a planning session.'
         : planText.trim().length === 0
           ? 'There is no plan text to carry over yet.'
-          : undefined,
+          : undefined),
     };
   }
 
   async start(input: PlanBuildStartInput): Promise<PlanBuildStartResult> {
     const source = this.deps.getInstance(input.sourceId);
     if (!source) return { ok: false, reason: 'This session no longer exists.' };
-    if (memberProfileIdOf(source.metadata)) return { ok: false, reason: MEMBER_PLAN };
+    const refusal = handoffRefusal(source);
+    if (refusal !== null) return { ok: false, reason: refusal };
     if (source.agentId !== 'plan' && source.planMode?.enabled !== true) {
       return { ok: false, reason: 'This session is not a planning session.' };
     }

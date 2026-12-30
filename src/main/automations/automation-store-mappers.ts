@@ -75,9 +75,11 @@ export function normalizeDestination(destination?: AutomationDestination | null)
 }
 
 export function normalizeSnapshot(snapshot: PersistedAutomationConfigSnapshot): AutomationConfigSnapshot {
+  const trigger = normalizeConfiguredTrigger(snapshot.trigger);
   return {
     ...snapshot,
-    trigger: normalizeConfiguredTrigger(snapshot.trigger),
+    action: withMailLimit(snapshot.action, trigger),
+    trigger,
     destination: normalizeDestination(snapshot.destination),
   };
 }
@@ -85,18 +87,26 @@ export function normalizeSnapshot(snapshot: PersistedAutomationConfigSnapshot): 
 export function normalizeConfiguredTrigger(
   trigger: AutomationConfiguredTrigger | undefined,
 ): AutomationConfiguredTrigger {
-  if (!trigger || trigger.kind === 'schedule') {
-    return { kind: 'schedule' };
+  if (!trigger) return { kind: 'schedule' };
+  switch (trigger.kind) {
+    case 'schedule': return { kind: 'schedule' };
+    case 'webhook': return { kind: 'webhook', routeId: trigger.routeId, filters: trigger.filters ?? [] };
+    case 'mail': return { kind: 'mail', watchId: trigger.watchId };
+    // Reading an unknown trigger as any other kind could start the job from the wrong place.
+    default: return { kind: 'unsupported' };
   }
-  return {
-    kind: 'webhook',
-    routeId: trigger.routeId,
-    filters: trigger.filters ?? [],
-  };
+}
+
+/** The read-only limit follows the trigger, so nothing an edit sends can add or drop it. */
+function withMailLimit(action: AutomationAction, trigger: AutomationConfiguredTrigger): AutomationAction {
+  const { mailTriage, ...rest } = action;
+  void mailTriage;
+  return trigger.kind === 'mail' ? { ...rest, mailTriage: true } : rest;
 }
 
 export function mapAutomationRow(row: AutomationRow, destination: AutomationDestination): Automation {
-  const action = readSavedAction(row.id, JSON.parse(row.action_json) as AutomationAction);
+  const trigger = normalizeConfiguredTrigger(JSON.parse(row.trigger_json) as AutomationConfiguredTrigger);
+  const action = withMailLimit(readSavedAction(row.id, JSON.parse(row.action_json) as AutomationAction), trigger);
   return {
     id: row.id,
     name: row.name,
@@ -107,7 +117,7 @@ export function mapAutomationRow(row: AutomationRow, destination: AutomationDest
     // backfilled the column (defensive — backfill makes this rare).
     workspaceId: row.workspace_id ?? toWorkspaceId(action.workingDirectory),
     schedule: JSON.parse(row.schedule_json) as AutomationSchedule,
-    trigger: normalizeConfiguredTrigger(JSON.parse(row.trigger_json) as AutomationConfiguredTrigger),
+    trigger,
     missedRunPolicy: row.missed_run_policy,
     concurrencyPolicy: row.concurrency_policy,
     destination,

@@ -127,7 +127,8 @@ describe.each(HOOKS)('a scheduled Claude session calling Harness tools (%s)', (h
     const entry = settings.hooks.PermissionRequest.find(item => new RegExp(item.matcher).test('Write'))!;
     const reply = runHook(entry.hooks[0].command, { hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_use_id: 'toolu_write',
       tool_input: { file_path: '/outside/project/notes.md', content: 'x' }, permission_mode: 'acceptEdits' });
-    const message = (reply?.['hookSpecificOutput'] as { decision: { behavior: string; message: string } }).decision.message;
+    if (!reply) throw new Error('Expected a permission hook reply');
+    const message = (reply['hookSpecificOutput'] as { decision: { behavior: string; message: string } }).decision.message;
     expect(message).toContain('Harness is showing the user a card for this call that can allow it');
     expect(message).toContain('trying again will then work');
     // The adapter still recognises the refusal and builds the same Write card from the call itself.

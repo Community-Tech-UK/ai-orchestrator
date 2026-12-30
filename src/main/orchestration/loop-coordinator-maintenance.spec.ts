@@ -36,6 +36,12 @@ describe('LoopCoordinator maintenance gate', () => {
     LoopCoordinator._resetForTesting();
   });
 
+  it('asks whether a session may run a loop before anything about it is made', async () => {
+    coordinator.setStartGuard((chatId) => { if (chatId === 'refused') throw new Error('Not in this session.'); });
+    await expect(coordinator.startLoop('refused', defaultLoopConfig(workspace, 'finish work'))).rejects.toThrow('Not in this session.');
+    expect(coordinator.getActiveLoops()).toEqual([]);
+  });
+
   it('does not invoke a child while maintenance is active and proceeds after release', async () => {
     let maintenanceActive = true;
     let invocations = 0;

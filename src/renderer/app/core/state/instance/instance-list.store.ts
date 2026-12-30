@@ -328,8 +328,8 @@ export class InstanceListStore {
    *
    * @returns true if the interrupt was accepted by the backend, false otherwise
    */
-  async interruptInstance(instanceId: string): Promise<boolean> {
-    const result = await this.ipc.interruptInstance(instanceId);
+  async interruptInstance(instanceId: string, options: { toSendQueued?: boolean } = {}): Promise<boolean> {
+    const result = await this.ipc.interruptInstance(instanceId, options);
     const data = result.data as { interrupted?: boolean } | undefined;
     return result.success && data?.interrupted === true;
   }

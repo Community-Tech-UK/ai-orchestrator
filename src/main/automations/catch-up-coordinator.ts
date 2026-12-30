@@ -36,6 +36,8 @@ export class CatchUpCoordinator {
       if (!automation.active || !automation.enabled || awaitingRetry.has(automation.id)) {
         continue;
       }
+      // Its saved schedule is unused while an email, or something only a newer Harness knows, starts it.
+      if (automation.trigger.kind === 'mail' || automation.trigger.kind === 'unsupported') continue;
 
       let since = this.getSweepBaseline(automation, params.sinceFallback);
       // The persisted next check already skips nominal cron occurrences on

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type {
+  ExportedSession,
   ForkConfig,
   Instance,
   InstanceCreateConfig,
@@ -126,6 +127,16 @@ describe('InstancePersistenceManager', () => {
     }));
   });
 
+  it('holds an imported copy of a session an email started to reading, and leaves any other as it was', async () => {
+    sourceInstance.metadata = { mailTriage: true };
+    await manager.importSession(JSON.parse(JSON.stringify(manager.exportSession(sourceInstance.id))) as ExportedSession);
+    expect(createInstanceMock.mock.calls[0][0]).toMatchObject({ provider: 'claude', yoloMode: false, metadata: { mailTriage: true } });
+
+    sourceInstance.metadata = undefined;
+    await manager.importSession(manager.exportSession(sourceInstance.id));
+    for (const key of ['provider', 'yoloMode', 'metadata']) expect(createInstanceMock.mock.calls[1][0]).not.toHaveProperty(key);
+  });
+
   const ticked = (...allowedAccounts: { provider: 'claude' | 'codex'; id: string }[]) => members.set('member-1', {
     profileId: 'member-1', name: 'Second person', createdAt: 1,
     session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts },
@@ -226,6 +237,16 @@ describe('InstancePersistenceManager', () => {
     sourceInstance.metadata = { linearRunSession: true, planQueueRole: 'worker' };
     await manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings: false });
     expect(createInstanceMock.mock.calls[0][0].metadata).toEqual({ linearRunSession: true });
+    sourceInstance.metadata = { planQueueRole: 'worker' };
+    await manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings: false });
+    expect(createInstanceMock.mock.calls[1][0].metadata).toBeUndefined();
+  });
+
+  it('keeps a fork of a session that an email started to reading, even on default settings', async () => {
+    loadMessagesMock.mockResolvedValue([]);
+    sourceInstance.metadata = { mailTriage: true, planQueueRole: 'worker' };
+    await manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings: false });
+    expect(createInstanceMock.mock.calls[0][0].metadata).toEqual({ mailTriage: true });
     sourceInstance.metadata = { planQueueRole: 'worker' };
     await manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings: false });
     expect(createInstanceMock.mock.calls[1][0].metadata).toBeUndefined();

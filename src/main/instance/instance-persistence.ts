@@ -11,6 +11,7 @@ import { normalizeRecoveryNodePlacement } from '../session/session-recovery-node
 import { normalizeRecoveryExecutionLocation } from '../session/session-recovery-execution-location';
 import { requireOpenCodeNativeForkPlacement } from './lifecycle/opencode-native-fork-placement';
 import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { getMobileDeviceRegistry } from '../mobile-gateway/mobile-device-registry';
 import { memberSessionPolicy } from '../mobile-gateway/mobile-gateway-member-session';
@@ -34,6 +35,12 @@ export interface PersistenceDependencies {
 }
 
 const logger = getLogger('InstancePersistence');
+
+/** What a fork keeps even when it starts over on default settings, because it still holds the same conversation. */
+function keptMarks(metadata: Instance['metadata']): Record<string, true> | undefined {
+  const marks = { ...linearRunSessionMark(isLinearRunSession(metadata)), ...mailTriageMark(isMailTriageSession(metadata)) };
+  return Object.keys(marks).length > 0 ? marks : undefined;
+}
 
 export class InstancePersistenceManager {
   private outputStorage = getOutputStorageManager();
@@ -150,9 +157,9 @@ export class InstancePersistenceManager {
       // re-archiving restore a trimmed transcript (archive-message-merge.ts),
       // which would resurrect the branch an edit-and-resend discarded.
       // A fork that starts over on default settings still works on the source's Linear ticket, if any, so it keeps
-      // the Linear run mark (`linear-run-session.ts`).
+      // the Linear run mark (`linear-run-session.ts`). One an email started stays held to reading (`mail-triage-tools.ts`).
       metadata: config.preserveRuntimeSettings === false || !sourceInstance.metadata
-        ? (isLinearRunSession(sourceInstance.metadata) ? linearRunSessionMark(true) : undefined)
+        ? keptMarks(sourceInstance.metadata)
         : withoutContinuityRevivalMarker(sourceInstance.metadata),
       initialOutputBuffer: forkedMessages,
       initialRetainedPrompts: inheritedPrompts,
@@ -327,7 +334,8 @@ export class InstancePersistenceManager {
         agentId: instance.agentId,
         agentMode: instance.agentMode,
         totalMessages: messages.length,
-        contextUsage: instance.contextUsage
+        contextUsage: instance.contextUsage,
+        ...mailTriageMark(isMailTriageSession(instance.metadata)),
       },
       messages
     };
@@ -405,6 +413,8 @@ export class InstancePersistenceManager {
       workingDirectory: workingDirectory || session.metadata.workingDirectory,
       displayName: `Imported: ${session.metadata.displayName}`,
       agentId: session.metadata.agentId,
+      // Only Claude can be held to reading, whatever the default is.
+      ...(session.metadata.mailTriage === true ? { provider: 'claude' as const, yoloMode: false, metadata: mailTriageMark(true) } : {}),
       initialOutputBuffer: session.messages
     });
 

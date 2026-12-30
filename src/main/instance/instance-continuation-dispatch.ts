@@ -4,7 +4,7 @@ import type { Instance } from '../../shared/types/instance.types';
 import type { InternalInputSource } from '../../shared/types/input-provenance.types';
 import type { AdapterInputRetryReason } from '../cli/adapters/base-cli-adapter.types';
 import type { InstanceAsyncWorkRegistry } from './instance-async-work-registry';
-import { CONTINUATION_DISPATCH_POLICY, type ContinuationTrigger } from './turn-ending-continuation-policy';
+import { CONTINUATION_DISPATCH_POLICY, CONTINUATIONS_KEPT_AFTER_INTERRUPT, ENDINGS_THAT_HOLD_EMAIL, GUESSED_CONTINUATIONS, type ContinuationTrigger } from './turn-ending-continuation-policy';
 import { clearInstanceTurnEnding, getInstanceTurnEnding, invalidateInstanceRecoveryEpoch } from './instance-turn-ending-state';
 import { globalPauseHoldsAutomaticInput } from '../global-pause/global-pause-service';
 import type { InstanceSettledWaitOptions } from './instance-settled-tracker';
@@ -26,6 +26,7 @@ export interface InstanceContinuationDispatchHost {
   sendInput(instanceId: string, message: string, attachments?: undefined, options?: {
     autoContinuation?: boolean; internalSource?: InternalInputSource; signal?: AbortSignal;
     beforeProviderDispatch?: () => void;
+    onProviderInputDelivered?: () => void;
     assertProviderDispatchCurrent?: (retryReason?: AdapterInputRetryReason) => void;
   }): Promise<void>;
 }
@@ -40,6 +41,8 @@ export interface ContinuationRequest {
   isCurrent?: () => boolean;
   onDispatch?: (attempt: number) => void;
   onCommitted?: () => void;
+  /** The provider accepted the message. `onCommitted` only says it was about to be sent. */
+  onDelivered?: () => void;
 }
 export interface ContinuationReservation {
   request: ContinuationRequest;
@@ -107,6 +110,7 @@ export class InstanceContinuationDispatch {
     private readonly host: InstanceContinuationDispatchHost,
     private readonly isManagedLoopInstance: (instanceId: string) => boolean = () => false,
     private readonly isPaused: () => boolean = () => false,
+    private readonly isHeldForEmail: (instanceId: string) => boolean = () => false,
   ) {}
   start(): void {
     if (this.started) return;
@@ -219,6 +223,7 @@ export class InstanceContinuationDispatch {
           this.pending.delete(instanceId);
           request.onCommitted?.();
         },
+        ...(request.onDelivered ? { onProviderInputDelivered: request.onDelivered } : {}),
       });
       return dispatched;
     } finally {
@@ -245,7 +250,7 @@ export class InstanceContinuationDispatch {
     let eligible = false;
     try {
       eligible = this.started && this.sending.has(reservation) && !abortController.signal.aborted && current !== undefined
-        && !this.turns.get(request.instanceId)?.suppressed
+        && !this.stopped(request)
         && (this.endingMatches(request) || (retryReason === 'context-overflow'
           && getInstanceTurnEnding(request.instanceId) === 'context_overflow'))
         && (READY.has(current.status) || current.status === 'busy')
@@ -274,20 +279,26 @@ export class InstanceContinuationDispatch {
     const turn = this.turns.get(request.instanceId);
     try {
       return instance !== undefined && instance.requestCount === request.requestCount
-        && !turn?.suppressed && turn?.lastDispatchedRequestCount !== request.requestCount
+        && !this.stopped(request) && turn?.lastDispatchedRequestCount !== request.requestCount
         && (!policy.rootOnly || rootSessionAdmitsContinuation(instance))
         && (!dispatch ? !UNAVAILABLE.has(instance.status) : READY.has(instance.status)
           || (preparing && instance.status === 'busy') || (policy.allowWake && instance.status === 'hibernated'))
         && (policy.limit === undefined || this.attempts(request.instanceId, request.trigger) < policy.limit)
         && this.endingMatches(request) && request.isCurrent?.() !== false
+        && !(GUESSED_CONTINUATIONS.has(request.trigger) && this.isHeldForEmail(request.instanceId))
         && !this.isPaused() && !globalPauseHoldsAutomaticInput(request.instanceId) && !this.isManagedLoopInstance(request.instanceId)
         && (policy.allowInhibitor || !this.registry.hasInhibitor(request.instanceId));
     } catch { return false; }
+  }
+  /** An interrupt also revokes whatever was queued or being sent (`cancelInstance`), so this is only about later requests. */
+  private stopped({ instanceId, trigger }: ContinuationRequest): boolean {
+    return this.turns.get(instanceId)?.suppressed === true && !CONTINUATIONS_KEPT_AFTER_INTERRUPT.has(trigger);
   }
   private endingMatches(request: ContinuationRequest): boolean {
     const ending = getInstanceTurnEnding(request.instanceId);
     return request.expectedEnding !== undefined ? ending === request.expectedEnding
       : request.trigger === 'cursor-transport' ? ending === undefined || ending === 'truncated_transport'
+      : request.trigger === 'mail-match' ? ending === undefined || !ENDINGS_THAT_HOLD_EMAIL.has(ending)
       : ending === undefined;
   }
   private identity(instance: ContinuationInstance): ContinuationInstance {

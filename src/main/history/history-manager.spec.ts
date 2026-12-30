@@ -1388,6 +1388,28 @@ describe('HistoryManager', () => {
     expect(find('thread-marked')?.linearRunSession).toBe(true);
   });
 
+  it('writes on the entry that an email started the session, and keeps it through a later unmarked archive', async () => {
+    const { HistoryManager } = await import('./history-manager');
+    const manager = track(new HistoryManager());
+    const base = (id: string, thread: string, metadata?: Record<string, unknown>) => makeInstance({
+      id,
+      historyThreadId: thread,
+      sessionId: `session-${id}`,
+      ...(metadata ? { metadata } : {}),
+      outputBuffer: [message(`m-${id}`, 'user', `work on ${id}`, 10)],
+    });
+
+    await manager.archiveInstance(base('marked', 'thread-marked', { mailTriage: true }), 'completed');
+    await manager.archiveInstance(base('plain', 'thread-plain'), 'completed');
+    const find = (thread: string) => manager.getEntries().find((e) => e.historyThreadId === thread);
+    expect(find('thread-marked')?.mailTriage).toBe(true);
+    expect(find('thread-plain')?.mailTriage).toBeUndefined();
+
+    // The same thread, archived again from a session that no longer carries the mark.
+    await manager.archiveInstance(base('marked-again', 'thread-marked'), 'completed');
+    expect(find('thread-marked')?.mailTriage).toBe(true);
+  });
+
   it('carries hidden-automation visibility into the archived entry', async () => {
     const { HistoryManager } = await import('./history-manager');
     const manager = track(new HistoryManager());

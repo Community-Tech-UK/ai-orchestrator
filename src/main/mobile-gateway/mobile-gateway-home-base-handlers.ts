@@ -5,15 +5,20 @@ import type { HomeBaseCodeReply } from '../home-base/home-base-control';
 import { issueHomeBaseCode } from '../home-base/home-base-pairing';
 import { getPhoneInvitations, homeBasePairingDeps } from '../home-base/home-base-runtime';
 import type { PhoneInvitations } from '../home-base/phone-invitations';
+import { mailWatchHealth } from '../mail-watch/mail-watch-control';
+import type { MailHealthReport } from '../mail-watch/mail-watch-views';
+import { getActiveMailDeviceAccess, type MailDeviceAccess } from '../mail-watch/mail-device-access';
 import { getClaudeSignInsEndingForJobs } from '../providers/account-pool/claude-sign-in-end-notifier';
 import { MobileRouteError, sendJsonResponse } from './mobile-gateway-http-utils';
 import type { MobileDeviceRegistry } from './mobile-device-registry';
+import { handleMailWatchRoute, MAIL_WATCH_ROUTES } from './mobile-gateway-mail-watch-handlers';
 
 const OPERATOR_ROUTES = new Set([
   'GET api/instances',
   'POST api/instances',
   'POST api/pairing-codes',
   'DELETE api/devices/me',
+  ...MAIL_WATCH_ROUTES,
 ]);
 
 interface HomeBaseHandlerDeps {
@@ -23,6 +28,10 @@ interface HomeBaseHandlerDeps {
   getInvitations(): PhoneInvitations;
   /** Home base side: sign-ins the Windows checker warns about by email. */
   getSignInsEnding(): ClaudeSignInEnding[];
+  /** Home base side: the folders each paired Harness was given. Null until email watching has started. */
+  getMailAccess(): MailDeviceAccess | null;
+  /** Home base side: what is wrong with email watching, for the Windows checker. Null until it has started. */
+  getMailHealth(): Promise<MailHealthReport> | null;
 }
 
 /**
@@ -35,7 +44,7 @@ export class MobileGatewayHomeBaseHandlers {
 
   /**
    * A paired Harness is an owner-profile device, but all it needs on the home base is to start and list sessions, ask
-   * for a phone pairing code and remove its own pairing. Everything else (answering prompts, approving, pausing) is
+   * for a phone pairing code, remove its own pairing, and wait on mailbox folders it was given. Everything else (answering prompts, approving, pausing) is
    * refused, so a stolen operator token is worth no more than that.
    */
   permits(device: Pick<MobileDevice, 'role'>, method: string, segments: string[]): boolean {
@@ -45,13 +54,14 @@ export class MobileGatewayHomeBaseHandlers {
   }
 
   async handle(
-    _req: IncomingMessage,
+    req: IncomingMessage,
     res: ServerResponse,
     segments: string[],
     method: string,
     device: Pick<MobileDevice, 'deviceId' | 'role'>,
   ): Promise<boolean> {
     if (segments[0] !== 'api') return false;
+    if (segments[1] === 'mail-watch') return handleMailWatchRoute(req, res, segments, method, device, this.deps.getMailAccess());
     if (segments[1] === 'pairing-codes' && segments.length === 2 && method === 'POST') {
       if (device.role !== 'operator') {
         throw new MobileRouteError('Only a paired Harness can ask for a pairing code.', 403);
@@ -61,6 +71,12 @@ export class MobileGatewayHomeBaseHandlers {
     }
     if (segments[1] === 'claude-sign-ins-ending' && segments.length === 2 && method === 'GET') {
       sendJsonResponse(res, 200, this.deps.getSignInsEnding());
+      return true;
+    }
+    if (segments[1] === 'mail-watch-health' && segments.length === 2 && method === 'GET') {
+      const health = await this.deps.getMailHealth();
+      if (!health) throw new MobileRouteError('Email watching has not started on the home base yet.', 503);
+      sendJsonResponse(res, 200, health);
       return true;
     }
     if (segments[1] !== 'pairing-invitations') return false;
@@ -122,5 +138,7 @@ export function createMobileGatewayHomeBaseHandlers(source: {
     ),
     getInvitations: getPhoneInvitations,
     getSignInsEnding: getClaudeSignInsEndingForJobs,
+    getMailAccess: getActiveMailDeviceAccess,
+    getMailHealth: mailWatchHealth,
   });
 }

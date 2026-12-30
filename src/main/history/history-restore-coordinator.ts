@@ -7,6 +7,7 @@ import type { Instance, InstanceCreateConfig, OutputMessage } from '../../shared
 import type { MemberSessionPolicy } from '../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { resolveMemberRestore } from './history-restore-member';
 import { isToolOutcomeMessage } from '../../shared/types/tool-outcome';
 import { normalizeRecoveryNodePlacement } from '../session/session-recovery-node-placement';
@@ -310,6 +311,8 @@ export class HistoryRestoreCoordinator {
     const restoredMarks = {
       ...(setAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: setAsideFolder } : {}),
       ...linearRunSessionMark(data.entry.linearRunSession === true),
+      // One an email started stays held to reading, for the same reason.
+      ...mailTriageMark(data.entry.mailTriage === true),
     };
     const markedPolicy: Partial<MemberSessionPolicy> | undefined = Object.keys(restoredMarks).length > 0
       ? { ...memberPolicy, metadata: { ...memberPolicy?.metadata, ...restoredMarks } }

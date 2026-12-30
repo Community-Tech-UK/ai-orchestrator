@@ -27,7 +27,7 @@
             </button>
           }
           @if (item.lastRun?.failureReason; as reason) { <p>{{ reason }}</p> }
-          <p>{{ scheduleLabel(item.schedule) }}</p>
+          <p>{{ scheduleLabel(item) }}</p>
           <dl>
             <div><dt>Model</dt><dd>{{ item.model || 'Computer default' }}@if (item.provider) { · {{ item.provider }} }</dd></div>
             <div><dt>Next</dt><dd>{{ item.nextRunAt ? (item.nextRunAt | date:'medium') : 'Not scheduled' }}</dd></div>

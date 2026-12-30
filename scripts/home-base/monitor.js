@@ -7,7 +7,7 @@ const net = require('node:net');
 const http = require('node:http');
 const https = require('node:https');
 const { execFile } = require('node:child_process');
-const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, validateSignIns, acknowledgeAlert,
+const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, validateSignIns, validateMailHealth, acknowledgeAlert,
   validateMonitorState } = require('./monitor-core');
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -166,6 +166,7 @@ async function runMonitorCheck(file, deps = {}) {
       (deps.fetchJobs ?? (() => read('/api/automations')))(),
       (deps.probePeer ?? (() => probePeer(config.peer)))(),
       (deps.fetchSignIns ?? (() => read('/api/claude-sign-ins-ending')))().then(validateSignIns),
+      (deps.fetchMailHealth ?? (() => read('/api/mail-watch-health')))().then(validateMailHealth),
     ]);
     let jobs;
     if (observations[0].status === 'fulfilled') {
@@ -175,7 +176,8 @@ async function runMonitorCheck(file, deps = {}) {
     const peerReachable = observations[1].status === 'fulfilled' && observations[1].value === true;
     // Sign-in warnings are extra: a home base that cannot list them is still reachable.
     const signIns = observations[2].status === 'fulfilled' ? observations[2].value : undefined;
-    state = evaluateMonitorCheck(state, { jobs, peerReachable, signIns }, (deps.now ?? Date.now)());
+    const mailProblems = observations[3].status === 'fulfilled' ? observations[3].value : undefined;
+    state = evaluateMonitorCheck(state, { jobs, peerReachable, signIns, mailProblems }, (deps.now ?? Date.now)());
     savePrivateJson(statePath, state);
     let notified = 0;
     let deliveryFailed = false;

@@ -5,6 +5,7 @@ import type { Instance } from '../../shared/types/instance.types';
 
 const handler = vi.hoisted(() => ({
   maybePark: vi.fn(() => 'switching-account' as string),
+  maybeParkKnown: vi.fn(() => 'parked' as string),
   holdAutomatedTurn: vi.fn(() => false),
 }));
 vi.mock('./instance-provider-limit-handler', () => ({ getInstanceProviderLimitHandler: () => handler }));
@@ -13,13 +14,28 @@ vi.mock('../logging/logger', () => ({
 }));
 
 import { createCodexUsageLimitError } from '../cli/adapters/codex/app-server-runtime-errors';
-import { holdQueuedInstanceInput, holdRejectedOrchestrationResponse, assertQueuedInputProviderReady } from './instance-provider-limit-runtime';
+import { createProviderLimitCommunicationCallbacks, holdQueuedInstanceInput, holdRejectedOrchestrationResponse, assertQueuedInputProviderReady } from './instance-provider-limit-runtime';
 
 const parent = { id: 'parent-1', provider: 'codex', currentModel: 'gpt-6.1-sol', accountProfileId: 'comtech' } as unknown as Instance;
 
 beforeEach(() => {
   handler.maybePark.mockReset().mockReturnValue('switching-account');
   handler.holdAutomatedTurn.mockReset().mockReturnValue(false);
+});
+
+describe('a send that meets a known limit', () => {
+  it('gives the limit no copy of an arrived email\'s prompt, because email watching offers it again', () => {
+    const { checkKnownProviderLimitBeforeSend: check } = createProviderLimitCommunicationCallbacks(() => parent);
+    const turn = { instanceId: 'parent-1', provider: 'codex' as const, model: null, prompt: 'placeholder prompt' };
+    handler.holdAutomatedTurn.mockReturnValue(true);
+    const resumeTurn = { message: 'placeholder prompt', internalSource: 'mail-match' as const };
+    expect(check!({ ...turn, autoContinuation: true, resumeTurn })).toBe('held');
+    expect(handler.holdAutomatedTurn).toHaveBeenCalledWith('parent-1', 'send');
+    expect(handler.maybeParkKnown).not.toHaveBeenCalled();
+    expect(check!(turn)).toBe('parked');
+    // A turn repeated after compaction or a repair has nobody else keeping it.
+    expect(check!({ ...turn, resumeTurn })).toBe('parked');
+  });
 });
 
 describe('holdRejectedOrchestrationResponse', () => {

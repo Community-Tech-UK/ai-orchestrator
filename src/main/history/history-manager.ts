@@ -37,6 +37,7 @@ import { projectMemoryKeysEqual } from '../memory/project-memory-key';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { archivedAtOnClose, archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
 import { getCompleteInstanceMessages } from './complete-instance-messages';
 import { isSessionNotFoundText } from '../cli/adapters/resume-error-classifier';
@@ -276,6 +277,7 @@ export class HistoryManager {
         mobileProfileId: memberProfileIdOf(instance.metadata) ?? previousEntries.find((e) => e.mobileProfileId)?.mobileProfileId,
         planQueueSetAsideFolder: setAsideFolderOf(instance.metadata) ?? previousEntries.find((e) => e.planQueueSetAsideFolder)?.planQueueSetAsideFolder,
         ...(isLinearRunSession(instance.metadata) || previousEntries.some((e) => e.linearRunSession) ? { linearRunSession: true } : {}),
+        ...mailTriageMark(isMailTriageSession(instance.metadata) || previousEntries.some((e) => e.mailTriage)),
         // The live instance is the truth, not a previous entry: a restored session the user switched back on must archive as on.
         ...(instance.watcherMuted ? { watcherMuted: true } : {}),
         snippets,
@@ -685,7 +687,8 @@ export class HistoryManager {
   }
 
   private async clearHistoryAndSideChats(): Promise<void> {
-    for (const entry of [...this.index.entries]) {
+    const entriesToClear = this.index.entries.slice();
+    for (const entry of entriesToClear) {
       await getInitializedChatService()?.sideChats.deleteForParent({
         kind: 'session', historyThreadId: this.getEntryThreadKey(entry), originNodeId: null,
       });

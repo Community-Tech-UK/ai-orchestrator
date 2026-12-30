@@ -134,8 +134,10 @@ export interface CommunicationDependencies {
     provider: Instance['provider'];
     model: string | null;
     prompt: string;
+    /** Whoever sent it keeps it and sends it again, unlike a turn that is only being repeated. */
+    autoContinuation?: boolean;
     resumeTurn?: AuthRepairTurn | null;
-  }) => 'parked' | 'already-parked' | 'skipped' | 'switching-account';
+  }) => 'parked' | 'already-parked' | 'skipped' | 'switching-account' | 'held';
   /** Clears an expired provider-limit gate after a verified non-limit completion. */
   clearProviderLimitAfterSuccessfulTurn?: (params: {
     provider: ProviderId;

@@ -18,7 +18,6 @@ function waitForNativeEvidence(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    let guard: ReturnType<typeof setTimeout>;
     const finish = (error?: unknown): void => {
       if (settled) return;
       settled = true;
@@ -29,7 +28,7 @@ function waitForNativeEvidence(
     };
     const check = (): void => { if (ready()) finish(); };
     // This real-clock guard also runs while the partial-timeout watchdog is paused.
-    guard = readinessClock.setTimeout(() => finish(new Error('Native fixture did not become ready')), 3_000);
+    const guard = readinessClock.setTimeout(() => finish(new Error('Native fixture did not become ready')), 3_000);
     evidence.on('change', check);
     check();
     void turn.then(

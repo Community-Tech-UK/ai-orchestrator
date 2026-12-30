@@ -5,6 +5,7 @@
  */
 
 export type * from './mobile-gateway-approvals.types';
+export type * from './mobile-gateway-automations.types';
 export type * from './mobile-gateway-projects.types';
 
 export const MOBILE_ATTENTION_LEVELS = [
@@ -280,44 +281,6 @@ export interface MobileQuotaStateDto {
   serverTime: number;
   providers: MobileQuotaProviderDto[];
 }
-
-/** Safe automation schedule projection. Automation action/body data is never mobile-visible. */
-export type MobileAutomationScheduleDto =
-  | { type: 'cron'; expression: string; timezone: string }
-  | { type: 'oneTime'; runAt: number; timezone?: string };
-
-export interface MobileAutomationDto {
-  id: string;
-  name: string;
-  schedule: MobileAutomationScheduleDto;
-  enabled: boolean;
-  active?: boolean;
-  nextRunAt: number | null;
-  /** Effective job limit; absent from hosts built before home-base monitoring. */
-  maxRunMinutes?: number;
-  lastRun: {
-    status: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled' | 'needs-attention';
-    at: number;
-    /** Agent-reported result, deliberately excluding prompt and output content. */
-    result?: { outcome: 'no_change' | 'done' | 'needs_attention'; notify: boolean } | null;
-    /** The limit saved with this run, which later job edits do not change. */
-    maxRunMinutes?: number | null;
-    paused?: boolean;
-    /** Includes time spent paused; null until running or after completion. */
-    deadlineAt?: number | null;
-    failureReason?: string | null; // Plain words for a failed or skipped run; null when the error is not recognised.
-  } | null;
-  provider: string | null;
-  model: string | null;
-}
-
-export interface MobileAutomationRunRequest {
-  idempotencyKey: string;
-}
-
-export type MobileAutomationRunResponse =
-  | { status: 'started' | 'queued'; runId: string }
-  | { status: 'skipped'; runId?: string; reason: string };
 
 export interface MobileSnapshot {
   /**

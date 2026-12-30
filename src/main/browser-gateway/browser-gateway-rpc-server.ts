@@ -457,9 +457,9 @@ export class BrowserGatewayRpcServer {
     const payload = withoutBrowserExtensionRuntimeEvidence(params.payload);
     const extensionInstanceId = browserExtensionInstanceIdFromPayload(params.payload);
     if (BrowserEmptyTabInventoryRequestSchema.safeParse(payload).success) {
-      return this.requireMethod('reconcileEmptyTabInventory')({
-        ...(extensionInstanceId ? { extensionInstanceId } : {}),
-      });
+      return this.requireMethod('reconcileEmptyTabInventory')(
+        extensionInstanceId ? { extensionInstanceId } : {},
+      );
     }
     const result = BrowserAttachExistingTabRequestSchema.safeParse(payload);
     if (!result.success) {

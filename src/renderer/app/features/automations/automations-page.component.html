@@ -58,7 +58,7 @@
                         }
                         @if (isActive(automation)) {
                           <span class="row-schedule">{{ scheduleLabel(automation) }}</span>
-                          <app-automation-countdown [automation]="automation" />
+                          @if (!otherStart(automation)) { <app-automation-countdown [automation]="automation" /> }
                         } @else {
                           <span class="row-schedule muted">Paused</span>
                         }
@@ -70,7 +70,8 @@
                         class="row-action"
                         [disabled]="isToggling(automation)"
                         [attr.aria-label]="(isActive(automation) ? 'Pause ' : 'Resume ') + automation.name"
-                        [appTooltip]="isToggling(automation) ? 'Updating…' : (isActive(automation) ? tooltipPauseSchedule : tooltipResumeSchedule)"
+                        [appTooltip]="isToggling(automation) ? 'Updating…' : pauseHint(automation)"
+                        [appTooltipDisabledReason]="lockedReason(automation)"
                         (click)="togglePaused(automation)"
                       >
                         @if (isToggling(automation)) {
@@ -81,20 +82,22 @@
                           <span class="row-action-icon" aria-hidden="true">⏵</span>
                         }
                       </button>
-                      <button
-                        type="button"
-                        class="row-play"
-                        [disabled]="isRunning(automation)"
-                        [attr.aria-label]="'Run ' + automation.name + ' now'"
-                        [appTooltip]="isRunning(automation) ? 'Running…' : 'Run now'"
-                        (click)="runNow(automation)"
-                      >
-                        @if (isRunning(automation)) {
-                          <span class="row-play-spinner" aria-hidden="true"></span>
-                        } @else {
-                          <span class="row-play-icon" aria-hidden="true">▶</span>
-                        }
-                      </button>
+                      @if (!otherStart(automation)) {
+                        <button
+                          type="button"
+                          class="row-play"
+                          [disabled]="isRunning(automation)"
+                          [attr.aria-label]="'Run ' + automation.name + ' now'"
+                          [appTooltip]="isRunning(automation) ? 'Running…' : 'Run now'"
+                          (click)="runNow(automation)"
+                        >
+                          @if (isRunning(automation)) {
+                            <span class="row-play-spinner" aria-hidden="true"></span>
+                          } @else {
+                            <span class="row-play-icon" aria-hidden="true">▶</span>
+                          }
+                        </button>
+                      }
                       @if (isConfirmingDelete(automation)) {
                         <button
                           type="button"
@@ -138,6 +141,8 @@
             </section>
           }
         }
+
+        <app-mail-watch-section />
 
         <app-automation-webhooks-panel [automations]="store.automations()" />
       </main>
@@ -246,104 +251,111 @@
                   </div>
                 </div>
 
-                <label>
-                  <span>Trigger</span>
-                  <select name="triggerKind" [ngModel]="form().triggerKind" (ngModelChange)="patchForm({ triggerKind: $event })">
-                    <option value="schedule">Schedule</option>
-                    <option value="webhook">Webhook route</option>
-                  </select>
-                </label>
-
-                @if (form().triggerKind === 'webhook') {
-                  <label>
-                    <span>Webhook Route</span>
-                    <select name="webhookRouteId" [ngModel]="form().webhookRouteId" (ngModelChange)="patchForm({ webhookRouteId: $event })" required>
-                      <option value="">Select a route…</option>
-                      @for (route of webhookRoutes(); track route.id) {
-                        <option [value]="route.id">{{ route.path }}</option>
-                      }
-                    </select>
-                    <span class="hint">The route must also allow this automation (Webhooks panel below).</span>
-                  </label>
-
-                  @for (filter of form().webhookFilters; track $index) {
-                    <div class="form-grid webhook-filter-row">
-                      <label>
-                        <span>Payload field</span>
-                        <input [name]="'filterPath' + $index" placeholder="issue.state" [ngModel]="filter.path" (ngModelChange)="updateWebhookFilter($index, { path: $event })" />
-                      </label>
-                      <label>
-                        <span>Match</span>
-                        <select [name]="'filterOp' + $index" [ngModel]="filter.operator" (ngModelChange)="updateWebhookFilter($index, { operator: $event })">
-                          <option value="equals">equals</option>
-                          <option value="contains">contains</option>
-                        </select>
-                      </label>
-                      <label>
-                        <span>Value</span>
-                        <input [name]="'filterValue' + $index" [ngModel]="filter.value" (ngModelChange)="updateWebhookFilter($index, { value: $event })" />
-                      </label>
-                      <button class="btn" type="button" (click)="removeWebhookFilter($index)">Remove</button>
-                    </div>
-                  }
-                  <button class="btn" type="button" (click)="addWebhookFilter()">Add payload filter</button>
-                }
-
-                <div class="form-grid">
-                  <label>
-                    <span>Schedule</span>
-                    <select name="scheduleType" [ngModel]="form().scheduleType" (ngModelChange)="patchForm({ scheduleType: $event })">
-                      <option value="cron">Cron</option>
-                      <option value="oneTime">One time</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>Timezone</span>
-                    <input name="timezone" [ngModel]="form().timezone" (ngModelChange)="patchForm({ timezone: $event })" />
-                  </label>
-                </div>
-
-                @if (form().scheduleType === 'cron') {
-                  <label>
-                    <span>Cron Expression</span>
-                    <input name="cronExpression" [ngModel]="form().cronExpression" (ngModelChange)="patchForm({ cronExpression: $event })" required />
-                    <span class="hint">{{ formCronLabel() }}</span>
-                  </label>
-                  <label>
-                    <span>Ends on (optional)</span>
-                    <input name="endsOnLocal" type="date" [ngModel]="form().endsOnLocal" (ngModelChange)="patchForm({ endsOnLocal: $event })" />
-                    @if (endsOnError(); as endsError) {
-                      <span class="hint" role="alert">{{ endsError }}</span>
-                    }
-                  </label>
+                @if (form().triggerKind === 'mail') {
+                  <app-automation-mail-job-notice [resolvedProvider]="resolvedModelPreview().provider" (leave)="closeOverlay()" />
                 } @else {
                   <label>
-                    <span>Run At</span>
-                    <input name="runAtLocal" type="datetime-local" [ngModel]="form().runAtLocal" (ngModelChange)="patchForm({ runAtLocal: $event })" required />
-                  </label>
-                }
-
-                @if (form().triggerKind === 'schedule') {
-                  <div class="hint" [appTooltip]="scheduleCadenceTooltip">{{ scheduleCadenceLine() }}</div>
-                }
-
-                <div class="form-grid">
-                  <label>
-                    <span>Missed Runs</span>
-                    <select name="missedRunPolicy" [ngModel]="form().missedRunPolicy" (ngModelChange)="patchForm({ missedRunPolicy: $event })">
-                      <option value="skip">Skip (just record it)</option>
-                      <option value="notify">Notify (just record it)</option>
-                      <option value="runOnce">Run once when back</option>
+                    <span>Trigger</span>
+                    <select name="triggerKind" [ngModel]="form().triggerKind" (ngModelChange)="patchForm({ triggerKind: $event })">
+                      <option value="schedule">Schedule</option>
+                      <option value="webhook">Webhook route</option>
                     </select>
+                    @if (form().triggerKind === 'schedule') {
+                      <span class="hint">To start a job when an email arrives, save it on a schedule first. Then add a rule for it on this page, under Email.</span>
+                    }
                   </label>
-                  <label>
-                    <span>Concurrency</span>
-                    <select name="concurrencyPolicy" [ngModel]="form().concurrencyPolicy" (ngModelChange)="patchForm({ concurrencyPolicy: $event })">
-                      <option value="skip">Skip</option>
-                      <option value="queue">Queue</option>
-                    </select>
-                  </label>
-                </div>
+
+                  @if (form().triggerKind === 'webhook') {
+                    <label>
+                      <span>Webhook Route</span>
+                      <select name="webhookRouteId" [ngModel]="form().webhookRouteId" (ngModelChange)="patchForm({ webhookRouteId: $event })" required>
+                        <option value="">Select a route…</option>
+                        @for (route of webhookRoutes(); track route.id) {
+                          <option [value]="route.id">{{ route.path }}</option>
+                        }
+                      </select>
+                      <span class="hint">The route must also allow this automation (Webhooks panel below).</span>
+                    </label>
+
+                    @for (filter of form().webhookFilters; track $index) {
+                      <div class="form-grid webhook-filter-row">
+                        <label>
+                          <span>Payload field</span>
+                          <input [name]="'filterPath' + $index" placeholder="issue.state" [ngModel]="filter.path" (ngModelChange)="updateWebhookFilter($index, { path: $event })" />
+                        </label>
+                        <label>
+                          <span>Match</span>
+                          <select [name]="'filterOp' + $index" [ngModel]="filter.operator" (ngModelChange)="updateWebhookFilter($index, { operator: $event })">
+                            <option value="equals">equals</option>
+                            <option value="contains">contains</option>
+                          </select>
+                        </label>
+                        <label>
+                          <span>Value</span>
+                          <input [name]="'filterValue' + $index" [ngModel]="filter.value" (ngModelChange)="updateWebhookFilter($index, { value: $event })" />
+                        </label>
+                        <button class="btn" type="button" (click)="removeWebhookFilter($index)">Remove</button>
+                      </div>
+                    }
+                    <button class="btn" type="button" (click)="addWebhookFilter()">Add payload filter</button>
+                  }
+
+                  <div class="form-grid">
+                    <label>
+                      <span>Schedule</span>
+                      <select name="scheduleType" [ngModel]="form().scheduleType" (ngModelChange)="patchForm({ scheduleType: $event })">
+                        <option value="cron">Cron</option>
+                        <option value="oneTime">One time</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Timezone</span>
+                      <input name="timezone" [ngModel]="form().timezone" (ngModelChange)="patchForm({ timezone: $event })" />
+                    </label>
+                  </div>
+
+                  @if (form().scheduleType === 'cron') {
+                    <label>
+                      <span>Cron Expression</span>
+                      <input name="cronExpression" [ngModel]="form().cronExpression" (ngModelChange)="patchForm({ cronExpression: $event })" required />
+                      <span class="hint">{{ formCronLabel() }}</span>
+                    </label>
+                    <label>
+                      <span>Ends on (optional)</span>
+                      <input name="endsOnLocal" type="date" [ngModel]="form().endsOnLocal" (ngModelChange)="patchForm({ endsOnLocal: $event })" />
+                      @if (endsOnError(); as endsError) {
+                        <span class="hint" role="alert">{{ endsError }}</span>
+                      }
+                    </label>
+                  } @else {
+                    <label>
+                      <span>Run At</span>
+                      <input name="runAtLocal" type="datetime-local" [ngModel]="form().runAtLocal" (ngModelChange)="patchForm({ runAtLocal: $event })" required />
+                    </label>
+                  }
+
+                  @if (form().triggerKind === 'schedule') {
+                    <div class="hint" [appTooltip]="scheduleCadenceTooltip">{{ scheduleCadenceLine() }}</div>
+                  }
+
+                  <div class="form-grid">
+                    <label>
+                      <span>Missed Runs</span>
+                      <select name="missedRunPolicy" [ngModel]="form().missedRunPolicy" (ngModelChange)="patchForm({ missedRunPolicy: $event })">
+                        <option value="skip">Skip (just record it)</option>
+                        <option value="notify">Notify (just record it)</option>
+                        <option value="runOnce">Run once when back</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Concurrency</span>
+                      <select name="concurrencyPolicy" [ngModel]="form().concurrencyPolicy" (ngModelChange)="patchForm({ concurrencyPolicy: $event })">
+                        <option value="skip">Skip</option>
+                        <option value="queue">Queue</option>
+                      </select>
+                    </label>
+                  </div>
+                }
 
                 <label>
                   <span>Prompt</span>
@@ -408,7 +420,7 @@
                       <span class="hint">Runs that a check starts usually need less; Sonnet is suggested. Change it here.</span>
                     }
                   }
-                } @else {
+                } @else if (form().triggerKind === 'webhook') {
                   <span class="hint">Webhooks always start the AI; checks apply to scheduled runs only.</span>
                 }
 
@@ -421,12 +433,14 @@
                   </label>
                 </div>
                 <p class="hint">At the time limit Harness stops the job and its child sessions and does not retry it. At the token limit it stops the job and keeps the last reply as a partial result; the job keeps its timing.</p>
+                @if (form().triggerKind !== 'mail') {
+                  <label class="checkbox">
+                    <input name="slowWhenUnchanged" type="checkbox" [ngModel]="form().slowWhenUnchanged" (ngModelChange)="patchForm({ slowWhenUnchanged: $event })" />
+                    <span>Check less often while nothing changes (up to four times the usual interval)</span>
+                  </label>
+                }
                 <label class="checkbox">
-                  <input name="slowWhenUnchanged" type="checkbox" [ngModel]="form().slowWhenUnchanged" (ngModelChange)="patchForm({ slowWhenUnchanged: $event })" />
-                  <span>Check less often while nothing changes (up to four times the usual interval)</span>
-                </label>
-                <label class="checkbox">
-                  <input name="loopEnabled" type="checkbox" [ngModel]="form().loopEnabled" (ngModelChange)="patchForm({ loopEnabled: $event })" />
+                  <input name="loopEnabled" type="checkbox" [appTooltipDisabledReason]="form().triggerKind === 'mail' ? fixedByEmail : null" [ngModel]="form().loopEnabled" (ngModelChange)="patchForm({ loopEnabled: $event })" />
                   <span>Run as autonomous loop (issue in, worked branch out)</span>
                 </label>
 
@@ -514,7 +528,7 @@
                     <span>Enabled</span>
                   </label>
                   <label class="checkbox">
-                    <input name="yoloMode" type="checkbox" [ngModel]="form().yoloMode" (ngModelChange)="patchForm({ yoloMode: $event })" />
+                    <input name="yoloMode" type="checkbox" [appTooltipDisabledReason]="form().triggerKind === 'mail' ? fixedByEmail : null" [ngModel]="form().yoloMode" (ngModelChange)="patchForm({ yoloMode: $event })" />
                     <span>Auto-approve</span>
                     <span class="hint">Runs tools and edits without asking.</span>
                   </label>
@@ -554,15 +568,17 @@
                   </div>
                 }
 
-                <app-automation-execution-profile-selector
-                  [value]="form().executionProfile"
-                  [resolvedProvider]="resolvedModelPreview().provider"
-                  (valueChange)="patchForm({ executionProfile: $event })"
-                />
+                @if (form().triggerKind !== 'mail') {
+                  <app-automation-execution-profile-selector
+                    [value]="form().executionProfile"
+                    [resolvedProvider]="resolvedModelPreview().provider"
+                    (valueChange)="patchForm({ executionProfile: $event })"
+                  />
+                }
 
                 <app-automation-authority-panel
                   [authorityInput]="formAuthorityInput()"
-                  [templates]="authorityTemplates"
+                  [templates]="form().triggerKind === 'mail' ? [] : authorityTemplates"
                   (templateApplied)="applyAuthorityTemplate($event)"
                 />
 
@@ -635,13 +651,14 @@
               </div>
               <div class="summary">
                 <div class="actions actions--start">
-                  <button class="btn" type="button" (click)="editSelected()">Edit</button>
-                  <button class="btn" type="button" (click)="store.runNow(automation.id)">Run now</button>
+                  <button class="btn" type="button" [appTooltipDisabledReason]="lockedReason(automation)" (click)="editSelected()">Edit</button>
+                  @if (!otherStart(automation)) { <button class="btn" type="button" (click)="store.runNow(automation.id)">Run now</button> }
                   <button
                     class="btn"
                     type="button"
                     [disabled]="isToggling(automation)"
-                    [appTooltip]="isActive(automation) ? tooltipPauseSchedule : tooltipResumeSchedule"
+                    [appTooltip]="pauseHint(automation)"
+                    [appTooltipDisabledReason]="lockedReason(automation)"
                     (click)="togglePaused(automation)"
                   >
                     {{ isToggling(automation) ? 'Updating…' : (isActive(automation) ? 'Pause' : 'Resume') }}
@@ -651,8 +668,8 @@
                 </div>
 
                 <div class="stats">
-                  <div><span>Schedule</span><strong>{{ scheduleLabel(automation) }}</strong></div>
-                  <div><span>Next</span><strong><app-automation-countdown [automation]="automation" /></strong></div>
+                  <div><span>{{ otherStart(automation) ? 'Starts' : 'Schedule' }}</span><strong>{{ scheduleLabel(automation) }}</strong></div>
+                  @if (!otherStart(automation)) { <div><span>Next</span><strong><app-automation-countdown [automation]="automation" /></strong></div> }
                   <div><span>Last</span><strong>{{ formatTime(automation.lastFiredAt) }}</strong></div>
                   <div><span>Status</span><strong>{{ statusWord(automation) }}</strong></div>
                   @if (checkStatsLine(); as statsLine) {
@@ -660,13 +677,13 @@
                   }
                 </div>
 
-                @if (scheduleEnd(automation.schedule); as endsLine) {
+                @if (otherStart(automation) ? null : scheduleEnd(automation.schedule); as endsLine) {
                   <p>{{ endsLine }}</p>
                 }
                 @if (failureGraceLine(automation); as graceLine) {
                   <p>{{ graceLine }}</p>
                 }
-                <p>{{ nextCheckExplanation(automation) }}</p>
+                @if (nextCheckExplanation(automation); as nextLine) { <p>{{ nextLine }}</p> }
                 @if (automation.monitorState?.quietRuns; as quietRuns) {
                   <p>Quiet runs in a row: {{ quietRuns }}</p>
                 }
@@ -685,7 +702,7 @@
                   @for (run of selectedRuns(); track run.id) {
                     <div [class]="runRowClasses(run)">
                       <span>{{ runDisplay(run).label }}</span>
-                      <span>{{ run.trigger }}</span>
+                      <span>{{ runStartLabel(run) }}</span>
                       <span>{{ formatTime(run.scheduledAt) }}</span>
                       @if (runDisplay(run).text; as text) {
                         <div class="run-plain">{{ text }}</div>

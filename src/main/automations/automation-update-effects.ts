@@ -1,6 +1,6 @@
 import type { SqliteDriver } from '../db/sqlite-driver';
 import type { Automation, AutomationAction, UpdateAutomationInput } from '../../shared/types/automation.types';
-import { addNote, readOpenNote, resolveNote } from './automation-notes';
+import { addNote, readOpenNote, resolveNote, resolveOpenNotesOfKind } from './automation-notes';
 import { closeModelMove, readModelMove, returnToOriginalModel } from './automation-model-move';
 
 /** The fields an agent's edit of a job's instructions can change; "Put it back" sets exactly these back. */
@@ -28,6 +28,7 @@ function restoreKeptInstructions(db: SqliteDriver, automationId: string, previou
  * - a change of model or effort, or pinning the current settings under an agent's limits, closes a move
  *   without restoring. An unchanged save from the Automations page leaves the move alone.
  * - an agent's change of the instructions with a `decisionNote` keeps the job as it was and adds one note;
+ * - switching a job on answers the note that its email rule had ended;
  * - "Got it" dismisses a note, and "Put it back" first undoes what the note says Harness changed.
  */
 export function applyUpdateEffects(db: SqliteDriver, input: {
@@ -51,6 +52,7 @@ export function applyUpdateEffects(db: SqliteDriver, input: {
       + 'Because an agent made the change, the job now runs within that session\'s limits (provider, model, effort and auto-approval). '
       + '"Put it back" restores the old instructions and settings.', now, previousActionJson);
   }
+  if (updates.enabled) resolveOpenNotesOfKind(db, id, 'email-rule-ended', now);
   const resolving = updates.resolveNote;
   if (!resolving) return;
   if (resolving.putBack) {

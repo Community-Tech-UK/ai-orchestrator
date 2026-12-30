@@ -16,6 +16,7 @@
 
 import type { AutomationRun, AutomationTrigger } from '../../shared/types/automation.types';
 import { getLogger } from '../logging/logger';
+import { MAIL_MATCH_EVENT } from './automation-mail-rules';
 import {
   getDefaultHostResolver,
   isNetworkReachable,
@@ -27,9 +28,10 @@ import {
 const logger = getLogger('AutomationNetworkGate');
 
 /**
- * Triggers that fire with nobody watching. Manual, webhook, channel and
+ * Triggers that fire with nobody watching. Manual, webhook, channel and other
  * orchestration triggers dispatch at once: someone is waiting on the result,
- * and an inbound request already shows the network is up.
+ * and an inbound request already shows the network is up. An arrived email is
+ * an orchestration trigger that nobody is watching, so it is checked for below.
  */
 const UNATTENDED_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set<AutomationTrigger>([
   'scheduled',
@@ -62,7 +64,7 @@ export function needsNetworkGate(run: AutomationRun): boolean {
   // and they are scheduled for the quota reset, often while the Mac sleeps.
   if (run.configSnapshot?.action.forceNodeId) return false;
   // A retry is unattended whatever started the first attempt.
-  return run.attempt > 1 || UNATTENDED_TRIGGERS.has(run.trigger);
+  return run.attempt > 1 || UNATTENDED_TRIGGERS.has(run.trigger) || run.triggerSource?.eventType === MAIL_MATCH_EVENT;
 }
 
 export interface AutomationNetworkGateDeps {

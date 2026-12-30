@@ -2,8 +2,11 @@
   <app-composer-queue
     [messages]="queued()"
     [pendingId]="queuePending()"
-    (cancelMessage)="cancelQueued($event)"
-    (removeMessage)="cancelQueued($event, true)"
+    [sendMode]="queueSendMode()"
+    [sendDisabled]="!online() || sending()"
+    (sendNow)="changeQueue($event, 'send')"
+    (cancelMessage)="changeQueue($event, 'recover')"
+    (removeMessage)="changeQueue($event, 'remove')"
   />
 }
 

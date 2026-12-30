@@ -18,6 +18,7 @@ import { getSnapshotManager } from '../persistence/snapshot-manager';
 import { redactAllSecrets, redactLogOutput } from '../security/secret-redaction';
 import { getSessionContinuityManager } from './session-continuity';
 import { retainedPromptsMissingFrom } from '../instance/prompt-retention';
+import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
 
 const logger = getLogger('SessionShareService');
 
@@ -111,6 +112,7 @@ export class SessionShareService {
           total: 200000,
           percentage: 0,
         },
+        ...mailTriageMark(bundle.source.mailTriage === true),
       },
       messages: bundle.messages.map((message) => ({
         ...message,
@@ -130,6 +132,7 @@ export class SessionShareService {
       workingDirectoryLabel: '<workspace>',
       createdAt: instance.createdAt,
       status: instance.status === 'terminated' || instance.status === 'error' ? 'completed' : 'active',
+      ...mailTriageMark(isMailTriageSession(instance.metadata)),
     });
 
     return this.buildBundle({
@@ -157,6 +160,7 @@ export class SessionShareService {
       createdAt: entry.createdAt,
       endedAt: entry.endedAt,
       status: entry.status,
+      ...mailTriageMark(entry.mailTriage === true),
     });
 
     return this.buildBundle({

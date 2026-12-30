@@ -184,9 +184,12 @@ export function sessionPostureSentence(
 }
 
 /**
- * A scheduled job saved without Auto-approve keeps its session that way: Harness refuses to turn it on
- * (3 December 2026: the switch looked dead, and an approval card's Auto-approve button stopped the session).
+ * Why Harness refuses to turn Auto-approve on here, or null. A scheduled job saved without it keeps its session that way
+ * (3 December 2026: the switch looked dead, and an approval card's Auto-approve button stopped the session), and a session
+ * an email started can only read.
  */
-export function autoApproveForbidden(instance: Pick<Instance, 'automationAuthority' | 'yoloMode'> | undefined): boolean {
-  return instance?.automationAuthority?.yoloMode === false && !instance.yoloMode;
+export function autoApproveRefusal(instance: Pick<Instance, 'automationAuthority' | 'yoloMode' | 'metadata'> | undefined): string | null {
+  if (!instance || instance.yoloMode) return null;
+  if (instance.metadata?.['mailTriage'] === true) return 'An email started this session, so it can only read';
+  return instance.automationAuthority?.yoloMode === false ? 'The scheduled job that started this session does not allow Auto-approve' : null;
 }

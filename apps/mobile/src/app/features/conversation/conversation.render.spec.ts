@@ -25,6 +25,7 @@ const transcript: MobileMessageDto[] = [
 async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), options: {
   status?: string; isLooping?: boolean; online?: boolean; steerInput?: ReturnType<typeof vi.fn>;
   wakeInstance?: ReturnType<typeof vi.fn>;
+  sendQueuedNow?: ReturnType<typeof vi.fn>;
 } = {}) {
   const host = signal({ id: 'host', name: 'Preview' });
   const snapshot = signal<MobileSnapshot>({
@@ -41,7 +42,7 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
       messagesFor: () => transcript, messageStateFor: () => ({ status: 'loaded', error: null }),
       hasEarlierFor: () => false, earlierStateFor: () => ({ status: 'idle', error: null }),
       loadMessages: vi.fn(), sendInput, steerInput: options.steerInput ?? vi.fn().mockResolvedValue(undefined), setActiveView: vi.fn(), clearActiveView: vi.fn(),
-      wakeInstance: options.wakeInstance,
+      wakeInstance: options.wakeInstance, sendQueuedNow: options.sendQueuedNow, pause: () => snapshot().pause,
     } },
     { provide: HostStore, useValue: { activeHost: host } },
     { provide: DraftStore, useValue: { load: async () => '', save: vi.fn(), attachments: () => [], saveAttachments: vi.fn() } },
@@ -95,6 +96,66 @@ describe('Conversation rendered split boundary', () => {
     const fixture = await setup(undefined, { status: 'busy', online: false });
     expect((fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label="Steer current turn"]')?.disabled).toBe(true);
   });
+
+  async function openQueue(sendQueuedNow: ReturnType<typeof vi.fn>, online = true) {
+    const fixture = await setup(undefined, { status: 'busy', sendQueuedNow, online });
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.snapshot.update(snapshot => ({
+      ...snapshot, instances: [{ ...snapshot.instances[0]!, queuedMessages: ['first', 'second'].map(id => ({
+        id, message: id, hasAttachments: true, enqueuedAt: 1, attempts: 0,
+      })) }],
+    }));
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.queue-head')!.click();
+    fixture.detectChanges();
+    return { fixture, root };
+  }
+
+  it('disables Send now offline and hides it when paused or stopping', async () => {
+    const sendQueuedNow = vi.fn();
+    const { fixture, root } = await openQueue(sendQueuedNow, false);
+    const button = root.querySelector<HTMLButtonElement>('.queue-send')!;
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(sendQueuedNow).not.toHaveBeenCalled();
+    fixture.snapshot.update(s => ({ ...s, pause: { ...s.pause, isPaused: true } }));
+    fixture.detectChanges();
+    expect(root.querySelector('.queue-send')).toBeNull();
+    fixture.snapshot.update(s => ({ ...s, pause: { ...s.pause, isPaused: false },
+      instances: [{ ...s.instances[0]!, status: 'interrupting' }] }));
+    fixture.detectChanges();
+    expect(root.querySelector('.queue-send')).toBeNull();
+  });
+
+  for (const succeeds of [true, false]) {
+    it(`sends the selected queue item once and preserves the draft on ${succeeds ? 'success' : 'failure'}`, async () => {
+      let finish!: () => void;
+      const delivery = new Promise<void>((resolve, reject) => {
+        finish = () => succeeds ? resolve() : reject(new Error('Session paused'));
+      });
+      const sendQueuedNow = vi.fn(() => delivery);
+      const { fixture, root } = await openQueue(sendQueuedNow);
+      const controller = fixture.debugElement.query(By.directive(ConversationComposerComponent)).componentInstance;
+      expect(root.textContent).toContain('Send now interrupts the current turn');
+      const send = root.querySelector<HTMLButtonElement>('[aria-label="Send now, message 2"]')!;
+      expect(send.disabled).toBe(false);
+      const attachment = { name: 'draft.png', type: 'image/png', size: 4, data: 'data:image/png;base64,AAAA' };
+      controller.draft.set('Keep this draft');
+      controller.attachments.set([attachment]);
+      send.click();
+      send.click();
+      fixture.detectChanges();
+      expect(sendQueuedNow).toHaveBeenCalledExactlyOnceWith('session', 'second');
+      expect(root.querySelector('.queue-actions button:enabled, .send:enabled, .composer-steer:enabled')).toBeNull();
+      finish();
+      await Promise.allSettled([delivery]);
+      await fixture.whenStable();
+      expect(controller.draft()).toBe('Keep this draft');
+      expect(controller.attachments()).toEqual([attachment]);
+      expect(root.querySelector('.composer-notice')?.textContent).toContain(succeeds ? 'Message sent' : 'Session paused');
+      expect(send.disabled).toBe(false);
+    });
+  }
 
   for (const succeeds of [true, false]) {
     it(`uses a distinct steering transaction and ${succeeds ? 'consumes' : 'restores'} text and attachments`, async () => {

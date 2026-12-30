@@ -12,6 +12,7 @@ import type {
   Automation,
   AutomationSchedule,
 } from '../../../../shared/types/automation.types';
+import type { AutomationTemplate } from '../../../../shared/types/task-preflight.types';
 import type { AutomationDraft } from '../../core/state/automation.store';
 import { dateInZone } from '../../../../shared/automations/automation-end-date';
 import { describeSchedule } from './schedule-format';
@@ -119,7 +120,8 @@ export function automationToForm(automation: Automation): AutomationFormModel {
     reasoningEffort: automation.action.reasoningEffort ?? '',
     forceNodeId: automation.action.forceNodeId ?? '',
     attachments: automation.action.attachments ?? [],
-    triggerKind: automation.trigger?.kind === 'webhook' ? 'webhook' : 'schedule',
+    triggerKind: automation.trigger?.kind ?? 'schedule',
+    ...(automation.trigger?.kind === 'mail' || automation.trigger?.kind === 'unsupported' ? { keptTrigger: automation.trigger } : {}),
     webhookRouteId: automation.trigger?.kind === 'webhook' ? automation.trigger.routeId : '',
     webhookFilters: automation.trigger?.kind === 'webhook' ? [...automation.trigger.filters] : [],
     loopEnabled: Boolean(automation.action.loop),
@@ -133,6 +135,28 @@ export function automationToForm(automation: Automation): AutomationFormModel {
     slowWhenUnchanged: policy.slowWhenUnchanged ?? false,
     ...preCheckToFormFields(automation.action.preCheck),
   };
+}
+
+/** A template fills in the job's words and timing. A job an email starts has no timing to fill in. */
+export function templateToForm(current: AutomationFormModel, template: AutomationTemplate): AutomationFormModel {
+  const { type, expression, timezone } = template.suggestedSchedule;
+  return {
+    ...current,
+    name: current.name || template.name,
+    description: current.description || template.description,
+    ...(current.keptTrigger ? {} : { scheduleType: type, cronExpression: expression, timezone: current.timezone || timezone }),
+    prompt: template.prompt,
+  };
+}
+
+/** The folder most existing jobs work in, so that a new one starts somewhere familiar. */
+export function commonWorkingDirectory(automations: readonly Automation[]): string {
+  const counts = new Map<string, number>();
+  for (const { action } of automations) {
+    const folder = action.workingDirectory?.trim();
+    if (folder) counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  return [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best), ['', 0] as [string, number])[0];
 }
 
 export function formToSchedule(model: AutomationFormModel): AutomationSchedule {

@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlanQueueStartPayloadSchema, PlanQueueStartArgsSchema } from '@contracts/schemas/plan-queue';
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
@@ -116,7 +116,8 @@ describe('a Linear run is refused wherever the ordinary Start can reach', () => 
 
   it('agents are not told the kind exists: the tool lists plans and livetests only, and names no Linear', () => {
     const start = tools().find(tool => tool.name === 'plan_queue_start');
-    const kind = (start?.inputSchema as { properties: { kind: { enum: string[] } } }).properties.kind;
+    assert.isDefined(start);
+    const kind = (start.inputSchema as { properties: { kind: { enum: string[] } } }).properties.kind;
     expect(kind.enum).toEqual(['plans', 'livetests']);
     expect(JSON.stringify(start)).not.toMatch(/linear|ticket/i);
   });

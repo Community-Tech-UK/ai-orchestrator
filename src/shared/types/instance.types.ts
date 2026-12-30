@@ -77,6 +77,8 @@ export interface ExportedSession {
     agentMode: AgentMode;
     totalMessages: number;
     contextUsage: ContextUsage;
+    /** An email started it, so an imported copy is held to reading too. */
+    mailTriage?: boolean;
   };
   messages: OutputMessage[];
 }

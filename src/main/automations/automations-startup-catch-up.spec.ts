@@ -78,6 +78,7 @@ function runOnceJob(id: string): Automation {
     action: { prompt: 'Check', workingDirectory: '/repo' },
     // Every minute; never fired, created two hours ago: plenty of missed ticks.
     schedule: { type: 'cron', expression: '* * * * *', timezone: 'UTC' },
+    trigger: { kind: 'schedule' },
     lastFiredAt: null,
     createdAt: NOW - 2 * 60 * 60 * 1000,
   } as unknown as Automation;

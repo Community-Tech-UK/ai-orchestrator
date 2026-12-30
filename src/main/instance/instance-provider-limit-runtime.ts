@@ -31,6 +31,8 @@ export function createProviderLimitCommunicationCallbacks(
       });
     },
     checkKnownProviderLimitBeforeSend: (params) => {
+      // Email watching keeps the match and offers it again, so the limit must not keep a copy of its prompt to send later.
+      if (params.autoContinuation && params.resumeTurn?.internalSource === 'mail-match') return getInstanceProviderLimitHandler().holdAutomatedTurn(params.instanceId, 'send') ? 'held' : 'skipped';
       const instance = getInstance(params.instanceId);
       return getInstanceProviderLimitHandler().maybeParkKnown({
         instanceId: params.instanceId,

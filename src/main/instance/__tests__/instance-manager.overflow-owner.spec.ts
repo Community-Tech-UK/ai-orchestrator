@@ -861,13 +861,6 @@ vi.mock('../../../shared/types/command.types', async (importOriginal) => ({
 // RLM database mock (avoid SQLite binary issues)
 // ---------------------------------------------------------------------------
 vi.mock('../../persistence/rlm-database', () => {
-  const rawDb = {
-    prepareCached: vi.fn(() => ({
-      run: vi.fn(() => ({ changes: 0, lastInsertRowid: 0 })),
-      get: vi.fn(() => undefined),
-      all: vi.fn(() => []),
-    })),
-  };
   const rlmDatabase = {
     initialize: vi.fn().mockResolvedValue(undefined),
     query: vi.fn().mockReturnValue([]),

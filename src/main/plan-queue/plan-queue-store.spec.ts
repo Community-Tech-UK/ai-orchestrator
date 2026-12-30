@@ -482,7 +482,7 @@ describe('PlanQueueStore', () => {
     expect(snapshot.slice(-2).map(entry => [entry.run.id, entry.run.kind])).toEqual([['old-paused', 'livetests'], ['old-running', 'plans']]);
     expect(snapshot.at(-1)?.items).toEqual([{ ...makeItem({ runId: 'old-running' }), updatedAt: 9000 }]);
     expect(snapshot.filter(entry => ['completed', 'cancelled'].includes(entry.run.status))).toHaveLength(50);
-    expect(snapshot.map(entry => entry.run.startedAt)).toEqual([...snapshot.map(entry => entry.run.startedAt)].sort((a, b) => b - a));
+    expect(snapshot.map(entry => entry.run.startedAt)).toEqual(snapshot.map(entry => entry.run.startedAt).sort((a, b) => b - a));
 
     store.upsertRun(makeRun({ id: 'recent-running', startedAt: 200 }));
     const overlapping = store.listRunSnapshots(50);
@@ -518,7 +518,7 @@ describe('PlanQueueStore', () => {
     const overlapping = store.listRunSnapshots(50);
     expect(overlapping.filter(entry => entry.run.id === 'recent-parked')).toHaveLength(1);
     expect(overlapping.filter(entry => entry.run.id.startsWith('inert-'))).toHaveLength(49);
-    expect(overlapping.map(entry => entry.run.startedAt)).toEqual([...overlapping.map(entry => entry.run.startedAt)].sort((a, b) => b - a));
+    expect(overlapping.map(entry => entry.run.startedAt)).toEqual(overlapping.map(entry => entry.run.startedAt).sort((a, b) => b - a));
   });
 
   it('bulk-loads items in one read transaction for more active runs than a small IN parameter limit', () => {

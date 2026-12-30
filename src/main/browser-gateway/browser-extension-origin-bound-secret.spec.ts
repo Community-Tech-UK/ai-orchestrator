@@ -1643,6 +1643,11 @@ return runBrowserCommand;`,
       // email_code mailbox read categories (fixed, never mailbox text).
       'email_code_no_matching_message',
       'email_code_not_found_in_message',
+      'email_code_receipt_time_unavailable',
+      'email_code_several_messages',
+      'email_code_sign_in_changed',
+      'email_code_sign_in_ended',
+      'email_code_two_sign_ins',
       'email_code_mailbox_unavailable',
       'email_code_mailbox_timeout',
     ]));

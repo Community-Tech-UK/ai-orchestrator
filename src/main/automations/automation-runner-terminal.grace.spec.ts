@@ -17,7 +17,7 @@ vi.mock('./automation-runner-helpers', async (importOriginal) => ({
 }));
 
 const failedRun = { id: 'run-1', automationId: 'job-1', status: 'failed', error: 'boom', attempt: 1, maxAttempts: 1 } as unknown as AutomationRun;
-const inGrace = (name = 'Build worker') => ({ id: 'job-1', name, failureGraceStartedAt: 5, consecutiveFailures: 5 }) as unknown as Automation;
+const inGrace = (name = 'Build worker') => ({ id: 'job-1', name, trigger: { kind: 'schedule' }, failureGraceStartedAt: 5, consecutiveFailures: 5 }) as unknown as Automation;
 
 function host(outcome: ReturnType<AutomationTerminalRunHost['store']['recordRunOutcome']>): AutomationTerminalRunHost {
   return {
@@ -32,7 +32,7 @@ describe('the notice when a repeating job starts its grace period', () => {
   beforeEach(() => { notify.mockClear(); });
 
   it('says what will happen, under the breaker notice\'s kind and fingerprint so the later switch-off folds into it', () => {
-    notifyAutomationInGrace('job-1', 'Build worker');
+    notifyAutomationInGrace(inGrace());
     expect(notify).toHaveBeenCalledExactlyOnceWith({
       kind: 'automation-breaker',
       title: 'A scheduled job keeps failing',
@@ -43,10 +43,17 @@ describe('the notice when a repeating job starts its grace period', () => {
     });
   });
 
+  it('does not speak of a schedule for a job that an email starts', () => {
+    notifyAutomationInGrace({ ...inGrace(), trigger: { kind: 'mail', watchId: 'rule-1' } });
+    const { title, body } = notify.mock.calls[0][0] as { title: string; body: string };
+    expect(title).toBe('A job keeps failing');
+    expect(body).toBe('Build worker has failed 5 times in a row. It still starts as usual, and Harness will switch it off if it keeps failing for 14 more days.');
+  });
+
   it('is sent once, on the failure that enters grace, and the page is told at once', () => {
     const entering = host({ automation: inGrace(), autoDisabled: false, enteredGrace: true });
     handleTerminalRun(entering, failedRun);
-    expect(entering.notifyInGrace).toHaveBeenCalledExactlyOnceWith('job-1', 'Build worker');
+    expect(entering.notifyInGrace).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'job-1', name: 'Build worker' }));
     expect(entering.notifyAutoDisabled).not.toHaveBeenCalled();
     expect(entering.emitAutomationState).toHaveBeenCalledWith('job-1');
     expect(entering.events.emitScheduleDeactivated).not.toHaveBeenCalled();

@@ -135,7 +135,7 @@ export function parseClaudeOutput(raw: string, id: string, quota: (notice: strin
     }
 
     const stopMeta = resultMetadata(planLimitNotice !== undefined ? quota(planLimitNotice) : undefined, resultStop);
-    const metadata = { ...(stopMeta.metadata ?? {}), ...(turnMetadata ?? {}) };
+    const metadata = { ...stopMeta.metadata, ...turnMetadata };
     return {
       id,
       content: structuredOutputContent(structuredCandidates) ?? content.trim(),

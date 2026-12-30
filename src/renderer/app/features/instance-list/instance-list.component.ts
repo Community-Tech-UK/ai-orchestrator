@@ -1,5 +1,6 @@
 /** Project-grouped session rail. */
 import { contextMenuOpenedByKeyboard, groupSessionCopyActions } from './session-menu-groups';
+import { sessionRailReveal } from './session-rail-reveal';
 import { watcherMenuItems } from './session-watcher-menu';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
 import { SettingsStore } from '../../core/state/settings.store';
@@ -207,6 +208,7 @@ export class InstanceListComponent implements OnDestroy {
       this.openProjectMenuKey() !== null
   );
 
+  private readonly revealSelection = sessionRailReveal(this);
   protected railInput = computed<ProjectRailBuildInput>(() => {
     this.newSessionDraft.revision();
     return {
@@ -218,6 +220,7 @@ export class InstanceListComponent implements OnDestroy {
       location: this.locationFilter(),
       historyVisibility: this.historyVisibilityMode(),
       historyTimeWindow: this.historyTimeWindow(),
+      revealSelection: this.revealSelection(),
       selectedId: this.selectedId(),
       selectedHistoryEntryId: this.historyStore.previewEntryId(),
       collapsed: this.collapsedIds(),
@@ -261,20 +264,7 @@ export class InstanceListComponent implements OnDestroy {
         return next;
       });
 
-      this.collapsedIds.update((current) => {
-        let changed = false;
-        const next = new Set(current);
-        let parentId = selected.parentId;
-
-        while (parentId) {
-          if (next.delete(parentId)) {
-            changed = true;
-          }
-          parentId = this.store.instancesMap().get(parentId)?.parentId ?? null;
-        }
-
-        return changed ? next : current;
-      });
+      this.expandSelectedParents();
     });
 
     let previousRootIds = new Set<string>();
@@ -445,6 +435,20 @@ export class InstanceListComponent implements OnDestroy {
 
   onRestartInstance(instanceId: string): void {
     this.store.restartInstance(instanceId);
+  }
+
+  expandSelectedParents(): void {
+    this.collapsedIds.update(current => {
+      let parentId = this.store.selectedInstance()?.parentId;
+      if (!parentId) return current;
+      const instances = this.store.instancesMap();
+      const next = new Set(current);
+      while (parentId) {
+        next.delete(parentId);
+        parentId = instances.get(parentId)?.parentId;
+      }
+      return next.size === current.size ? current : next;
+    });
   }
 
   onToggleExpand(instanceId: string): void {
@@ -1179,8 +1183,6 @@ export class InstanceListComponent implements OnDestroy {
     if (this.openProjectMenuKey() && (!targetEl || !targetEl.closest('.project-menu-anchor'))) {
       this.closeProjectMenu({ restoreFocus: false });
     }
-
-
   }
 
   @HostListener('document:keydown', ['$event'])

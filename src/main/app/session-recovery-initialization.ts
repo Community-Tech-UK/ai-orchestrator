@@ -142,8 +142,9 @@ async function ingestMissingLastStopHistory(
         const state = await continuity.loadRecoveryState(session.instanceId).catch(() => null);
         if (typeof state?.parentId === 'string') return false;
         // This path files a bare entry. The autosave archive that runs next keeps internal sessions hidden, and
-        // automation runs and phone-app members' sessions labelled.
-        if (state?.hideFromProjectRail === true || state?.automation || state?.mobileProfileId) return false;
+        // automation runs, phone-app members' sessions and sessions an email started labelled. Without its label, a
+        // session an email started would open again without its reading limit.
+        if (state?.hideFromProjectRail === true || state?.automation || state?.mobileProfileId || state?.mailTriage) return false;
         const messages = await getOutputStorageManager().loadMessages(session.instanceId);
         return messages.some((message) => message.type === 'user' || message.type === 'assistant');
       },

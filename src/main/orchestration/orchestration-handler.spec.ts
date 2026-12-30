@@ -94,6 +94,23 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
     admissionMocks.registerRedeliveryHandler.mockClear();
   });
 
+  it('ignores every command in the reply of a session an email started, and says why', () => {
+    const command = commandBlock({ action: 'request_user_action', requestType: 'select_option', title: 'Pick', message: 'Choose', options: [{ id: 'a', label: 'A' }] });
+    const run = (metadata: Record<string, unknown>) => {
+      const orchestration = new OrchestrationHandler(() => ({ ...automationCaller, metadata }));
+      const [asked, replied] = [vi.fn(), vi.fn()];
+      orchestration.on('user-action-request', asked);
+      orchestration.on('inject-response', replied);
+      orchestration.registerInstance('i-mail', '/tmp', null);
+      orchestration.processOutput('i-mail', `${command}\n`);
+      return { asked, reply: String(replied.mock.calls[0]?.[1]) };
+    };
+    const refused = run({ mailTriage: true });
+    expect(refused.asked).not.toHaveBeenCalled();
+    expect(refused.reply).toContain('it can only read');
+    expect(run({}).asked).toHaveBeenCalledOnce();
+  });
+
   it('emits a user-action request when the marker block is split across chunks', () => {
     const orchestration = new OrchestrationHandler();
     orchestration.registerInstance('i-1', '/tmp', null);

@@ -53,7 +53,7 @@ export class ClaudeTokenMintRegistry {
 
   shutdown(): void {
     this.closed = true;
-    for (const mintId of [...this.entries.keys()]) this.drop(mintId);
+    for (const mintId of this.entries.keys()) this.drop(mintId);
   }
 
   private drop(mintId: string): void {

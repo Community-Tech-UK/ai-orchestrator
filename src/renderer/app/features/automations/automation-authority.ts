@@ -24,6 +24,7 @@ import type {
 } from '../../../../shared/types/automation.types';
 import { AUTOMATION_FAILURE_GRACE_DAYS, AUTOMATION_FAILURE_LIMIT } from '../../../../shared/automations/automation-failure-grace';
 import type { AutomationFormModel } from './automation-form-model';
+import { otherStart } from './schedule-format';
 
 export type AutomationAuthorityEnforcement = 'technical' | 'instruction-only';
 
@@ -41,6 +42,7 @@ export type AutomationAuthoritySource =
   | 'action.workingDirectory'
   | 'action.forceNodeId'
   | 'action.yoloMode'
+  | 'trigger'
   | 'action.prompt'
   | 'action.loop.isolateWorkspace'
   | 'action.loop.verifyCommand'
@@ -73,11 +75,13 @@ export interface AutomationAuthorityContract {
 export interface AutomationAuthorityInput {
   workingDirectory: string;
   yoloMode: boolean;
+  /** An email starts it, so its session is held to reading (`mail-triage-tools.ts`). */
+  startedByEmail: boolean;
   forceNodeId?: string;
   concurrencyPolicy: AutomationConcurrencyPolicy;
   destinationKind: 'newInstance' | 'thread';
-  /** A repeating job gets a grace period at the failure limit; a one-time job is switched off at once. */
-  scheduleType: 'cron' | 'oneTime';
+  /** A repeating job gets a grace period at the failure limit; a one-time job is switched off at once. `none`: no timer starts it. */
+  scheduleType: 'cron' | 'oneTime' | 'none';
   loop: {
     enabled: boolean;
     verifyCommand: string;
@@ -96,13 +100,14 @@ export function formToAuthorityInput(model: AutomationFormModel): AutomationAuth
   return {
     workingDirectory: model.workingDirectory,
     yoloMode: model.yoloMode,
+    startedByEmail: model.keptTrigger?.kind === 'mail',
     forceNodeId: model.forceNodeId.trim() || undefined,
     concurrencyPolicy: model.concurrencyPolicy,
     // The automation form never edits `destination` — every automation it
     // creates or edits reports into a brand-new session (see
     // automations-page.component.ts#save, which never sets `destination`).
     destinationKind: 'newInstance',
-    scheduleType: model.scheduleType,
+    scheduleType: model.keptTrigger ? 'none' : model.scheduleType,
     loop: {
       enabled: model.loopEnabled,
       verifyCommand: model.loopVerifyCommand.trim(),
@@ -119,10 +124,11 @@ export function automationToAuthorityInput(automation: Automation): AutomationAu
   return {
     workingDirectory: automation.action.workingDirectory,
     yoloMode: automation.action.yoloMode ?? false,
+    startedByEmail: automation.trigger?.kind === 'mail',
     forceNodeId: automation.action.forceNodeId,
     concurrencyPolicy: automation.concurrencyPolicy,
     destinationKind: automation.destination.kind,
-    scheduleType: automation.schedule.type,
+    scheduleType: otherStart(automation) === null ? automation.schedule.type : 'none',
     loop: {
       enabled: Boolean(automation.action.loop),
       verifyCommand: automation.action.loop?.verifyCommand ?? '',
@@ -196,6 +202,16 @@ function mayAccessCard(input: AutomationAuthorityInput): AutomationAuthorityCard
  * separate git worktree before any file is touched (loop-coordinator.ts).
  */
 function mayChangeCard(input: AutomationAuthorityInput): AutomationAuthorityCard {
+  if (input.startedByEmail) {
+    return {
+      kind: 'mayChange', title: 'May change',
+      statements: [{
+        statement: 'Nothing. An email starts it, so it can read files but can\'t change them, run commands, browse or use connectors.',
+        enforcement: 'technical',
+        source: 'trigger',
+      }],
+    };
+  }
   const statements: AutomationAuthorityStatement[] = [];
   statements.push(
     input.yoloMode
@@ -237,6 +253,12 @@ function mayChangeCard(input: AutomationAuthorityInput): AutomationAuthorityCard
  * avoid (e.g. "don't push") — that gap is reported honestly.
  */
 function mustAskBeforeCard(input: AutomationAuthorityInput): AutomationAuthorityCard {
+  if (input.startedByEmail) {
+    return {
+      kind: 'mustAskBefore', title: 'Must ask before',
+      statements: [{ statement: 'It never asks. Anything beyond reading is refused, and it carries on without it.', enforcement: 'technical', source: 'trigger' }],
+    };
+  }
   const statements: AutomationAuthorityStatement[] = [];
   if (!input.yoloMode) {
     statements.push({
@@ -272,6 +294,8 @@ function stopsWhenCard(input: AutomationAuthorityInput): AutomationAuthorityCard
     {
       statement: input.scheduleType === 'cron'
         ? `After ${AUTOMATION_FAILURE_LIMIT} runs in a row fail, it is tried at most once a day for up to ${AUTOMATION_FAILURE_GRACE_DAYS} more days, then pauses itself until it's re-enabled.`
+        : input.scheduleType === 'none'
+        ? `After ${AUTOMATION_FAILURE_LIMIT} runs in a row fail, it has up to ${AUTOMATION_FAILURE_GRACE_DAYS} more days to work again, then pauses itself until it's re-enabled.`
         : `Automatically pauses itself after ${AUTOMATION_FAILURE_LIMIT} runs in a row fail, until it's re-enabled.`,
       enforcement: 'technical',
       source: 'system:consecutive-failure-breaker',
@@ -285,7 +309,7 @@ function stopsWhenCard(input: AutomationAuthorityInput): AutomationAuthorityCard
   statements.push(
     input.concurrencyPolicy === 'queue'
       ? {
-          statement: 'Queues a scheduled run behind an in-progress one instead of skipping it.',
+          statement: 'Queues a new run behind an in-progress one instead of skipping it.',
           enforcement: 'technical',
           source: 'concurrencyPolicy',
         }

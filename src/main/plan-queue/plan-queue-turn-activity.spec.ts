@@ -32,7 +32,6 @@ describe('queue round activity persistence', () => {
       runLoopMigrations(db);
       const store = new PlanQueueStore(db);
       store.upsertRun(run); store.upsertItem(item);
-      let flow!: PlanQueueItemFlow;
       const source = new class extends EventEmitter {
         getInstance = () => ({ id: 'worker', status: 'busy' as const, outputBuffer: [] });
       }();
@@ -58,7 +57,7 @@ describe('queue round activity persistence', () => {
         liveParentId: () => undefined, resolveRunParent: () => undefined, requestPump: () => undefined,
         selectVerifier: async () => { throw new Error('No verifier may start in this test'); },
       };
-      flow = new PlanQueueItemFlow(host);
+      const flow = new PlanQueueItemFlow(host);
       tracker.attach(); tracker.track('worker', 'the task');
       const emit = (event: Record<string, unknown>) => source.emit('provider:normalized-event', { instanceId: 'worker', event });
       emit({ kind: 'output', messageType: 'assistant', content: 'Checking.' });

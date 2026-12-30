@@ -264,7 +264,7 @@ describe('LivetestChildService', () => {
 
     it('caps long lines and the line count', async () => {
       const { service, instances } = withChild();
-      instances.get('child-9')!.outputBuffer = Array.from({ length: 300 }, (_, i) => (
+      instances.get('child-9')!.outputBuffer = Array.from({ length: 300 }, () => (
         { type: 'assistant', content: 'x'.repeat(5_000) }));
       const read = service.read(OWNER, 'child-9', 10_000);
       expect(read.output).toHaveLength(200);

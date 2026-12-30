@@ -201,6 +201,9 @@ export interface ConversationHistoryEntry {
    */
   linearRunSession?: boolean;
 
+  /** An email started this conversation, so reopening or forking it keeps it to reading. Absent on every other one. */
+  mailTriage?: boolean;
+
   /**
    * The user switched "Keep sessions going without me" off for this conversation. Reopening or forking it from
    * History keeps it off. Absent when the watcher may act on it.

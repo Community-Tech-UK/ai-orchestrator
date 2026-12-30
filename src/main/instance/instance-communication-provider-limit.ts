@@ -130,5 +130,5 @@ export function shouldSkipKnownProviderLimitDispatch(
   params: NonNullable<Parameters<NonNullable<CommunicationDependencies['checkKnownProviderLimitBeforeSend']>>[0]>,
 ): boolean {
   const outcome = check?.(params);
-  return outcome === 'parked' || outcome === 'already-parked' || outcome === 'switching-account';
+  return outcome === 'parked' || outcome === 'already-parked' || outcome === 'switching-account' || outcome === 'held';
 }

@@ -336,6 +336,7 @@ export class LoopCoordinator extends EventEmitter {
   private resourceGovernor: LoopResourceGovernor | null = null;
   /** Prevents new child turns while storage maintenance owns the RLM DB. */
   private maintenanceGate: (() => boolean) | null = null;
+  private startGuard: ((chatId: string) => void) | null = null;
   private preIterationGuard = new LoopPreIterationGuard({
     isCancelled: (loopRunId) => this.lifecycle.isCancelled(loopRunId),
     waitWhilePaused: (loopRunId) => this.waitWhilePaused(loopRunId),
@@ -477,6 +478,8 @@ export class LoopCoordinator extends EventEmitter {
   private contextSurvivalManager: LoopContextSurvivalManager | null = defaultLoopContextSurvivalManager;
   setContextSurvivalManager(manager: LoopContextSurvivalManager | null): void { this.contextSurvivalManager = manager; }
   setResourceGovernor(governor: LoopResourceGovernor | null): void { this.resourceGovernor = governor; }
+  /** Called before every start. It throws, in plain words, for a session that may not run a loop. */
+  setStartGuard(guard: ((chatId: string) => void) | null): void { this.startGuard = guard; }
   setMaintenanceGate(gate: (() => boolean) | null): void { this.maintenanceGate = gate; }
 
   /**
@@ -750,6 +753,7 @@ export class LoopCoordinator extends EventEmitter {
     attachments?: LoopAttachment[],
     runtimeContext?: LoopRuntimeContext,
   ): Promise<LoopState> {
+    this.startGuard?.(chatId);
     // Remember whether the caller explicitly configured belt-and-braces.
     // `materializeConfig` collapses `undefined` into a concrete boolean so
     // this is our only chance to distinguish "default off" from

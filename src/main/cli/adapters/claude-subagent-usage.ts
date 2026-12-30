@@ -78,7 +78,7 @@ interface HelperRun {
   nested:boolean;
 }
 const MAX_TRACKED=1000;
-const SAFE_MODEL=/^[A-Za-z0-9._\[\]:-]{1,100}$/;
+const SAFE_MODEL=/^[A-Za-z0-9._[\]:-]{1,100}$/;
 function remember<V>(map:Map<string,V>,key:string,value:V):void {
   map.delete(key);map.set(key,value);
   while (map.size>MAX_TRACKED) map.delete(map.keys().next().value!);

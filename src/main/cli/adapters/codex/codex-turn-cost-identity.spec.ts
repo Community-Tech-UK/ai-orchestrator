@@ -34,7 +34,10 @@ describe('native Codex turn identity reaches cost attribution', () => {
     const adapter = new CodexCliAdapter({ instanceId: 'instance', model: 'gpt-6-astra', sessionKind: 'chat' });
     const subscribers = new Set<(notification: AppServerNotification) => void>();
     let turns = 0;
-    const emit = (notification: AppServerNotification) => { for (const listener of [...subscribers]) listener(notification); };
+    const emit = (notification: AppServerNotification) => {
+      const snapshot = [...subscribers];
+      for (const listener of snapshot) listener(notification);
+    };
     const client = {
       exitPromise: new Promise<void>(() => { /* No provider process. */ }),
       subscribeNotifications(listener: (notification: AppServerNotification) => void) {

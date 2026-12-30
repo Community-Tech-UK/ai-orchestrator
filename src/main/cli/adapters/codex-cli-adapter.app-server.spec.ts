@@ -3476,7 +3476,7 @@ describe('CodexCliAdapter', () => {
       await firstTurn;
       await vi.waitFor(() => expect(client.request).toHaveBeenCalledTimes(4));
       expect(client.request.mock.calls[2]?.[0]).toBe('thread/inject_items');
-      const redelivered = (client.request.mock.calls[2]?.[1]?.['items'] as { content: { text: string }[] }[])[0]?.content[0]?.text;
+      const redelivered = (client.request.mock.calls[2]?.[1]?.['items'] as { content: { text: string }[] }[] | undefined)?.[0]?.content[0]?.text;
       expect(redelivered).toContain('Harness re-delivery');
       expect(redelivered).toContain('child-42');
       expect(client.request.mock.calls[3]?.[0]).toBe('turn/start');

@@ -81,9 +81,9 @@ describe('RemoteBrowserExtensionBridge', () => {
       extensionVersion, extensionStartedAt: 1_000,
       extensionInstanceId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
     }, () => true);
-    expect(commandStore.pollCommand).toHaveBeenCalledWith('node:node-1', expect.objectContaining({
-      ...(extensionVersion === '0.2.61' ? { allowDeviceLoginCommands: true } : {}),
-    }));
+    expect(commandStore.pollCommand).toHaveBeenCalledWith('node:node-1', expect.objectContaining(
+      extensionVersion === '0.2.61' ? { allowDeviceLoginCommands: true } : {},
+    ));
     if (extensionVersion === '0.2.60') {
       expect(commandStore.pollCommand.mock.calls[0]?.[1]).not.toHaveProperty('allowDeviceLoginCommands', true);
     }

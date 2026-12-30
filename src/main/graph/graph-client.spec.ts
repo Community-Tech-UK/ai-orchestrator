@@ -422,6 +422,58 @@ describe('GraphClient', () => {
     await expect(client.listCalendars(TEST_ACCOUNT_KEY)).rejects.toThrow('graph_api_error:403');
     await expect(client.listCalendars(TEST_ACCOUNT_KEY)).rejects.not.toThrow(TEST_TOKEN);
   });
+
+  describe('watching a mail folder', () => {
+    const BASE = 'https://graph.microsoft.com/v1.0';
+    const delta = (folder = 'folder-1', query = '$skiptoken=next') => `${BASE}/me/mailFolders('${folder}')/messages/delta?${query}`;
+    const reading = (respond: (url: URL, init: RequestInit) => Response) => {
+      const calls: { url: URL; init: RequestInit }[] = [];
+      const client = createClient({ fetch: async (url, init) => { calls.push({ url: new URL(String(url)), init: init! }); return respond(new URL(String(url)), init!); } });
+      return { client, calls };
+    };
+
+    it('asks for headers only, with ids that survive a move, and never for a body', async () => {
+      const { client, calls } = reading(() => jsonResponse({ value: [{ id: 'm1' }], '@odata.deltaLink': delta('folder-1', '$deltatoken=here') }));
+      const page = await client.readMailDelta(TEST_ACCOUNT_KEY, 'folder-1', { since: Date.UTC(2027, 0, 11) });
+      expect(page).toEqual({ rows: [{ id: 'm1' }], deltaLink: delta('folder-1', '$deltatoken=here') });
+      const [{ url, init }] = calls;
+      expect(init.method ?? 'GET').toBe('GET');
+      expect(url.searchParams.get('$filter')).toBe('receivedDateTime ge 2027-01-11T00:00:00.000Z');
+      expect(url.searchParams.get('$select')).not.toMatch(/body|preview/i);
+      expect(new Headers(init.headers).get('prefer')).toContain('IdType="ImmutableId"');
+    });
+
+    it('follows a saved place exactly, and only when it belongs to this folder on Microsoft\'s own address', async () => {
+      const { client, calls } = reading(() => jsonResponse({ value: [], '@odata.nextLink': delta() }));
+      await client.readMailDelta(TEST_ACCOUNT_KEY, 'folder-1', { link: delta() });
+      expect(calls[0].url.toString()).toBe(new URL(delta()).toString());
+      for (const link of [delta('folder-2'), delta().replace('graph.microsoft.com', 'graph.example.test'), `${BASE}/me/messages/delta?$skiptoken=next`, `${BASE}/me/mailFolders('folder-1')/messages`, 'not a link']) {
+        await expect(client.readMailDelta(TEST_ACCOUNT_KEY, 'folder-1', { link })).rejects.toThrow('invalid_delta_link');
+      }
+      expect(calls).toHaveLength(1);
+    });
+
+    it('refuses an answer whose own next link leaves the folder, or one with no place to continue from', async () => {
+      for (const body of [{ value: [], '@odata.nextLink': delta('folder-2') }, { value: [] }, { value: [], '@odata.nextLink': delta(), '@odata.deltaLink': delta() }, { '@odata.deltaLink': delta() }]) {
+        await expect(reading(() => jsonResponse(body)).client.readMailDelta(TEST_ACCOUNT_KEY, 'folder-1', { since: 0 })).rejects.toThrow('graph_api_error');
+      }
+    });
+
+    it('reports a refusal once, with how long to wait and none of Microsoft\'s wording', async () => {
+      const { client, calls } = reading(() => jsonResponse({ error: { code: 'TooManyRequests', message: 'me@dingley.test is busy' } }, 429, { 'retry-after': '120' }));
+      const refusal = await client.readMailDelta(TEST_ACCOUNT_KEY, 'folder-1', { since: 0 }).catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ status: 429, code: 'TooManyRequests', retryAfterMs: 120_000 });
+      expect(String(refusal)).not.toContain('dingley');
+      expect(calls).toHaveLength(1);
+    });
+
+    it('finds a folder\'s lasting id and reads one message\'s headers without its body', async () => {
+      const { client, calls } = reading((url) => jsonResponse({ id: url.pathname.includes('mailFolders') ? 'folder-1' : 'm1' }));
+      expect(await client.mailFolderId(TEST_ACCOUNT_KEY, 'inbox')).toBe('folder-1');
+      expect(await client.readMailHeaders(TEST_ACCOUNT_KEY, 'm1')).toEqual({ id: 'm1' });
+      expect(calls.every(({ url, init }) => (init.method ?? 'GET') === 'GET' && !/body|preview/i.test(url.search))).toBe(true);
+    });
+  });
 });
 
 function createClient(options: Omit<GraphClientOptions, 'tokenProvider'>) {

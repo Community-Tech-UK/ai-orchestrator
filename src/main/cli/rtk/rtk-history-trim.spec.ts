@@ -201,7 +201,7 @@ describe('trimRtkHistory', () => {
       const inner = factory();
       return new Proxy(inner, {
         get(target, prop) {
-          if (prop === 'prepare') return (sql: string) => (/^DELETE FROM commands/.test(sql) ? busyStatement : target.prepare(sql));
+          if (prop === 'prepare') return (sql: string) => (sql.startsWith('DELETE FROM commands') ? busyStatement : target.prepare(sql));
           const val = (target as unknown as Record<string, unknown>)[prop as string];
           return typeof val === 'function' ? (val as (...a: unknown[]) => unknown).bind(target) : val;
         },

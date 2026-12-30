@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   automationByline,
   automationToForm,
+  commonWorkingDirectory,
   formToSchedule,
   draftScheduleLabel,
   projectSubtitle,
   projectTitle,
+  templateToForm,
 } from './automation-form-mappers';
 import type { Automation } from '../../../../shared/types/automation.types';
 import type { AutomationDraft } from '../../core/state/automation.store';
-import { emptyForm } from './automation-form-model';
+import { emptyForm, formToTrigger } from './automation-form-model';
 
 describe('automation-form-mappers', () => {
   it('labels one-time and cron drafts', () => {
@@ -51,6 +53,33 @@ describe('automation-form-mappers', () => {
     expect(projectTitle('   ')).toBe('No workspace');
     expect(projectSubtitle('/Users/suas/work/app')).toBe('~/work/app');
     expect(projectSubtitle('')).toBe('Automations without a working directory');
+  });
+
+  it('sends back untouched a trigger the form can\'t set', () => {
+    const job = (trigger: Automation['trigger']) => ({
+      name: 'job', schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' }, action: { prompt: 'go', workingDirectory: '/a' }, trigger,
+    }) as Automation;
+    for (const trigger of [{ kind: 'mail', watchId: 'rule-1' }, { kind: 'unsupported' }] as const) {
+      const form = automationToForm(job(trigger));
+      expect(form.triggerKind).toBe(trigger.kind);
+      expect(formToTrigger({ ...form, name: 'renamed' })).toEqual(trigger);
+    }
+    expect(formToTrigger(automationToForm(job({ kind: 'schedule' })))).toEqual({ kind: 'schedule' });
+  });
+
+  it('fills in a template, but not a time for a job that has none', () => {
+    const template = {
+      id: 't', name: 'Review', description: 'Weekly', prompt: 'Review it', tags: [], suggestedSchedule: { type: 'cron' as const, expression: '0 8 * * 1', timezone: 'UTC' },
+    };
+    expect(templateToForm({ ...emptyForm(), name: 'Mine' }, template)).toMatchObject({ name: 'Mine', description: 'Weekly', prompt: 'Review it', cronExpression: '0 8 * * 1' });
+    const byMail = { ...emptyForm(), triggerKind: 'mail' as const, keptTrigger: { kind: 'mail' as const, watchId: 'w' } };
+    expect(templateToForm(byMail, template)).toMatchObject({ prompt: 'Review it', cronExpression: '0 9 * * *' });
+  });
+
+  it('suggests the folder most jobs use', () => {
+    const at = (workingDirectory: string) => ({ action: { workingDirectory } }) as Automation;
+    expect(commonWorkingDirectory([at('/a'), at('/b'), at(' /b '), at('')])).toBe('/b');
+    expect(commonWorkingDirectory([])).toBe('');
   });
 
   describe('end date', () => {

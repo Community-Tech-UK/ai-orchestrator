@@ -62,11 +62,10 @@ async function checkLoginForRecovery(service: SessionService, approval: BrowserA
 
 /**
  * Interrupts a person asked for: Stop in the window, phone, chat channel or thin
- * client, Stop on the loop it runs, or Pause. A steering message typed in the window arrives as the same
- * 'renderer-ipc' interrupt as Stop, so it cancels too; that is safe (nothing is
- * released) and the agent asks again if it still needs access.
+ * client, Stop on the loop it runs, or Pause. Sending a queued message at once cancels too; that is safe
+ * (nothing is released) and the agent asks again if it still needs access.
  */
-const PERSON_STOP_ORIGINS = new Set(['renderer-ipc', 'mobile-gateway', 'channel-command', 'thin-client', 'loop-stop', 'pause']);
+const PERSON_STOP_ORIGINS = new Set(['renderer-ipc', 'queued-send', 'mobile-gateway', 'channel-command', 'thin-client', 'loop-stop', 'pause']);
 
 /**
  * A removed session's browser access recovery must never run afterwards, nor

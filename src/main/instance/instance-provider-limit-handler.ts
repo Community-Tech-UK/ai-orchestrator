@@ -331,7 +331,7 @@ export class InstanceProviderLimitHandler {
    * Unlike {@link maybePark}, a miss is intentionally silent: preflight runs
    * for every send, so it must not start a quota probe or write another row.
    */
-  maybeParkKnown(params: MaybeParkKnownParams, opts?: { preemptive?: boolean }): ProviderLimitTurnOutcome {
+  maybeParkKnown(params: MaybeParkKnownParams, opts?: { preemptive?: boolean; email?: 'look' | 'send' }): ProviderLimitTurnOutcome | 'held' {
     const deps = this.deps;
     if (!deps) return 'skipped';
     if (this.isSwitchingAccount(params.instanceId, params.accountProfileId)) {
@@ -372,6 +372,8 @@ export class InstanceProviderLimitHandler {
     // may not be: switch before sending instead of holding the turn.
     const failoverParams = this.failoverParams(effectiveParams, accountProfileId, knownLimit.resumeAt);
     const plan = failoverParams ? deps.accountFailover?.plan(failoverParams) : undefined;
+    // An email waits for the limit without a park: the session had finished, so a resume would have nothing to continue.
+    if (opts?.email && (plan?.kind !== 'switch' || opts.email === 'look')) return plan?.kind === 'switch' ? 'skipped' : 'held';
     const holdOptions = { forceHold: true, assumedReset: isAssumedProviderLimit(knownLimit.source) };
     if (failoverParams && plan?.kind === 'switch') {
       this.startAccountFailover(failoverParams, effectiveParams, providerId, knownLimit.resumeAt, holdOptions);
@@ -391,9 +393,9 @@ export class InstanceProviderLimitHandler {
    * responses) must wait: the session is moving account or parked, or its
    * account has a known limit. A known limit starts the preflight's own
    * switch-or-hold with nothing to re-send, so the switch's respawn or the
-   * park's resume releases what was held.
+   * park's resume releases what was held. `email`: it hands over an arrived email, which never parks; `look` changes nothing.
    */
-  holdAutomatedTurn(instanceId: string): boolean {
+  holdAutomatedTurn(instanceId: string, email?: 'look' | 'send'): boolean {
     if (!this.deps) return false;
     if (this.parked.has(instanceId) || this.isSwitchingAccount(instanceId)) return true;
     const info = this.deps.getProviderModel?.(instanceId);
@@ -405,7 +407,7 @@ export class InstanceProviderLimitHandler {
       reason: 'Known active provider limit; holding automated turns until the session can continue',
       resumePrompt: null,
       accountProfileId: info.accountProfileId ?? null,
-    }, { preemptive: false }) !== 'skipped';
+    }, { preemptive: false, email }) !== 'skipped';
   }
 
   /** A recorded limit newer quota evidence contradicts stops holding the send (see provider-limit-lift.ts). */

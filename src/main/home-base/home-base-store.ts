@@ -15,6 +15,7 @@ export interface HomeBaseLink {
 }
 
 export type HomeBaseSummary = Omit<HomeBaseLink, 'token'>;
+type StoredLink = z.infer<typeof StoredLinkSchema>;
 
 export interface HomeBaseStorePersistence {
   load(): string | undefined;
@@ -37,10 +38,11 @@ const StoredLinkSchema = z.object({
 
 export const HOME_BASE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 
-function summarize(link: HomeBaseLink): HomeBaseSummary {
+function summarize(link: HomeBaseSummary): HomeBaseSummary {
   return { name: link.name, baseUrl: link.baseUrl, deviceId: link.deviceId, pairedAt: link.pairedAt };
 }
 
+/** One sign-in that can't be read never stops the others, or its own pairing, from being listed, removed and replaced. */
 export class HomeBaseStore {
   constructor(
     private readonly persistence: HomeBaseStorePersistence,
@@ -51,14 +53,24 @@ export class HomeBaseStore {
     return this.read().map(summarize);
   }
 
-  get(name: string): HomeBaseLink | undefined {
-    const wanted = name.trim().toLowerCase();
-    return this.read().find((link) => link.name.toLowerCase() === wanted);
+  get(name: string): HomeBaseSummary | undefined {
+    const found = this.find(name);
+    return found && summarize(found);
+  }
+
+  token(name: string): string {
+    const found = this.find(name);
+    if (!found) throw new Error(`No home base called ${name} is paired.`);
+    try {
+      return this.cipher.decrypt(found.encryptedToken);
+    } catch (cause) {
+      throw new Error(`Harness can't read its saved sign-in for ${found.name}. Restart Harness. If that doesn't help, remove ${found.name} from this computer's home bases and pair it again.`, { cause });
+    }
   }
 
   add(link: HomeBaseLink): void {
     if (this.get(link.name)) throw new Error(`A home base called ${link.name} is already paired. Remove it first.`);
-    this.write([...this.read(), link]);
+    this.write([...this.read(), { ...summarize(link), encryptedToken: this.cipher.encrypt(link.token) }]);
   }
 
   remove(name: string): boolean {
@@ -70,23 +82,22 @@ export class HomeBaseStore {
     return true;
   }
 
-  private read(): HomeBaseLink[] {
-    const raw = this.persistence.load();
-    if (!raw) return [];
-    return z.array(StoredLinkSchema).parse(JSON.parse(raw)).map((stored) => ({
-      name: stored.name,
-      baseUrl: stored.baseUrl,
-      deviceId: stored.deviceId,
-      pairedAt: stored.pairedAt,
-      token: this.cipher.decrypt(stored.encryptedToken),
-    }));
+  private find(name: string): StoredLink | undefined {
+    const wanted = name.trim().toLowerCase();
+    return this.read().find((link) => link.name.toLowerCase() === wanted);
   }
 
-  private write(links: HomeBaseLink[]): void {
-    this.persistence.save(JSON.stringify(links.map((link) => ({
-      ...summarize(link),
-      encryptedToken: this.cipher.encrypt(link.token),
-    }))));
+  private read(): StoredLink[] {
+    try {
+      const raw = this.persistence.load();
+      return raw ? z.array(StoredLinkSchema).parse(JSON.parse(raw)) : [];
+    } catch (cause) {
+      throw new Error('Harness can\'t read its saved list of home bases. Restart Harness. If that doesn\'t help, ask a session to move home-bases.json out of the Harness data folder, then pair your home base again.', { cause });
+    }
+  }
+
+  private write(links: StoredLink[]): void {
+    this.persistence.save(JSON.stringify(links));
   }
 }
 
@@ -96,8 +107,11 @@ export function fileHomeBasePersistence(filePath: string): HomeBaseStorePersiste
     load: () => (fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : undefined),
     save: (json) => {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, json, { mode: 0o600 });
-      fs.chmodSync(filePath, 0o600);
+      // Written beside it first, so stopping halfway can't damage the saved list.
+      const partial = `${filePath}.tmp`;
+      fs.writeFileSync(partial, json, { mode: 0o600 });
+      fs.chmodSync(partial, 0o600);
+      fs.renameSync(partial, filePath);
     },
   };
 }

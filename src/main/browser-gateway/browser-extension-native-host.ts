@@ -333,7 +333,7 @@ function parseBrowserExtensionNativeMessage(
       tabs: message['tabs']
         .filter(isRecord)
         .map((tab) => tab as unknown as BrowserAttachExistingTabRequest),
-      ...(openTabsOf(message['openTabs']) ?? {}),
+      ...openTabsOf(message['openTabs']),
       ...extensionRuntimeEvidence(message),
     };
   }

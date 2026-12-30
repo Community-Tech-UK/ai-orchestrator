@@ -2,7 +2,7 @@ import { MobileListFeedbackComponent } from '../../shared/mobile-list-feedback.c
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
-import type { MobileAutomationDto, MobileAutomationScheduleDto } from '../../core/models';
+import type { MobileAutomationDto } from '../../core/models';
 import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
@@ -59,7 +59,8 @@ export class AutomationsComponent {
 
   protected back(): void { void this.router.navigate(['/projects']); }
 
-  protected scheduleLabel(schedule: MobileAutomationScheduleDto): string {
+  protected scheduleLabel({ schedule, startsFrom }: MobileAutomationDto): string {
+    if (startsFrom) return startsFrom === 'email' ? 'Starts when a matching email arrives' : 'Set by a newer version of Harness';
     if (schedule.type === 'oneTime') return 'One time';
     return `${schedule.expression} · ${schedule.timezone}`;
   }

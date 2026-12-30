@@ -102,6 +102,53 @@ describe('Mobile steering HTTP boundary', () => {
     expect(source.steerInput).not.toHaveBeenCalled();
     expect(source.sendInput).not.toHaveBeenCalled();
   });
+  it('sends only the selected queued item with its stored attachments and original typed time', async () => {
+    const snapshot = async () => (await fetch(`${base}/api/snapshot`, {
+      headers: { authorization: `Bearer ${token}` },
+    }).then(r => r.json())).instances[0].queuedMessages;
+    await post('input', { message: 'later' });
+    const { queueId } = await (await post('input', { message: 'first', attachments: [attachment] })).json();
+    const queued = await snapshot();
+    const action = `queue/${queueId}/send-now`;
+    expect((await post(action, undefined, 'a', false)).status).toBe(401);
+    expect((await post(action, undefined, 'missing')).status).toBe(404);
+    vi.mocked(source.steerInput).mockRejectedValueOnce(new Error('Refused'));
+    expect((await post(action, undefined)).status).toBe(500);
+    expect(await snapshot()).toEqual(queued);
+    expect((await post(action, undefined)).status).toBe(200);
+    expect(source.steerInput).toHaveBeenLastCalledWith('a', 'first', [attachment],
+      { kind: 'person', typedAt: queued[1].enqueuedAt });
+    expect(await snapshot()).toEqual([queued[0]]);
+    expect((await post(action, undefined)).status).toBe(404);
+    expect(source.steerInput).toHaveBeenCalledTimes(2);
+    expect(source.sendInput).not.toHaveBeenCalled();
+  });
+
+  it('holds automatic delivery, competing sends and cancellation during Send now', async () => {
+    const { queueId } = await (await post('input', { attachments: [attachment] })).json();
+    const action = `queue/${queueId}/send-now`;
+    let release!: () => void;
+    vi.mocked(source.steerInput).mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    const pending = post(action, undefined);
+    try {
+      await vi.waitFor(() => expect(source.steerInput).toHaveBeenCalledTimes(1));
+      source.getInstance('a')!.status = 'idle';
+      expect((await post(action, undefined)).status).toBe(409);
+      expect((await post('steer', { message: 'another' })).status).toBe(409);
+      const cancelled = await fetch(`${base}/api/instances/a/queue/${queueId}`, {
+        method: 'DELETE', headers: { authorization: `Bearer ${token}` },
+      });
+      expect(cancelled.status).toBe(409);
+      expect(await (await post('input', { message: 'later' })).json()).toMatchObject({ queued: true });
+      expect(source.sendInput).not.toHaveBeenCalled();
+    } finally {
+      release?.();
+      await pending;
+    }
+    expect((await pending).status).toBe(200);
+    expect(source.steerInput).toHaveBeenCalledExactlyOnceWith('a', '', [attachment],
+      { kind: 'person', typedAt: expect.any(Number) });
+  });
   it('returns manager rejection without attempting normal delivery', async () => {
     vi.mocked(source.steerInput).mockRejectedValueOnce(new Error('Steer refused'));
     const response = await post('steer', { message: 'change course' });

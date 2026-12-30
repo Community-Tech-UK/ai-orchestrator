@@ -54,7 +54,7 @@ describe('protected-change approvals on the phone', () => {
   });
 
   it('a paired Harness is refused the route', () => {
-    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode: vi.fn(), getInvitations: vi.fn(), getSignInsEnding: vi.fn() });
+    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode: vi.fn(), getInvitations: vi.fn(), getSignInsEnding: vi.fn(), getMailAccess: () => null, getMailHealth: () => null });
     expect(handlers.permits({ role: 'operator' }, 'POST', ['api', 'protected-approvals', 'x', 'respond'])).toBe(false);
     expect(handlers.permits({ role: undefined }, 'POST', ['api', 'protected-approvals', 'x', 'respond'])).toBe(true);
   });

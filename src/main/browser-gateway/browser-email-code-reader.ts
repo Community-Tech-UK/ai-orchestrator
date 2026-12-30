@@ -6,8 +6,12 @@
  * CRITICAL CONSTRAINT: there is no plus-addressing on the shared inbox — every
  * message arrives at the same address — so a message cannot be disambiguated
  * by a per-site recipient tag. Instead we disambiguate by:
- *  - sender domain (an allowlist derived from the campaign's origin set), and
+ *  - sender domain (an allowlist derived from the campaign's origin set),
+ *  - the mailbox, when the sign-in says which one receives its code, and
  *  - a recency window anchored to when the signup/login flow was started.
+ *
+ * Only a single message holding a code will do. Two could belong to two
+ * sign-ins or a resend, and picking the newest would be a guess.
  *
  * Fully injectable (`MailboxReader`) so this unit-tests against an in-memory
  * fake with no real IMAP connection and no real mailbox. The production
@@ -22,6 +26,7 @@ export interface MailboxMessage {
   from: string;
   subject: string;
   textBody: string;
+  /** When the mailbox received it. Never the sender's own date. */
   receivedAt: number;
 }
 
@@ -33,12 +38,13 @@ export interface MailboxSearchCriteria {
    * mail is never read and a busy inbox cannot push the code out of the window.
    */
   senderDomains: string[];
-  limit?: number;
+  /** The mailboxes to look in. Default: every configured one. */
+  mailboxes?: string[];
 }
 
 /** Reads mailbox messages. Injected so tests supply an in-memory fake. */
 export interface MailboxReader {
-  /** Returns matching messages, newest-first. */
+  /** Returns every matching message, newest-first, or throws when it cannot be sure it has them all. */
   search(criteria: MailboxSearchCriteria): Promise<MailboxMessage[]>;
 }
 
@@ -47,7 +53,7 @@ export interface MailboxReader {
  * also drawn from a fixed vocabulary (plus a validated errno such as ENOENT),
  * never from free-form server text, so it is safe to log.
  */
-export type MailboxReaderFailure = 'mailbox_unavailable' | 'mailbox_timeout';
+export type MailboxReaderFailure = 'mailbox_unavailable' | 'mailbox_timeout' | 'receipt_time_unavailable';
 
 export class MailboxReaderError extends Error {
   constructor(
@@ -62,6 +68,8 @@ export class MailboxReaderError extends Error {
 export interface EmailCodeRequest {
   /** Allowlist of sender domains for this campaign's origin set (suffix-matched). */
   expectedSenderDomains: string[];
+  /** The mailboxes this sign-in's code can arrive in. Default: every configured one. */
+  mailboxes?: string[];
   /** Only consider messages received at or after this time. */
   sinceMs: number;
   /** Recency window: the message must have arrived within this many ms of `now`. */
@@ -79,7 +87,7 @@ export interface EmailCodeResult {
 export class EmailCodeReaderError extends Error {
   constructor(
     message: string,
-    readonly code: 'no_matching_message' | 'code_not_found',
+    readonly code: 'no_matching_message' | 'code_not_found' | 'several_messages',
   ) {
     super(message);
     this.name = 'EmailCodeReaderError';
@@ -100,10 +108,7 @@ export class BrowserEmailCodeReader {
     this.now = options.now ?? (() => Date.now());
   }
 
-  /**
-   * Find the newest recent message from an expected sender domain and pull a
-   * verification code out of it.
-   */
+  /** Find the one recent message from an expected sender domain that holds a verification code. */
   async fetchCode(request: EmailCodeRequest): Promise<EmailCodeResult> {
     const now = request.now ?? this.now();
     const windowStart = Math.max(request.sinceMs, now - request.withinMs);
@@ -114,6 +119,7 @@ export class BrowserEmailCodeReader {
     const messages = await this.reader.search({
       sinceMs: windowStart,
       senderDomains: allowedDomains,
+      ...(request.mailboxes ? { mailboxes: request.mailboxes } : {}),
     });
     // Re-checked here as well: the sender allowlist is a security boundary and
     // must not depend on how a reader implements its own pre-filter.
@@ -131,19 +137,17 @@ export class BrowserEmailCodeReader {
       );
     }
 
-    const newest = candidates.reduce((latest, candidate) =>
-      candidate.receivedAt > latest.receivedAt ? candidate : latest,
-    );
-
-    const code = extractVerificationCode(newest.subject, newest.textBody);
-    if (!code) {
-      throw new EmailCodeReaderError(
-        `Matched message ${newest.id} but could not extract a verification code from it`,
-        'code_not_found',
-      );
+    const withCode = candidates.flatMap((message) => {
+      const code = extractVerificationCode(message.subject, message.textBody);
+      return code ? [{ code, messageId: message.id, matchedSender: message.from }] : [];
+    });
+    if (withCode.length === 0) {
+      throw new EmailCodeReaderError('No verification code could be found in the matching mail', 'code_not_found');
     }
-
-    return { code, messageId: newest.id, matchedSender: newest.from };
+    if (withCode.length > 1) {
+      throw new EmailCodeReaderError('More than one message holds a verification code', 'several_messages');
+    }
+    return withCode[0];
   }
 }
 

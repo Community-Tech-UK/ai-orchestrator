@@ -66,7 +66,9 @@ const WORKER_ENTRY = resolve(SPEC_DIR, './codebase-indexing-lane-main.ts');
 // It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
 // 2026-12-13: 143 after retired-gemini-provider.ts (through reviewer-provider.types.ts) joined the graph when the
 // Gemini CLI was removed. It is the sole addition, has no imports, and no Electron value-importer appears. Same margin.
-const CLOSURE_SIZE_CEILING = 143;
+// 2026-12-30: 144 after rlm-mail-watch.ts (migration 092, through rlm-schema) joined the graph. It is the sole
+// addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
+const CLOSURE_SIZE_CEILING = 144;
 
 function resolveImport(spec: string, fromFile: string): string | null {
   if (!spec.startsWith('.')) return null; // bare module (electron, node:*, npm)

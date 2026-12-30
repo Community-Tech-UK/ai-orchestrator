@@ -221,9 +221,9 @@ export class InstanceIpcService {
    * Interrupt an instance (Ctrl+C equivalent)
    * Sends SIGINT to pause current operation without terminating
    */
-  async interruptInstance(instanceId: string): Promise<IpcResponse> {
+  async interruptInstance(instanceId: string, options: { toSendQueued?: boolean } = {}): Promise<IpcResponse> {
     if (!this.api) return { success: false, error: { message: 'Not in Electron' } };
-    return this.api.interruptInstance({ instanceId });
+    return this.api.interruptInstance({ instanceId, ...options });
   }
 
   /**

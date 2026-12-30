@@ -40,6 +40,21 @@ function setup() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('GatewayClient queue recovery boundary', () => {
+  it('sends by id and refreshes the conversation only after confirmation', async () => {
+    const { client, fetchMock } = setup();
+    const load = vi.spyOn(client, 'loadMessages').mockResolvedValue(undefined);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Already sending' }), { status: 409 }));
+    await expect(client.sendQueuedNow('session', 'q2')).rejects.toThrow('Already sending');
+    expect(client.snapshot()?.instances[0].queuedMessages).toHaveLength(2);
+    expect(load).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true })));
+    await client.sendQueuedNow('session', 'q2');
+    expect(fetchMock).toHaveBeenLastCalledWith('http://example.invalid:8899/api/instances/session/queue/q2/send-now',
+      expect.objectContaining({ method: 'POST', body: undefined }));
+    expect(client.snapshot()?.instances[0].queuedMessages?.map(item => item.id)).toEqual(['q1']);
+    expect(load).toHaveBeenCalledExactlyOnceWith('session');
+  });
+
   it('removes only the confirmed item from the visible queue', async () => {
     const { client, fetchMock } = setup();
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'First' })));

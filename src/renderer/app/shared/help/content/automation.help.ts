@@ -37,6 +37,19 @@ export const AUTOMATIONS_HELP: HelpEntry = {
       ],
     },
     {
+      kind: 'list',
+      heading: 'Starting work from an email',
+      items: [
+        'Under Email, add a mailbox folder. Harness reads only the folders you add, and each one starts turned off.',
+        'Add a rule to say which emails start a job, or are collected for its next scheduled review.',
+        'Trial counts the emails that would match and changes nothing. On makes the rules work, and tells you first which jobs will stop using their schedule.',
+        'Try an invented email shows what your rules would do without saving or starting anything.',
+        'If Harness can\'t tell who an email is for, it waits under Emails for you to place and appears in Needs you.',
+        'A job an email starts can only read files. It can\'t change anything, run commands, browse or use connectors, and it isn\'t shown the email\'s words.',
+        'It uses Claude in a new session on this computer, with auto-approve off.',
+      ],
+    },
+    {
       kind: 'callout',
       variant: 'tip',
       heading: 'Templates',

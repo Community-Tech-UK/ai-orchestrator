@@ -200,6 +200,38 @@ describe('MobileInputQueue', () => {
     expect(h.deliver).toHaveBeenCalledTimes(2);
   });
 
+  it('refuses Send now during an automatic delivery and never repeats it afterwards', async () => {
+    const item = h.queue.enqueue('i1', 'first')!;
+    const send = vi.fn();
+    h.setStatus('idle');
+    const delivery = h.queue.drain('i1');
+    await expect(h.queue.sendNow('i1', item.id, send)).rejects.toMatchObject({ statusCode: 409 });
+    await delivery;
+    await expect(h.queue.sendNow('i1', item.id, send)).rejects.toMatchObject({ statusCode: 404 });
+    expect(send).not.toHaveBeenCalled();
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('respects holds and transitions and can send when the busy turn just finished', async () => {
+    const item = h.queue.enqueue('i1', 'first')!;
+    const send = vi.fn().mockResolvedValue(undefined);
+    const now = () => h.queue.sendNow('i1', item.id, send);
+    h.setPaused(true);
+    await expect(now()).rejects.toMatchObject({ statusCode: 409 });
+    h.setPaused(false);
+    for (const status of ['interrupting', 'respawning', 'terminated']) {
+      h.setStatus(status);
+      await expect(now()).rejects.toMatchObject({ statusCode: 409 });
+    }
+    h.deps.getInstance = () => instance('idle', { kind: 'quota-park', provider: 'codex', resumeAt: 5 });
+    await expect(now()).rejects.toMatchObject({ statusCode: 409 });
+    h.deps.getInstance = () => instance('idle');
+    await now();
+    await h.queue.drain('i1');
+    expect(send).toHaveBeenCalledExactlyOnceWith(item);
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+
   it('retries a failed head on later ready edges, then parks it with the error', async () => {
     h.setStatus('idle');
     h.queue.enqueue('i1', 'first');

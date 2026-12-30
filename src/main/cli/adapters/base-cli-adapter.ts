@@ -33,7 +33,6 @@ import type {
   ContextUsageObservation,
   InterruptResult,
   ProviderRuntimeSnapshot,
-  TurnStartedEvent,
   SpawnModeChange,
 } from './base-cli-adapter.types';
 import {

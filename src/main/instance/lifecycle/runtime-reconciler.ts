@@ -68,7 +68,7 @@ import { stampRtkArm } from '../../cli/rtk/rtk-rollout';
 import type { DesiredRuntime, Instance } from '../../../shared/types/instance.types';
 import { isLogicalMiMoModel } from '../../../shared/types/provider-account.types';
 import { initializeInstanceEvidenceOwnership } from '../../context-evidence/evidence-conversation-resolver';
-import { assertSessionKeepsProvider } from './linear-session-provider-guard';
+import { assertSessionKeepsProvider, assertSessionMayAutoApprove } from './linear-session-provider-guard';
 import { boundToAutomationAuthority } from './instance-spawn-policy';
 import { getInstanceProviderLimitHandler } from '../instance-provider-limit-handler';
 import { userTurnFollowsPark } from '../instance-provider-limit-runtime';
@@ -148,6 +148,7 @@ export class RuntimeReconciler {
       const diff = computeRuntimeDiff(instance, desired);
       // Linear run and phone-app member sessions keep their provider (see the guard); nothing has changed yet.
       if (diff.providerChanged) assertSessionKeepsProvider(instance);
+      if (diff.yoloModeChanged && desired.yoloMode) assertSessionMayAutoApprove(instance);
       // An automation's saved limits refuse before a live switch or a stopped CLI; the build refused too late and left no CLI (3 December 2026).
       try {
         boundToAutomationAuthority(diff.providerChanged ? desired.provider : instance.provider, instance, { instanceId, launchMode: instance.launchMode,

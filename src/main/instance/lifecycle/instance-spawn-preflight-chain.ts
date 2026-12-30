@@ -17,6 +17,7 @@ import { attachAccountRoute } from './account-route-preflight';
 import { isAccountPoolActive } from '../../providers/account-pool/provider-account-store';
 import { attachUsageOverageStopGuard } from '../instance-usage-overage-wiring';
 import { isInstanceTaskTools } from './task-tools-scoping';
+import { isMailTriageSession } from '../../mail-watch/mail-triage-tools';
 import { isInstanceLinearRun } from './linear-run-session-scoping';
 import { isSignalFenceSettingEnabled } from '../../sandbox/signal-fence-setting';
 import { DEFAULT_DISALLOWED_TOOLS } from '../../cli/adapters/host-cli-tool-policy';
@@ -32,7 +33,7 @@ export interface InstanceSpawnPreflightDeps {
 export interface InstanceSpawnPreflightInput {
   config: InstanceCreateConfig;
   /** The live record: its account preferences are read here, not from the create config, so a rule saved during init still applies. */
-  instance: Pick<Instance, 'workingDirectory' | 'bareMode' | 'accountPreferences'>;
+  instance: Pick<Instance, 'workingDirectory' | 'bareMode' | 'accountPreferences' | 'metadata'>;
   provider: CliType;
   spawnOptions: UnifiedSpawnOptions;
   /** Already resolved by the lifecycle when model selection needs it. */
@@ -98,6 +99,7 @@ export class InstanceSpawnPreflightChain {
       || config.additionalDirectories?.length
       || spawnOptions.additionalDirectories?.length
       || machineSessionReasonOf(config) !== null
+      || isMailTriageSession(instance.metadata)
       || config.hardened
       || config.containedExecution
       || spawnOptions.filterEnv

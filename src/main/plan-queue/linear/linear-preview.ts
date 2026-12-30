@@ -133,7 +133,7 @@ export class LinearPreviewService {
   }
 
   _resetForTesting(): void {
-    for (const entry of [...this.byFolder.values()]) this.remove(entry);
+    for (const entry of this.byFolder.values()) this.remove(entry);
     this.loading.clear();
   }
 

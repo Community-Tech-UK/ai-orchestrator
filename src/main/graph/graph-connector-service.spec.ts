@@ -23,7 +23,7 @@ function setup() {
     listMailAttachments: vi.fn(async () => [{ id: 'attachment-1', name: 'targets.xlsx' }]),
     getMailAttachment: vi.fn(async () => ({ name: 'targets.xlsx', contentType: 'application/octet-stream', bytes: Buffer.from('xlsx') })),
   };
-  const service = new GraphConnectorService({ authManager, createGraphClient: () => graphClient, writableAccountEmails: () => permitted,
+  const service = new GraphConnectorService({ authManager, createGraphClient: () => graphClient, createMailFolderClient: vi.fn(), writableAccountEmails: () => permitted,
     listStoredAccounts: () => accounts,
     updateWritableAccountEmails: (emails) => { permitted = emails; },
     alwaysAllowedChanges: () => alwaysAllowed,
@@ -78,6 +78,7 @@ describe('GraphConnectorService', () => {
       listStoredAccounts: () => accounts,
       writableAccountEmails: () => permitted, updateWritableAccountEmails: vi.fn(),
       alwaysAllowedChanges: () => ({}), updateAlwaysAllowedChanges: vi.fn(),
+      createMailFolderClient: vi.fn(),
       createGraphClient: (requestContext) => new GraphClient({
         tokenProvider: { getAccessToken: async () => { if (approved) permitted = []; return 'TOKEN_PLACEHOLDER'; } },
         fetch, requestContext,
@@ -104,6 +105,7 @@ describe('GraphConnectorService', () => {
       listStoredAccounts: () => accounts,
       writableAccountEmails: () => permitted, updateWritableAccountEmails: vi.fn(),
       alwaysAllowedChanges: () => ({}), updateAlwaysAllowedChanges: vi.fn(),
+      createMailFolderClient: vi.fn(),
       createGraphClient: (requestContext) => new GraphClient({
         tokenProvider: { getAccessToken: async () => 'TOKEN_PLACEHOLDER' }, fetch, requestContext,
       }),
