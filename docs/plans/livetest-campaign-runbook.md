@@ -436,6 +436,14 @@ checksum), `claudeLinearRun`, `claudeReplyOnly` (null means that program does no
 and state, never an identity). It lists what that worker can use, not permission to use it: which account a turn may run
 on still follows the account rules.
 
+A check of **test runs from a job on the worker** adds `--remote-checks` to `worker-start`. The worker gets a
+test-machine config of its own naming the PC's Linux space, so `npm run test:quiet` and `npm run checks` in its jobs go
+there; the PC user's real settings are never read or changed. `worker-linux-space status|off|on --port <p>` reads or sets
+that config's test-runs switch: with it `off` the Linux space is still configured but switched off, and a full
+`npm run test:quiet` in a job stops at once with the reason, while `npm run checks` still goes to the Linux space. The
+next run reads the change, so nothing restarts. Switch it `on` again for the rest of the check; `worker-stop` removes it
+all. It says nothing about the installed worker, which reads the PC user's own settings file.
+
 A check that needs a worker which **reports Claude as signed in but does no real work** (Plan Queue placement, waiting,
 limits: LT-B2a to LT-B2c) adds `--claude-stand-in [--stand-in-seconds <1-3600>]` to `worker-start` (default 120 seconds per
 turn). The worker gets a `claude` of its own in its `home\bin` folder, which that worker (only a worker whose config asks for

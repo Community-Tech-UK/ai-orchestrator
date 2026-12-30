@@ -24,6 +24,7 @@
 #                                            here or, with an address, on another computer; see below
 #   devapp-worker-hold <port>                end that worker's processes but keep its folder and node, so it can come back as the same computer
 #   devapp-worker-resume <port>              start a held worker again; it reconnects as the same node
+#   devapp-worker-linux-space <port> <status|off|on>   read or set the test-runs switch of that worker's own test-machine config
 #   devapp-coordinator <port> <coordinator>  this computer's Tailscale address, and proof the copy's coordinator listens on it
 #   devapp-worker-stop <port>                stop it and remove its folder
 #   devapp-sr <start|focus|log|stop> <port> [seen] the Windows screen reader (NVDA) of a Windows desktop copy; see below
@@ -847,8 +848,10 @@ devapp_win_data_name() {
   printf '%s' "${name//\//_}"
 }
 
+# A port is written one way only (no leading zero), since its lock, folders and markers are all named from the text, and
+# 09763 would otherwise take a different lock from 9763 for the same Windows worker.
 devapp_port_ok() {
-  case "$1" in '' | *[!0-9]*) return 1 ;; esac
+  case "$1" in '' | 0* | *[!0-9]*) return 1 ;; esac
   [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
 }
 
@@ -1957,6 +1960,46 @@ if ($Action -eq "stop") {
   Say ([ordered]@{ status = "stopped"; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; registryGone = $gone.registryGone; installedRelayUnchanged = $gone.installedRelayUnchanged })
   exit 0
 }
+# A worker made with remote checks has a test-machine config of its own (below). These read its test-runs switch, or set it
+# (dev-app.js worker-linux-space), so a full run in one of its jobs can be seen refusing with the Linux space configured but
+# switched off. Only that file in this fixture is touched; the next run of a job reads it.
+if ($Action -cmatch "^linux-space-(status|off|on)$") {
+  $wanted = $Matches[1]
+  $checksConfig = "$root\remote-checks\config.json"
+  $linked = [ordered]@{ status = "failed"; reason = "that worker folder holds a link that leads elsewhere, so its test-machine config was not touched" }
+  # A junction or symbolic link at any of these would take the read or the write out of this fixture.
+  foreach ($path in $root, "$root\home", "$root\remote-checks", $checksConfig) {
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Say $linked; exit 0 }
+  }
+  if (-not (Test-Path -LiteralPath "$root\home\worker-node.json")) { Say ([ordered]@{ status = "failed"; reason = "there is no worker here for that port" }); exit 0 }
+  if (-not (Test-Path -LiteralPath $checksConfig)) { Say ([ordered]@{ status = "failed"; reason = "that worker was not started with --remote-checks, so it has no test-machine config of its own" }); exit 0 }
+  try {
+    # A hard link is the same file under another name, perhaps outside this fixture, and carries no mark of its own, so
+    # the config must have this one name only. Asked of fsutil: the LinkType of Get-Item is empty while the file is held open.
+    $names = @(& fsutil.exe hardlink list $checksConfig)
+    if ($LASTEXITCODE -ne 0) { throw "the names of the config could not be listed" }
+    if ($names.Count -ne 1) { Say $linked; exit 0 }
+    $machine = Get-Content -Raw -LiteralPath $checksConfig | ConvertFrom-Json
+    if ($wanted -ne "status") {
+      $machine | Add-Member -Force -NotePropertyName testRuns -NotePropertyValue ($wanted -eq "on")
+      # Replaced in one step, so a run starting now reads the old file or the new one, never part of one. A file already
+      # under the new name goes first: writing over it would write into whatever else it is (a hard link).
+      [IO.File]::Delete("$checksConfig.next")
+      try {
+        [IO.File]::WriteAllText("$checksConfig.next", ($machine | ConvertTo-Json -Depth 3), (New-Object Text.UTF8Encoding $false))
+        [IO.File]::Replace("$checksConfig.next", $checksConfig, [NullString]::Value)
+      } finally {
+        # Gone already when the replace worked; when it failed (the config held open by another program), the folder is
+        # left as it was.
+        [IO.File]::Delete("$checksConfig.next")
+      }
+      $machine = Get-Content -Raw -LiteralPath $checksConfig | ConvertFrom-Json
+    }
+  } catch { Say ([ordered]@{ status = "failed"; reason = "the test-machine config of that worker could not be read or written" }); exit 0 }
+  Say ([ordered]@{ status = "linux-space"; testRuns = ($machine.testRuns -ne $false); label = "$($machine.label)"; workspace = "$root\work" })
+  exit 0
+}
 # A held worker is only its processes ended: the folder, its saved node record and its token stay, so a resume is the same
 # computer coming back, with whatever the copy kept for it (taking jobs, its limit, its project checks).
 if ($Action -eq "hold" -or $Action -eq "resume") {
@@ -2677,10 +2720,11 @@ cmd_devapp_worker_stop() {
   case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$DEVAPPS/winworker-$port.remote" ;; esac
 }
 
-# devapp-worker-hold|devapp-worker-resume <port>: under the same lock as a start and a stop. Neither removes anything: a hold
-# ends the worker's processes and a resume starts them again from the folder, as the same node. Only the fixture folder named
-# for the port is ever touched, so they are safe to run with nothing there (they say so).
-winworker_hold_or_resume() {
+# devapp-worker-hold|devapp-worker-resume <port> and devapp-worker-linux-space <port> <status|off|on>: under the same lock as
+# a start and a stop. None removes anything: a hold ends the worker's processes, a resume starts them again from the folder
+# as the same node, and the Linux space switch changes one value of the worker's own test-machine config. Only the fixture
+# folder named for the port is ever touched, so they are safe to run with nothing there (they say so).
+winworker_in_place() {
   local action="$1" port="${2:-}" result code
   devapp_port_ok "$port" || exit 4
   winworker_available || { devapp_result failed 'this computer has no Windows side, so there is no worker here'; return 0; }
@@ -2690,8 +2734,12 @@ winworker_hold_or_resume() {
   [ "$code" -ne "$BUSY" ] || { devapp_result busy 'another start or stop of that worker is running'; return 0; }
   printf '%s\n' "$result"
 }
-cmd_devapp_worker_hold() { winworker_hold_or_resume hold "$@"; }
-cmd_devapp_worker_resume() { winworker_hold_or_resume resume "$@"; }
+cmd_devapp_worker_hold() { winworker_in_place hold "$@"; }
+cmd_devapp_worker_resume() { winworker_in_place resume "$@"; }
+cmd_devapp_worker_linux_space() {
+  case "${2:-}" in status | off | on) ;; *) echo 'remote-run.sh: the Linux space switch is status, off or on' >&2; exit 4 ;; esac
+  winworker_in_place "linux-space-$2" "${1:-}"
+}
 
 # devapp-coordinator <port> <coordinator port>, asked of the computer a copy runs on when its worker is to run on another:
 # this computer's own Tailscale address, and proof that the copy's coordinator accepts connections on it. The remote nodes
@@ -2754,7 +2802,8 @@ case "$command_name" in
   devapp-worker-stop) cmd_devapp_worker_stop "$@" ;;
   devapp-worker-hold) cmd_devapp_worker_hold "$@" ;;
   devapp-worker-resume) cmd_devapp_worker_resume "$@" ;;
+  devapp-worker-linux-space) cmd_devapp_worker_linux_space "$@" ;;
   devapp-coordinator) cmd_devapp_coordinator "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-coordinator" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-worker-linux-space|devapp-coordinator" >&2; exit 2 ;;
 esac

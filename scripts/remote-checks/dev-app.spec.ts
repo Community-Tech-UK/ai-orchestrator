@@ -25,7 +25,7 @@ const { main, parse, readSecretPipe, validCaCertificate } = require('./dev-app.j
     evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void, root?: string) => Buffer | null;
     checkoutState?: (write: (text: string) => void, root: string) => { commit: string; uncommittedChanges: boolean } | null;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; checkoutProgram: boolean; tls: boolean; fakeKeys: string[] } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; checkoutProgram: boolean; tls: boolean; fakeKeys: string[]; linuxSpace: string | null } };
 };
 
 const LIMIT = 60_000;
@@ -223,6 +223,17 @@ case "$cmd" in
       lost) exit 255 ;;
       resume-fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       *) echo 'AIO_REMOTE_RESULT {"status":"resumed","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","folder":"C:\\Temp\\aio-lt-winworker-9","pid":43}' ;;
+    esac
+    ;;
+  *' devapp-worker-linux-space '*)
+    worker="$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null || echo pass)"
+    set -- ${'$'}{cmd#* devapp-worker-linux-space }
+    case "$worker:$2" in
+      lost:*) exit 255 ;;
+      no-checks:*) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"that worker was not started with --remote-checks, so it has no test-machine config of its own"}' ;;
+      switch-unapplied:off) echo 'AIO_REMOTE_RESULT {"status":"linux-space","testRuns":true,"label":"the Windows PC\u0027s Linux space"}' ;;
+      *:off) echo 'AIO_REMOTE_RESULT {"status":"linux-space","testRuns":false,"label":"the Windows PC\u0027s Linux space"}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"linux-space","testRuns":true,"label":"the Windows PC\u0027s Linux space"}' ;;
     esac
     ;;
   *' devapp-worker-stop '*)
@@ -1672,6 +1683,45 @@ describe('dev-app Windows worker', () => {
     const noCopy = await run(setUp({}, { pc: true }), ['worker-resume', '--port', String(await freePort())]);
     expect(noCopy.code).toBe(1);
     expect(noCopy.sshLog).not.toContain('devapp-worker-resume');
+  }, LIMIT);
+
+  it('takes one of status, off or on for worker-linux-space, and nothing else', () => {
+    for (const wanted of ['status', 'off', 'on']) {
+      expect(parse(['worker-linux-space', wanted, '--port', '9444']).options.linuxSpace).toBe(wanted);
+    }
+    expect(() => parse(['worker-linux-space', '--port', '9444'])).toThrow(/takes status, off, on/);
+    for (const extra of [['paused'], ['OFF'], ['off', 'on'], ['off', '--remote-checks'], ['off', '--coordinator-port', '49791']]) {
+      expect(() => parse(['worker-linux-space', ...extra, '--port', '9444']), extra.join(' ')).toThrow(/doesn't take/);
+    }
+    expect(() => parse(['worker-linux-space', 'off'])).toThrow(/--port/);
+    expect(() => parse(['worker-stop', 'off', '--port', '9444'])).toThrow(/doesn't take/);
+  });
+
+  it('switches the Linux space of a worker off and on, and reads it, saying what the worker\'s config now holds', async () => {
+    const { setup, port } = await copyOnPc();
+    for (const [wanted, testRuns, said] of [['off', false, 'test runs are off'], ['status', true, 'test runs are on'], ['on', true, 'test runs are on']] as const) {
+      const ran = await run(setup, ['worker-linux-space', wanted, '--port', String(port)]);
+      expect(ran.code, wanted).toBe(0);
+      expect(ran.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-linux-space ${port} ${wanted}$`, 'm'));
+      const receipts = [...ran.output.matchAll(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/gm)];
+      expect(JSON.parse(receipts.at(-1)![1]!)).toMatchObject({ port, asked: wanted, status: 'linux-space', testRuns, label: "the Windows PC's Linux space" });
+      expect(ran.output).toContain(said);
+      // It changes a setting only: the worker is neither stopped nor revoked.
+      expect(ran.sshLog).not.toContain('devapp-worker-stop');
+    }
+  }, LIMIT);
+
+  it('does not call the switch done when the worker has no config, the file does not show it, or the PC gives no answer', async () => {
+    const { setup, port } = await copyOnPc();
+    const none = await run(setup, ['worker-linux-space', 'off', '--port', String(port)], { workerScenario: 'no-checks' });
+    expect(none.code).toBe(1);
+    expect(none.output).toContain('was not set: that worker was not started with --remote-checks');
+    const unapplied = await run(setup, ['worker-linux-space', 'off', '--port', String(port)], { workerScenario: 'switch-unapplied' });
+    expect(unapplied.code).toBe(1);
+    expect(unapplied.output).toContain('its config does not show what was asked');
+    const lost = await run(setup, ['worker-linux-space', 'status', '--port', String(port)], { workerScenario: 'lost' });
+    expect(lost.code).toBe(1);
+    expect(lost.output).toContain('gave no answer to worker-linux-space');
   }, LIMIT);
 
   /** A copy on the test Mac, as a check that needs a signed-in AI tool starts one, with the PC beside it. */

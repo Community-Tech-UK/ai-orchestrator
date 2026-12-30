@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, win32 } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { createRequire } from 'node:module';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
 
@@ -16,6 +17,11 @@ import { REAL_POWERSHELL, realPowerShell } from './real-powershell.testing';
  * actions do. What the real PowerShell then does is checked on the PC, not here.
  */
 const SCRIPT = resolve(__dirname, 'remote-run.sh');
+const { decideRoute, machinesFor, readConfig } = createRequire(__filename)('./route.js') as {
+  readConfig: (env: Record<string, string>) => unknown;
+  decideRoute: (input: { args: string[]; env: Record<string, string>; root: string; config: unknown; platform: string }) => { kind: string; reason?: string };
+  machinesFor: (config: unknown, work: 'testRuns' | 'checks') => unknown[];
+};
 const dirs: string[] = [];
 afterAll(() => dirs.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })));
 
@@ -48,6 +54,8 @@ case "$action" in
   start) echo 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"${NODE_ID}","name":"lt-disposable-windows-worker","claudeStandIn":'"$([ -n "$AIO_WORKER_CLAUDE_STAND_IN" ] && echo true || echo false)"'}' ;;
   hold) echo 'AIO_WINWORKER_RESULT {"status":"held","processGone":true,"nodeId":"${NODE_ID}"}' ;;
   resume) echo 'AIO_WINWORKER_RESULT {"status":"resumed","joined":false,"nodeId":"${NODE_ID}"}' ;;
+  linux-space-off) echo 'AIO_WINWORKER_RESULT {"status":"linux-space","testRuns":false}' ;;
+  linux-space-*) echo 'AIO_WINWORKER_RESULT {"status":"linux-space","testRuns":true}' ;;
   *) echo 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":null}' ;;
 esac
 `;
@@ -514,6 +522,8 @@ describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {
     for (const action of ['devapp-worker-hold', 'devapp-worker-resume']) {
       expect(run([action, 'abc']).status).toBe(4);
       expect(run([action, '80']).status).toBe(4);
+      // Written with a leading zero it would name a different lock from 9500 for the same worker.
+      expect(run([action, '09500']).status).toBe(4);
       expect(run([action]).status).toBe(4);
     }
     expect(calls()).toBe('');
@@ -521,6 +531,193 @@ describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {
     expect(resultOf(none.run(['devapp-worker-hold', '9500']).stdout)).toMatchObject({ status: 'failed', reason: expect.stringContaining('no Windows side') });
     expect(resultOf(none.run(['devapp-worker-resume', '9500']).stdout)).toMatchObject({ status: 'failed' });
   });
+
+  it('refuses a port with a leading zero for a start and a stop too, so every action on one worker takes the same lock', () => {
+    const { run, calls } = machine();
+    expect(run(['devapp-worker-start', '09500', '49791', '-', '100.64.0.7'], 'placeholder-token\n').status).toBe(4);
+    expect(run(['devapp-worker-stop', '09500']).status).toBe(4);
+    expect(calls()).toBe('');
+  });
+});
+
+describe('remote-run.sh devapp-worker-linux-space', () => {
+  it('asks the Windows side to read or set the switch for that port only, and passes its answer on', () => {
+    const { run, calls } = machine();
+    for (const wanted of ['status', 'off', 'on']) {
+      const ran = run(['devapp-worker-linux-space', '9500', wanted]);
+      expect(ran.status, wanted).toBe(0);
+      expect(resultOf(ran.stdout)).toMatchObject({ status: 'linux-space', testRuns: wanted !== 'off' });
+      expect(calls()).toContain(`action=linux-space-${wanted}\n`);
+    }
+    // No token or key goes with it, and it never asks for a stop (which would remove the folder).
+    expect(calls()).not.toContain('token-present=yes');
+    expect(calls()).not.toContain('action=stop');
+    expect(lastOf(calls(), 'checks-key')).toBe('');
+  });
+
+  it('refuses another switch or a port that is not a debugging port, and says so when this computer has no Windows side', () => {
+    const { run, calls } = machine();
+    for (const args of [['9500'], ['9500', 'paused'], ['9500', 'OFF'], ['9500', 'off on'], ['abc', 'off'], ['80', 'off'], ['09500', 'off']]) {
+      expect(run(['devapp-worker-linux-space', ...args]).status, args.join(' ')).toBe(4);
+    }
+    expect(calls()).toBe('');
+    expect(resultOf(machine(false).run(['devapp-worker-linux-space', '9500', 'off']).stdout)).toMatchObject({ status: 'failed', reason: expect.stringContaining('no Windows side') });
+  });
+});
+
+/** The part of the Windows script that reads and sets the switch, and the lines that write the config it edits. */
+function linuxSpaceParts() {
+  const text = readFileSync(SCRIPT, 'utf8');
+  const block = text.slice(text.indexOf('if ($Action -cmatch "^linux-space-'), text.indexOf('# A held worker is only its processes ended'));
+  const writer = text.split('\n').filter(line => line.startsWith('  $machine = [ordered]@{') || line.startsWith('  [IO.File]::WriteAllText("$checksDir\\config.json"'));
+  return { block, writer };
+}
+
+/** What a job on the worker would do with that config: a full run, and whether checks still have a machine. */
+function jobRoute(dir: string) {
+  const env = { AIO_REMOTE_CHECKS_DIR: dir };
+  const config = readConfig(env);
+  const full = decideRoute({ args: [], env, root: 'C:\\Temp\\home\\queue-worktrees\\queue\\job', config, platform: 'win32' });
+  return { full, checkMachines: machinesFor(config, 'checks').length };
+}
+
+describe('what the switch does to a job on that worker (the real route.js, as Windows)', () => {
+  // The fields the Windows script writes; the real-PowerShell test below checks the file it actually writes.
+  const written = { host: 'aio-lt-linux-space', label: "the Windows PC's Linux space", sshConfig: 'C:\\Temp\\ssh_config', ssh: 'C:\\ssh.exe', queueChecks: true };
+  const folderWith = (config: object) => {
+    const dir = mkdtempSync(join(tmpdir(), 'winworker-route-'));
+    dirs.push(dir);
+    writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
+    return dir;
+  };
+
+  it('stops a full run with a plain reason when switched off, while checks still have the Linux space', () => {
+    expect(jobRoute(folderWith({ ...written, testRuns: false }))).toEqual({
+      full: { kind: 'stop', reason: "test runs are turned off for the Windows PC's Linux space" }, checkMachines: 1,
+    });
+  });
+
+  it('sends a full run to the Linux space when switched on', () => {
+    expect(jobRoute(folderWith({ ...written, testRuns: true }))).toMatchObject({ full: { kind: 'remote' }, checkMachines: 1 });
+  });
+});
+
+// Only where there is a real Windows side (the PC's Linux space): the new block, run by the real PowerShell on a folder
+// standing in for a worker's, holding the config the script's own lines write.
+describe.skipIf(!existsSync(REAL_POWERSHELL))('the Linux space switch under the real PowerShell', () => {
+  const temp = existsSync(REAL_POWERSHELL) ? spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim() : '';
+  const here = temp ? `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}` : '';
+
+  function fixture(parts: { worker: boolean; checks: boolean }) {
+    const folder = `aio-linux-space-${process.pid}-${Math.random().toString(16).slice(2, 8)}`;
+    const root = join(here, folder);
+    dirs.push(root);
+    mkdirSync(join(root, 'home'), { recursive: true });
+    mkdirSync(join(root, 'remote-checks'));
+    if (parts.worker) writeFileSync(join(root, 'home', 'worker-node.json'), '{}');
+    const ps = (name: string, body: string) => {
+      const file = join(here, `${folder}-${name}.ps1`);
+      writeFileSync(file, `$ErrorActionPreference = "Stop"\n$root = "${temp}${folder}"\n${body}\n`);
+      try {
+        return spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${folder}-${name}.ps1`), { encoding: 'utf8', input: '' }).stdout.replace(/\r/g, '').trim();
+      } finally {
+        rmSync(file, { force: true });
+      }
+    };
+    if (parts.checks) {
+      ps('write', ['$checksDir = "$root\\remote-checks"', '$sshProgram = "C:\\ssh.exe"', '$utf8 = New-Object Text.UTF8Encoding $false', ...linuxSpaceParts().writer].join('\n'));
+    }
+    const ask = (wanted: string) => JSON.parse(ps(wanted, `$Action = "linux-space-${wanted}"\nfunction Say($result) { Write-Output ($result | ConvertTo-Json -Compress) }\n${linuxSpaceParts().block}`)) as Record<string, unknown>;
+    const config = () => JSON.parse(readFileSync(join(root, 'remote-checks', 'config.json'), 'utf8')) as Record<string, unknown>;
+    return { root, ask, config, ps };
+  }
+
+  // Junctions and hard links need no administrator rights, so both can be planted for real.
+  it.each([['the worker folder', ''], ['its home', '\\home'], ['its test-machine folder', '\\remote-checks']])(
+    'refuses, writing nothing, when %s is a junction leading elsewhere',
+    (_name, linked) => {
+      const worker = fixture({ worker: true, checks: true });
+      const outside = `${worker.root}-outside`;
+      dirs.push(outside);
+      worker.ps('link', [`Move-Item -LiteralPath "$root${linked}" -Destination "$root-outside"`, `$null = New-Item -ItemType Junction -Path "$root${linked}" -Target "$root-outside"`].join('\n'));
+      const moved = linked === '\\home' ? join(worker.root, 'remote-checks') : join(outside, linked ? '' : 'remote-checks');
+      const before = readFileSync(join(moved, 'config.json'), 'utf8');
+      for (const wanted of ['status', 'off']) {
+        expect(worker.ask(wanted), wanted).toEqual({ status: 'failed', reason: expect.stringContaining('link that leads elsewhere') });
+      }
+      expect(readFileSync(join(moved, 'config.json'), 'utf8')).toBe(before);
+      expect(readdirSync(moved)).toEqual(['config.json']);
+    },
+    120_000,
+  );
+
+  it('refuses, reading and writing nothing, when the config is a hard link to a file elsewhere', () => {
+    const worker = fixture({ worker: true, checks: true });
+    const outside = `${worker.root}-outside.json`;
+    dirs.push(outside);
+    worker.ps('link', [
+      'Move-Item -LiteralPath "$root\\remote-checks\\config.json" -Destination "$root-outside.json"',
+      '$null = New-Item -ItemType HardLink -Path "$root\\remote-checks\\config.json" -Target "$root-outside.json"',
+    ].join('\n'));
+    const before = readFileSync(outside, 'utf8');
+    for (const wanted of ['status', 'off', 'on']) {
+      expect(worker.ask(wanted), wanted).toEqual({ status: 'failed', reason: expect.stringContaining('link that leads elsewhere') });
+    }
+    expect(readFileSync(outside, 'utf8')).toBe(before);
+    expect(readdirSync(join(worker.root, 'remote-checks'))).toEqual(['config.json']);
+  }, 120_000);
+
+  it('does not write through a part-written file that is really another file', () => {
+    const worker = fixture({ worker: true, checks: true });
+    const outside = `${worker.root}-outside.json`;
+    dirs.push(outside);
+    writeFileSync(outside, 'keep me');
+    worker.ps('link', '$null = New-Item -ItemType HardLink -Path "$root\\remote-checks\\config.json.next" -Target "$root-outside.json"');
+    expect(worker.ask('off')).toMatchObject({ status: 'linux-space', testRuns: false });
+    expect(readFileSync(outside, 'utf8')).toBe('keep me');
+    expect(readdirSync(join(worker.root, 'remote-checks'))).toEqual(['config.json']);
+  }, 120_000);
+
+  it('leaves no part-written file behind when the config cannot be replaced', () => {
+    const worker = fixture({ worker: true, checks: true });
+    const before = readFileSync(join(worker.root, 'remote-checks', 'config.json'), 'utf8');
+    // Held open for reading and writing but not deleting, as another program might, so the replace fails.
+    const held = JSON.parse(worker.ps('held', [
+      '$held = [IO.File]::Open("$root\\remote-checks\\config.json", [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)',
+      'function Say($result) { Write-Output ($result | ConvertTo-Json -Compress) }',
+      '$Action = "linux-space-off"',
+      `try { ${linuxSpaceParts().block} } finally { $held.Dispose() }`,
+    ].join('\n'))) as Record<string, unknown>;
+    expect(held).toEqual({ status: 'failed', reason: expect.stringContaining('could not be read or written') });
+    expect(readFileSync(join(worker.root, 'remote-checks', 'config.json'), 'utf8')).toBe(before);
+    expect(readdirSync(join(worker.root, 'remote-checks'))).toEqual(['config.json']);
+    // Released, the same action works.
+    expect(worker.ask('off')).toMatchObject({ status: 'linux-space', testRuns: false });
+  }, 120_000);
+
+  it('switches only the test runs off and back on, in the file the job reads', () => {
+    const worker = fixture({ worker: true, checks: true });
+    const fresh = worker.config();
+    expect(worker.ask('status')).toMatchObject({ status: 'linux-space', testRuns: true, label: "the Windows PC's Linux space" });
+    expect(worker.config()).toEqual(fresh);
+    expect(worker.ask('off')).toMatchObject({ status: 'linux-space', testRuns: false });
+    expect(worker.config()).toEqual({ ...fresh, testRuns: false });
+    expect(jobRoute(join(worker.root, 'remote-checks')).full).toEqual({ kind: 'stop', reason: "test runs are turned off for the Windows PC's Linux space" });
+    // A second off is harmless, and no part-written file is left behind.
+    expect(worker.ask('off')).toMatchObject({ testRuns: false });
+    expect(readdirSync(join(worker.root, 'remote-checks'))).toEqual(['config.json']);
+    expect(worker.ask('on')).toMatchObject({ status: 'linux-space', testRuns: true });
+    expect(worker.config()).toEqual({ ...fresh, testRuns: true });
+    expect(jobRoute(join(worker.root, 'remote-checks')).full.kind).toBe('remote');
+  }, 120_000);
+
+  it('refuses, writing nothing, with no worker on the port or a worker made without remote checks', () => {
+    const gone = fixture({ worker: false, checks: false });
+    expect(gone.ask('off')).toEqual({ status: 'failed', reason: 'there is no worker here for that port' });
+    const plain = fixture({ worker: true, checks: false });
+    expect(plain.ask('off')).toMatchObject({ status: 'failed', reason: expect.stringContaining('not started with --remote-checks') });
+    expect(readdirSync(join(plain.root, 'remote-checks'))).toEqual([]);
+  }, 120_000);
 });
 
 describe('the Windows worker script text', () => {

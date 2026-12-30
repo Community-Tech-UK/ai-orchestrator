@@ -29,6 +29,7 @@
  *   node .../dev-app.js worker-start ... --test-browser < token     # the worker has its own Chrome for Testing and Browser Gateway relay (never the PC's real ones)
  *   node .../dev-app.js worker-start ... --checkout-program < token # this checkout's worker program, with the PC's own AI tool sign-ins
  *   node .../dev-app.js worker-hold --port <p> | worker-resume --port <p>   # drop and bring back the same worker (same node)
+ *   node .../dev-app.js worker-linux-space status|off|on --port <p>   # a --remote-checks worker's own test-runs switch
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
  *   node .../dev-app.js seed --port <debugging port>                # stand-ins for a copy with no AI tool signed in
@@ -81,6 +82,8 @@ const NEEDABLE_TOOLS = ['claude', 'codex', 'copilot', 'agy', 'opencode', 'cursor
  * anywhere (receipt, state file, the copy's launch environment); there is no key value, real or fake.
  */
 const FAKE_KEY_NAMES = ['anthropic', 'openai'];
+/** What `worker-linux-space` takes; remote-run.sh accepts the same three. */
+const LINUX_SPACE_SWITCHES = ['status', 'off', 'on'];
 const RESULT_PREFIX = 'AIO_REMOTE_RESULT ';
 /** Covers a first install of every package, both builds and Harness starting. */
 const START_LIMIT_MS = 25 * 60_000;
@@ -246,6 +249,13 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
   worker-resume --port <debugging port>
       Starts a held worker again from its own folder; it reconnects as the same node, and the answer comes once the
       copy has accepted it. A resume that fails leaves it held. Needs no token: the worker saved its own.
+  worker-linux-space status|off|on --port <debugging port>
+      For a worker started with --remote-checks: reads (status) or sets the test-runs switch of that worker's own
+      test-machine config, the one its jobs read. \`off\` leaves the PC's Linux space configured but switched off, so a full
+      \`npm run test:quiet\` in its jobs stops at once with the reason (\`npm run checks\` still goes to the Linux space);
+      \`on\` switches it back. The next run of a job reads it, so no restart is needed. The receipt says testRuns. It stays
+      as set until \`on\` or worker-stop, through a hold, a resume and a repeated worker-start that joins the same worker.
+      Nothing else in that config, the PC user's own settings or any other worker is touched.
   worker-stop --port <debugging port>
       Stops that worker, removes its folder and revokes its node in the copy (through the debugging port), so the copy
       no longer lists it; says whether each happened. A copy that stops takes its worker too (stop does it first, so the
@@ -275,11 +285,12 @@ class UsageError extends Error {}
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!action || ['help', '--help', '-h'].includes(action)) return { action: 'help' };
-  if (!['start', 'stop', 'extend', 'reopen', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'worker-hold', 'worker-resume', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
+  if (!['start', 'stop', 'extend', 'reopen', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'worker-hold', 'worker-resume', 'worker-linux-space', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
     claudeStandIn: false, standInSeconds: null, remoteChecks: false, testBrowser: false, checkoutProgram: false, tls: false, fakeKeys: [],
+    linuxSpace: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -340,6 +351,8 @@ function parse(argv) {
       const text = rest[++at];
       if (!/^[1-9][0-9]{0,3}$/.test(text ?? '') || Number(text) > MAX_STAND_IN_SECONDS) throw new UsageError(`--stand-in-seconds takes a whole number from 1 to ${MAX_STAND_IN_SECONDS}`);
       options.standInSeconds = Number(text);
+    } else if (action === 'worker-linux-space' && options.linuxSpace === null && LINUX_SPACE_SWITCHES.includes(arg)) {
+      options.linuxSpace = arg;
     } else if (arg === '--after' && action === 'sr-log') {
       const value = Number(rest[++at]);
       if (!Number.isInteger(value) || value < 0) throw new UsageError('--after takes the number of speech lines already read');
@@ -379,6 +392,7 @@ function parse(argv) {
   }
   if (action === 'extend' && !options.hours) throw new UsageError('extend needs --hours');
   if (action === 'shell' && !options.command.join(' ').trim()) throw new UsageError('dev-app shell needs a command');
+  if (action === 'worker-linux-space' && !options.linuxSpace) throw new UsageError(`worker-linux-space takes ${LINUX_SPACE_SWITCHES.join(', ')}`);
   if (action === 'worker-start' && !options.coordinatorPort) throw new UsageError('worker-start needs --coordinator-port');
   if (options.standInSeconds !== null && !options.claudeStandIn) throw new UsageError('--stand-in-seconds goes with --claude-stand-in');
   if (options.checkoutProgram && (options.claudeStandIn || options.testBrowser || options.codexLoginIdentity)) {
@@ -1863,6 +1877,38 @@ async function workerStop({ options, env, write }) {
   return stopWorker({ machine: found.machine, port: options.port, env, write });
 }
 
+/**
+ * worker-linux-space: reads or sets the test-runs switch of the config a --remote-checks worker's jobs read, then says what
+ * the far script reports the file now holds. 0 when it holds what was asked for.
+ */
+async function workerLinuxSpace({ options, env, write }) {
+  const { port, linuxSpace } = options;
+  const found = await windowsMachineFor(env, port, false, write, true);
+  if (!found) return 1;
+  const { machine } = found;
+  const { script, sent: placed } = await sendScript(machine, null);
+  if (placed.code !== 0 || placed.timedOut) {
+    write(`dev-app: ${machine.label} could not be reached\n`);
+    return 1;
+  }
+  const ran = await sshCommand(machine, `bash ${script} devapp-worker-linux-space ${port} ${linuxSpace}`, { timeoutMs: WORKER_LIMIT_MS });
+  const result = ran.code !== 0 || ran.timedOut ? null : resultOf(ran.stdout);
+  if (!result) {
+    write(`dev-app: ${machine.label} gave no answer to worker-linux-space${ran.timedOut ? ' in time' : ''}. Look with: node ${__filename} worker-linux-space status --port ${port}\n`);
+    return 1;
+  }
+  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, asked: linuxSpace, ...result })}\n`);
+  if (result.status !== 'linux-space' || (linuxSpace !== 'status' && result.testRuns !== (linuxSpace === 'on'))) {
+    write(`dev-app: the Linux space switch of the worker for port ${port} was not ${linuxSpace === 'status' ? 'read' : 'set'}: ${result.reason ?? 'its config does not show what was asked'}.\n`);
+    return 1;
+  }
+  write(result.testRuns
+    ? `dev-app: test runs are on for ${result.label} in the config of the worker for port ${port}: a full run in its jobs goes there.\n`
+    : `dev-app: test runs are off for ${result.label} in the config of the worker for port ${port}: a full run in its jobs stops at once and says so. `
+      + `Switch them back with: node ${__filename} worker-linux-space on --port ${port}\n`);
+  return 0;
+}
+
 /** sr-start, sr-focus, sr-log and sr-stop: one call to the far script, then what it answered. */
 async function screenReader(action, { options, env, write }) {
   const { port } = options;
@@ -2013,6 +2059,7 @@ async function main(argv, {
     if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle, checkoutState, cwd, commonDir });
     if (action === 'worker-stop') return await workerStop({ options, env, write });
     if (action === 'worker-hold' || action === 'worker-resume') return await workerHoldOrResume(action.slice('worker-'.length), { options, env, write });
+    if (action === 'worker-linux-space') return await workerLinuxSpace({ options, env, write });
     if (action === 'seed') return await seed({ options, env, write, evaluate });
     if (action.startsWith('sr-')) return await screenReader(action.slice(3), { options, env, write });
     const root = harnessRoot(cwd, commonDir);
