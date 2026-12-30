@@ -1862,6 +1862,11 @@ function Stop-Fixture {
   # The registry entry belongs to the folder: it is gone only when both are.
   [pscustomobject]@{ processGone = $processGone; folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone); nodeId = $nodeId; registryGone = $registryGone; installedRelayUnchanged = $unchanged }
 }
+# How long a start or a resume waits for the coordinator to accept the worker. Before it connects, the worker starts its relay
+# and test browser and checks which AI tools this computer has, which took 52 to 60 seconds on the PC (29 December 2026): a
+# 60 second wait removed workers that registered seconds later. The longest start bound below (240 seconds, 420 with a test
+# browser) and the caller limit of a resume (5 minutes) still leave room for the copy and the clean-up around it.
+$registerSeconds = 150
 # Starts the worker from the config already in the fixture and waits for the coordinator to accept it, as the same node
 # each time (its saved token is in its home). A stand-in Claude is in home\bin, which an isolated worker searches first itself.
 function Start-Worker($seconds) {
@@ -1962,7 +1967,7 @@ if ($Action -eq "hold" -or $Action -eq "resume") {
     exit 0
   }
   if ((OwnProcesses).Count -gt 0) { Say ([ordered]@{ status = "resumed"; joined = $true; nodeId = (Read-NodeId); folder = $root }); exit 0 }
-  $resumed = Start-Worker 60
+  $resumed = Start-Worker $registerSeconds
   if (-not $resumed.ok) {
     # Back to held, so a failed resume leaves nothing running; the folder stays for a stop to remove.
     $processGone = Stop-OwnProcesses
@@ -2239,7 +2244,7 @@ if ($wantTls) {
   $linkProblem = Test-VerifiedLink $coordinatorHost $CoordinatorPort
   if ($linkProblem) { Fail $linkProblem }
 }
-$started = Start-Worker 60
+$started = Start-Worker $registerSeconds
 if ($started.ok) {
   Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; checkoutProgram = $wantCheckout; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl
     testBrowser = $wantBrowser; hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = ((Read-RealRelay) -ceq $realRelayBefore) })

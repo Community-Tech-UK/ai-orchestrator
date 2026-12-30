@@ -131,8 +131,8 @@ const STAND_IN_IDENTITY = 'stand-in@example.invalid';
  */
 const STAND_IN_SIGN_IN_WAIT_SECONDS = 180;
 const MAX_STAND_IN_SECONDS = 3600;
-/** The least life a piped pairing token must have left: the far start registers the worker within about a minute of sending it. */
-const TOKEN_MARGIN_SECONDS = 120;
+/** The least life a piped pairing token must have left: the longest the far start may take to register the worker (remote-run.sh). */
+const TOKEN_MARGIN_SECONDS = 420;
 const WORKER_BUILD_LIMIT_MS = 5 * 60_000;
 /** The range Tailscale gives its machines. A worker on the PC is only ever pointed at an address in it. */
 const TAILNET_ADDRESS = /^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
