@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_livetest.md",
+      "sha256": "9d0d7c77ad6d13917a700c64532b6699031a89bf9d625959c2573d0b639d5411",
+      "retire": true
+    },
+    {
+      "relativePath": "capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "capability-9a4de061-39a1-49f9-a276-9f60c33e10d6_plan_livetest_completed.md",
+      "sha256": "9d0d7c77ad6d13917a700c64532b6699031a89bf9d625959c2573d0b639d5411"
+    }
+  ],
+  "closedOn": "30 December 2026"
+}

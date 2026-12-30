@@ -8000,3 +8000,290 @@ On the test Mac, Work Finding at e0b656a5d7fc passed setup and the contracts che
 #### Required behaviour and acceptance
 
 Run Desk's type check before Runner on a fresh install. Keep every required package check, stop at the first failure, verify the requested revision and clean up the scratch folder. Test the order and repeat the worker check on the same real revision.
+
+<a id="lt-1546-archived-detail"></a>
+
+## LT-1546
+
+### LT-1546 — Goals that wait for sign-off end at once in the installed app
+
+### Observed behaviour
+
+On 27 December 2026 a `/goal` investigation in the installed app ended after 43 ms with no steps, and showed: Loop recipe
+"investigation" not found and the built-in "coding" pack is missing. The same goal works in a development copy.
+
+### Root cause
+
+`loop-recipes.ts` reads `<resources>/loop-recipes` in a packaged app, and `electron-builder.json` never had an entry for that
+folder, from the day it was added (16 July 2026). A missing folder loaded as "no recipes", Doctor had no check for it, and the
+Doctor screen never listed recipe problems at all.
+
+It stayed hidden because only the staged prompt (`completion.mode: 'gated'`) reads recipes. All 31 loops recorded between 16 July
+and 23 September 2026 were `review-driven`, which builds its prompt without them, and the shutdown log shows they ran in the
+installed app. The 27 December goal was the first gated run in the loop history. `/goal` is gated when there is no check command to
+run, which includes every investigation.
+
+The same audit found two more gaps: the bundled worker program shipped without the `hooks` and `rtk` folders it expects beside
+it, so an installed app acting as a worker ran without command shortening, and Linux shipped without its window icon.
+
+### Required behaviour and acceptance
+
+- The package carries all three recipes on every platform, and a test fails if any file main-process code reads from the resources
+  folder is not packaged (`scripts/__tests__/packaged-resources.spec.ts`).
+- Doctor shows an error naming each recipe that did not load, and what to do.
+- A run whose built-in recipe is missing or damaged stops with a plain message. It never follows another recipe instead.
+- A goal in a packaged build gets past the start and runs a step.
+
+### Fix and evidence
+
+Fixed on 27 December 2026. `electron-builder.json` now ships the recipes on every platform, plus the worker's `hooks` and `rtk`
+folders and the Linux icon.
+
+- The packaging spec failed on the old configuration (recipes on all three platforms, Linux icon) and passes on the new one.
+- A signed package built from the main checkout holds all three recipes. The recipe loader from that build, pointed at that
+  package's resources with no user recipes, resolves all three; pointed at the older installed app, it stops with the plain message.
+- On the test Mac, an investigation `/goal` in a signed package with a throwaway data folder started, ran one step and paused for
+  sign-off.
+
+That test Mac run did not prove the packaged recipes: the account there has its own identical copies in
+`~/.ai-orchestrator/loop-recipes`, which take priority. The proof came from James's Mac, which has no such folder. On
+27 December 2026 an investigation `/goal` in the installed app (built 10:51 that day, with the fix) ran its first step in 36
+seconds, answered correctly and paused for sign-off, in the same folder where the goal had ended after 43 ms that morning.
+
+<a id="lt-1548-archived-detail"></a>
+
+## LT-1548
+
+### LT-1548 — A finished goal looks like a failed one on the loop panel
+
+### Observed behaviour
+
+On 27 December 2026 an investigation `/goal` in the installed app answered correctly in one 36-second round and paused for
+sign-off. The panel showed "Completion cannot be confirmed…" with talk of verify commands, red "Work: blocked" and "review
+blocked", "Audit observe needs review", two sets of Accept, Inspect, Hint and Stop buttons, "1 rounds run", and "total 40m17s",
+nearly all of it waiting. The answer appeared only as a cut-off activity line. After accepting, Work still listed the run under
+"Needs you" as "ended, see notes", and a notification asked for its notes to be checked.
+
+### Root cause
+
+A finished run nothing could check pauses with the same status and outcome as several real problems, and the panel treated them
+all as blocked. `loopPauseForYou` groups them as `sign-off` and nothing separated "only waiting" from "something is wrong". The
+run's clock was never stopped at that pause, so the wait also counted towards the time limit. An accepted run ends as
+`completed-needs-review`, which every list and alert read as "a person must still look".
+
+### Required behaviour and acceptance
+
+- The panel says it finished, shows the answer, and offers Accept as complete, Ask for more work and Stop once each, with nothing
+  red. It says plainly that nothing checked the work automatically.
+- A failed step, a real block, no progress, a failed check, a reviewer with findings or no verdict, unproven plan items and a
+  finish check waiting for a decision keep their warnings. The recorded cause decides, never message text.
+- Harness never completes such a run by itself.
+- Waiting for sign-off uses none of the time limit, and the panel shows the same time. Runs saved by older builds get the wait
+  taken back out when they are restored.
+- An accepted run is not listed or announced as still needing a person, on the computer or the phone.
+
+### Fix and evidence
+
+Fixed on 27 December 2026. `isFinishedAwaitingSignOff` (`loop-pause.ts`) is built on the existing pause rule and decides when the
+panel shows `loop-sign-off-card`. The coordinator stops the clock at the sign-off pause and reports the pause before the
+unconfirmed finish. Accepting records `endEvidence.acceptedUnchecked`, which `isAcceptedUnchecked` (`loop-end-wording.ts`) reads
+for the end card, past runs, Work, the notification, the away recap, the chat summary and the phone.
+
+- 23 of the 28 new tests failed on the old code. The clock test charged 630 seconds for 30 seconds of work.
+- On the test Mac, a copy of the old code showed the reported screen. With the fix, a question `/goal` went straight from running
+  to the finished card, its total stayed at 19 seconds, and it looked the same after a restart. Asking for more work started round
+  2; Accept closed the run, and Work filed it under Done. A loop blocked on a question kept its full warning.
+- Not checked live: the phone app, which needs its own build.
+
+<a id="lt-1549-archived-detail"></a>
+
+## LT-1549
+
+### LT-1549 — A loop that writes BLOCKED.md is overruled instead of pausing
+
+### Observed behaviour
+
+On 27 December 2026, on the test Mac, an investigation `/goal` was told to write one question for the person in `BLOCKED.md` and
+wait. Harness replied "BLOCKED.md overridden: liveness probe confirmed toolchain responsive" and started another round. It did
+this until the loop was stopped by hand after 44 rounds and about $4.90 of usage. A second goal, blocked on a missing file, was overruled three times
+and then declared itself failed.
+
+### Root cause
+
+`isToolchainClassBlock` (`loop-coordinator-block-utils.ts`) returns true for any block with no evidence, and
+`LoopBlockedFileHandler` always passes an empty evidence list. Every `BLOCKED.md` is therefore treated as "my tools are broken" and
+overruled when the tools answer. The loop-control `block` command is overruled the same way when it carries no evidence; with one
+evidence item it pauses correctly.
+
+### Required behaviour and acceptance
+
+- `BLOCKED.md` that asks a question or names something missing pauses the loop and shows the question.
+- A block that really claims broken tools is still checked and overruled when the tools work.
+- The same block is never overruled round after round.
+
+### Fix
+
+- A block counts as "my tools are broken" only when it says so about the agent's own tools. A question, a missing thing or a named
+  product's tools goes to the person.
+- Such a claim is overruled once. A block in the next round pauses, by file or by command (`blockOverruledAtIteration`).
+- `BLOCKED.md` is filed in the loop's control folder when the loop pauses, so resuming starts the next round instead of pausing on
+  the same file. A file that cannot be moved pauses the loop instead of being overruled again.
+
+### Evidence, 28 December 2026
+
+Test copy on the test Mac, real Claude. The 44-round goal paused after round 1 showing its question; resumed without an answer it
+asked again and paused; given "No, delete it." it did so and finished in round 3. The missing-file goal paused after round 1. A
+false "All my tools return empty output" was overruled in round 1 and paused in round 2.
+
+<a id="lt-1552-archived-detail"></a>
+
+## LT-1552
+
+### LT-1552 — Stop in the chat restarts a running loop's step instead of stopping the loop
+
+### Observed behaviour
+
+On 27 December 2026 at 23:37, in the installed app, James pressed Stop in a chat whose `/goal` loop was running a 400-second
+command. The loop restarted the step at once. He pressed Stop twice more within 1.4 seconds. The loop then ended as "Stopped by an
+error" with the sentence `[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null`, and the chat showed three "The
+agent stopped" lines and a "Claude couldn't finish this request" card.
+
+### Root cause
+
+A `/goal` loop in a Claude chat borrows that chat's own session. A rule already pauses the loop when a person interrupts the
+session (`default-invokers.ts`, D6), but it ran only when the interrupted turn came back as a normal reply. Here Claude reported
+the cut-off turn as an error, which skipped the rule and reached the coordinator as a failed step, retried twice.
+
+A second fault came up in review: cancelling such a loop never stopped its turn, because loop cleanup leaves a borrowed session
+alone. "Stop loop" showed the loop as stopped while its command carried on.
+
+### Required behaviour and acceptance
+
+- One Stop in the chat (button, Escape, phone, channel or thin client) ends the step and leaves the loop paused, however Claude
+  reports the cut-off turn. Resume runs the same step again.
+- Stop loop ends the turn as well as the loop. The chat's session stays usable.
+- An interrupt Harness makes itself keeps its existing handling, and a loop that does not borrow the session is unaffected.
+- The ended card's sentence does not show Claude's internal code for a cut-off reply; Details still does.
+
+### Fix and evidence
+
+- `watchBorrowedTurn` (`loop-borrowed-turn.ts`) remembers a person's stop and ends the turn when its loop is cancelled.
+  `pauseStoppedLoop` pauses the loop and queues one `person-stop` note, so the resumed step does not wait for a go-ahead: before
+  the note, a resumed loop spent eight rounds asking for one.
+- Live on the test Mac, 28 December 2026, real Claude (Haiku) in a fresh chat: one Stop paused the loop at once and its command
+  ended with no retry; Resume ran the command again in 4 seconds; Stop loop while it ran ended the command and left the chat ready;
+  a new `/goal` in the same chat then did its work.
+
+<a id="lt-1556-archived-detail"></a>
+
+## LT-1556
+
+### LT-1556 — Loop cards push the message box off the page, and a finished loop's card cannot be folded
+
+### Observed behaviour
+
+On 28 December 2026 James sent a picture of a session after a loop ended: the card's details filled the page and nothing folded
+them. In a test copy 1,100 pixels high, the loop cards left the conversation 20 pixels and put the message box at 1,292, below the
+window, so its Stop button could not be pressed.
+
+### Root cause
+
+The loop cards could not shrink and the conversation could, down to nothing, so every extra card took the conversation's room and
+then the message box's.
+
+### Required behaviour and acceptance
+
+- When a session or chat page is short of room, the loop cards scroll inside themselves first, then the conversation shrinks, then
+  the message box. A card with something in it keeps room for its status line and buttons.
+- A finished loop's card opens as its result and one sentence. "Show details" opens the rest. A recovery button, or a line about
+  work that was not merged, stays visible while folded. The card is not shown beside a running loop.
+
+### Evidence
+
+Live on the test Mac, 28 December 2026: the message box was fully visible at 1,100 and 820 pixels with a loop waiting for
+sign-off, with or without a 420-pixel card added to the question panel, and at 900 pixels with the finished card. At 600 pixels
+the loop's buttons and the text box stayed visible; with the added card as well, the text box did not fit. The finished card took
+63 pixels folded, and scrolled when open. The chats page has the same rules, and was not tried live.
+
+<a id="lt-1553-archived-detail"></a>
+
+## LT-1553
+
+### LT-1553 — "Answer and resume" resumes without the answer
+
+### Observed behaviour
+
+On 28 December 2026, on a loop paused on a question, "Answer and resume" (described as "Send your answer; the run continues from
+where it paused") started the next round at once. The agent found no answer and asked again, so the click cost a round. "Inject
+hint" followed by "Resume" delivers the answer.
+
+### Root cause
+
+`loop-causal-timeline.ts` gives this button the plain `resume` action, and `onTimelineRecovery` in `loop-control.component.ts`
+sends that to `onResumeAnyway()`.
+
+### Required behaviour and acceptance
+
+- "Answer and resume" opens a place to type, and the loop resumes only when the answer is sent.
+- The next round starts with that answer.
+
+### Fix and evidence
+
+Fixed on 28 December 2026. The button has its own `answer` action: it opens the prompt box, and `onHintSubmitted` sends the text and
+resumes only if it was accepted. The pause banner offers it in place of "Inject hint" when the agent asked for something.
+
+On the test Mac with real Claude, a loop asked whether to keep a file. Pressing the button left it paused after round 1 with the box
+open. Sending "No, delete it." started round 2, which deleted the file and finished.
+
+<a id="lt-1558-archived-detail"></a>
+
+## LT-1558
+
+### Observed behaviour and live check
+
+On 28 December 2026, checking [how to find runs and jobs to resume](../AIO_MCP_CLI.md#plan-queue) in an ordinary session
+on the installed Mac build of 10:30 UTC, each of these read-only commands exited with status 1.
+
+```sh
+"$AIO_MCP" plan-queue list --all --json
+"$AIO_MCP" plan-queue jobs --all --json
+"$AIO_MCP" plan-queue health --json
+```
+
+The first two expected an array at `runs` and received `undefined`. The third expected an object at `queueHealth`
+and received `undefined`. The same session's `plan_queue_status` returned a preview of a complete 2,732,555-byte
+report with `truncated: true`. The preview began with the runs and an authorised read of the saved report's last
+bytes confirmed the queue health section was present. No live work was resumed.
+
+### Root cause
+
+`orchestrator-tool-evidence-wrapper.ts` can return a preview and a reference to the full result after capture.
+`plan-queue-cli.ts` reads the three commands' fields directly from that reply as if it always contained the full
+report. With a known run or job ID, `resume` and `resume-item` call `plan_queue_control` directly and skip this lookup.
+
+### Required behaviour
+
+Return the requested information even when the full report exceeds the preview limit. Keep session access checks,
+evidence capture, folder filters and the existing rules about which runs and jobs to show. Never treat a preview as
+an empty queue or a complete list.
+
+### Acceptance
+
+- In a disposable queue, put a paused run and a parked job from another folder beyond the preview. Confirm the
+  status tool returns a preview. Run the three commands above in a second session, then repeat without `--json`.
+  Check both IDs appear in the appropriate lists and the health lines agree with the full report.
+- Check the default folder filters and a small queue. Confirm listing changes neither ownership nor job state.
+- Use the returned IDs to resume the disposable job and run from the second session. Check the original owner
+  stays the same and history names the second session.
+
+### Evidence
+
+On 28 December 2026, two separate sessions in different folders used a disposable queue on the test Mac.
+The second session received a preview from `plan_queue_status`. In text and JSON it could list the paused run
+and parked job beyond the preview and read queue health. The default jobs list hid the other folder's job.
+Using the returned IDs, it resumed both. Both reached verification. The original owner remained on both runs
+and each saved event named the second session. The test fixtures and sessions were removed.
+
+The command now selects fields from the same status read after the usual access and evidence checks succeed.
+The integration tests compare health output with the full result, check folder filters and verify that failed
+evidence capture or a restricted caller cannot receive the data.
