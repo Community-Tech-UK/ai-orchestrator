@@ -291,10 +291,10 @@ export function createMobileGatewayStep(
         onCompletionViewed: (instanceId) =>
           windowManager.sendToRenderer(IPC_CHANNELS.MOBILE_GATEWAY_COMPLETION_VIEWED, { instanceId }),
       });
-      // Lets this computer's own command line ask for a one-time pairing code (home base setup over SSH). Refuses
-      // unless the home base setting is on, so it is safe to listen always.
+      // Lets this computer's own command line ask for a one-time pairing code (home base setup over SSH), which is refused
+      // unless the home base setting is on, and set up email watching within the limits in `runMailCommand`.
       await startHomeBaseControl(() => gateway.getStatus()).catch((error: unknown) =>
-        logger.warn('Home base command-line pairing could not start', { error: error instanceof Error ? error.message : String(error) }));
+        logger.warn('The command line cannot reach this Harness for pairing or email watching', { error: error instanceof Error ? error.message : String(error) }));
       // Unattended browser campaigns page the phone when they park a hard
       // stop (captcha, failed re-login, …). Wired here — not inside the
       // escalation service — so the browser gateway stays free of a

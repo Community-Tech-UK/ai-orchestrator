@@ -69,7 +69,7 @@ describe('email and jobs', () => {
     scheduler.initialize();
     harness.connectJobs(createMailJobPort({ db: () => db, store: () => store, runner: () => runner }));
     control = new MailWatchControl({
-      db, host: harness.host, jobs: createMailControlJobs({ db: () => db, store: () => store }), connections: { list: async () => [], resolve: async () => { throw new Error('unused'); } },
+      db, host: harness.host, countingJobs: { add: async () => { throw new Error('unused'); } }, jobs: createMailControlJobs({ db: () => db, store: () => store }), connections: { list: async () => [], resolve: async () => { throw new Error('unused'); } },
       access: { listDevices: () => [], grant: vi.fn(), revoke: vi.fn() }, homeBases: () => ({ names: [], fault: null, note: null }), isPaused: () => false, session: { idOfThread: () => null, threadOf: () => null, stuck: () => null },
     });
     harness.host.start();

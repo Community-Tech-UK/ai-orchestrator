@@ -1,8 +1,8 @@
 import type {
-  MailDeliveryOutcome, MailDeliveryResult, MailPreviewMessage, MailRuleDraft, MailWatchAction, MailWatchFilters, MailWatchRequest,
+  MailCommand, MailDeliveryOutcome, MailDeliveryResult, MailPreviewMessage, MailRuleDraft, MailWatchAction, MailWatchFilters, MailWatchRequest,
 } from '@contracts/schemas/mail-watch';
 
-export type { MailDeliveryOutcome, MailDeliveryResult, MailPreviewMessage, MailRuleDraft, MailWatchAction, MailWatchFilters, MailWatchRequest };
+export type { MailCommand, MailDeliveryOutcome, MailDeliveryResult, MailPreviewMessage, MailRuleDraft, MailWatchAction, MailWatchFilters, MailWatchRequest };
 
 export type MailRoute = MailWatchRequest['route'];
 export type MailPurpose = MailWatchRequest['purpose'];
@@ -276,4 +276,17 @@ export interface MailPreviewResult {
   summary: string;
   /** Each rule or wait that matched, and which parts of the message it matched on. */
   matched: { watchId: string; label: string; because: string[]; acts: boolean }[];
+}
+
+/** What the command line is told. Names and counts only: no address, subject or filter. */
+export interface MailCommandReply {
+  /** What was done, or what would happen to an invented message. Null when only looking. */
+  message: string | null;
+  /** Null unless looking: listing them asks the local mail server, which can be slow. */
+  connections: { connectorId: string; name: string }[] | null;
+  /** All of Harness is paused, so nothing is read or handed over, and no problem is listed. */
+  isPaused: boolean;
+  folders: Pick<MailFolderView, 'scopeRef' | 'label' | 'readBy' | 'mode' | 'paused' | 'health' | 'coveredThrough' | 'activeWatches' | 'observedMatches' | 'waiting'>[];
+  rules: Pick<MailRuleView, 'watchId' | 'jobId' | 'jobName' | 'route' | 'scopeRef' | 'purpose' | 'mode' | 'paused' | 'expiresAt' | 'observedMatches' | 'waiting'>[];
+  problems: { message: string; since: number }[];
 }

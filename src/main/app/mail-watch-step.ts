@@ -1,9 +1,12 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import { net, powerMonitor } from 'electron';
 import { IPC_CHANNELS } from '@contracts/channels';
 import type { MailFolderScope } from '../../shared/types/mail-watch.types';
 import { getAutomationRunner, getAutomationStore, whenAutomationsRecovered } from '../automations';
 import { getAutomationEvents } from '../automations/automation-events';
+import { createCountingJobs } from '../automations/automation-counting-job';
+import { createAutomationWithScheduling } from '../automations/automation-create-service';
 import { createMailControlJobs } from '../automations/automation-mail-trigger';
 import { createMailJobPort } from '../automations/automation-mail-runs';
 import { getBrowserEmailWaits } from '../browser-gateway/browser-email-wait';
@@ -121,6 +124,7 @@ function startMailWatch(instanceManager: InstanceManager, windowManager: Pick<Wi
     setActiveMailWatchControl(new MailWatchControl({
       db, host, access, isPaused, homeBases: () => getHomeBaseService().mailWatchHomeBases(),
       jobs: createMailControlJobs({ db: () => db, store: getAutomationStore }),
+      countingJobs: createCountingJobs({ store: getAutomationStore, create: createAutomationWithScheduling, workingDirectory: os.homedir() }),
       connections: createMailConnections(async () => await imap?.accounts() ?? []),
       session: {
         idOfThread: (threadId) => host.openConversation(threadId)?.id ?? null, threadOf: (instanceId) => instanceManager.getInstance(instanceId)?.historyThreadId ?? null,

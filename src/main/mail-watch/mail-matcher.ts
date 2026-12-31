@@ -90,6 +90,11 @@ function specificity({ filters }: MailRule): number {
     filters[field as keyof typeof SPECIFICITY] === undefined ? total : total + weight), 0);
 }
 
+/** A rule that starts a job leaves automatic emails out unless it asks for them, as one could start the job again and again. */
+export function includesAutomated({ filters, route }: Pick<MailRule, 'filters' | 'route'>): boolean {
+  return filters.includeAutomated ?? route !== 'project';
+}
+
 function fitOf(envelope: MailEnvelope, { filters, route, startsAt, expiresAt }: MailRule): Fit {
   const { from, recipients, subject, receivedAt } = envelope;
   const checks: Fit[] = [];
@@ -102,7 +107,7 @@ function fitOf(envelope: MailEnvelope, { filters, route, startsAt, expiresAt }: 
   if (filters.recipients) checks.push(recipients.some((address) => filters.recipients!.includes(address)) ? 'yes' : 'no');
   if (filters.subjectPhrase) check(subject, () => normalize(subject!).includes(normalize(filters.subjectPhrase!)));
   if (filters.reference) check(subject, () => hasReference(subject!, filters.reference!));
-  if (!(filters.includeAutomated ?? route !== 'project') && looksAutomated(envelope)) checks.push('no');
+  if (!includesAutomated({ filters, route }) && looksAutomated(envelope)) checks.push('no');
 
   return checks.includes('no') ? 'no' : checks.includes('unclear') ? 'unclear' : 'yes';
 }

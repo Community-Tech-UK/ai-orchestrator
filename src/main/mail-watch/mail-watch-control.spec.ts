@@ -43,7 +43,7 @@ describe('email watching controls', () => {
       job: async (id) => { const job = jobs.find((entry) => entry.id === id); return job ? { ...job, collects: job.reviewProblem === null } : null; }, fire: async () => undefined, batchRunState: () => ({ kind: 'active' }), runState: () => ({ kind: 'active' }), ruleEnded: async () => undefined,
     });
     control = new MailWatchControl({
-      db, host: harness.host, connections: { list: async () => [{ connectorId: 'c1', name: 'Comtech', provider: 'graph' }], resolve },
+      db, host: harness.host, countingJobs: { add: async () => { throw new Error('unused'); } }, connections: { list: async () => [{ connectorId: 'c1', name: 'Comtech', provider: 'graph' }], resolve },
       jobs: {
         list: async () => jobs.map((job) => ({ ...job, reviewProblem: job.watchId === null ? job.reviewProblem : 'It starts from an email, so it has no scheduled run to collect emails for.' })),
         startFromEmail: (jobId, watchId) => { jobs.find((job) => job.id === jobId)!.watchId = watchId; },

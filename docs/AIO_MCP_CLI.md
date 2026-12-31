@@ -37,6 +37,7 @@ dist/aio-mcp-cli-sea/aio-mcp --help
 | `cost-history` | Check, restore or undo the Claude cost history restoration (the Costs page card). |
 | `microsoft365` | Ask James to approve adding a Microsoft 365 account as a connector, then hand him the Microsoft sign-in; or to approve renaming an existing Microsoft 365 connector, with no sign-in. |
 | `admin-action` | Ask James to approve one allow-listed administrator action on his test Mac (macOS updates, a Spotlight exclusion) or Windows PC (the standard `HarnessMonitor` account). |
+| `email-watch` | On the computer that reads the mail: list email folders, rules and counts, add folders and rules, and try them out. It can't turn a folder On. |
 
 It also has MCP and integration forwarders:
 
@@ -1349,3 +1350,42 @@ the asking session.
 The address must be on James's own network or Tailscale (a private address, a `.local` name or a `.ts.net` name); a public
 address is refused. A paired Harness can only start and list sessions on the home base, ask it for a phone pairing code
 and remove its own pairing; every other route (answering prompts, approving, pausing) is refused for it.
+
+## Watching email (`email-watch`)
+
+```bash
+# On the computer that reads the mail, as the user who runs Harness there (for example over SSH). No session is needed:
+aio-mcp email-watch list [--json] [--data <folder>]
+aio-mcp email-watch add-folder --connection <id> [--folder <name>]
+aio-mcp email-watch set-mode --folder <id> --mode trial|off
+aio-mcp email-watch add-counting-job --name <name>
+aio-mcp email-watch save-rule --folder <id> --job <id> --kind collect|start --domain <domain> [--sender <address>] [--subject <words>] ...
+aio-mcp email-watch delete-rule --rule <id>
+aio-mcp email-watch try --folder <id> --from <address> --subject <words> [--to <address>]
+```
+
+It asks the running Harness through the same owner-only file as `home-base code`, and Harness carries the request out
+through the control behind **Automations → Email**. Every command prints the ids the next one needs; `list` also names the
+mail connections. `--help` lists every option of a rule. The command isn't on the path outside a session: use the
+`aio-mcp` inside the Harness that is running (on the home base, `~/Applications/Harness.app/Contents/Resources/aio-mcp-cli/aio-mcp`).
+It is not available on Windows, where that file can't be limited to one user: use the window.
+
+- **Allowed:** adding a folder (it starts off), setting a folder to Trial or Off, saving or deleting a rule on a folder that
+  isn't On, and trying the rules with an invented message, which is never saved.
+- **Refused, because nobody can be asked to approve a request that comes from no session:** turning a folder On, and letting
+  another computer use one. James does those in the window.
+- **Not offered:** removing or pausing a folder, pausing a rule, ending a session's wait, settling a held email, or changing
+  anything about a folder that is On. The one exception is turning it Off; the reply says what that ended. Deleting or
+  replacing a rule is refused while an email found earlier is still waiting for it or being worked on, because that could
+  lose the email.
+- **Counting only.** Every rule belongs to a job. `add-counting-job` makes one that is switched off with its last day already
+  past, so it never runs; asking again with the same name gives the same job. Save a `collect` rule for it, set the folder
+  to Trial, and `list` shows how many emails matched. A `collect` rule for a job that is switched on is refused here,
+  because it would change that job's runs. Trial starts no job, whatever the rule.
+- `save-rule --rule <id>` replaces the whole rule, so give every part again. The reply gives everything the rule now has,
+  naming only the kinds of thing it matches on.
+- Automatic replies and no-reply senders are included for a `collect` rule and left out for a `start` rule, as in the
+  window. `--automatic include|exclude` changes that.
+- It shows names, times and counts only: never an address, subject or code from an email, or what a rule looks for. Each change, and
+  each refusal, is logged without addresses, or the domains and words a rule looks for. A job or folder name is logged as you typed it.
+- Harness decides all this itself, so sending a request straight to the file gives the same answers.

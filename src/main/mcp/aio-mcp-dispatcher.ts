@@ -37,6 +37,7 @@ import { runAboutCli, runCostHistoryCli } from './app-maintenance-cli';
 import { runMicrosoft365Cli } from './microsoft365-cli';
 import { runAdminActionCli } from './admin-action-cli';
 import { runHomeBaseCli } from './home-base-cli';
+import { runEmailWatchCli } from './email-watch-cli';
 import { runSessionCli } from './session-cli';
 
 type AioMcpRunner = (argv: readonly string[]) => Promise<void>;
@@ -62,6 +63,7 @@ const SUBCOMMANDS = {
   microsoft365: runMicrosoft365Cli,
   'admin-action': runAdminActionCli,
   'home-base': runHomeBaseCli,
+  'email-watch': runEmailWatchCli,
   session: runSessionCli,
 } as const;
 
@@ -120,6 +122,7 @@ function formatHelp(): string {
     '  microsoft365        Ask James to approve adding a Microsoft 365 account connector, or renaming one',
     '  admin-action        Ask James to approve one allow-listed administrator action on his test Mac or Windows PC',
     '  home-base           Pair with another Harness, start and check sessions there, or print a one-time pairing code on a home base',
+    '  email-watch         On the computer that reads the mail: list, add and try out email folders and rules',
     '',
   ].join('\n');
 }

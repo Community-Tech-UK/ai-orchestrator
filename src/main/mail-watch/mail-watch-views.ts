@@ -34,6 +34,8 @@ export interface MailJobSummary {
   hasRunToCome: boolean;
 }
 
+export interface MailFolderEmails { watchId: string; given: number; kept: number }
+
 /** What the Windows checker may know: which folder or job, what is wrong and since when. */
 export interface MailHealthReport { problems: Pick<MailFault, 'id' | 'message' | 'since'>[] }
 
@@ -171,6 +173,21 @@ export class MailWatchViews {
     const isOpen = (at: number) => nextOpenTime(hours, at) === at;
     // Hours shorter than two a day never pass the second check, so a full day since it could first start counts too.
     return isOpen(now) && (isOpen(twoHoursAgo) || now - nextOpenTime(hours, oldestWaitingAt) > 24 * HOUR_MS);
+  }
+
+  /** Emails found for a rule that nobody has finished with. */
+  unfinished(watchId: string): number {
+    return this.db.prepare(`SELECT COUNT(*) AS n FROM mail_deliveries WHERE watch_id = ? AND purpose != 'timeout' AND state IN ('held', 'pending', 'claimed', 'received')`).get<{ n: number }>(watchId)!.n;
+  }
+
+  /**
+   * Emails found in a folder and not finished with, by rule or wait: those a run or session has been given, and those still
+   * kept for a rule. One past its last day can keep some for its job's next review. One that was deleted keeps none.
+   */
+  emailsIn(scopeRef: string): MailFolderEmails[] {
+    const given = `(d.run_id IS NOT NULL OR (w.route = 'wait' AND d.dispatched_at IS NOT NULL))`;
+    return this.db.prepare(`SELECT w.id AS watchId, SUM(${given}) AS given, SUM(w.route != 'wait' AND w.state != 'cancelled' AND NOT ${given}) AS kept ${JOINED}
+      WHERE s.id = ? AND d.purpose != 'timeout' AND d.state IN ('held', 'pending', 'claimed', 'received') GROUP BY w.id`).all<MailFolderEmails>(scopeRef);
   }
 
   private waiting(where: string, id: string): { waiting: number; oldestWaitingAt: number | null } {

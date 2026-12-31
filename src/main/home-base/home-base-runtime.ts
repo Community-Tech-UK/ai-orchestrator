@@ -3,6 +3,7 @@ import { app } from 'electron';
 import { MOBILE_OWNER_PROFILE_ID } from '../../shared/types/mobile-gateway.types';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getLogger } from '../logging/logger';
+import { runMailCommand } from '../mail-watch/mail-watch-command';
 import { getMobileDeviceRegistry } from '../mobile-gateway/mobile-device-registry';
 import { registerCleanup } from '../util/cleanup-registry';
 import { startHomeBaseControlServer } from './home-base-control';
@@ -57,12 +58,13 @@ export function homeBasePairingDeps(getGatewayStatus: HomeBasePairingDeps['gatew
   };
 }
 
-/** Lets this computer's own command line ask for an operator pairing code (`aio-mcp home-base code`). */
+/** Lets this computer's own command line ask for an operator pairing code (`aio-mcp home-base code`) and about email watching (`aio-mcp email-watch`). */
 export async function startHomeBaseControl(getGatewayStatus: HomeBasePairingDeps['gatewayStatus']): Promise<void> {
   const server = await startHomeBaseControlServer({
     dataDir: app.getPath('userData'),
     issueCode: () => issueHomeBaseCode(homeBasePairingDeps(getGatewayStatus), { role: 'operator', issuedBy: 'command line on this computer' }),
-    onUnavailable: (reason) => logger.info('Home base command-line pairing is unavailable', { reason }),
+    emailWatch: (command) => runMailCommand(command),
+    onUnavailable: (reason) => logger.info('The command line cannot reach this Harness for pairing or email watching', { reason }),
   });
   if (server) registerCleanup(() => server.close());
 }

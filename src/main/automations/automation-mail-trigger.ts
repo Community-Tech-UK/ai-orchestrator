@@ -21,7 +21,7 @@ export function hasRunToCome(db: SqliteDriver, job: Pick<Automation, 'id' | 'nex
     WHERE automation_id = ? AND (status IN ('pending', 'running') OR next_retry_at IS NOT NULL) LIMIT 1`).get(job.id) !== undefined;
 }
 
-/** The only way a job starts, or stops, being started by an email. Reached from James's own page and nowhere else. */
+/** The only way a job starts, or stops, being started by an email. Reached through `MailWatchControl` and nowhere else. */
 export function createMailControlJobs(deps: { db(): SqliteDriver; store(): AutomationStore }): MailControlJobs {
   const write = (jobId: string, sql: string, ...params: unknown[]): void => {
     if (deps.db().prepare(`UPDATE automations SET ${sql}, next_fire_at = NULL, updated_at = ? WHERE id = ?`).run(...params as string[], Date.now(), jobId).changes === 0) {

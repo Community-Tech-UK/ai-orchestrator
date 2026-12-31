@@ -19,7 +19,7 @@ export const RESYNC_OVERLAP_MS = 10 * MINUTE_MS;
 export const EXPIRY_GRACE_MS = 2 * MINUTE_MS;
 const FAST_CHECK_MS = 2 * MINUTE_MS;
 const IDLE_RESET_MS = 60 * MINUTE_MS;
-const DEFAULT_GROUPING_SECONDS = 30;
+export const DEFAULT_GROUPING_SECONDS = 30;
 /** Same message, different folder: copies are delivered within moments of each other. */
 const COPY_WINDOW_MS = 5 * MINUTE_MS;
 export const MAX_UNSETTLED_DELIVERIES = 2_000;
@@ -307,9 +307,9 @@ export class MailWatchStore {
 
   /** Where an invented message would go. Nothing is saved. */
   preview(scopeRef: string, envelope: MailEnvelope): { routing: MailRouting; rules: MailRule[] } {
-    this.requireSource(scopeRef);
+    const source = this.requireSource(scopeRef);
     const rules = this.liveRules(scopeRef);
-    return { routing: routeEnvelope(envelope, rules), rules };
+    return { routing: routeEnvelope(envelope, this.sentFromMailbox(source, envelope) ? rules.filter((rule) => rule.route !== 'project') : rules), rules };
   }
 
   // ---- Matching ----
@@ -472,12 +472,10 @@ export class MailWatchStore {
     const messageFp = this.messageFp(source, envelope);
     const caseFp = this.caseFp(source, envelope);
     const caseOwner = this.db.prepare('SELECT watch_id FROM mail_cases WHERE case_fp = ? ORDER BY updated_at DESC LIMIT 1').get<{ watch_id: string }>(caseFp);
-    // The mailbox's own sent copies are never a request from someone else.
-    const own = envelope.from !== null && this.vault.fingerprint('mailbox', envelope.from) === source.mailbox_fp;
     // A session that looked back may have been given this email just before the folder's own turn to read it.
     const taken = this.db.prepare(`SELECT 1 AS found FROM mail_watches w JOIN mail_deliveries d ON d.watch_id = w.id AND d.message_fp = ?
       WHERE w.source_id = ? AND w.route = 'wait' AND d.state NOT IN ('cancelled', 'observed', 'review') LIMIT 1`).get(messageFp, source.id) !== undefined;
-    const usable = own || taken ? rules.filter((rule) => rule.route !== 'project') : rules;
+    const usable = taken || this.sentFromMailbox(source, envelope) ? rules.filter((rule) => rule.route !== 'project') : rules;
     const routing = routeEnvelope(envelope, usable, caseOwner?.watch_id, forSignIn);
     const trial = source.mode === 'trial';
     const copyFp = envelope.internetMessageId && envelope.from
@@ -533,6 +531,11 @@ export class MailWatchStore {
     // It went elsewhere, was held back or needs a person. Only that is saved, so none of these waits is told that nothing came.
     for (const wait of routing.waits) if (wait.watchId !== consumed) this.db.prepare('UPDATE mail_watches SET withheld = 1 WHERE id = ?').run(wait.watchId);
     return { matches, consumed };
+  }
+
+  /** The mailbox's own sent copies are never a request from someone else, so they start no job. */
+  private sentFromMailbox(source: MailSourceRow, { from }: MailEnvelope): boolean {
+    return from !== null && this.vault.fingerprint('mailbox', from) === source.mailbox_fp;
   }
 
   private addWinner(source: MailSourceRow, winner: MailRule, base: DeliveryBase, envelope: MailEnvelope, trial: boolean): void {

@@ -219,12 +219,25 @@ export const MailWatchActionSchema = z.discriminatedUnion('action', [
   }).strict(),
   z.object({ action: z.literal('device-access'), deviceId: z.string().min(1).max(200), scopeRef: MailWatchIdSchema, allowed: z.boolean() }).strict(),
 ]);
+
+// ---- What this computer's own command line may ask (`aio-mcp email-watch`) ----
+
+/** Every window action is understood, so one the command line may not take gets its reason and not "not understood". */
+export const MailCommandSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('look') }).strict(),
+  z.object({ action: z.literal('try-message'), message: MailPreviewMessageSchema }).strict(),
+  /** A job that is switched off and never runs, so a rule can count for it. */
+  z.object({ action: z.literal('add-counting-job'), name: z.string().trim().min(1).max(100) }).strict(),
+  ...MailWatchActionSchema.options,
+]);
+
 export const MailRuleRefSchema = z.object({ watchId: MailWatchIdSchema }).strict();
 export const MailSessionRefSchema = z.object({ instanceId: z.string().min(1).max(200) }).strict();
 
 export type MailRuleDraft = z.infer<typeof MailRuleDraftSchema>;
 export type MailPreviewMessage = z.infer<typeof MailPreviewMessageSchema>;
 export type MailWatchAction = z.infer<typeof MailWatchActionSchema>;
+export type MailCommand = z.infer<typeof MailCommandSchema>;
 
 export type MailLinkOperation = keyof typeof MAIL_LINK_OPERATIONS;
 export type MailLinkRequest<O extends MailLinkOperation> = z.infer<(typeof MAIL_LINK_OPERATIONS)[O]['request']>;

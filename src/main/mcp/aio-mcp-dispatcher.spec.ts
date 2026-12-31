@@ -65,6 +65,7 @@ describe('aio-mcp-dispatcher', () => {
     expect(isAioMcpSubcommand('loop')).toBe(true);
     expect(isAioMcpSubcommand('about')).toBe(true);
     expect(isAioMcpSubcommand('cost-history')).toBe(true);
+    expect(isAioMcpSubcommand('email-watch')).toBe(true);
     expect(isAioMcpSubcommand('something-else')).toBe(false);
     expect(isAioMcpSubcommand(null)).toBe(false);
     expect(isAioMcpSubcommand(undefined)).toBe(false);

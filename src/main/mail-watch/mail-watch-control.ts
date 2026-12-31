@@ -10,7 +10,7 @@ import { MailRefusal } from './mail-refusal';
 import type { MailWatchHost } from './mail-watch-host';
 import { mailFolderLabel } from './mail-watch-store';
 import { KEPT_BACK, type MailRuleSecret, type MailWatchRow } from './mail-watch-rows';
-import { MailWatchViews, type MailHealthReport, type MailJobSummary, type StuckSession } from './mail-watch-views';
+import { MailWatchViews, type MailFolderEmails, type MailHealthReport, type MailJobSummary, type StuckSession } from './mail-watch-views';
 
 const OPERATOR: MailCaller = { kind: 'operator', ownerKey: 'operator' };
 
@@ -22,6 +22,9 @@ export interface MailControlJobs {
   stopStartingFromEmail(jobId: string): void;
   changed(jobId: string): Promise<void>;
 }
+
+/** Jobs that are switched off and never run, for rules that only count. */
+export interface MailCountingJobs { add(name: string): Promise<{ id: string; added: boolean }> }
 
 export interface MailConnection { connectorId: string; name: string; provider: MailProvider }
 
@@ -39,6 +42,7 @@ export interface MailWatchControlDeps {
   db: SqliteDriver;
   host: MailWatchHost;
   jobs: MailControlJobs;
+  countingJobs: MailCountingJobs;
   connections: MailConnections;
   access: Pick<MailDeviceAccess, 'listDevices' | 'grant' | 'revoke'>;
   homeBases(): MailHomeBases;
@@ -52,7 +56,15 @@ export interface MailWatchControlDeps {
   now?: () => number;
 }
 
-/** James's own controls. Only the app's window reaches this; agents, phones and paired computers never do. */
+export type MailStanding = Pick<MailWatchOverview, 'folders' | 'rules' | 'waits' | 'faults'>;
+
+/** Who is asking. The command line may not change a folder that is On, except to turn it off. */
+export type MailActor = 'window' | 'command-line';
+
+/**
+ * James's own controls. The app's window reaches all of this. `runMailCommand` reaches it for this computer's own command
+ * line, within limits. Phones and paired computers never do.
+ */
 export class MailWatchControl {
   private readonly views: MailWatchViews;
   /** When each fault that has no time of its own was first noticed. */
@@ -67,17 +79,21 @@ export class MailWatchControl {
     const devices = this.deps.access.listDevices();
     const homeBases = this.deps.homeBases();
     return {
-      folders: this.views.folders(jobs),
+      ...this.standingOf(jobs, devices),
       connections: (await this.deps.connections.list()).map(({ connectorId, name }) => ({ connectorId, name })),
       homeBases: homeBases.names ?? [],
       homeBaseNote: homeBases.note,
-      rules: this.views.rules(jobs),
-      waits: this.waitViews(devices),
       reviews: this.views.reviews((watchId) => this.labelOf(watchId, jobs)),
-      faults: this.faultsOf(jobs),
       devices: devices.map(({ deviceId, label, folders }) => ({ deviceId, label, folders })),
       totals: this.views.totals(this.now()),
     };
+  }
+
+  /** The part of `overview` that asks no mail server anything, so a stuck one can't hold it up. */
+  async standing(): Promise<MailStanding> { return this.standingOf(await this.deps.jobs.list(), this.deps.access.listDevices()); }
+
+  private standingOf(jobs: MailJobSummary[], devices: MailDevice[]): MailStanding {
+    return { folders: this.views.folders(jobs), rules: this.views.rules(jobs), waits: this.waitViews(devices), faults: this.faultsOf(jobs) };
   }
 
   async faults(): Promise<MailFault[]> { return this.faultsOf(await this.deps.jobs.list()); }
@@ -111,12 +127,13 @@ export class MailWatchControl {
   }
 
   async preview(message: MailPreviewMessage): Promise<MailPreviewResult> {
+    this.requireHere(message.scopeRef);
     const { routing, rules } = this.deps.host.store.preview(message.scopeRef, inventedEnvelope(message, this.now()));
     const jobs = await this.deps.jobs.list();
     const labelled = (rule: MailRule) => this.labelOf(rule.watchId, jobs) ?? 'A deleted rule';
     const acting = routing.review?.rules ?? (routing.winner ? [routing.winner] : []);
     const { keptBack } = routing;
-    const matched = [...acting, ...routing.digests, ...keptBack?.rules ?? []].map((rule) => ({ watchId: rule.watchId, label: labelled(rule), because: reasonsOf(rule), acts: rule === routing.winner }));
+    const matched = [...acting, ...routing.digests, ...keptBack?.rules ?? []].map((rule) => ({ watchId: rule.watchId, label: labelled(rule), because: matchedParts(rule.filters), acts: rule === routing.winner }));
     const told = keptBack ? ` ${keptBack.rules.map(labelled).join(' and ')} would only be told that it came, because ${keptBack.reason === 'headers-unclear' ? KEPT_BACK[keptBack.reason] : 'it looks like a sign-in or password email'}.` : '';
     const collected = (routing.digests.length > 0 ? ` It would also be collected for ${routing.digests.map(labelled).join(' and ')}.` : '') + told;
     if (routing.review) {
@@ -140,18 +157,20 @@ export class MailWatchControl {
     return { outcome: 'nothing', summary: rules.length === 0 ? 'This folder has no rules yet, so nothing would happen.' : 'No rule matches, so nothing would happen.', matched };
   }
 
-  async act(input: MailWatchAction): Promise<void> {
+  addCountingJob(name: string): Promise<{ id: string; added: boolean }> { return this.deps.countingJobs.add(name); }
+
+  async act(input: MailWatchAction, actor: MailActor = 'window'): Promise<void> {
     const { host } = this.deps;
     const now = this.now();
     switch (input.action) {
-      case 'add-folder': await this.addFolder(input.connectorId, input.folder ?? 'Inbox'); break;
-      case 'set-folder-mode': await this.setFolderMode(input.scopeRef, input.mode); break;
+      case 'add-folder': await this.addFolder(input.connectorId, input.folder); break;
+      case 'set-folder-mode': await this.setFolderMode(input.scopeRef, input.mode, actor); break;
       case 'pause-folder': this.requireHere(input.scopeRef); host.store.setSourcePaused(input.scopeRef, input.paused, now); host.runtime.interrupt(input.scopeRef); break;
       case 'folder-looked-through': host.store.clearGap(input.scopeRef); break;
       case 'remove-folder': await this.removeFolder(input.scopeRef); break;
-      case 'save-rule': await this.saveRule(input.rule); break;
+      case 'save-rule': await this.saveRule(input.rule, actor); break;
       case 'pause-rule': this.requireRule(input.watchId); host.store.setWatchPaused(input.watchId, input.paused, now); break;
-      case 'cancel': await this.cancel(input.watchId); break;
+      case 'cancel': await this.cancel(input.watchId, actor); break;
       case 'settle-message': host.deliveries.resolveReview(input.matchId, input.decision, now); break;
       case 'device-access':
         if (input.allowed) this.deps.access.grant(input.deviceId, input.scopeRef);
@@ -161,7 +180,8 @@ export class MailWatchControl {
     host.runtime.wake();
   }
 
-  private async addFolder(connectorId: string, folder: string): Promise<void> {
+  /** It starts off. A folder that is already listed is left as it is. */
+  async addFolder(connectorId: string, folder = 'Inbox'): Promise<{ scopeRef: string; label: string; added: boolean }> {
     const { names, fault } = this.deps.homeBases();
     if (!names) throw new MailRefusal(fault!);
     const [homeBase] = names;
@@ -169,13 +189,18 @@ export class MailWatchControl {
     const connection = (await this.deps.connections.list()).find((entry) => entry.connectorId === connectorId);
     if (!connection) throw new MailRefusal('That mail connection is no longer available. Check it in Settings.');
     const found = await this.deps.connections.resolve(connection, folder);
-    this.deps.host.store.addSource({ provider: connection.provider, connectorId, ...found, label: mailFolderLabel(connection.name, folder) }, this.now());
+    const { store } = this.deps.host;
+    const listed = store.listSources().map((source) => source.scopeRef);
+    const scopeRef = store.addSource({ provider: connection.provider, connectorId, ...found, label: mailFolderLabel(connection.name, folder) }, this.now());
+    this.deps.host.runtime.wake();
+    return { scopeRef, label: store.getSource(scopeRef)!.label, added: !listed.includes(scopeRef) };
   }
 
   /** Going live is when a rule being tried out takes over how its job starts. */
-  private async setFolderMode(scopeRef: string, mode: 'off' | 'trial' | 'live'): Promise<void> {
+  private async setFolderMode(scopeRef: string, mode: 'off' | 'trial' | 'live', actor: MailActor): Promise<void> {
     const { host, jobs, db } = this.deps;
     this.requireHere(scopeRef);
+    if (mode !== 'off') this.requireMayChange(scopeRef, actor);
     const all = mode === 'live' ? await jobs.list() : [];
     const starting = mode === 'live' ? this.projectRules().filter((rule) => rule.source_id === scopeRef && all.find((job) => job.id === rule.job_id)?.watchId !== rule.id) : [];
     for (const rule of starting) this.requireStartable(all, rule.job_id!, rule.id);
@@ -205,13 +230,16 @@ export class MailWatchControl {
     for (const jobId of started) await jobs.changed(jobId);
   }
 
-  private async saveRule(draft: MailRuleDraft): Promise<void> {
+  private async saveRule(draft: MailRuleDraft, actor: MailActor): Promise<void> {
     const { host, jobs, db } = this.deps;
     const all = await jobs.list();
     if (draft.route === 'project') this.requireStartable(all, draft.jobId, draft.watchId);
     else this.requireCollecting(all, draft.jobId, draft.watchId);
     this.requireHere(draft.scopeRef);
     const before = draft.watchId === undefined ? null : this.requireRule(draft.watchId);
+    // Nothing below waits, so the folders can't be turned on between these checks and the change.
+    for (const scopeRef of [draft.scopeRef, ...(before ? [before.source_id] : [])]) this.requireMayChange(scopeRef, actor);
+    if (actor === 'command-line' && draft.route === 'digest') this.requireSwitchedOff(all, draft.jobId);
     const { watchId: _watchId, hours, groupingSeconds, expiresAt, skipWhenEmpty, ...rest } = draft;
     const request = MailWatchRequestSchema.safeParse({
       ...rest, requestKey: randomUUID(), ...(hours ? { hours } : {}), ...(expiresAt === undefined ? {} : { expiresAt }),
@@ -229,7 +257,8 @@ export class MailWatchControl {
       host.store.updateRule(before.id, { secret, purpose: draft.purpose, expiresAt: expiresAt ?? null, skipWhenEmpty: request.data.skipWhenEmpty === true }, this.now());
       return;
     }
-    const released = before && before.job_id !== draft.jobId ? await this.jobsStartedBy([before.id]) : [];
+    if (before) this.requireNothingWaiting(before.id, actor);
+    const released = before && before.job_id !== draft.jobId ? all.filter((job) => job.watchId === before.id).map((job) => job.id) : [];
     db.transaction(() => {
       if (before) host.store.cancelWatch(before.id, this.now());
       for (const jobId of released) jobs.stopStartingFromEmail(jobId);
@@ -241,11 +270,15 @@ export class MailWatchControl {
     for (const jobId of new Set([...released, draft.jobId])) await jobs.changed(jobId);
   }
 
-  private async cancel(watchId: string): Promise<void> {
+  private async cancel(watchId: string, actor: MailActor): Promise<void> {
     const { host, jobs, db } = this.deps;
+    // A session's own wait is ended in its conversation or in the window.
+    if (actor === 'command-line') this.requireRule(watchId);
     const row = host.store.getWatch(watchId);
     if (!row || !['pending', 'watching', 'matched'].includes(row.state)) throw new MailRefusal('This has already ended.');
     const started = await this.jobsStartedBy([watchId]);
+    this.requireMayChange(row.source_id, actor);
+    this.requireNothingWaiting(watchId, actor);
     db.transaction(() => {
       host.service.cancel(OPERATOR, watchId);
       for (const jobId of started) jobs.stopStartingFromEmail(jobId);
@@ -272,8 +305,33 @@ export class MailWatchControl {
     if (job.reviewProblem && !(job.watchId !== null && job.watchId === watchId)) throw new MailRefusal(`"${job.name}" can't collect emails. ${job.reviewProblem}`);
   }
 
-  private async jobsStartedBy(watchIds: string[]): Promise<string[]> {
+  async jobsStartedBy(watchIds: string[]): Promise<string[]> {
     return (await this.deps.jobs.list()).filter((job) => job.watchId !== null && watchIds.includes(job.watchId)).map((job) => job.id);
+  }
+
+  private requireMayChange(scopeRef: string, actor: MailActor): void {
+    const source = this.deps.host.store.getSource(scopeRef);
+    if (actor === 'command-line' && source?.mode === 'live') {
+      throw new MailRefusal(`${source.label} is On, so from the command line it can only be turned off. To change it or its rules, use Harness's own window on this computer: Automations, then Email.`);
+    }
+  }
+
+  emailsIn(scopeRef: string): MailFolderEmails[] { return this.views.emailsIn(scopeRef); }
+
+  isPaused(): boolean { return this.deps.isPaused(); }
+
+  /** Ending a rule throws away its emails, even one being worked on if that run fails. Settling those is James's to do. */
+  private requireNothingWaiting(watchId: string, actor: MailActor): void {
+    const waiting = this.views.unfinished(watchId);
+    if (actor === 'command-line' && waiting > 0) {
+      throw new MailRefusal(`${waiting} ${waiting === 1 ? 'email is' : 'emails are'} still waiting for this rule or being worked on, and ending or replacing it could lose ${waiting === 1 ? 'it' : 'them'}. Do that in Harness's own window on this computer: Automations, then Email.`);
+    }
+  }
+
+  /** A rule that collects adds to what its job is told at each run, even while the folder is off. */
+  private requireSwitchedOff(jobs: MailJobSummary[], jobId: string): void {
+    const job = jobs.find((entry) => entry.id === jobId)!;
+    if (job.enabled) throw new MailRefusal(`"${job.name}" is switched on, and collecting emails would change its runs. Count for a job that is switched off, or set this up in Harness's own window: Automations, then Email.`);
   }
 
   private projectRules(): MailWatchRow[] { return this.rulesOf('project'); }
@@ -291,7 +349,7 @@ export class MailWatchControl {
   private requireHere(scopeRef: string): void {
     const source = this.deps.host.store.getSource(scopeRef);
     if (!source) throw new MailRefusal('That folder is no longer listed.');
-    if (source.remote_ref !== null) throw new MailRefusal('Another computer reads this folder, so change it in Harness there.');
+    if (source.remote_ref !== null) throw new MailRefusal('Another computer reads this folder, so do this in Harness there.');
   }
 
   private labelOf(watchId: string, jobs: MailJobSummary[]): string | null {
@@ -347,7 +405,7 @@ const REASONS: Record<keyof Omit<MailRuleSecret['filters'], 'includeAutomated'>,
   senders: 'the sender\'s address', senderDomains: 'the sender\'s domain', recipients: 'the address it was sent to', subjectPhrase: 'words in the subject', reference: 'the reference in the subject',
 };
 /** Every part of a rule has to match, so the parts it has are the reasons. */
-function reasonsOf({ filters }: MailRule): string[] {
+export function matchedParts(filters: MailRuleSecret['filters']): string[] {
   return (Object.keys(REASONS) as (keyof typeof REASONS)[]).filter((part) => filters[part] !== undefined).map((part) => REASONS[part]);
 }
 
