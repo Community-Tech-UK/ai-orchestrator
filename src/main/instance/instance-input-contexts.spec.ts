@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Instance } from '../../shared/types/instance.types';
+import { SAFE_CONTINUATION } from '../../shared/turn-continuation';
 import type { InputContextAssemblyDeps } from './instance-input-contexts';
 const state = vi.hoisted(() => ({ every: false, assemble: vi.fn(async () => ({ rlmContext: null, unifiedMemoryContext: null, indexedCodebaseContext: null })) }));
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => ({ memoryNotesEveryMessage: state.every }) }) }));
@@ -11,6 +12,10 @@ const deps = { context: {}, queueRetrievedContext: vi.fn() } as unknown as Input
 beforeEach(() => { state.every = false; state.assemble.mockClear(); });
 it('skips internal plan-queue prompts and automated messages before retrieval starts', async () => {
   for (const origin of ['internal', 'automated'] as const) expect(await buildInputContexts(deps, instance, 'Plan queue prompt', origin)).toEqual({ rlmContext: null, unifiedMemoryContext: null, indexedCodebaseContext: null });
+  expect(state.assemble).not.toHaveBeenCalled();
+});
+it("treats the Continue button's fixed wording as machine-written, although it arrives as a user turn", async () => {
+  expect(await buildInputContexts(deps, instance, SAFE_CONTINUATION, 'user')).toEqual({ rlmContext: null, unifiedMemoryContext: null, indexedCodebaseContext: null });
   expect(state.assemble).not.toHaveBeenCalled();
 });
 it("never retrieves the owner's notes for a phone-app member's message, even when every-message notes are on", async () => {

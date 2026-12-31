@@ -18,6 +18,7 @@ import {
 } from '../indexing/indexed-codebase-context';
 import type { Instance } from '../../shared/types/instance.types';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
+import { SAFE_CONTINUATION } from '../../shared/turn-continuation';
 import type { InstanceContextPort } from './instance-context-port';
 import type { RlmContextInfo, UnifiedMemoryContextInfo } from './instance-types';
 
@@ -120,7 +121,8 @@ export async function buildInputContexts(
   if (memberProfileIdOf(instance.metadata)) {
     return { rlmContext: null, unifiedMemoryContext: null, indexedCodebaseContext: null };
   }
-  if (origin !== 'user' && !memoryNotesEveryMessage) {
+  // The Continue buttons send fixed wording as a user turn. It names no subject, so any note it matches is noise.
+  if ((origin !== 'user' || message === SAFE_CONTINUATION) && !memoryNotesEveryMessage) {
     logger.debug('Skipped retrieved notes for machine-written message', { instanceId: instance.id, origin });
     return { rlmContext: null, unifiedMemoryContext: null, indexedCodebaseContext: null };
   }
