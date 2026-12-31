@@ -52,6 +52,15 @@
  * copy, so nothing can send one. It is applied only when the copy is started on another computer (not on this Mac after
  * exit 75), and a copy started with different fake keys is replaced, never joined. Pair it with fake-ollama.js.
  *
+ * --claude-sign-in <folder> (at most twice, development copies on a Mac only) lets the copy use sign-ins the test Mac's own
+ * Harness already holds, for a check that needs real accounts, a real usage limit or a real account switch. Only the folder
+ * name travels; the copy uses the folder where it is (nothing is copied or linked) and lists it as an account of its own
+ * (src/main/providers/account-pool/live-test-shared-sign-ins.ts). It implies --mac and never runs on this Mac. The test Mac
+ * is asked for the folders before any copy is stopped, so a wrong name changes nothing. A copy of the same data folder
+ * already on the test Mac is never stopped or replaced: devapp-start refuses the start, as a replacement there stops the
+ * old copy before the new one builds, and says which port to stop first. This test's copy on another computer goes only
+ * once the far script reports this start's own copy ready (by its job id), even when its tunnel here holds the port.
+ *
  * --codex-pin <x.y.z> (development copies only) runs that exact Codex CLI in the copy instead of the computer's own, and builds
  * the copy's protocol snapshot with it: scripts/remote-checks/codex-pin.js installs only that one package into the copy's own
  * folder (no global install, Codex home or sign-in is touched), the builds put it first on PATH, and the running copy runs it
@@ -92,6 +101,12 @@ const NEEDABLE_TOOLS = ['claude', 'codex', 'copilot', 'agy', 'opencode', 'cursor
  * anywhere (receipt, state file, the copy's launch environment); there is no key value, real or fake.
  */
 const FAKE_KEY_NAMES = ['anthropic', 'openai'];
+/**
+ * A folder name `--claude-sign-in` may give, under the test Mac's Harness `claude-cli-profiles`; Harness and remote-run.sh
+ * apply the same form (live-test-shared-sign-in-ids.ts).
+ */
+const SIGN_IN_FOLDER = /^[a-z0-9][a-z0-9-]{0,52}$/;
+const MAX_CLAUDE_SIGN_INS = 2;
 /** What `--codex-pin` may name: one released version, three plain numbers. Only this ever reaches the far script. */
 const CODEX_PIN_VERSION = /^\d+\.\d+\.\d+$/;
 /** A copy's job id (remote-run.sh `devapp_new_job_id`), in a start's result lines and a look at the copy, so a stop reaches only that copy. */
@@ -176,6 +191,7 @@ const SR_LIMIT_MS = 3 * 60_000;
 const USAGE = `dev-app: a live test's Harness copy, run on another computer and driven from here.
 
   start --port <debugging port> --data /tmp/aio-lt-<name> [--remote-only] [--mac | --pc | --windows] [--needs <tools>] [--packaged] [--checked-tree <tree>] [--fake-key anthropic|openai] [--codex-pin <x.y.z>]
+        [--claude-sign-in <folder>]
       Sends this checkout's files, builds and starts Harness on the first computer that isn't busy (the test Mac,
       then the PC, then this Mac), and connects http://127.0.0.1:<port> here to it. Takes a few minutes, longer
       after a package change. When all are busy it waits, looking again every 2 minutes, until one isn't. Exit 75
@@ -196,6 +212,13 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       --codex-pin <x.y.z> runs exactly that Codex CLI in the copy, never the computer's own, and builds the copy's protocol
       snapshot with it. Both read back as that version or the start fails. It waits for a remote computer, never using
       this Mac. Not with --packaged or --windows. A copy started with another pin is replaced.
+      --claude-sign-in <folder> (at most twice) lets the copy use a Claude sign-in the test Mac's own Harness holds, named
+      by its folder under ~/Library/Application Support/harness/claude-cli-profiles there; a name with no folder is
+      refused with the names there are, and nothing is stopped or started. Nothing is copied or linked, and the copy never
+      seeds, signs in to or removes the folder. It lists as an account named after the folder; enable it with the pool's
+      own controls. Implies --mac; not with --pc, --windows, --packaged or a queue copy, and never on this Mac. A copy
+      of the same data folder already on the test Mac is never replaced: the start is refused, nothing stops, and the
+      output names the port to stop first.
       --checked-tree sends the index only and refuses a tree mismatch before sending any files.
       --signing-password-stdin (packaged only) unlocks the signing keychain in that build's SSH session.
       Supply the password through a secure pipe; never a command argument, environment variable or file.
@@ -316,7 +339,7 @@ function parse(argv) {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
     claudeStandIn: false, standInSeconds: null, remoteChecks: false, testBrowser: false, checkoutProgram: false, tls: false, fakeKeys: [],
-    codexPin: null, linuxSpace: null,
+    claudeSignIns: [], codexPin: null, linuxSpace: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -348,6 +371,11 @@ function parse(argv) {
       const value = rest[++at];
       if (!FAKE_KEY_NAMES.includes(value)) throw new UsageError(`--fake-key takes ${FAKE_KEY_NAMES.join(' or ')}`);
       options.fakeKeys = [...new Set([...options.fakeKeys, value])].sort();
+    } else if (arg === '--claude-sign-in' && action === 'start') {
+      const value = rest[++at];
+      if (!value || !SIGN_IN_FOLDER.test(value)) throw new UsageError('--claude-sign-in takes the name of one Claude sign-in folder on the test Mac, not a path or an email address');
+      options.claudeSignIns = [...new Set([...options.claudeSignIns, value])].sort();
+      if (options.claudeSignIns.length > MAX_CLAUDE_SIGN_INS) throw new UsageError(`--claude-sign-in takes at most ${MAX_CLAUDE_SIGN_INS} folders`);
     } else if (arg === '--codex-pin' && action === 'start') {
       const value = rest[++at];
       if (!CODEX_PIN_VERSION.test(value ?? '')) throw new UsageError('--codex-pin takes one version of three plain numbers, such as 0.177.4');
@@ -427,6 +455,12 @@ function parse(argv) {
   if (options.standInSeconds !== null && !options.claudeStandIn) throw new UsageError('--stand-in-seconds goes with --claude-stand-in');
   if (options.checkoutProgram && (options.claudeStandIn || options.testBrowser || options.codexLoginIdentity)) {
     throw new UsageError('--checkout-program uses the PC\'s own sign-ins, so it does not go with --claude-stand-in, --test-browser or --codex-login-identity');
+  }
+  if (options.claudeSignIns.length) {
+    if (options.mode === 'packaged' || options.windows || options.pcOnly || options.queueRun) {
+      throw new UsageError('--claude-sign-in is only for a development copy on the test Mac, not --packaged, --windows, --pc or a queue copy');
+    }
+    options.macOnly = true;
   }
   if (options.macOnly && options.pcOnly) throw new UsageError('--mac and --pc cannot be used together');
   if (options.pcOnly && options.mode === 'packaged') throw new UsageError('a signed package needs a Mac, so it cannot use --pc');
@@ -514,8 +548,8 @@ function thisMacLoad() {
  * Sends the far script and asks how busy the computer is and about the copy on `port` there, if one lives there:
  * `{ machine, script, reachable, busy, copy, kept, job }`, `reachable` whether it gave an answer (a connection that ends
  * without a readable result line gave none, so it never counts as "nothing there"), `busy` null when it isn't, `copy`
- * `{ tree, data, mode, fakeKeys, codexPin, job }` or null, `kept` whether that port's folder is there, running or not, and
- * `job` that folder's job id, running or not, or null when there is none or it could not be read steadily.
+ * `{ tree, data, mode, fakeKeys, codexPin, claudeSignIns, job }` or null, `kept` whether that port's folder is there, running
+ * or not, and `job` that folder's job id, running or not, or null when there is none or it could not be read steadily.
  */
 async function lookAt(machine, port) {
   const { script, sent } = await sendScript(machine, `devapp-load ${port}`);
@@ -558,6 +592,26 @@ async function haveTools(machines, needs) {
     else able.push(machine);
   }
   return { able, lacking, unasked };
+}
+
+/**
+ * Which of `machines` have every Claude sign-in folder in `signIns`, asked of each: `{ able, refused, unasked }`,
+ * `refused` being `[{ machine, names }]` with the folders that computer has. Asked before anything is stopped, so a wrong
+ * name changes nothing. With no folders asked for every machine is able and nobody is asked.
+ */
+async function haveSignIns(machines, signIns) {
+  if (!signIns.length) return { able: machines, refused: [], unasked: [] };
+  const able = [];
+  const refused = [];
+  const unasked = [];
+  for (const machine of machines) {
+    const { sent } = await sendScript(machine, `devapp-sign-ins ${signIns.join(',')}`);
+    const answer = sent.code === 0 && !sent.timedOut ? resultOf(sent.stdout) : null;
+    if (typeof answer?.present !== 'boolean') unasked.push(machine);
+    else if (answer.present) able.push(machine);
+    else refused.push({ machine, names: answer.names });
+  }
+  return { able, refused, unasked };
 }
 
 function recheckMs(env) {
@@ -921,9 +975,13 @@ function computerName(machine) {
   return machine.nodeName ?? machine.host;
 }
 
-/** Whether a recorded copy was launched with the fake keys this start asks for; a record without the field had none. */
-function sameFakeKeys(recorded, wanted) {
-  const have = Array.isArray(recorded) ? recorded : typeof recorded === 'string' && recorded !== 'none' ? recorded.split(',') : [];
+/**
+ * Whether a recorded copy was launched with the fake keys or sign-in folders this start asks for. A record without the field
+ * had none, and so does one holding `noneWord`: the far script writes `none` for no fake keys but an empty record for no
+ * sign-in folders, as `none` is a folder name a sign-in may have.
+ */
+function sameNames(recorded, wanted, noneWord = '') {
+  const have = Array.isArray(recorded) ? recorded : typeof recorded === 'string' && recorded && recorded !== noneWord ? recorded.split(',') : [];
   return have.length === wanted.length && have.every((name, index) => name === wanted[index]);
 }
 
@@ -996,8 +1054,9 @@ async function stopQueueCopy(options, env, write) {
 /**
  * Starts the copy on one computer, its far script already sent. Resolves `{ code }` when that settles it, or
  * `{ busy: reason }` when the computer turned it away for being busy or out of reach, so the next one can be tried.
+ * `onReady`, when given, runs once the copy there reports ready and before its tunnel here opens.
  */
-async function startOn({ machine, script, own, previous, root, snapshot, options, signingPassword, env, write, browserOn, evaluate, started }) {
+async function startOn({ machine, script, own, previous, root, snapshot, options, signingPassword, env, write, browserOn, evaluate, started, onReady }) {
   const { port, data, mode, unlockSigning, owner, queueRun } = options;
   // The commits it already has, so only what is new travels.
   const bases = await sshCommand(machine, `bash ${script} bases`);
@@ -1014,6 +1073,7 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
   const receipt = {
     tree: snapshot.tree, root, startedAt: new Date(started).toISOString(), computer: computerName(machine), mode, needs: options.needs,
     fakeKeys: options.fakeKeys, codexPin: options.codexPin,
+    ...(options.claudeSignIns.length ? { claudeSignIns: options.claudeSignIns } : {}),
     ...(owner ? { port, queueRun, data } : {}),
   };
   if (owner) {
@@ -1040,7 +1100,9 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
   write(`AIO_DEV_APP_START ${JSON.stringify(receipt)}\n`);
 
   const payload = signingPassword ? Buffer.concat([Buffer.from(`${data}\n`), signingPassword]) : data;
-  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'} ${owner ?? 'none'} ${options.codexPin ?? 'none'}`, payload, write);
+  // The sign-in folders come last; a queue copy never has them (parse).
+  const signIns = options.claudeSignIns.length ? ` ${options.claudeSignIns.join(',')}` : '';
+  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'} ${owner ?? 'none'} ${options.codexPin ?? 'none'}${signIns}`, payload, write);
   if (!result) {
     if (owner) {
       write('dev-app: the connection was lost during the queue launch. Checking cleanup.\n');
@@ -1055,6 +1117,11 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
     await forgetRecord(env, port, { owner });
   }
   if (result.status === 'busy') return { busy: `${machine.label}: ${result.reason}` };
+  if (result.status === 'refused') {
+    // Turned away before anything there changed, so there is nothing to clean up: a stop would reach another copy.
+    write(`dev-app: ${machine.label} refused the start: ${result.reason}.\n`);
+    return { code: 1, reason: result.reason, refused: true };
+  }
   if (result.status === 'taken') {
     if (owner) write(`dev-app: ${result.reason}. No copy was started.\n`);
     else write(`dev-app: ${result.reason}, for another data folder, so it was left alone. Use the port you were given.\n`);
@@ -1085,12 +1152,17 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
     receipt.codexPin = { requested: result.codexPin.requested, cli: result.codexPin.cli, protocolStamp: result.codexPin.protocolStamp };
     write(`dev-app: Codex pinned for this copy: ${receipt.codexPin.cli}, protocol ${receipt.codexPin.protocolStamp}.\n`);
   }
+  // Whatever must go only once this start's own copy runs, such as an earlier copy elsewhere whose tunnel here holds the
+  // port. The far script reports ready only while the port there still has the job id this start made or joined, and with
+  // that id, so a copy that replaced it there while it built never counts (it answers failed instead).
+  await onReady?.();
 
   // A copy joined from this checkout's earlier start may still have its tunnel here. Only the same copy, by its job id, and
   // only while the port here still answers for the browser its tunnel was held for: a tunnel recorded for one that has
   // since been replaced on the port is not this copy's.
   const joined = own && previous.job === result.job && previous.tree === snapshot.tree && previous.data === data && previous.mode === mode
-    && sameFakeKeys(previous.fakeKeys, options.fakeKeys) && sameCodexPin(previous.codexPin, options.codexPin)
+    && sameNames(previous.fakeKeys, options.fakeKeys, 'none') && sameCodexPin(previous.codexPin, options.codexPin)
+    && sameNames(previous.claudeSignIns, options.claudeSignIns)
     && typeof previous.browser === 'string' && BROWSER_ID.test(previous.browser) && await browserOn(port, 2_000) === previous.browser;
   // Written as soon as a new tunnel exists, so a start cut off after this point can be run again and reuse it. A join
   // writes nothing: the record it joined already describes this copy and its tunnel, and a newer start may have saved its
@@ -1104,7 +1176,8 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
       const current = readState(env, port);
       if (current && current.job !== result.job && JSON.stringify(current) !== JSON.stringify(previous)) return false;
       fs.writeFileSync(stateFile(env, port), `${JSON.stringify({
-        host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, fakeKeys: options.fakeKeys, codexPin: options.codexPin, job: result.job, tunnelPid,
+        host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, fakeKeys: options.fakeKeys, codexPin: options.codexPin,
+        ...(options.claudeSignIns.length ? { claudeSignIns: options.claudeSignIns } : {}), job: result.job, tunnelPid,
         browser: heldBrowser, startedAt: new Date(started).toISOString(),
       })}\n`);
       return true;
@@ -1202,17 +1275,20 @@ async function start({ options, root, env, write, browserOn, evaluate, localLoad
   const only = options.macOnly || mode === 'packaged' ? 'mac' : options.pcOnly || windowsOnly ? 'pc' : null;
   // A signed package and a Windows desktop have no procedure on this Mac, and it can't be asked what it has installed,
   // so a start that needs tools never lands here either.
-  // A copy started by hand on this Mac would have no Codex pin, so a pinned start waits for a remote computer too.
-  const remoteOnly = options.remoteOnly || mode === 'packaged' || options.pcOnly || windowsOnly || needs.length > 0 || Boolean(options.codexPin);
+  // A copy started by hand on this Mac would have no Codex pin, and sign-in folders are the test Mac's, so such starts wait
+  // for a remote computer too.
+  const remoteOnly = options.remoteOnly || mode === 'packaged' || options.pcOnly || windowsOnly || needs.length > 0 || Boolean(options.codexPin)
+    || options.claudeSignIns.length > 0;
   const started = Date.now();
-  // The port here may only be held by this checkout's own earlier copy's tunnel, which this start reuses or replaces.
-  // Held by anything else, it is someone else's, and nothing is sent.
+  // The port here may only be held by this test's own earlier copy's tunnel (this checkout and data folder), which this
+  // start reuses or replaces. Held by anything else, even this checkout's copy of another data folder, it is someone
+  // else's, and nothing is sent.
   const previous = readState(env, port);
   if (previous?.queueRun || (options.queueRun && (previous || readWorkerRecord(env, port)))) {
     write('dev-app: this port already belongs to another copy. Nothing was sent.\n');
     return 1;
   }
-  const tunnelHere = previous?.root === root && isRunning(previous.tunnelPid);
+  const tunnelHere = previous?.root === root && previous.data === options.data && isRunning(previous.tunnelPid);
   if (!tunnelHere && !await portIsFree(port)) {
     write(`dev-app: port ${port} is in use on this Mac, perhaps by a copy started here or another live test. Use the `
       + 'port you were given, or stop that copy first.\n');
@@ -1274,8 +1350,9 @@ async function start({ options, root, env, write, browserOn, evaluate, localLoad
       const reasons = config ? [] : ['no test machines are set up'];
       // Every unpaused computer is asked, so this test's copy is found even where this start can't go (a rerun with
       // --mac while it is on the PC); such a copy is stopped below, as its tunnel here would hold the port.
-      const { able: eligible, lacking, unasked } = await haveTools(copyMachines(config, only), needs);
-      if (needs.length && !eligible.length && !unasked.length && lacking.length) {
+      const tools = await haveTools(copyMachines(config, only), needs);
+      const { lacking } = tools;
+      if (needs.length && !tools.able.length && !tools.unasked.length && lacking.length) {
         const gaps = lacking.map(({ machine, missing }) => `${machine.label} lacks ${missing.join(' and ')}`).join('; ');
         write(`dev-app: no computer has ${needs.join(' and ')} installed: ${gaps}. Nothing was sent. Install and sign in `
           + `on a test computer, then run this again. This only checks installation, which is looked for on each login `
@@ -1283,14 +1360,35 @@ async function start({ options, root, env, write, browserOn, evaluate, localLoad
         logRun(env, started, null, TOOLS_MISSING, gaps, waitedMs);
         return TOOLS_MISSING;
       }
+      const folders = await haveSignIns(tools.able, options.claudeSignIns);
+      if (folders.refused.length && !folders.able.length && !folders.unasked.length && !tools.unasked.length) {
+        const have = folders.refused.map(({ machine, names }) => `${machine.label} has ${names || 'no sign-in folders'}`).join('; ');
+        write(`dev-app: no computer has a Claude sign-in folder of each name given: ${have}. Nothing was stopped or started.\n`);
+        logRun(env, started, null, 1, 'no such Claude sign-in folder', waitedMs);
+        return 1;
+      }
+      const eligible = folders.able;
+      const unasked = [...tools.unasked, ...folders.unasked];
+      // Until a computer has confirmed the folders no copy is stopped: the name may yet turn out to be wrong.
+      const unconfirmed = options.claudeSignIns.length > 0 && !eligible.length;
       const looks = [];
+      const elsewhere = [];
       for (const machine of copyMachines(config)) {
         const look = await lookAt(machine, port);
         if (eligible.includes(machine)) looks.push(look);
         // One that couldn't be asked what it has is not known to be unfit, so a copy on it is left running.
-        else if (look.copy?.data === options.data && !unasked.includes(machine)) await stopOlderCopy(look, port, 'which this start can\'t use', write);
+        else if (!unconfirmed && look.copy?.data === options.data && !unasked.includes(machine)) elsewhere.push(look);
       }
-      if (needs.length) for (const machine of unasked) reasons.push(`${machine.label} could not be asked what is installed`);
+      const leaveElsewhere = async () => {
+        for (const look of elsewhere.splice(0)) {
+          await stopOlderCopy(look, port, 'which this start can\'t use', write);
+        }
+      };
+      // With sign-in folders, only once the new copy is ready (onReady below): the start may yet be turned away (a
+      // folder gone, a busy computer), and nothing should have been stopped then.
+      if (!options.claudeSignIns.length) await leaveElsewhere();
+      if (needs.length) for (const machine of tools.unasked) reasons.push(`${machine.label} could not be asked what is installed`);
+      for (const machine of folders.unasked) reasons.push(`${machine.label} could not be asked which sign-in folders it has`);
       // A computer already running this port's copy goes first, busy or not, when the start would join it (same files,
       // data folder and mode: a start cut off part-way, run again) or the copy is another data folder's, which
       // devapp-start leaves alone. Replacing a copy means a fresh build, so a busy computer's old copy is stopped and
@@ -1300,9 +1398,14 @@ async function start({ options, root, env, write, browserOn, evaluate, localLoad
         const { copy } = look;
         if (!copy) continue;
         const joins = copy.tree === snapshot.tree && copy.data === options.data && copy.mode === mode
-          && sameFakeKeys(copy.fakeKeys, options.fakeKeys) && sameCodexPin(copy.codexPin, options.codexPin);
+          && sameNames(copy.fakeKeys, options.fakeKeys, 'none') && sameCodexPin(copy.codexPin, options.codexPin)
+          && sameNames(copy.claudeSignIns, options.claudeSignIns);
         // A copy in the other mode is never replaced (devapp-start answers "taken"), so it is tried there to say so.
         if (joins || copy.data !== options.data || copy.mode !== mode || !look.busy) {
+          first.push(look);
+        } else if (options.claudeSignIns.length) {
+          // Never stopped here: devapp-start refuses a start with sign-in folders rather than replace a copy of this data
+          // folder (a replacement stops the old copy before the new one builds), so it goes there now to say so.
           first.push(look);
         } else {
           await stopOlderCopy(look, port, 'which is busy', write);
@@ -1312,14 +1415,23 @@ async function start({ options, root, env, write, browserOn, evaluate, localLoad
       for (const look of looks) if (look.busy && !first.includes(look)) reasons.push(look.busy);
       for (const { machine, script } of order) {
         const own = tunnelHere && previous.host === machine.host;
-        if (tunnelHere && !own) await leaveEarlierCopy(config, previous, port, write);
+        // The earlier copy elsewhere goes before this one's tunnel opens, as its own tunnel here holds the port. With
+        // sign-in folders it and the copies elsewhere wait until the new copy is ready (startOn calls onReady before
+        // opening its tunnel), as the start may yet be turned away.
+        const leaveEarlier = async () => {
+          if (tunnelHere && !own) await leaveEarlierCopy(config, previous, port, write);
+        };
+        if (!options.claudeSignIns.length) await leaveEarlier();
         const outcome = await startOn({
           machine, script, own, previous, root, snapshot, options, signingPassword, env, write, browserOn, evaluate, started,
+          ...(options.claudeSignIns.length ? { onReady: async () => { await leaveElsewhere(); await leaveEarlier(); } } : {}),
         });
         if (outcome.busy) {
           reasons.push(outcome.busy);
           continue;
         }
+        // A sign-in start stops nothing before its own copy is ready (onReady), so a refusal has changed nothing.
+        if (outcome.refused) write('dev-app: Nothing was stopped or started.\n');
         logRun(env, started, machine, outcome.code, outcome.reason, waitedMs);
         return outcome.code;
       }

@@ -19,6 +19,7 @@ import type {
   ProviderAttachment,
 } from '../../shared/types/provider.types';
 import { CLAUDE_MODELS, normalizeModelForProvider } from '../../shared/types/provider.types';
+import { isLegacyAccountProfileId } from '../../shared/types/provider-account.types';
 import { computeTokenCost } from '../../shared/data/model-pricing';
 import type { ContextUsage } from '../../shared/types/instance.types';
 import { isCliAvailable } from '../cli/cli-detection';
@@ -123,12 +124,16 @@ export class ClaudeCliProvider extends BaseProvider {
     // This provider constructs its adapter directly rather than through the
     // factory, so it must resolve and apply the account-pool route itself —
     // otherwise it would be a spawn path around the pool.
-    const accountEnv = resolveClaudeAccountSpawnEnv(await attachAccountRoute(
+    const routed = await attachAccountRoute(
       'claude',
       { workingDirectory: options.workingDirectory, model, resume: options.resume },
       'verification',
-    ));
+    );
+    const accountEnv = resolveClaudeAccountSpawnEnv(routed);
+    const route = routed.accountRoute;
     this.adapter = new ClaudeCliAdapter({
+      // As the factory passes it: the adapter's own per-spawn account handling keys on it.
+      ...(route && route.provider === 'claude' && !isLegacyAccountProfileId(route.profileId) ? { accountProfileId: route.profileId } : {}),
       workingDirectory: options.workingDirectory,
       sessionId: options.sessionId,
       resume: options.resume,

@@ -55,6 +55,14 @@ describe('ClaudeTokenService renewal', () => {
     expect(mint).not.toHaveBeenCalled();
   });
 
+  it('never mints for an account that borrows a sign-in of this computer in a live-test copy', async () => {
+    const { service, mint } = setup([profile({ id: 'ltshared--work-1a2b', claudeToken: due() })]);
+    expect(await service.mintFor('ltshared--work-1a2b', 'pc', { kind: 'repair', id: 'repair-1' }))
+      .toEqual({ outcome: 'failed', reason: 'not_approved' });
+    await service.renewDue();
+    expect(mint).not.toHaveBeenCalled();
+  });
+
   it('does not renew for an account without the standing approval', async () => {
     const { service, mint } = setup([profile({ claudeToken: due(), signInApprovedAt: undefined })]);
     await service.renewDue();

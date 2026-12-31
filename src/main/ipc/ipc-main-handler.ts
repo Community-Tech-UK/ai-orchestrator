@@ -30,6 +30,7 @@ import { registerLearningScanHandlers } from './learning-scan-ipc-handler';
 import { registerCrossModelReviewIpcHandlers } from './cross-model-review-ipc';
 import { initializeTokenStatsPersistence } from '../memory/token-stats-initialization';
 import { registerDefaultQuotaProbes } from '../core/system/provider-quota';
+import { registerLiveTestSharedSignIns } from '../providers/account-pool/live-test-shared-sign-ins';
 import { setWorkspaceSecretWorkingDirectoryLookup } from '../secrets/workspace-secret-fill';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
 import { getPromptHistoryService } from '../prompt-history/prompt-history-service';
@@ -489,6 +490,7 @@ export class IpcMainHandler {
     // Provider quota handlers (remaining usage budgets per CLI provider).
     // Probes must be registered BEFORE the handlers so that the first
     // QUOTA_REFRESH IPC call has them available.
+    registerLiveTestSharedSignIns();
     registerDefaultQuotaProbes();
     registerQuotaHandlers({ windowManager: this.windowManager });
     // Low-frequency idle poll (60s) keeps usage windows fresh even when no

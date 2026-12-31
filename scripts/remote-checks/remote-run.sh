@@ -11,9 +11,10 @@
 #   redactor <id>                            take redact-output.js on stdin; the run's output goes through it, and that reporter uses it
 #   run <id> <commit> <ci> <no-cache>        run the suite, streaming output; last line is the result
 #   fetch <id>                               send the JSON report, gzipped, then tidy up
-#   devapp-start <port> <commit> [mode] [unlock] [fake-keys] [queue owner|none] [codex-pin]
+#   devapp-start <port> <commit> [mode] [unlock] [fake-keys] [queue owner|none] [codex-pin|none] [claude sign-in folders]
 #                                            start a live test's Harness copy (data folder on stdin); see below
-#   devapp-launch-env <port>                 the NAME=value lines a copy was launched with beyond its own (fake key names)
+#   devapp-launch-env <port>                 the NAME=value lines a copy was launched with beyond its own (fake key and sign-in folder names)
+#   devapp-sign-ins <names>                  whether this computer's Harness has those Claude sign-in folders (one result line)
 #   devapp-hold <port> <owner|job>           the tunnel's far end, for that copy only
 #   devapp-stop <port> <owner|job>           stop that one copy (by its queue owner or job id, never by port alone)
 #   devapp-probe <port>                      does the copy's debugging port answer here? (one result line)
@@ -1118,12 +1119,14 @@ devapp_owned_by() {
 
 # devapp-start <port> <commit>, with the copy's data folder on stdin. Starts the copy, or joins one already starting or
 # running from the same files for the same data folder, and streams its progress until it is ready or has failed. A
-# live copy for another data folder belongs to another live test, so it is left alone. The last line is the result.
+# live copy for another data folder belongs to another live test, so it is left alone; one for this data folder with
+# other files, fake keys, Codex pin or sign-in folders, or on another port, is replaced, except by a start with sign-in folders,
+# which is refused instead. The last line is the result.
 cmd_devapp_start() {
-  local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" fake_keys="${5:-none}" codex_pin="${7:-none}" data dir other running=0 tail_pid tree joining=0 worker= job
+  local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" fake_keys="${5:-none}" codex_pin="${7:-none}" data dir other running=0 tail_pid tree joining=0 worker= job replacing=0 earlier=
   devapp_port_ok "$port" || { echo 'remote-run.sh: the debugging port must be a number from 1024 to 65535' >&2; exit 4; }
-  # "none" holds the owner's place when a Codex pin follows without one.
-  local owner="${6:-}"
+  # "none" holds the owner's place, and the Codex pin's, when a later argument follows without one.
+  local owner="${6:-}" sign_ins="${8:-}"
   [ "$owner" != none ] || owner=
   [ -z "$owner" ] || devapp_queue_owner_ok "$owner" || exit 4
   case "$commit" in '' | *[!0-9a-f]*) echo 'remote-run.sh: not a commit' >&2; exit 4 ;; esac
@@ -1140,6 +1143,7 @@ cmd_devapp_start() {
     *) echo 'remote-run.sh: the Codex pin is none or three plain numbers, such as 0.177.4' >&2; exit 4 ;;
   esac
   case "$codex_pin:$mode" in none:* | *:dev) ;; *) echo 'remote-run.sh: a Codex pin is for a development copy only' >&2; exit 4 ;; esac
+  [ -z "$sign_ins" ] || { devapp_sign_ins_ok "$sign_ins" && [ "$mode" = dev ] && [ -z "$owner" ]; } || { echo 'remote-run.sh: Claude sign-ins are one or two folder names, for a development copy that is not a queue copy' >&2; exit 4; }
   if [ "$unlock_signing" = 1 ]; then IFS= read -r data; else data="$(cat)"; fi
   # A folder of its own under /tmp, as the runbook gives each job: nothing else here is ever a copy's data.
   case "$data" in /tmp/aio-lt-?*) ;; *) echo 'remote-run.sh: the data folder must start /tmp/aio-lt-' >&2; exit 4 ;; esac
@@ -1152,6 +1156,12 @@ cmd_devapp_start() {
 
   dir="$(devapp_dir "$port")"
   devapp_lock || { devapp_result busy 'another start here is taking too long'; return 0; }
+  # Looked at under the lock, before anything here changes, so the folders are still there when a copy is replaced.
+  # `refused` tells dev-app.js so, and carries no job id: nothing here is this start's to clean up.
+  if [ -n "$sign_ins" ] && ! devapp_sign_ins_refusal "$sign_ins"; then
+    devapp_unlock
+    return 0
+  fi
   if [ -n "$owner" ]; then
     if [ -f "$DEVAPPS/cancel-$owner" ] || [ -e "$data" ] || [ -L "$data" ] || [ -e "$DEVAPPS/winworker-$port.remote" ]; then
       devapp_unlock
@@ -1184,22 +1194,24 @@ cmd_devapp_start() {
       devapp_result taken 'the existing copy uses a different package mode'
       return 0
     fi
-    # The launch environment is fixed when Harness opens, so a copy with other fake keys or another Codex pin is replaced,
-    # like one with other files.
+    # The launch environment is fixed when Harness opens, so a copy with other fake keys, another Codex pin or other sign-ins
+    # is not joined: like one with other files, it is replaced, or the start is refused (below).
     if [ "$(cat "$dir/tree" 2>/dev/null)" = "$tree" ] && [ "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" = "$fake_keys" ] \
-      && [ "$(cat "$dir/codex-pin-version" 2>/dev/null || echo none)" = "$codex_pin" ]; then
+      && [ "$(cat "$dir/codex-pin-version" 2>/dev/null || echo none)" = "$codex_pin" ] \
+      && [ "$(cat "$dir/claude-sign-ins" 2>/dev/null)" = "$sign_ins" ]; then
       joining=1
       # A copy made before job ids existed gets one now, so this start can clean up only it.
       devapp_job_of "$dir" > /dev/null
       [ -f "$dir/winworker" ] && worker=', with a disposable Windows worker'
       echo "[dev app] joining the copy already on port $port; it stops by itself at $(devapp_ends_at "$dir")$worker"
     else
-      devapp_stop_dir "$dir"
+      replacing=1
     fi
   fi
   if [ "$joining" = 0 ]; then
-    # A data folder belongs to one live test, and Harness runs once per data folder: a live copy of it on another port
-    # is that test's earlier copy (a resumed job gets a new port), so it goes rather than block this one.
+    # Everything that could turn this start away is looked at before any copy goes, so one turned away has stopped
+    # nothing. A data folder belongs to one live test, and Harness runs once per data folder: a live copy of it on another
+    # port is that test's earlier copy (a resumed job gets a new port), so it goes rather than block this one.
     for other in "$DEVAPPS"/apps/*; do
       if [ "$other" != "$dir" ] && devapp_alive "$other" && [ "$(cat "$other/data" 2>/dev/null)" = "$data" ]; then
         if [ -n "$owner" ] || [ -f "$other/queue-owner" ] || [ "$(cat "$other/mode" 2>/dev/null || echo dev)" != "$mode" ]; then
@@ -1207,12 +1219,27 @@ cmd_devapp_start() {
           devapp_result taken 'the profile is already running in a different package mode'
           return 0
         fi
-        echo "[dev app] stopping this data folder's earlier copy on port ${other##*/}"
-        devapp_stop_dir "$other"
+        earlier="$earlier ${other##*/}"
       fi
     done
+    # A copy this start replaces has to stop before the new one builds, as both use the data folder (and, on one port, its
+    # folder here), so a build that then fails leaves the test with no copy. A start with sign-in folders never replaces
+    # one: it is turned away, changing nothing, and the test stops that copy itself first.
+    if [ -n "$sign_ins" ] && { [ "$replacing" = 1 ] || [ -n "$earlier" ]; }; then
+      [ "$replacing" = 0 ] || earlier="$port$earlier"
+      for other in $earlier; do
+        echo "[dev app] this data folder's copy on port $other here was left running; stop it with dev-app.js stop --port $other, then start again"
+      done
+      devapp_unlock
+      devapp_result refused 'this data folder already has a copy here, which a start with sign-in folders never replaces'
+      return 0
+    fi
+    # The copies this start replaces don't count, as they go before it builds.
     for other in "$DEVAPPS"/apps/*; do
-      [ -d "$other" ] && devapp_alive "$other" && running=$((running + 1))
+      [ -d "$other" ] && devapp_alive "$other" || continue
+      [ "$replacing" = 1 ] && [ "$other" = "$dir" ] && continue
+      case " $earlier " in *" ${other##*/} "*) continue ;; esac
+      running=$((running + 1))
     done
     if [ "$running" -ge "$DEVAPP_LIMIT" ]; then
       devapp_unlock
@@ -1221,6 +1248,11 @@ cmd_devapp_start() {
     fi
     if [ "$MAC" != 1 ] && [ "$mode" = packaged ]; then devapp_unlock; devapp_result failed 'a signed package needs a Mac'; return 0; fi
     if [ "$mode" = windows ] && ! windows_setup; then devapp_unlock; devapp_result failed 'a Windows desktop copy needs the Windows PC, and this computer is not it'; return 0; fi
+    [ "$replacing" = 0 ] || devapp_stop_dir "$dir"
+    for other in $earlier; do
+      echo "[dev app] stopping this data folder's earlier copy on port $other"
+      devapp_stop_dir "$(devapp_dir "$other")"
+    done
     mkdir -p "$dir" "$DEVAPPS/installs" || { devapp_unlock; exit 1; }
     chmod 700 "$dir"
     if [ -n "$owner" ]; then
@@ -1233,6 +1265,7 @@ cmd_devapp_start() {
     printf '%s\n' "$unlock_signing" > "$dir/unlock-signing"
     printf '%s\n' "$fake_keys" > "$dir/fake-keys"
     printf '%s\n' "$codex_pin" > "$dir/codex-pin-version"
+    printf '%s\n' "$sign_ins" > "$dir/claude-sign-ins"
     rm -rf "$dir/codex-pin" "$dir/codex-pin.json"
     devapp_new_job_id > "$dir/job"
     # After the new id, before the launch: a tunnel opened for the copy that was here never reaches this one.
@@ -1425,13 +1458,76 @@ devapp_windows_job() {
   echo '[dev app] Harness has exited'
 }
 
-# Prints the NAME=value line that tells the copy which provider keys to act as if it holds (see `dev-app.js start --fake-key`):
-# names only, read by Harness's live-test context, so no key value exists in the copy for anything to send. The record sits in
-# the copy's own folder and goes with it; only anthropic, openai or anthropic,openai gives a line, anything else none.
+# Prints the NAME=value lines that tell the copy which provider keys to act as if it holds (`dev-app.js start --fake-key`)
+# and which Claude sign-in folders of this computer's Harness it may use (`--claude-sign-in`): names only, read by Harness's
+# live-test context, so no key value or login exists in the copy. The records sit in the copy's own folder and go with it;
+# only the exact words devapp-start accepts give a line, anything else none.
 devapp_launch_env() {
-  local keys
+  local keys sign_ins
   keys="$(cat "$1/fake-keys" 2>/dev/null)"
   case "$keys" in anthropic | openai | anthropic,openai) printf 'AIO_LIVETEST_FAKE_KEYS=%s\n' "$keys" ;; esac
+  sign_ins="$(cat "$1/claude-sign-ins" 2>/dev/null)"
+  ! devapp_sign_ins_ok "$sign_ins" || printf 'AIO_LIVETEST_CLAUDE_SIGN_INS=%s\n' "$sign_ins"
+}
+
+# One or two different folder names, comma-separated, of the form dev-app.js and Harness allow.
+devapp_sign_ins_ok() {
+  local LC_ALL=C name='[a-z0-9][a-z0-9-]{0,52}'
+  local pattern="^$name(,$name)?\$"
+  [[ $1 =~ $pattern ]] || return 1
+  case "$1" in *,*) [ "${1%,*}" != "${1#*,}" ] ;; esac
+}
+
+# Where the Harness installed on this computer keeps its Claude sign-in folders. Only looked at here, never written.
+devapp_sign_in_root() { printf '%s/Library/Application Support/harness/claude-cli-profiles' "$HOME"; }
+
+# Whether <name> is a sign-in folder of this user's where it says it is: neither it nor either folder of Harness's above it
+# is a link, which would lead somewhere else. Here a start is turned away before anything changes; the copy applies the
+# same check when it starts a process with the folder, writes a new turn or reads the folder (live-test-context.ts), so one
+# that goes during the build is listed but not used.
+devapp_sign_in_folder() {
+  local root
+  root="$(devapp_sign_in_root)"
+  [ ! -L "${root%/*}" ] && [ ! -L "$root" ] && [ -d "$root/$1" ] && [ ! -L "$root/$1" ] && [ -O "$root/$1" ]
+}
+
+# Whether every named sign-in folder is there.
+devapp_sign_ins_present() {
+  local name names
+  IFS=, read -r -a names <<< "$1"
+  for name in "${names[@]}"; do
+    devapp_sign_in_folder "$name" || return 1
+  done
+}
+
+# Whether every named sign-in folder is there; when one is not, prints the names there are and the `refused` result line.
+devapp_sign_ins_refusal() {
+  local names
+  devapp_sign_ins_present "$1" && return 0
+  names="$(devapp_sign_in_names)"
+  echo "[dev app] the Claude sign-in folders this computer's Harness has: ${names:-(there are none)}"
+  devapp_result refused 'this computer has no Claude sign-in folder of that name'
+  return 1
+}
+
+# The sign-in folder names there are, space-separated, so a wrong name can be put right; nothing when there are none
+# (`none` is itself a name a folder may have).
+devapp_sign_in_names() {
+  local dir name found=
+  for dir in "$(devapp_sign_in_root)"/*; do
+    name="${dir##*/}"
+    devapp_sign_ins_ok "$name" && devapp_sign_in_folder "$name" && found="$found${found:+ }$name"
+  done
+  printf '%s' "$found"
+}
+
+# devapp-sign-ins <names>: whether this computer's Harness has every named Claude sign-in folder, and which it has. One
+# result line; changes nothing. dev-app.js asks before it stops or replaces any copy.
+cmd_devapp_sign_ins() {
+  local present=false
+  devapp_sign_ins_ok "${1:-}" || exit 4
+  devapp_sign_ins_present "$1" && present=true
+  printf '%s{"present":%s,"names":"%s"}\n' "$RESULT_PREFIX" "$present" "$(devapp_sign_in_names)"
 }
 
 # devapp-launch-env <port>: what devapp_launch_env gives the copy on that port.
@@ -1507,7 +1603,7 @@ devapp_wait_ready() {
 
 # devapp-job <port>: the copy itself, leading its own process group.
 cmd_devapp_job() {
-  local port="$1" data commit work stamp install started code renderer_port mode bundle executable waited=0 codex_pin
+  local port="$1" data commit work stamp install started code renderer_port mode bundle executable sign_ins waited=0 codex_pin
   DEVAPP_DIR="$(devapp_dir "$port")"
   data="$(cat "$DEVAPP_DIR/data")"
   commit="$(cat "$DEVAPP_DIR/commit")"
@@ -1639,6 +1735,11 @@ cmd_devapp_job() {
   echo "[dev app] starting Harness with its data in $data"
   devapp_open_app
   devapp_wait_ready
+  # A sign-in folder that went during the build doesn't stop the copy (live-test-context.ts), so it is said here.
+  sign_ins="$(cat "$DEVAPP_DIR/claude-sign-ins" 2>/dev/null)"
+  if [ -n "$sign_ins" ] && ! devapp_sign_ins_present "$sign_ins"; then
+    echo "[dev app] a Claude sign-in folder it was started with ($sign_ins) is no longer here; the copy lists that account but cannot use it"
+  fi
   echo ready > "$DEVAPP_DIR/state"
   echo "[dev app] ready on port $port"
   # `reopen` (a Mac copy) asks for one more opening the next time Harness quits, for a check that quits and reopens
@@ -1967,7 +2068,7 @@ cmd_devapp_load() {
   # made in a stopped copy's folder, outside the start lock, could land while that folder is being removed and keep it.
   if devapp_alive "$dir"; then job="$(devapp_job_of "$dir")"; else job="$(cat "$dir/job" 2>/dev/null)"; fi
   if devapp_alive "$dir"; then
-    copy="$(printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s","codexPin":"%s"' "$(cat "$dir/tree" 2>/dev/null)" "$(cat "$dir/data" 2>/dev/null)" "$(cat "$dir/mode" 2>/dev/null || echo dev)" "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" "$(cat "$dir/codex-pin-version" 2>/dev/null || echo none)")"
+    copy="$(printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s","codexPin":"%s","claudeSignIns":"%s"' "$(cat "$dir/tree" 2>/dev/null)" "$(cat "$dir/data" 2>/dev/null)" "$(cat "$dir/mode" 2>/dev/null || echo dev)" "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" "$(cat "$dir/codex-pin-version" 2>/dev/null || echo none)" "$(cat "$dir/claude-sign-ins" 2>/dev/null)")"
   fi
   devapp_job_id_ok "$job" && [ "$(cat "$dir/job" 2>/dev/null)" = "$job" ] || job=
   [ "$copy" = null ] || copy="$copy,\"job\":\"$job\"}"
@@ -3203,5 +3304,6 @@ case "$command_name" in
   devapp-worker-linux-space) cmd_devapp_worker_linux_space "$@" ;;
   devapp-coordinator) cmd_devapp_coordinator "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|reporter|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-worker-linux-space|devapp-coordinator" >&2; exit 2 ;;
+  devapp-sign-ins) cmd_devapp_sign_ins "$@" ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|reporter|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-sign-ins|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-worker-linux-space|devapp-coordinator" >&2; exit 2 ;;
 esac

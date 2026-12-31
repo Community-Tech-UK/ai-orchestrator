@@ -19,15 +19,18 @@ export interface ClaudeSystemMessageHost {
   hasPerCallUsageThisTurn: boolean;
   lastObservedContextUsage: { used: number; total: number } | null;
   sessionId: string | null;
-  /** Adapter config; only `env.CLAUDE_CONFIG_DIR` is read, to find the helper files of an account-pool profile. */
-  config?: { env?: Record<string, string | undefined> };
+  /** The config folder the helper files are read from (ClaudeCliAdapter.claudeFilesConfigDir); null means read none. */
+  claudeFilesConfigDir(): string | undefined | null;
   lastResumeAttemptResult: ResumeAttemptResult | null;
 }
 
 export function processClaudeSystemMessage(host: ClaudeSystemMessageHost, message: CliSystemMessage, raw: RawCliPayload): void {
-  // The location is read only when a helper finishes, so a changed session id is honoured.
-  observeClaudeSubagentUsage(host, raw, () => claudeTranscriptLocation(
-    host.spawnOptions.workingDirectory, host.sessionId, host.config?.env?.['CLAUDE_CONFIG_DIR']));
+  // The location is read only when a helper finishes, so a changed session id is honoured and a borrowed sign-in folder
+  // is checked right before its files are read.
+  observeClaudeSubagentUsage(host, raw, () => {
+    const configDir = host.claudeFilesConfigDir();
+    return configDir === null ? null : claudeTranscriptLocation(host.spawnOptions.workingDirectory, host.sessionId, configDir);
+  });
   host.compactionObserver.observe(message);
   if (message.subtype === 'compact_boundary') {
     // A boundary invalidates cumulative-result occupancy even without a post_tokens sample.

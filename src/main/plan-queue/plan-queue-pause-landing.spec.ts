@@ -110,7 +110,8 @@ describe.skipIf(process.platform === 'win32')('pause during landing', () => {
     stallInPostMergeGate(test, pidFile);
     const mainBefore = git(['rev-parse', 'main']);
     const landing = flow.enqueueLanding('item');
-    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 10_000 });
+    // The shell's `>` creates the file before `echo` fills it, so wait for the PID itself, not the file.
+    await vi.waitFor(() => expect(existsSync(pidFile) ? readFileSync(pidFile, 'utf8').trim() : '').toMatch(/^[1-9]\d*$/), { timeout: 10_000 });
     const childPid = Number(readFileSync(pidFile, 'utf8').trim());
 
     test.run.status = 'paused';

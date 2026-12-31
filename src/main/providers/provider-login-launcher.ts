@@ -40,6 +40,7 @@ import { seedClaudeProfileHome } from './account-pool/claude-profile-seed';
 import { codexProfileHasAuth, seedCodexProfileHome } from './account-pool/codex-profile-seed';
 import { emitProviderAccountEvent } from './account-pool/provider-account-events';
 import { isLiveTestStandInAccountId, STAND_IN_NO_SIGN_IN_REASON } from './account-pool/live-test-stand-in-accounts';
+import { isLiveTestSharedSignInId, LIVE_TEST_SHARED_SIGN_IN_NO_SIGN_IN_REASON } from './account-pool/live-test-shared-sign-in-ids';
 
 const logger = getLogger('ProviderLoginLauncher');
 
@@ -256,8 +257,10 @@ export function buildClaudeProfileLoginCommand(
   email?: string,
 ): ProviderLoginCommand {
   assertSafeAccountProfileId(profileId);
-  // Both Sign in routes (copied command and opened terminal) are built here: a stand-in account gets neither.
+  // Both Sign in routes (copied command and opened terminal) are built here: a stand-in account gets neither, and nor does
+  // a borrowed sign-in, which signing in would replace.
   if (isLiveTestStandInAccountId(profileId)) throw new Error(STAND_IN_NO_SIGN_IN_REASON);
+  if (isLiveTestSharedSignInId(profileId)) throw new Error(LIVE_TEST_SHARED_SIGN_IN_NO_SIGN_IN_REASON);
   const resolved = resolveAccountProfileHome({ provider: 'claude', profileId });
   const emailFlag = claudeLoginEmailFlag(email, platform);
   if (resolved.kind === 'legacy') {

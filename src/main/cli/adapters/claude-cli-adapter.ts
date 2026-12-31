@@ -111,6 +111,7 @@ import { ClaudeResidentRequest } from './claude-resident-request';
 import { claudeRateLimitNotice } from './claude-rate-limit-notice';
 import { dispatchRateLimitTelemetry } from '../usage-limit-dispatch';
 import { getAdapterAccountRoute } from '../../providers/account-pool/adapter-account-routes';
+import { recheckLiveTestSharedSignIn } from './account-pool/account-adapter-guards';
 import { ClaudeLivePermissionBroker } from './claude-live-permission';
 import { handleClaudeElicitationCancel } from './claude-elicitation-cancel';
 
@@ -222,6 +223,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     onCompactionObserved: callback => this.compactionObserver.onCompactionObserved(callback),
     writeRaw: async line => {
       if (!this.formatter?.isWritable()) throw new Error('CLI not ready for compaction');
+      this.checkSignInFolderBeforeTurn();
       this.resetResidentTurn(true);
       this.emit('status', 'busy' as InstanceStatus);
       try { await this.formatter.sendRaw(line); }
@@ -884,6 +886,8 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
           finalMessage = buildMessageWithFiles(message.content, processed);
         }
 
+        // The process was started after the spawn check, but preparing attachments awaits, so the folder is checked again.
+        this.checkSignInFolderBeforeTurn();
         this.oneShotLifecycle.admit(admission);
         if (this.formatter && this.formatter.isWritable()) {
           await this.formatter.sendMessage(
@@ -1050,8 +1054,9 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     });
     const mode = args.includes('--fork-session') ? 'fork' : args.includes('--resume') ? 'resume' : 'fresh';
     if (mode !== 'resume') this.costSanityWarned = false;
-    const seed = mode !== 'fresh' && this.sessionId
-      ? readLastClaudeCostState(this.spawnOptions.workingDirectory, this.sessionId, this.config.env?.['CLAUDE_CONFIG_DIR']) : undefined;
+    const configDir = mode !== 'fresh' && this.sessionId ? this.claudeFilesConfigDir() : null;
+    const seed = configDir !== null && this.sessionId
+      ? readLastClaudeCostState(this.spawnOptions.workingDirectory, this.sessionId, configDir) : undefined;
     this.sessionCostLedger.onSpawn(mode, seed?.totalCostUSD ?? this.sessionCostLedger.lastTotalUsd,
       seed?.modelUsage ?? this.sessionCostLedger.lastModelUsage);
     return args;
@@ -1169,6 +1174,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
         finalMessage = buildMessageWithFiles(message, processed);
       }
 
+      this.checkSignInFolderBeforeTurn();
       this.resetResidentTurn(true); // LT-047: new turn, drop stale prior output
       const commandUuid = this.turnStarts.claimWrite(); // before the write, so the turn's lifecycle lines cannot beat it
       try {
@@ -1238,6 +1244,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     try {
       if (this.isProviderCompacting()) await this.nativeCompaction.waitForCompletion();
       if (!this.formatter?.isWritable()) throw new Error('CLI not ready for input');
+      this.checkSignInFolderBeforeTurn();
       const commandUuid = this.turnStarts.claimWrite();
       const userMessage = {
         type: 'user',
@@ -1327,7 +1334,8 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
   private reportStoppedHelpers(): void {
     const stopped = getClaudeSubagentTracker(this).getStoppedHelpers();
     if (stopped.length === 0) return;
-    const location = claudeTranscriptLocation(this.spawnOptions.workingDirectory, this.sessionId, this.config.env?.['CLAUDE_CONFIG_DIR']);
+    const configDir = this.claudeFilesConfigDir();
+    const location = configDir === null ? null : claudeTranscriptLocation(this.spawnOptions.workingDirectory, this.sessionId, configDir);
     const records: StoppedHelper[] = stopped.map((helper) => {
       const agentId = helper.agentId ?? (location ? locateClaudeSubagent(location, { toolUseId: helper.toolUseId })?.agentId : undefined);
       const transcriptPath = agentId && location ? claudeSubagentTranscriptPath(location, agentId) : undefined;
@@ -2154,8 +2162,47 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
       return;
     }
     const configDir = this.buildSpawnEnv()['CLAUDE_CONFIG_DIR'];
-    const env = await prepareHandedInClaudeLoginEnv({ configDir, profileId: this.spawnOptions.accountProfileId, hardened });
+    const profileId = this.spawnOptions.accountProfileId;
+    // A borrowed folder is checked here, so a changed one fails the spawn outright, and again before each later read
+    // and the refresh request, which come after awaits; spawnProcess checks it once more.
+    const checkFolder = () => recheckLiveTestSharedSignIn(profileId, configDir);
+    checkFolder();
+    const env = await prepareHandedInClaudeLoginEnv({ configDir, profileId, hardened, checkFolder });
     this.handedInLogin = env ? { configDir, env } : null;
+  }
+
+  /**
+   * A borrowed live-test sign-in folder is checked before each new turn (a message, a raw line, a compaction request or a
+   * one-shot turn after its attachments are ready) is written to the process, as the folder
+   * belongs to another Harness and may change while the session runs; a failed check refuses the turn and writes nothing.
+   * A turn already running is left to finish.
+   */
+  private checkSignInFolderBeforeTurn(): void {
+    recheckLiveTestSharedSignIn(this.spawnOptions.accountProfileId, this.config.env?.['CLAUDE_CONFIG_DIR']);
+  }
+
+  /** Every process this adapter starts (first, resident restart, one-shot turn, version check) reuses the env it was made with. */
+  protected override spawnProcess(args: string[]): ChildProcess {
+    recheckLiveTestSharedSignIn(this.spawnOptions.accountProfileId, this.buildSpawnEnv()['CLAUDE_CONFIG_DIR']);
+    return super.spawnProcess(args);
+  }
+
+  /**
+   * The config folder this session's own files (helper transcripts, the last cost record) are read from: undefined for
+   * the default folder, or null when it is a borrowed live-test sign-in folder that no longer passes its check, so
+   * nothing in it is read. Checked on each read, as the folder belongs to another Harness and may change meanwhile.
+   */
+  claudeFilesConfigDir(): string | undefined | null {
+    const configDir = this.config.env?.['CLAUDE_CONFIG_DIR'];
+    try {
+      recheckLiveTestSharedSignIn(this.spawnOptions.accountProfileId, configDir);
+    } catch (error) {
+      logger.warn('Not reading session files from a Claude sign-in folder that no longer passes its check', {
+        ...errorDiagnostic(error),
+      });
+      return null;
+    }
+    return configDir;
   }
 
   protected override handedInLoginEnv(env: NodeJS.ProcessEnv): Record<string, string> | undefined {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   ClaudeCredentialsReader,
   type SecurityExec,
@@ -178,6 +178,48 @@ describe('ClaudeCredentialsReader', () => {
       const { credential, reason } = await reader.read();
       expect(credential).toBeNull();
       expect(reason).toBe('not-found');
+    });
+  });
+
+  describe('checkFolder (a live-test copy\'s borrowed sign-in folder)', () => {
+    const refused = () => new Error('The Claude sign-in folder is no longer a folder of this user\'s where it was.');
+
+    it('checks right before the Keychain and again before the file, and opens no file once the folder changed meanwhile', async () => {
+      let changed = false;
+      const checkFolder = vi.fn(() => { if (changed) throw refused(); });
+      const readFile = vi.fn(async (_file: string) => payload());
+      const reader = new ClaudeCredentialsReader({
+        platform: 'darwin',
+        configDir: '/profiles/shared',
+        checkFolder,
+        securityExec: async () => { changed = true; return { stdout: '', stderr: '', exitCode: 44 }; },
+        readFile,
+      });
+      await expect(reader.read()).rejects.toThrow(/no longer a folder/);
+      await expect(reader.readStoredLogin()).rejects.toThrow(/no longer a folder/);
+      expect(readFile).not.toHaveBeenCalled();
+    });
+
+    it('reads the file after a Keychain miss while the folder stays', async () => {
+      const checkFolder = vi.fn();
+      const readFile = vi.fn(async (_file: string) => payload());
+      const reader = new ClaudeCredentialsReader({
+        platform: 'darwin', configDir: '/profiles/shared', checkFolder, securityExec: keychainExec({ exitCode: 44 }), readFile,
+      });
+      expect((await reader.read()).credential?.accessToken).toBe('sk-ant-oat01-test');
+      expect(checkFolder).toHaveBeenCalledTimes(2);
+      expect(readFile).toHaveBeenCalledWith('/profiles/shared/.credentials.json');
+    });
+
+    it('asks nothing of the Keychain once the folder is refused, and checks before the file where there is no Keychain', async () => {
+      const securityExec = vi.fn(keychainExec({ stdout: payload() }));
+      await expect(new ClaudeCredentialsReader({ platform: 'darwin', configDir: '/profiles/shared', checkFolder: () => { throw refused(); }, securityExec })
+        .read()).rejects.toThrow(/no longer a folder/);
+      expect(securityExec).not.toHaveBeenCalled();
+      const readFile = vi.fn(async (_file: string) => payload());
+      await expect(new ClaudeCredentialsReader({ platform: 'linux', configDir: '/profiles/shared', checkFolder: () => { throw refused(); }, readFile })
+        .readStoredLogin()).rejects.toThrow(/no longer a folder/);
+      expect(readFile).not.toHaveBeenCalled();
     });
   });
 

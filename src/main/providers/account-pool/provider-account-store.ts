@@ -231,8 +231,11 @@ export class ProviderAccountStore {
     return this.read().pools;
   }
 
-  /** `idStem` replaces the label-derived start of the ID; only the live-test stand-in control passes one. */
-  createProfile(input: CreateProviderAccountInput, idStem?: string): ProviderAccountProfile {
+  /**
+   * `idStem` replaces the label-derived start of the ID, and `idSuffix` its random end; only the live-test account
+   * controls pass them. A fixed suffix that is taken is refused.
+   */
+  createProfile(input: CreateProviderAccountInput, idStem?: string, idSuffix?: string): ProviderAccountProfile {
     const { profiles, pools } = this.read();
     if (input.provider === 'opencode') {
       if (!input.region) {
@@ -255,7 +258,7 @@ export class ProviderAccountStore {
     const id = deriveProviderAccountProfileId(
       input.label,
       own.map((profile) => profile.id),
-      this.deps.randomSuffix,
+      idSuffix === undefined ? this.deps.randomSuffix : () => idSuffix,
       idStem,
     );
     const alreadyEnabled = own.some((profile) => profile.enabled);

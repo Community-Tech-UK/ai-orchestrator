@@ -155,6 +155,7 @@ describe('provider sign-in repair loop', () => {
     ['marked never-use', { automationPolicy: 'disabled' as const }],
     ['that is manual-only', { automationPolicy: 'manual-only' as const }],
     ['that is the tool\'s own default sign-in', { id: 'legacy', isLegacy: true }],
+    ['that borrows a sign-in of this computer in a live-test copy', { id: 'ltshared--work-1a2b' }],
   ])('does not sign in an account %s', (_label, change) => {
     const account = profile(change);
     const s = setup([account]); s.repair.registerExecutor('B', ['codex'], s.executor);

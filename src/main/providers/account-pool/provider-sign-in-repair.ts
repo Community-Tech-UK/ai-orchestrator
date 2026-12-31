@@ -39,6 +39,7 @@ import { getWorkerNodeRegistry } from '../../remote-node/worker-node-registry';
 import { getNotificationService, type NotificationInput } from '../../notifications/notification-service';
 import { wasNotificationShown } from '../../storage/low-disk-space-watcher';
 import { getProviderSignInAudit, type ProviderSignInAudit } from './provider-sign-in-audit';
+import { isLiveTestSharedSignInId } from './live-test-shared-sign-in-ids';
 import { setSignInRepairRequester } from './provider-sign-in-repair-hook';
 
 const logger = getLogger('ProviderSignInRepair');
@@ -126,8 +127,10 @@ export interface SignInRepairDeps {
 interface RepairAccount { label: string; isLegacy: boolean; allowed: boolean; signInApprovedAt: number | undefined }
 
 function pooledAccount(profile: ProviderAccountProfile): RepairAccount {
+  // A borrowed sign-in (live-test copy) is never repaired: a sign-in from here would replace its owner's.
   return { label: profile.label, isLegacy: profile.isLegacy === true,
-    allowed: profile.enabled && profile.automationPolicy === 'allow-routed', signInApprovedAt: profile.signInApprovedAt };
+    allowed: profile.enabled && profile.automationPolicy === 'allow-routed' && !isLiveTestSharedSignInId(profile.id),
+    signInApprovedAt: profile.signInApprovedAt };
 }
 
 function copilotAccount(profile: CopilotAccountProfile): RepairAccount {

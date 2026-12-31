@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR, liveTestFakeKeys,
-  codexCommand, resolveLiveTestAntigravityStandIn, resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestCodexPin, resolveLiveTestCursorStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
+  codexCommand, harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isLiveTestSharedSignInFolder, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR,
+  liveTestFakeKeys, liveTestSharedSignIns, resolveLiveTestAntigravityStandIn, resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestCodexPin,
+  resolveLiveTestCursorStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
 } from './live-test-context';
 
 const dirs: string[] = [];
@@ -211,6 +212,112 @@ describe('live-test fake keys (dev-app.js start --fake-key)', () => {
     }
     expect(() => initializeHarnessLiveTest({ ...f.options, env: { AIO_LIVETEST_FAKE_KEYS: 'anthropic' } })).toThrow(/explicit profile/);
     expect(liveTestFakeKeys()).toEqual(NONE);
+  });
+});
+
+describe('live-test Claude sign-ins of this computer (dev-app.js start --claude-sign-in)', () => {
+  /** A development copy on a Mac, beside two sign-in folders of the Harness installed there. */
+  function signInFixture() {
+    const f = fixture();
+    writeFileSync(f.ownerFile, JSON.stringify({ ...f.owner, mode: 'dev' }), { mode: 0o600 });
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: f.data }), { mode: 0o600 });
+    const profiles = join(f.root, 'normal', 'harness', 'claude-cli-profiles');
+    for (const name of ['work-1a2b', 'home-3c4d']) mkdirSync(join(profiles, name), { recursive: true });
+    const options = { ...f.options, isPackaged: false, platform: 'darwin' as const };
+    const given = (value: string) => ({ ...options, env: { ...options.env, AIO_LIVETEST_CLAUDE_SIGN_INS: value } });
+    return { ...f, profiles, options, given };
+  }
+
+  it('are the named folders under this computer\'s own Harness, and none in every other app', () => {
+    const f = signInFixture();
+    expect(liveTestSharedSignIns()).toEqual([]);
+    initializeHarnessLiveTest(f.given('work-1a2b,home-3c4d'));
+    expect(liveTestSharedSignIns()).toEqual([
+      { folder: 'work-1a2b', home: join(f.profiles, 'work-1a2b') },
+      { folder: 'home-3c4d', home: join(f.profiles, 'home-3c4d') },
+    ]);
+    initializeHarnessLiveTest(f.options);
+    expect(liveTestSharedSignIns()).toEqual([]);
+  });
+
+  it('are refused in a packaged copy and on any computer but a Mac', () => {
+    const f = signInFixture();
+    for (const platform of ['win32', 'linux'] as const) {
+      expect(() => initializeHarnessLiveTest({ ...f.given('work-1a2b'), platform }), platform).toThrow(/development live-test copies on a Mac only/);
+      expect(isHarnessLiveTest()).toBe(false);
+    }
+    const packaged = fixture();
+    const env = { ...packaged.options.env, AIO_LIVETEST_CLAUDE_SIGN_INS: 'work-1a2b' };
+    expect(() => initializeHarnessLiveTest({ ...packaged.options, env, platform: 'darwin' })).toThrow(/development live-test copies on a Mac only/);
+    expect(liveTestSharedSignIns()).toEqual([]);
+  });
+
+  it('takes one or two different folder names, never a path', () => {
+    const f = signInFixture();
+    mkdirSync(join(f.profiles, 'third-5e6f'));
+    for (const value of [
+      '', 'work-1a2b,', 'work-1a2b,work-1a2b', 'work-1a2b,home-3c4d,third-5e6f', '../work-1a2b', '..', join(f.profiles, 'work-1a2b'),
+      'Work-1a2b', 'me@example.test',
+    ]) {
+      initializeHarnessLiveTest(f.given('work-1a2b'));
+      expect(() => initializeHarnessLiveTest(f.given(value)), value).toThrow(/takes up to 2 different sign-in folder names/);
+      expect(liveTestSharedSignIns()).toEqual([]);
+    }
+  });
+
+  // The launcher turns a wrong name away before it stops anything; a folder gone during the build must not leave the
+  // replaced copy stopped and this one unopened, so the copy opens and each use refuses the folder.
+  it('opens with a missing folder, a link or a file, which every use refuses, and makes none of them', () => {
+    const f = signInFixture();
+    symlinkSync(join(f.profiles, 'work-1a2b'), join(f.profiles, 'linked-0000'));
+    writeFileSync(join(f.profiles, 'file-0000'), '');
+    for (const name of ['gone-0000', 'linked-0000', 'file-0000']) {
+      initializeHarnessLiveTest(f.given(`work-1a2b,${name}`));
+      expect(isHarnessLiveTest(), name).toBe(true);
+      const [work, other] = liveTestSharedSignIns();
+      expect(other, name).toEqual({ folder: name, home: join(f.profiles, name) });
+      expect(isLiveTestSharedSignInFolder(other!.home), name).toBe(false);
+      expect(isLiveTestSharedSignInFolder(work!.home), name).toBe(true);
+    }
+    expect(existsSync(join(f.profiles, 'gone-0000'))).toBe(false);
+  });
+
+  it("accept a folder only while it is this user's own folder, reached through no link, at launch and at every use", () => {
+    const f = signInFixture();
+    const work = join(f.profiles, 'work-1a2b');
+    expect(isLiveTestSharedSignInFolder(work)).toBe(true);
+    // Another user's folder. The copy's own ownership checks ask for the user too, so this is checked here, not by a launch.
+    vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    try {
+      expect(isLiveTestSharedSignInFolder(work)).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    symlinkSync(work, join(f.profiles, 'linked-0000'));
+    writeFileSync(join(f.profiles, 'file-0000'), '');
+    for (const name of ['linked-0000', 'file-0000', 'gone-0000', join('file-0000', 'below')]) {
+      expect(isLiveTestSharedSignInFolder(join(f.profiles, name)), name).toBe(false);
+    }
+    // Reached through a link: the path given is not where the folder really is.
+    symlinkSync(f.profiles, join(f.root, 'profiles-link'));
+    expect(isLiveTestSharedSignInFolder(join(f.root, 'profiles-link', 'work-1a2b'))).toBe(false);
+  });
+
+  it.each(['harness', join('harness', 'claude-cli-profiles')])('never uses a folder reached because %s is a link to somewhere else', (linked) => {
+    const f = signInFixture();
+    const inProfiles = join(f.root, 'normal', linked);
+    renameSync(inProfiles, join(f.root, 'elsewhere'));
+    symlinkSync(join(f.root, 'elsewhere'), inProfiles);
+    initializeHarnessLiveTest(f.given('work-1a2b'));
+    // The path stays the one Harness would use; it is not followed to where the link leads.
+    expect(liveTestSharedSignIns()).toEqual([{ folder: 'work-1a2b', home: join(f.profiles, 'work-1a2b') }]);
+    expect(isLiveTestSharedSignInFolder(join(f.profiles, 'work-1a2b'))).toBe(false);
+  });
+
+  it('never make an ordinary launch a live test on their own', () => {
+    const f = signInFixture();
+    expect(() => initializeHarnessLiveTest({ ...f.options, env: { AIO_LIVETEST_CLAUDE_SIGN_INS: 'work-1a2b' } })).toThrow(/explicit profile/);
+    expect(liveTestSharedSignIns()).toEqual([]);
   });
 });
 

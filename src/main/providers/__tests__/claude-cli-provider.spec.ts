@@ -5,6 +5,7 @@ import { ClaudeCliAdapter } from '../../cli/adapters/claude-cli-adapter';
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
 import type { UnifiedSpawnOptions } from '../../cli/adapters/adapter-factory.types';
 import type { ResolvedAccountRoute } from '../../../shared/types/provider-account.types';
+import { resolveClaudeAccountSpawnEnv } from '../../cli/adapters/account-pool/account-adapter-guards';
 
 class FakeAdapter extends EventEmitter {
   async spawn(): Promise<void> { /* no-op */ }
@@ -18,6 +19,11 @@ const pooled = vi.hoisted(() => ({ route: undefined as ResolvedAccountRoute | un
 vi.mock('../../instance/lifecycle/account-route-preflight', () => ({
   attachAccountRoute: async (_cliType: string, options: UnifiedSpawnOptions) => ({ ...options, accountRoute: pooled.route }),
 }));
+
+vi.mock('../../cli/adapters/account-pool/account-adapter-guards', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../cli/adapters/account-pool/account-adapter-guards')>();
+  return { ...original, resolveClaudeAccountSpawnEnv: vi.fn(original.resolveClaudeAccountSpawnEnv) };
+});
 
 vi.mock('../../cli/adapters/claude-cli-adapter', () => ({
   ClaudeCliAdapter: vi.fn().mockImplementation(function () { return new FakeAdapter(); }),
@@ -118,5 +124,20 @@ describe('ClaudeCliProvider account pool environment', () => {
 
   it('hands over no environment without a pooled account', async () => {
     expect(await adapterEnv()).toBeUndefined();
+  });
+
+  it('tells the adapter which account it runs on, as the factory does, and none for the default sign-in', async () => {
+    const options = async () => {
+      vi.mocked(ClaudeCliAdapter).mockClear();
+      const provider = new ClaudeCliProvider({ type: 'claude-cli', name: 'test', enabled: true });
+      await provider.initialize({ workingDirectory: '/tmp' });
+      return vi.mocked(ClaudeCliAdapter).mock.calls[0]![0]!;
+    };
+    pooled.route = { provider: 'claude', profileId: 'ltshared--work-1a2b', source: 'default', executionNodeId: 'local' };
+    // The folder itself is the resolver's business (live-test-shared-sign-ins.spec.ts); only the handover is checked here.
+    vi.mocked(resolveClaudeAccountSpawnEnv).mockReturnValueOnce({ env: { CLAUDE_CONFIG_DIR: '/tmp/work-1a2b' }, envRemove: [] });
+    expect(await options()).toMatchObject({ accountProfileId: 'ltshared--work-1a2b', env: { CLAUDE_CONFIG_DIR: '/tmp/work-1a2b' } });
+    pooled.route = { provider: 'claude', profileId: 'legacy', source: 'default', executionNodeId: 'local' };
+    expect(await options()).not.toHaveProperty('accountProfileId');
   });
 });

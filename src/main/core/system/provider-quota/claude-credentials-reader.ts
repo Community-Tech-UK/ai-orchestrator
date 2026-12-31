@@ -105,6 +105,12 @@ export interface ClaudeCredentialsReaderOptions {
    * file is `<configDir>/.credentials.json` (decision D6).
    */
   configDir?: string;
+  /**
+   * Throws when `configDir` may no longer be read (a live-test copy's borrowed sign-in folder, which belongs to another
+   * Harness). Run right before each read of the store, the Keychain item and then, on a miss, the file, so a folder
+   * changed while an earlier read was awaited is never opened. Its error is passed on, not turned into a miss.
+   */
+  checkFolder?: () => void;
 }
 
 interface StoredCredentialsJson {
@@ -125,9 +131,11 @@ export class ClaudeCredentialsReader {
   private readonly readFile: CredentialsFileReader;
   private readonly now: () => number;
   private readonly configDir: string | undefined;
+  private readonly checkFolder: () => void;
 
   constructor(opts: ClaudeCredentialsReaderOptions = {}) {
     this.configDir = opts.configDir;
+    this.checkFolder = opts.checkFolder ?? (() => undefined);
     this.platform = opts.platform ?? process.platform;
     this.homeDir = opts.homeDir ?? os.homedir();
     this.securityExec = opts.securityExec ?? defaultSecurityExec;
@@ -136,8 +144,9 @@ export class ClaudeCredentialsReader {
   }
 
   /**
-   * Read the stored credential. Never throws — failures map to a
-   * {@link CredentialResult} with a `reason` so the caller can degrade.
+   * Read the stored credential. Never throws, apart from a refusal by
+   * `checkFolder` — failures map to a {@link CredentialResult} with a
+   * `reason` so the caller can degrade.
    * Expired tokens are returned as `expired` and are not sent through
    * `claude doctor`.
    */
@@ -148,7 +157,8 @@ export class ClaudeCredentialsReader {
   /**
    * The stored login including an expired or nearly expired token, from the
    * same store Claude Code reads first. Null when there is no usable access
-   * token (missing, blanked by a rejected refresh, or unparseable).
+   * token (missing, blanked by a rejected refresh, or unparseable). Throws
+   * only a refusal by `checkFolder`.
    */
   async readStoredLogin(): Promise<StoredClaudeLogin | null> {
     const raw = await this.readRaw();
@@ -191,6 +201,7 @@ export class ClaudeCredentialsReader {
   // ─── internals ─────────────────────────────────────────────────────────
 
   private async readFromKeychain(): Promise<string | null> {
+    this.checkFolder();
     try {
       const { stdout, exitCode } = await this.securityExec(
         ['find-generic-password', '-s', this.configDir === undefined ? KEYCHAIN_SERVICE : claudeKeychainServiceName(this.configDir), '-w'],
@@ -206,6 +217,7 @@ export class ClaudeCredentialsReader {
   }
 
   private async readFromFileSafe(): Promise<string | null> {
+    this.checkFolder();
     try {
       return await this.readFile(this.credentialsFilePath());
     } catch (err) {

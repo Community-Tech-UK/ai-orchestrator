@@ -69,7 +69,10 @@ vi.mock('../cli/adapters/adapter-factory', async importOriginal => {
 vi.mock('../instance/lifecycle/provider-route-preflight', () => ({
   attachProviderRoutes: async (_cli: string, options: UnifiedSpawnOptions) => options,
 }));
-vi.mock('../cli/adapters/account-pool/account-adapter-guards', () => ({ resolveClaudeAccountSpawnEnv: () => ({ env: {}, envRemove: [] }) }));
+vi.mock('../cli/adapters/account-pool/account-adapter-guards', async importOriginal => ({
+  ...await importOriginal<typeof import('../cli/adapters/account-pool/account-adapter-guards')>(),
+  resolveClaudeAccountSpawnEnv: () => ({ env: {}, envRemove: [] }),
+}));
 vi.mock('../cli/adapters/claude-env-pack', async importOriginal => ({
   ...await importOriginal<typeof import('../cli/adapters/claude-env-pack')>(),
   resolveClaudeDebugLogging: () => false,

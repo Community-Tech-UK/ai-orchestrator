@@ -40,14 +40,16 @@ const REFRESH_TIMEOUT_MS = 120_000;
 const REFRESH_PROMPT = 'Reply with the single word OK.';
 
 export interface HardenedLoginDeps {
-  readStoredLogin: (configDir: string | undefined) => Promise<StoredClaudeLogin | null>;
+  /** `checkFolder` runs right before each store is read (`ClaudeCredentialsReaderOptions.checkFolder`). */
+  readStoredLogin: (configDir: string | undefined, checkFolder: () => void) => Promise<StoredClaudeLogin | null>;
   /** Run a normal (non-jailed) Claude request for this account so Claude Code refreshes its login. */
   refreshOutsideJail: (configDir: string | undefined) => Promise<void>;
   now: () => number;
 }
 
 const defaultDeps: HardenedLoginDeps = {
-  readStoredLogin: (configDir) => new ClaudeCredentialsReader(configDir === undefined ? {} : { configDir }).readStoredLogin(),
+  readStoredLogin: (configDir, checkFolder) =>
+    new ClaudeCredentialsReader(configDir === undefined ? { checkFolder } : { configDir, checkFolder }).readStoredLogin(),
   refreshOutsideJail: runRefreshRequest,
   now: Date.now,
 };
@@ -67,36 +69,42 @@ export function buildHandedInLoginEnv(login: StoredClaudeLogin): Record<string, 
 /**
  * What a Claude spawn is handed in place of its stored login, or null when it keeps its own: the account's one-year
  * token when it is switched over (any session), otherwise the current stored login for a hardened one. Never throws.
+ * `checkFolder` throws when the account's folder may no longer be used (a live-test copy's borrowed sign-in), and runs
+ * right before each store the stored login is read from and before the refresh request.
  */
 export async function prepareHandedInClaudeLoginEnv(
-  input: { configDir: string | undefined; profileId: string | undefined; hardened: boolean },
+  input: { configDir: string | undefined; profileId: string | undefined; hardened: boolean; checkFolder?: () => void },
 ): Promise<Record<string, string> | null> {
   const token = await resolveClaudeOneYearToken(input.profileId);
   if (token) {
     logger.info('Handing the one-year Claude token to a session', { account: accountLabel(input.configDir) });
     return { [CLAUDE_OAUTH_TOKEN_ENV]: token };
   }
-  return input.hardened ? prepareHardenedClaudeLoginEnv(input.configDir) : null;
+  return input.hardened ? prepareHardenedClaudeLoginEnv(input.configDir, defaultDeps, input.checkFolder) : null;
 }
 
 /**
  * Environment that hands a hardened spawn the account's current login, or
  * null when nothing is stored (the jailed CLI then reports "not logged in",
- * which the auth-repair flow handles). Never throws.
+ * which the auth-repair flow handles) or `checkFolder` refuses the folder. Never throws.
  */
 export async function prepareHardenedClaudeLoginEnv(
   configDir: string | undefined,
   deps: HardenedLoginDeps = defaultDeps,
+  checkFolder: () => void = () => undefined,
 ): Promise<Record<string, string> | null> {
   try {
-    let login = await deps.readStoredLogin(configDir);
+    let login = await deps.readStoredLogin(configDir, checkFolder);
     if (login === null) {
       logger.info('No stored Claude login to hand to a hardened session', { account: accountLabel(configDir) });
       return null;
     }
     if (login.hasRefreshToken && login.expiresAt > 0 && login.expiresAt - deps.now() < CLAUDE_REFRESH_WINDOW_MS) {
+      // Each step awaits the one before, so the folder is checked again right before the step that uses it (the reads
+      // check it themselves).
+      checkFolder();
       await refreshOnce(configDir, deps);
-      login = (await deps.readStoredLogin(configDir)) ?? login;
+      login = (await deps.readStoredLogin(configDir, checkFolder)) ?? login;
     }
     const expiresInMinutes = login.expiresAt > 0 ? Math.round((login.expiresAt - deps.now()) / 60_000) : null;
     logger.info('Handing the stored Claude login to a hardened session', {

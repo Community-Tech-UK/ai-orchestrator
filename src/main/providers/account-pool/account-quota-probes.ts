@@ -33,6 +33,7 @@ import { MimoTokenPlanProbe } from '../../core/system/provider-quota/mimo-token-
 import { UsageMonitorSource } from '../../core/system/provider-quota/usage-monitor-source';
 import { getLogger } from '../../logging/logger';
 import { codexProbeQuotaSnapshot, probeCodexAccount } from './codex-account-probe';
+import { isLiveTestSharedSignInId } from './live-test-shared-sign-in-ids';
 import { getProviderAccountBindingService } from './provider-account-binding-service';
 import { getProviderAccountStore, onProviderAccountsChanged } from './provider-account-store';
 
@@ -146,12 +147,18 @@ function claudeProbeFor(
 ): ProviderQuotaProbe | null {
   const resolved = resolveAccountProfileHome({ provider: 'claude', profileId: profile.id }, { createIfMissing: false });
   if (resolved.kind !== 'derived') return null;
+  // A borrowed sign-in folder belongs to another Harness and may have changed since launch, so the reader checks it again
+  // right before each store it reads; the resolver throws, and the probe reports that, when it is no longer the folder the
+  // launch accepted.
+  const credentialsReader = new ClaudeCredentialsReader({
+    configDir: resolved.home,
+    ...(isLiveTestSharedSignInId(profile.id)
+      ? { checkFolder: () => { resolveAccountProfileHome({ provider: 'claude', profileId: profile.id }, { createIfMissing: false }); } }
+      : {}),
+  });
   return new ThrottledAccountQuotaProbe(
     new CompositeQuotaProbe(
-      new ClaudeUsageEndpointProbe({
-        accountProfileId: profile.id,
-        credentialsReader: new ClaudeCredentialsReader({ configDir: resolved.home }),
-      }),
+      new ClaudeUsageEndpointProbe({ accountProfileId: profile.id, credentialsReader }),
       usageMonitor,
     ),
     () => CLAUDE_ACCOUNT_PROBE_BASE_INTERVAL_MS * Math.max(1, profileCount()),

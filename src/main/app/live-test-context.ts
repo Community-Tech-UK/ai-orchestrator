@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants, accessSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
+import { LIVE_TEST_SHARED_SIGN_IN_FOLDER_PATTERN } from '../providers/account-pool/live-test-shared-sign-in-ids';
 import { providerToolName } from '../../shared/display-names';
 
 export interface HarnessLiveTestContext {
@@ -24,6 +25,11 @@ let context: HarnessLiveTestContext | null = null;
 export interface LiveTestFakeKeys { anthropic: boolean; openai: boolean }
 const NO_FAKE_KEYS: LiveTestFakeKeys = { anthropic: false, openai: false };
 let fakeKeys = NO_FAKE_KEYS;
+
+/** A Claude sign-in folder of this computer's own Harness that a live-test copy was started with. */
+export interface LiveTestSharedSignIn { folder: string; home: string }
+export const MAX_LIVE_TEST_SHARED_SIGN_INS = 2;
+let sharedSignIns: readonly LiveTestSharedSignIn[] = [];
 
 function contains(parent: string, child: string): boolean {
   const rel = relative(parent, child);
@@ -65,14 +71,16 @@ function normalPath(file: string): string {
 
 /** Called before application imports. A flag alone never turns production into a test target. */
 export function initializeHarnessLiveTest(options: {
-  appDataPath: string; isPackaged: boolean; env: Record<string, string | undefined>; execPath: string;
+  appDataPath: string; isPackaged: boolean; env: Record<string, string | undefined>; execPath: string; platform?: NodeJS.Platform;
 }): HarnessLiveTestContext | null {
   context = null;
   fakeKeys = NO_FAKE_KEYS;
+  sharedSignIns = [];
   const { env } = options;
   const profile = env['AIO_LIVETEST_USER_DATA_PATH'];
   const ownerFile = env['AIO_LIVETEST_OWNER_FILE'];
-  if (!env['AIO_LIVETEST'] && !profile && !ownerFile && env['AIO_LIVETEST_FAKE_KEYS'] === undefined) return null;
+  const signInNames = env['AIO_LIVETEST_CLAUDE_SIGN_INS'];
+  if (!env['AIO_LIVETEST'] && !profile && !ownerFile && env['AIO_LIVETEST_FAKE_KEYS'] === undefined && signInNames === undefined) return null;
   if (env['AIO_LIVETEST'] !== '1' || !profile || !ownerFile || env['AIO_STARTUP_SMOKE'] === '1') {
     throw new Error('Live-test mode requires its explicit profile and ownership receipt, without startup smoke');
   }
@@ -115,8 +123,10 @@ export function initializeHarnessLiveTest(options: {
     throw new Error('Invalid live-test Codex pin');
   }
   const keys = parseFakeKeys(env['AIO_LIVETEST_FAKE_KEYS'], mode);
+  const signIns = parseSharedSignIns(signInNames, mode, options.platform ?? process.platform, options.appDataPath);
   context = { schemaVersion: 1, mode, tree: raw.tree, dataPath, executablePath, port: raw.port!, root, ...(pinned ? { codexPin, codexPinLauncher } : {}) };
   fakeKeys = keys;
+  sharedSignIns = signIns;
   return context;
 }
 
@@ -140,6 +150,50 @@ function parseFakeKeys(value: string | undefined, mode: HarnessLiveTestContext['
  * can send one. None in every other app.
  */
 export function liveTestFakeKeys(): LiveTestFakeKeys { return context ? fakeKeys : NO_FAKE_KEYS; }
+
+/**
+ * `AIO_LIVETEST_CLAUDE_SIGN_INS` (`dev-app.js start --claude-sign-in`): one or two folder names, comma-separated, in a
+ * development copy on a Mac only. Each names a sign-in folder of the Harness installed on this computer; the path is
+ * derived here, so nothing can point the copy anywhere else. The folder is never made, copied or linked.
+ *
+ * Whether the folder is there is not decided here. The launcher refused a wrong name before it built anything, and the
+ * folder is checked again (`isLiveTestSharedSignInFolder`, through the account home resolver and the credentials reader)
+ * when a Claude process starts, before each new turn is written to a running one and before each read of its files or
+ * stored login; a turn already running is left to finish. So a folder gone during the build leaves that account listed
+ * but refused rather than failing the copy.
+ */
+function parseSharedSignIns(
+  value: string | undefined, mode: HarnessLiveTestContext['mode'], platform: NodeJS.Platform, appDataPath: string,
+): LiveTestSharedSignIn[] {
+  if (value === undefined) return [];
+  if (mode !== 'dev' || platform !== 'darwin') throw new Error('AIO_LIVETEST_CLAUDE_SIGN_INS is for development live-test copies on a Mac only');
+  const folders = value.split(',');
+  if (folders.length > MAX_LIVE_TEST_SHARED_SIGN_INS || new Set(folders).size !== folders.length
+    || !folders.every(folder => LIVE_TEST_SHARED_SIGN_IN_FOLDER_PATTERN.test(folder))) {
+    throw new Error(`AIO_LIVETEST_CLAUDE_SIGN_INS takes up to ${MAX_LIVE_TEST_SHARED_SIGN_INS} different sign-in folder names, comma-separated`);
+  }
+  const profiles = join(realpathSync(appDataPath), 'harness', 'claude-cli-profiles');
+  // The exact string Harness itself uses for each folder, which the macOS Keychain item is named after.
+  return folders.map(folder => ({ folder, home: join(profiles, folder) }));
+}
+
+/**
+ * Whether a borrowed sign-in folder may be used: a folder (not a link) of this user's, reached through no link from appData,
+ * so its real path is the path itself. Checked each time the folder is used, as it belongs to another Harness and may have
+ * changed at any time. Never throws, so no path reaches an error message.
+ */
+export function isLiveTestSharedSignInFolder(home: string): boolean {
+  try {
+    const stat = lstatSync(home);
+    if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid())) return false;
+    return realpathSync(home) === home;
+  } catch {
+    return false;
+  }
+}
+
+/** The sign-in folders this live-test copy was started with; none in every other app. */
+export function liveTestSharedSignIns(): readonly LiveTestSharedSignIn[] { return context ? sharedSignIns : []; }
 
 export function isHarnessLiveTest(): boolean { return context !== null; }
 

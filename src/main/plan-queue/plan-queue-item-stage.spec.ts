@@ -249,7 +249,8 @@ describe.skipIf(process.platform === 'win32')('landing turns', () => {
     const sessionStartedAt = Date.now();
     const first = flow.enqueueLanding('first');
     const second = flow.enqueueLanding('second');
-    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 10_000 });
+    // The shell's `>` creates the file before `echo` fills it, so wait for the PID itself, not the file.
+    await vi.waitFor(() => expect(existsSync(pidFile) ? readFileSync(pidFile, 'utf8').trim() : '').toMatch(/^[1-9]\d*$/), { timeout: 10_000 });
     const childPid = Number(readFileSync(pidFile, 'utf8').trim());
 
     const stages = itemStages(store.history, store.listItems('run'), sessionStartedAt);

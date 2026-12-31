@@ -24,6 +24,10 @@ import {
 import { getProviderAccountStore, isAccountPoolActive } from '../../../providers/account-pool/provider-account-store';
 import { seedClaudeProfileHome } from '../../../providers/account-pool/claude-profile-seed';
 import { seedCodexProfileHome } from '../../../providers/account-pool/codex-profile-seed';
+import {
+  isLiveTestSharedSignInId,
+  LIVE_TEST_SHARED_SIGN_IN_ELSEWHERE_REASON,
+} from '../../../providers/account-pool/live-test-shared-sign-in-ids';
 import { liveTestStandInCommand } from '../../../providers/account-pool/live-test-stand-in-accounts';
 import {
   openCodeAccountProviderDef,
@@ -61,8 +65,12 @@ export function requireAccountRoute(
         `A ${route.provider} account route was attached to a ${provider} spawn (${where}). This is an internal routing error.`,
       );
     }
-    // Refuses a live-test stand-in account on another computer. A local spawn takes its command from the same rule.
-    if (provider === 'claude' && where === 'remote') liveTestStandInCommand(route.profileId, where);
+    // Live-test accounts never leave this computer: a stand-in (a local spawn takes its command from the same rule) and a
+    // borrowed sign-in, whose folder another computer would not have.
+    if (provider === 'claude' && where === 'remote') {
+      liveTestStandInCommand(route.profileId, where);
+      if (isLiveTestSharedSignInId(route.profileId)) throw new Error(LIVE_TEST_SHARED_SIGN_IN_ELSEWHERE_REASON);
+    }
     return route;
   }
   if (poolIsActive(provider)) {
@@ -116,13 +124,29 @@ export function resolveClaudeAccountSpawnEnv(options: UnifiedSpawnOptions, where
     throw new Error(`Claude account profile ${route.profileId} did not resolve to a profile home.`);
   }
   // A stand-in account's home stays empty: seeding would link this computer's own Claude settings, session history and
-  // MCP servers into a disposable test profile, and the stand-in needs none of them.
-  if (!standInCommand) seedClaudeProfileHome(resolved.home, { continuation: continuationFor('claude') });
+  // MCP servers into a disposable test profile, and the stand-in needs none of them. A borrowed sign-in folder belongs
+  // to this computer's own Harness, which has already seeded it, so a test copy changes nothing in it.
+  if (!standInCommand && !isLiveTestSharedSignInId(route.profileId)) {
+    seedClaudeProfileHome(resolved.home, { continuation: continuationFor('claude') });
+  }
   return {
     env: { ...CLAUDE_POOLED_SESSION_ENV, CLAUDE_CONFIG_DIR: resolved.home },
     envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS.filter((key) => key !== 'CLAUDE_CONFIG_DIR'),
     ...(standInCommand ? { standInCommand } : {}),
   };
+}
+
+/**
+ * Before every spawn of an adapter with a borrowed live-test sign-in: the adapter keeps the folder it was made with across
+ * restarts and one-shot turns, and that folder belongs to another Harness, so it is checked again each time (the resolver
+ * throws once it is no longer the folder the launch accepted). Any other account passes untouched.
+ */
+export function recheckLiveTestSharedSignIn(profileId: string | undefined, configDir: string | undefined): void {
+  if (!profileId || !isLiveTestSharedSignInId(profileId)) return;
+  const resolved = resolveAccountProfileHome({ provider: 'claude', profileId }, { createIfMissing: false });
+  if (resolved.kind !== 'derived' || resolved.home !== configDir) {
+    throw new Error(`This session was started with a different Claude sign-in folder for ${profileId} than this copy now has.`);
+  }
 }
 
 export interface CodexAccountSpawnConfig {

@@ -45,7 +45,7 @@ describe('ClaudeCliAdapter hardened login hand-off', () => {
 
     await internals(adapter).prepareHandedInLogin();
 
-    expect(prepareMock).toHaveBeenCalledWith({ configDir: env['CLAUDE_CONFIG_DIR'], profileId: 'max-a-1a2b', hardened: false });
+    expect(prepareMock).toHaveBeenCalledWith({ configDir: env['CLAUDE_CONFIG_DIR'], profileId: 'max-a-1a2b', hardened: false, checkFolder: expect.any(Function) });
     expect(internals(adapter).handedInLoginEnv(env)).toEqual(handedIn);
   });
 
@@ -56,7 +56,7 @@ describe('ClaudeCliAdapter hardened login hand-off', () => {
 
     await internals(adapter).prepareHandedInLogin();
 
-    expect(prepareMock).toHaveBeenCalledWith({ configDir: env['CLAUDE_CONFIG_DIR'], profileId: undefined, hardened: true });
+    expect(prepareMock).toHaveBeenCalledWith({ configDir: env['CLAUDE_CONFIG_DIR'], profileId: undefined, hardened: true, checkFolder: expect.any(Function) });
     expect(internals(adapter).handedInLoginEnv(env)).toEqual(handedIn);
   });
 
