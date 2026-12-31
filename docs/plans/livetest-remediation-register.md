@@ -1259,8 +1259,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
-| LT-1206 | P2 | **FIXED IN SOURCE 2026-12-07 (extension 0.2.64), unit-tested; NOT YET LIVE VERIFIED.** A selector click on a `javascript:` link now runs from the page's own world (fixed function, selector only, fixed result) and works on a protected tab; live check is in `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. The `uid` click was left alone: after a fill the cursor sits in the password box and Chrome probably refuses the debugger attach (LT-1174); that reason is now reported instead of the opaque code, to be confirmed live. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** An agent cannot submit the MultiQuote sign-in: its Login button is an `<a href="javascript:WebForm_DoPostBackWithOptions(...)">`, and `browser.click` by selector (synthetic events from the extension's isolated world) does nothing on it, with or without a password filled. `browser.click` by `uid` (CDP) does press it on a clean tab, but on a tab holding the filled password it fails with the opaque `secret_tainted_command_failed_or_may_have_applied...` code and nothing is submitted, so there is no route from fill to submit. | [LT-1206 detail](#lt-1206) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 1 |
-| LT-1207 | P2 | **FIXED IN SOURCE 2026-12-07 (extension 0.2.64), unit-tested; NOT YET LIVE VERIFIED.** The fill now finds its field's frame origin with a new secret-free `probe_field_origin` command that a protected tab answers, so it reaches the clean-up of idle locked tabs; an extension older than 0.2.64 keeps the old `read_control` probe. Live check is in `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** The Stage 3 clean-up before a fill never runs when it is needed. `browser.fill_credential` resolves the field's frame origin first (`resolveFillOrigin` → `read_control`), and `read_control` is refused on a protected tab because it is not one of the masked reads. A tab on a site that another tab still locks is itself protected, so the fill is denied (`resolve_field_origin:browser_secret_observation_blocked_for_tainted_origin`) before `closeIdleLockHolders` is reached. The agent-opened protected tab, idle for 17 minutes, stayed open. | [LT-1207 detail](#lt-1207) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 3 |
+| LT-1206 | P2 | **FIXED + LIVE VERIFIED 2026-12-22 (extension 0.2.70).** On `windows-pc` a selector click submitted the filled MultiQuote sign-in and reached the supplier home page with no approval; on a blank form the same click showed the page's own message. The `uid` click was left alone by design: after a fill Chrome refuses the debugger attach, which is now reported as `browser_tab_debugger_attach_refused` (nothing reaches the page). Evidence: `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** An agent cannot submit the MultiQuote sign-in: its Login button is an `<a href="javascript:WebForm_DoPostBackWithOptions(...)">`, and `browser.click` by selector (synthetic events from the extension's isolated world) does nothing on it, with or without a password filled. `browser.click` by `uid` (CDP) does press it on a clean tab, but on a tab holding the filled password it fails with the opaque `secret_tainted_command_failed_or_may_have_applied...` code and nothing is submitted, so there is no route from fill to submit. | [LT-1206 detail](#lt-1206) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 1 |
+| LT-1207 | P2 | **FIXED + LIVE VERIFIED 2026-12-22 (extension 0.2.70).** On `windows-pc` and `ct-test-mac` the gateway closed the agent-opened tabs left idle for over 16 minutes just before the fill, and the fill succeeded first time with no approval; a tab opened by hand stayed open and was not named. Evidence: `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** The Stage 3 clean-up before a fill never runs when it is needed. `browser.fill_credential` resolves the field's frame origin first (`resolveFillOrigin` → `read_control`), and `read_control` is refused on a protected tab because it is not one of the masked reads. A tab on a site that another tab still locks is itself protected, so the fill is denied (`resolve_field_origin:browser_secret_observation_blocked_for_tainted_origin`) before `closeIdleLockHolders` is reached. The agent-opened protected tab, idle for 17 minutes, stayed open. | [LT-1207 detail](#lt-1207) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 3 |
 | LT-1290 | P2 | **FIXED + LIVE VERIFIED 21 December 2026.** A fresh `install-agent` on `ct-test-mac` (which has a Harness app owning the older Chrome link) left that link alone, turned the relay on and registered it, with no hand edit. Earlier: `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1291 | P1 | **FIXED + LIVE VERIFIED 21 December 2026.** A fresh pairing on `ct-test-mac` was given the certificate's name and connected with no edit. (The refusing-Tailscale-tool half was shown on 14 December; whether the tool still refused on 21 December was not recorded.) Earlier: When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED + LIVE VERIFIED 23 December 2026.** 21 December: a real fresh install and pairing on `ct-test-mac` saved the home folder and a session started on it (that call named a folder inside it). 23 December: on a fresh home on `ct-test-mac`, after the real `install-agent` and `pair` code, `run_on_node` with no `workingDirectory` started a session in that home folder. In the 23 December run the macOS job loader was stubbed, the home was a throwaway folder and the AI tool a scripted stand-in. The home-folder default caused LT-1426, fixed separately. Earlier: `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
@@ -1319,6 +1319,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1362 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 14 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** In Settings, Archive, a right click on the dimmed area beside the open archive panel moved focus to the Settings page, so one Escape closed Settings as well as the panel. See [LT-1362](#lt-1362). |
 | LT-1363 | P3 | **SEEN 13 December 2026 in two early attempts on the Windows copy; NOT REPRODUCED 14 December 2026 in 28 attempts on the current code and on the confirm box's older code.** The "Open a login Chrome" confirm box (check 7, B1-04) once stayed without focus 1.5 s after the click, and once closed on Escape leaving focus on the page. See [LT-1363](#lt-1363). |
 | LT-1388 | P2 | **REPRODUCED 2026-12-17, NOT FIXED.** The nightly live-check run takes a file again every night when all its tick boxes are ticked but the checker still says a check needs James, so a worker and a checker are spent each night and one more `Needs you` line is added. See [LT-1388](#lt-1388). |
+| LT-1440 | P2 | **REPRODUCED 2026-12-22, NOT FIXED.** Typing a saved secret on one site relabels any tab the extension cannot look inside, including one already locked for another site. Shown with the shipped function; three `windows-pc` tabs listed as locked for In-tend were listed for MultiQuote after MultiQuote fills. See [LT-1440](#lt-1440). | [LT-1440 detail](#lt-1440) | [Portal sign-in submit and lock clean-up live test](2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md), 22 December run |
 | LT-1433 | P3 | **FIXED 2026-12-26; independent verification pending.** LC2 of the leaner-sessions live checks now compares saved turns with the CLI's counter (`npm run audit:turn-totals`), checks every turn it cannot compare, and passes. See [LT-1433](#lt-1433). |
 | LT-1434 | P2 | **OPEN; REPRODUCED 2026-12-21 from stored data; cause not established.** In some Claude chats the saved usage falls short of the CLI's own count, so cost figures read low. See [LT-1434](#lt-1434). |
 | LT-1438 | P3 | **FIXED 2026-12-21; independent verification pending.** LC6 of the leaner-sessions live checks counted from midnight, so two briefs the old build wrote failed it. See [LT-1438](#lt-1438). |
@@ -18115,7 +18116,7 @@ An app-server Codex session whose tool server fails to start shows the same sing
 
 ### LT-1206 — an agent cannot press MultiQuote's Login button
 
-**Status: reproduced 6 December 2026; fixed in source 7 December 2026 (83d50250c, extension 0.2.64); not yet live verified.**
+**Status: reproduced 6 December 2026; fixed in source 7 December 2026 (83d50250c, extension 0.2.64); live verified on `windows-pc` 22 December 2026 (extension 0.2.70).**
 
 ### Observed behaviour
 
@@ -18157,7 +18158,7 @@ ASP.NET WebForms `LinkButton`) are covered by the same fix.
 
 ### LT-1207 — the clean-up of idle locked tabs before a fill never runs
 
-**Status: reproduced 6 December 2026; fixed in source 7 December 2026 (83d50250c, extension 0.2.64); not yet live verified.**
+**Status: reproduced 6 December 2026; fixed in source 7 December 2026 (83d50250c, extension 0.2.64); live verified on `windows-pc` and `ct-test-mac` 22 December 2026 (extension 0.2.70).**
 
 ### Observed behaviour
 
@@ -21888,6 +21889,41 @@ when its log write fails). Specs in `scripts/__tests__/rtk-trial-report.spec.ts`
 `evaluateG1` computes rates over calls with a result and returns `null` for a gap only when they do not fail; the missing-hook
 branch leaves a `false` verdict in place; calls with no hook record are left out of both failure groups. The real report
 answers `off`, which was applied.
+
+## LT-1440
+
+### LT-1440 — a secret typed on one site relabels tabs locked for another
+
+**Status: reproduced 22 December 2026; not fixed. Priority P2.**
+
+### Observed behaviour
+
+`windows-pc`, extension 0.2.70. At 02:49 UTC three locked tabs (`...:771613548`, `...:771613551`, `...:771613755`,
+none opened or touched by the session) were listed under `https://supplier.in-tend.co.uk`. The session then filled the
+MultiQuote saved login on its own tabs. At 03:28 all three were listed under `https://suppliers.multiquote.com` (a
+locked tab is listed under the site it is locked for, not its live address). The 21 December run 11 of the agent portal
+sign-in live test saw `...:771613548` move from a 12steps lock to MultiQuote the same way.
+
+### Root cause
+
+`markSecretTaintLocked` (`resources/browser-extension/background.js`) probes every other web tab before a secret is
+typed and, for one it cannot inspect, marks it with the site being typed
+(`taintedFrameOriginForTabId(tab.id).catch(() => origin)`), then `secretTaintedTabs.set` replaces any earlier mark.
+Marking an uninspectable tab is deliberate; replacing a mark it already had appears not to be. A throwaway script
+running the shipped function with a failing probe confirmed it: a tab marked for site A was marked for site B after a
+write on B. That this is what happened to the three live tabs is inferred: a locked tab's live address is not visible,
+so their having really moved to MultiQuote is not ruled out, and why they could not be inspected was not established.
+
+Effect seen the same run: a new MultiQuote tab opened afterwards (all the session's own MultiQuote tabs closed) was
+born `secret_tainted` (the two relabelled tabs still open are the likely holders, not proved); a masked snapshot of it
+still worked.
+
+### Required behaviour and acceptance
+
+A tab already locked for a site keeps that lock when a secret is typed elsewhere, and is not left holding only the
+other site's lock. Not shown: that any saved value could be read because of this. Acceptance: a unit test that writes
+on site B while a tab marked for site A cannot be inspected, and finds the tab still protected for A; the B lock (if the
+tab must carry both) is also held.
 
 ## LT-1449
 
