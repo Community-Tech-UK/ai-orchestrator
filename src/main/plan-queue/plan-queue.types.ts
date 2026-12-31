@@ -114,8 +114,10 @@ export interface PlanQueueRemoteJob {
   leftOut?: string[];
   /** Creation was dispatched but the session has not been acknowledged. Never overwrite this copy. */
   launchPending?: boolean;
-  /** The session's id (the same one it has here), so it can be stopped there after a restart or a return from away. */
+  /** The session's id on this Mac. The computer doesn't know it. */
   instanceId?: string | null;
+  /** The session's id on that computer, so it can be stopped there after a restart or a return from away. */
+  sessionId?: string | null;
   /** When the computer was found away; the job carries on here after ten minutes. */
   awaySince?: number | null;
 }

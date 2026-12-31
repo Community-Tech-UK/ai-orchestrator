@@ -24,6 +24,8 @@ export interface PlanQueueInstanceRecord {
   provider?: string;
   currentModel?: string;
   providerSessionId?: string;
+  /** What another computer calls this session when it starts there. The provider can replace it with its own id later. */
+  sessionId?: string;
   contextUsage?: Pick<ContextUsage, 'copilotUsage'>;
   /** The session's pool account / Copilot account, inherited by a run's workers. */
   accountProfileId?: string;

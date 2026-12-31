@@ -120,6 +120,8 @@ export class PlanQueueItemFlow {
   readonly keptFolders: PlanQueueKeptFolders;
   readonly discardedRefs: PlanQueueDiscardedRefs;
   readonly recoveryCopies = new PlanQueueRecoveryCopies();
+  /** Jobs the scheduler has started since the app did. It runs while recovery is still busy, and these aren't left over. */
+  readonly startedHere = new Set<string>();
   readonly landingRetries: PlanQueueLandingRetries;
   readonly checklistTurns = new ChecklistTurns();
   readonly breaker: PlanQueueRunBreaker;
@@ -137,7 +139,7 @@ export class PlanQueueItemFlow {
     if (host.remote) {
       this.remoteFlow = new PlanQueueRemoteFlow({ host, turns: host.remote, lock: (id, action) => this.withItemLock(id, action),
         hold: (item, reason) => this.holdUnlocked(item, reason), park: (item, detail) => this.parkUnlocked(item, 'worker-error', detail),
-        terminateRemoteSession: (nodeId, instanceId) => terminateRemoteSession(nodeId, instanceId) });
+        terminateRemoteSession });
     }
     this.keptFolders = new PlanQueueKeptFolders(host, (id, action) => this.withItemLock(id, action));
     this.discardedRefs = new PlanQueueDiscardedRefs(host, (id, action) => this.withItemLock(id, action));
@@ -206,6 +208,7 @@ export class PlanQueueItemFlow {
   nextChecks(item: PlanQueueItem, run: PlanQueueRun) { return this.verification.progress.next(item, run); }
   hasSavedChecks(id: string): boolean { return this.verification.hasSavedChecks(id); }
   startItem(queued: PlanQueueItem, places?: QueueWorkerPlaces): Promise<void> {
+    this.startedHere.add(queued.id);
     this.host.transition(queued, 'preparing');
     this.host.remote?.reservePlace(queued, this.host.getRun(queued.runId), places); // before the scheduler decides the next job
     return this.withItemLock(queued.id, async () => {
@@ -554,6 +557,7 @@ export class PlanQueueItemFlow {
 
   /** awaiting-slot → verifying. The slot and turn are taken synchronously, because the pump starts several checks in one pass. */
   startVerification(waiting: PlanQueueItem, resume?: (member: PlanQueueItem) => boolean, turn: CheckPlacement = { kind: 'default' }): Promise<void> {
+    this.startedHere.add(waiting.id);
     const run = this.host.getRun(waiting.runId);
     const start = this.checklistTurns.start(waiting.id, run.config.verifierGates.length ? turn : undefined);
     const releaseTurn = (): void => { if (this.checklistTurns.release(waiting.id, start)) this.host.requestPump(); };

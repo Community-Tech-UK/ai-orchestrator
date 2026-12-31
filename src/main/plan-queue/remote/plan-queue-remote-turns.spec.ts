@@ -417,11 +417,12 @@ describe('merges and several jobs', () => {
 
   it('is idle between turns after a save, and remembers the session so it can be stopped there', async () => {
     rows.set(JOB, await turns.arrange(current(), run));
-    turns.noteSession(current(), 'worker-1');
-    expect(current().remote!.instanceId).toBe('worker-1');
+    turns.noteSession(current(), 'worker-1', 'session-there');
+    expect(current().remote).toMatchObject({ instanceId: 'worker-1', sessionId: 'session-there' });
     write(jobFolder, 'src/here.txt', 'x\n');
     const saved = await turns.saveRound(current(), run, 'round 1 work', checkpoint);
     expect(saved.item.remote!.turnId).toBeNull();
+    expect(saved.item.remote!.sessionId).toBeNull();
     expect(saved.item.remote!.lastExchangedCommit).toBe(runGit(['rev-parse', 'HEAD'], jobFolder));
   });
 

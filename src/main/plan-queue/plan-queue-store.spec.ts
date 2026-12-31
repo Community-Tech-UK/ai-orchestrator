@@ -612,7 +612,7 @@ it('round-trips, clears and tolerates a corrupt record of the computer a job run
   store.upsertRun(makeRun());
   store.upsertItem(makeItem());
   expect(store.getItem('item-1')!.remote).toBeUndefined();
-  const remote = { nodeId: 'pc', label: 'the Windows PC', branch: 'queue/a-abc123', lastExchangedCommit: 'a'.repeat(40), turnStartCommit: 'b'.repeat(40), turnId: 'turn-1', awaySince: 99 };
+  const remote = { nodeId: 'pc', label: 'the Windows PC', branch: 'queue/a-abc123', lastExchangedCommit: 'a'.repeat(40), turnStartCommit: 'b'.repeat(40), turnId: 'turn-1', instanceId: 'worker-1', sessionId: 'session-there', awaySince: 99 };
   store.upsertItem({ ...store.getItem('item-1')!, remote });
   expect(store.getItem('item-1')!.remote).toEqual(remote);
   store.upsertItem({ ...store.getItem('item-1')!, remote: { ...remote, awaySince: null, lastExchangedCommit: null } });

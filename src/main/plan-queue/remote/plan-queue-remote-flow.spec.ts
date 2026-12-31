@@ -101,11 +101,11 @@ describe('a job whose computer went away', () => {
 
   it('stops the old session there before collecting, and stays held when the plan changed here meanwhile', async () => {
     const terminate = vi.fn(async () => undefined);
-    const s = setup({ away: false, heldAt: 7, awaySince: 1, saveRound: async () => ({ item: newPlanQueueItem('job', 'run', 'x', 1, { remote: { ...REMOTE, instanceId: 'worker-1' } } as never), hold: 'the plan changed here while the job was on the Windows PC' }) });
+    const s = setup({ away: false, heldAt: 7, awaySince: 1, saveRound: async () => ({ item: newPlanQueueItem('job', 'run', 'x', 1, { remote: { ...REMOTE, instanceId: 'worker-1', sessionId: 'session-there' } } as never), hold: 'the plan changed here while the job was on the Windows PC' }) });
     const flow = new PlanQueueRemoteFlow({ host: s.host as never, turns: s.turns as never, lock: (_i, a) => a(), hold: s.hold, park: s.park, terminateRemoteSession: terminate });
-    s.item().remote!.instanceId = 'worker-1';
+    Object.assign(s.item().remote!, { instanceId: 'worker-1', sessionId: 'session-there' });
     await flow.awayTick('job');
-    expect(terminate).toHaveBeenCalledWith('pc', 'worker-1');
+    expect(terminate).toHaveBeenCalledWith('pc', 'session-there');
     expect(s.item().heldAt).toBe(7);
     expect(s.item().detail).toBe('the plan changed here while the job was on the Windows PC');
     expect(s.host.requestPump).not.toHaveBeenCalled();
@@ -133,6 +133,29 @@ describe('starting a turn for a job whose last turn was kept on its computer', (
     expect(order).toEqual(['saveRound', 'arrange']);
     expect(s.turns.saveRound).toHaveBeenCalledWith(expect.anything(), run, 'recovered work from the Windows PC', expect.any(Function));
     expect(arranged?.remote?.turnId).toBeNull();
+  });
+
+  it('first stops a session left running there, which would refuse to hand the work over', async () => {
+    const order: string[] = [];
+    const s = setup({ saveRound: async () => { order.push('saveRound'); return { item: s.item(), hold: null }; } });
+    // Saved before the computer's own id was kept: the conversation id stands in for it.
+    s.item().workerSession = { provider: 'claude', model: null, accountProfileId: null, providerSessionId: 'conversation', workingDirectory: '/far', recordedAt: 1 };
+    const terminate = vi.fn(async () => { order.push('stop'); });
+    const flow = new PlanQueueRemoteFlow({ host: s.host as never, turns: s.turns as never, lock: (_i, a) => a(), hold: s.hold, park: s.park, terminateRemoteSession: terminate });
+    await flow.arrange(s.item(), run as never);
+    expect(terminate.mock.calls).toEqual([['pc', 'conversation']]);
+    expect(order).toEqual(['stop', 'saveRound']);
+  });
+
+  it('collects and sends nothing when the session left there could not be stopped', async () => {
+    const s = setup();
+    s.item().remote!.sessionId = 'session-there';
+    const flow = new PlanQueueRemoteFlow({ host: s.host as never, turns: s.turns as never, lock: (_i, a) => a(), hold: s.hold, park: s.park,
+      terminateRemoteSession: async () => { throw new Error('no answer'); } });
+    expect(await flow.arrange(s.item(), run as never)).toBeNull();
+    expect(s.hold).toHaveBeenCalled();
+    expect(s.turns.saveRound).not.toHaveBeenCalled();
+    expect(s.turns.arrange).not.toHaveBeenCalled();
   });
 
   it('sends the job out without collecting when nothing was kept there', async () => {
@@ -237,7 +260,7 @@ describe('stopping a remote job (pause, park)', () => {
 
   it('cannot collect, replace or clean up an unconfirmed writer', async () => {
     const s = setup({ heldAt: 1, awaySince: 1 });
-    s.item().remote!.instanceId = 'previous';
+    s.item().remote!.sessionId = 'previous';
     const flow = new PlanQueueRemoteFlow({ host: s.host as never, turns: s.turns as never, lock: (_i, a) => a(),
       hold: s.hold, park: s.park, terminateRemoteSession: async () => { throw new Error('still working'); } });
     expect(await flow.awayTick('job')).toBe('again');
@@ -251,10 +274,12 @@ describe('stopping a remote job (pause, park)', () => {
 
   it('on restart stops the old session there, then saves its work; an away computer holds the job', async () => {
     const s = setup();
+    Object.assign(s.item().remote!, { instanceId: 'w', sessionId: 'session-there' });
     const terminate = vi.fn(async () => undefined);
     const flow = new PlanQueueRemoteFlow({ host: s.host as never, turns: s.turns as never, lock: (_i, a) => a(), hold: s.hold, park: s.park, terminateRemoteSession: terminate });
     expect(await flow.recoverAfterRestart(s.item(), run as never)).toBeTruthy();
-    expect(terminate).toHaveBeenCalledWith('pc', 'w');
+    // The computer knows its session only by its own id, never by this Mac's.
+    expect(terminate.mock.calls).toEqual([['pc', 'session-there']]);
     const away = setup({ away: true });
     expect(await away.flow.recoverAfterRestart(away.item(), run as never)).toBeNull();
     expect(away.hold).toHaveBeenCalled();

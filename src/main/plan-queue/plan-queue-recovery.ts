@@ -56,6 +56,7 @@ export async function recoverPlanQueue(host: PlanQueueRecoveryHost, flow: PlanQu
 
   for (const run of host.store.listActiveRuns()) {
     for (const item of host.store.listItems(run.id)) {
+      if (flow.startedHere.has(item.id)) continue;
       try {
         await recoverItem(host, flow, item);
       } catch (error) {

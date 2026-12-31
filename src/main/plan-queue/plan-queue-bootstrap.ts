@@ -41,6 +41,7 @@ import { getWorkerNodeRegistry, resolveWorkerNodeTarget } from '../remote-node/w
 import { REMOTE_LINEAR_RUN_PROTOCOL } from '../cli/adapters/remote-linear-run';
 import { getPlanQueueDataDir } from './plan-queue-data-dir';
 import { RemoteQueueJobs } from './remote/queue-job-remote';
+import { noteSessionThere } from './remote/queue-job-session';
 
 const logger = getLogger('PlanQueueBootstrap');
 let planQueueStore: PlanQueueStore | null = null;
@@ -186,6 +187,7 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
   const removeChildrenOf = (instanceId: string): void => { void livetestChildren.removeOwnedBy(instanceId); };
   instanceManager.on('instance:removed', removeChildrenOf);
   instanceManager.on('instance:event', ({ instanceId, event }) => { if (event.kind === 'status_changed' && event.status === 'terminated') removeChildrenOf(instanceId); });
+  instanceManager.on('instance:event', ({ instanceId, event }) => { if (event.kind === 'status_changed') noteSessionThere(coordinator, instanceId, instanceManager.getAdapter(instanceId)); });
   stopSpendRecorder?.();
   stopSpendRecorder = attachPlanQueueSpendRecorder({ store: planQueueStore, onRecorded: (runId) => { coordinator.announceRun(runId); } });
   // Do not await. The tools socket is started by a later boot step; awaiting

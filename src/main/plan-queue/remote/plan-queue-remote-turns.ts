@@ -294,11 +294,11 @@ export class PlanQueueRemoteTurns {
     this.host.save({ ...current, remote: { ...remote, turnId: null, launchPending: false, returned: true } });
   }
 
-  noteSession(item: Pick<PlanQueueItem, 'id'>, instanceId: string): void {
+  noteSession(item: Pick<PlanQueueItem, 'id'>, instanceId: string, sessionId?: string): void {
     const current = this.host.getItem(item.id);
     if (current.remote) {
       this.takeReading(current, current.remote.nodeId);
-      this.host.save({ ...current, remote: { ...current.remote, instanceId, launchPending: false } });
+      this.host.save({ ...current, remote: { ...current.remote, instanceId, sessionId: sessionId ?? null, launchPending: false } });
     }
     this.reserved.delete(item.id);
   }
@@ -521,7 +521,7 @@ export class PlanQueueRemoteTurns {
       jobFolder: prepared.jobFolder, planningFolder: prepared.planningFolder, reportFile: prepared.reportFile } });
     // Between turns nothing runs there: no turn id, so a pause or park then has nothing to collect.
     return this.host.save({ ...this.host.getItem(item.id), remote: { ...remote, leftOut: undefined, lastExchangedCommit: commit,
-      turnStartCommit: commit, turnId: newTurn ? turnId : null, awaySince: null, ...(newTurn ? { instanceId: null } : {}) } });
+      turnStartCommit: commit, turnId: newTurn ? turnId : null, awaySince: null, ...(newTurn ? { instanceId: null, sessionId: null } : {}) } });
   }
 
   /**
@@ -582,7 +582,7 @@ export class PlanQueueRemoteTurns {
     }
     const saved = await checkpoint(current, label);
     this.reserved.delete(item.id);
-    const stored = this.host.save({ ...saved, remote: { ...(saved.remote ?? remote), turnId: null, instanceId: null, returned: !hold, leftOut } });
+    const stored = this.host.save({ ...saved, remote: { ...(saved.remote ?? remote), turnId: null, instanceId: null, sessionId: null, returned: !hold, leftOut } });
     if (hold || this.strictPlacement()) return { item: stored, hold };
     try {
       return { item: await this.send(stored, run, false), hold };

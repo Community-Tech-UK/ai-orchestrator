@@ -93,6 +93,29 @@ describe('paused runs never continue work or park it', () => {
     expect(order).toEqual(['copies', 'reconcile']);
   });
 
+  it.each([
+    { start: 'its worker', from: 'queued', to: 'preparing' }, { start: 'its check', from: 'awaiting-slot', to: 'verifying' },
+  ] as const)('leaves alone a job whose scheduler started $start while recovery was busy with others', async ({ from, to }) => {
+    const recoveryHost = Object.assign(host, { refreshAlerts: vi.fn(async () => undefined),
+      applyRelaxation: vi.fn(), restoreRelaxation: (saved: PlanQueueRun) => saved }) as PlanQueueRecoveryHost;
+    run = { ...run, status: 'running' };
+    item = { ...item, state: from, branchName: null, workerInstanceId: null, verifierInstanceId: null };
+    const never = new Promise<never>(() => undefined);
+    vi.spyOn(flow as unknown as { withItemLock: () => Promise<never> }, 'withItemLock').mockReturnValue(never);
+    void (from === 'queued' ? flow.startItem(item) : flow.startVerification(item));
+    expect(item.state).toBe(to);
+    const resume = vi.spyOn(flow, 'resumeAfterRestart').mockResolvedValue(undefined);
+    await recoverPlanQueue(recoveryHost, flow);
+    expect(resume).not.toHaveBeenCalled();
+    expect(item.state).toBe(to);
+    // The next app finds the same row and nothing it started itself.
+    const next = new PlanQueueItemFlow(host);
+    const recovered = vi.spyOn(next, 'resumeAfterRestart').mockResolvedValue(undefined);
+    await recoverPlanQueue(recoveryHost, next);
+    if (to === 'preparing') expect(recovered).toHaveBeenCalledOnce();
+    else expect(item.state).toBe('awaiting-slot');
+  });
+
   it('reports a failed abandoned-copy cleanup and still recovers jobs', async () => {
     const warning = vi.spyOn(getLogger('PlanQueueRecovery'), 'warn');
     vi.mocked(host.worktrees.cleanupScratchCopies).mockRejectedValueOnce(new Error('Ownership read failed'));

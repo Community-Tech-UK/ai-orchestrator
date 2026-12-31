@@ -66,7 +66,7 @@ function readRemoteJob(row: ItemRow): { remote?: PlanQueueRemoteJob } {
     if (typeof parsed.nodeId === 'string' && typeof parsed.label === 'string' && typeof parsed.branch === 'string') {
       const leftOut = Array.isArray(parsed.leftOut) && parsed.leftOut.every(file => typeof file === 'string') ? parsed.leftOut : undefined;
       return { remote: { ...(leftOut ? { leftOut } : {}), ...(parsed.launchPending ? { launchPending: true } : {}), ...(parsed.returned === undefined ? {} : { returned: parsed.returned === true }), nodeId: parsed.nodeId, label: parsed.label, branch: parsed.branch, lastExchangedCommit: parsed.lastExchangedCommit ?? null,
-        turnStartCommit: parsed.turnStartCommit ?? null, turnId: parsed.turnId ?? null, ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}), ...(parsed.awaySince ? { awaySince: parsed.awaySince } : {}) } };
+        turnStartCommit: parsed.turnStartCommit ?? null, turnId: parsed.turnId ?? null, ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}), ...(typeof parsed.sessionId === 'string' ? { sessionId: parsed.sessionId } : {}), ...(parsed.awaySince ? { awaySince: parsed.awaySince } : {}) } };
     }
   } catch { /* handled below */ }
   if (!invalidRemoteJobs.has(row.id)) {

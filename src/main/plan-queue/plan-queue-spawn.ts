@@ -281,7 +281,7 @@ export async function spawnQueueInstance(
     instance = await host.instances.createInstance(retryRoute);
   }
   try {
-    if (role === 'worker' && item && route.forceNodeId) host.remote?.noteSession(item, instance.id);
+    if (role === 'worker' && item && route.forceNodeId) host.remote?.noteSession(item, instance.id, host.instances.getInstance(instance.id)?.sessionId);
     await refuseIfStoppedDuringCreation(host, instance, assertAllowed);
     settleReview?.(instance.id);
   } catch (error) {

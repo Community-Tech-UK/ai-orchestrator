@@ -75,7 +75,7 @@ class FakeInstances extends EventEmitter {
   restartFreshInstance = vi.fn(async () => undefined);
   private make(role: Role, config: InstanceCreateConfig, provider: string): FakeInstance {
     seq += 1;
-    const instance: FakeInstance = { id: `${role}-${seq}`, status: 'initializing', outputBuffer: [], provider, workingDirectory: config.workingDirectory,
+    const instance: FakeInstance = { id: `${role}-${seq}`, status: 'initializing', outputBuffer: [], provider, sessionId: `session-${seq}`, workingDirectory: config.workingDirectory,
       metadata: config.metadata, parentId: config.parentId ?? null, createdAt: seq, config, role };
     this.live.set(instance.id, instance); this.created.push(instance);
     return instance;
@@ -262,6 +262,9 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
 
   it('works there, comes back, is checked and lands on main here, and the computer is cleaned up', async () => {
     planDoc();
+    const build = farWorker();
+    let kept: PlanQueueItem['remote'];
+    fake.scripts.worker = (instance, message) => { kept = store.getItem(itemIdOf(instance))!.remote; return build(instance, message); };
     const run = await start();
     await waitForRun(run.id);
     // The run is done when the job lands; taking its copy off the computer follows straight after.
@@ -270,6 +273,8 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
     expect(item).toMatchObject({ state: 'landed' });
     const worker = workers()[0]!;
     expect(worker.config.forceNodeId).toBe('pc');
+    // A restart in mid-turn has to be able to stop the session by the id the computer gave it.
+    expect(kept).toMatchObject({ instanceId: worker.id, sessionId: worker.sessionId });
     expect(worker.config.metadata?.['planQueueWorkspace']).toBe(repo);
     expect(worker.config.workingDirectory).toContain(far.root);
     expect(worker.config.initialPrompt).toContain('This job runs on the Windows PC');

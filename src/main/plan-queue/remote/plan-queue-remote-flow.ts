@@ -21,8 +21,8 @@ export interface PlanQueueRemoteFlowDeps {
   hold(item: PlanQueueItem, reason: string): Promise<void>;
   /** Park the job with the reason and detail; the lock is held. */
   park(item: PlanQueueItem, detail: string): Promise<void>;
-  /** Stop a session that may still run on the computer, best effort; its id is the one the job's row kept. */
-  terminateRemoteSession?: (nodeId: string, instanceId: string) => Promise<void>;
+  /** Stop a session that may still run on the computer. The computer ignores an id it doesn't know, so pass the id it uses. */
+  terminateRemoteSession?: (nodeId: string, sessionId: string) => Promise<void>;
 }
 
 /** What a save came to. `done` has the saved item; the others mean the job was held or parked here already. */
@@ -36,8 +36,8 @@ export class PlanQueueRemoteFlow {
 
   /**
    * A turn starts: place the job or send it again. See `PlanQueueRemoteTurns.arrange`. A job that still has an
-   * uncollected turn on its computer (a pause or park that could not collect it, kept there on purpose) has that work
-   * taken back and saved first, because sending again resets the far folder and would overwrite it. Returns null when
+   * uncollected turn on its computer (a pause or park that could not collect it, kept there on purpose) has any session
+   * left there stopped and that work taken back and saved first, because sending again resets the far folder and would overwrite it. Returns null when
    * that left the job held or parked, or waiting for a computer again, and the caller must stop.
    */
   async arrange(item: PlanQueueItem, run: PlanQueueRun): Promise<PlanQueueItem | null> {
@@ -47,6 +47,7 @@ export class PlanQueueRemoteFlow {
     }
     let current = item;
     if (item.remote?.turnId && item.worktreePath) {
+      if (!await this.confirmStop(item)) { await this.goAway(item); return null; }
       const saved = await this.saveTurn(item, run, `recovered work from ${item.remote.label}`);
       if (saved.kind !== 'done') return null;
       if (saved.hold) { await this.deps.hold(saved.item, saved.hold); return null; }
@@ -124,7 +125,7 @@ export class PlanQueueRemoteFlow {
         return 'done';
       }
       // Back before the ten minutes: stop what may still run there, collect what it did, then carry on there as before.
-      if (remote.instanceId && !await this.confirmStop(item, remote.instanceId)) return 'again';
+      if (!await this.confirmStop(item)) return 'again';
       try {
         const saved = await this.deps.turns.saveRound(item, run, `recovered work from ${label}`, this.checkpointer, { copyBack: true });
         // A plan changed here meanwhile keeps the job held for James, as at any other save.
@@ -158,8 +159,7 @@ export class PlanQueueRemoteFlow {
       return null;
     }
     if (this.deps.turns.isAway(item)) { await this.goAway(item); return null; }
-    const sessionId = item.remote.instanceId ?? item.workerInstanceId;
-    if (sessionId && !await this.confirmStop(item, sessionId)) {
+    if (!await this.confirmStop(item)) {
       await this.goAway(item);
       return null;
     }
@@ -168,7 +168,11 @@ export class PlanQueueRemoteFlow {
     return outcome.kind === 'done' ? outcome.item : null;
   }
 
-  private async confirmStop(item: PlanQueueItem, sessionId: string): Promise<boolean> {
+  /** False when the session could not be stopped. With no id to stop it by, the computer still refuses a collect while it runs. */
+  private async confirmStop(item: PlanQueueItem): Promise<boolean> {
+    // Jobs saved before `sessionId` existed: a Claude session's own id is also what the computer calls it.
+    const sessionId = item.remote!.sessionId ?? item.workerSession?.providerSessionId;
+    if (!sessionId) return true;
     if (!this.deps.terminateRemoteSession) return false;
     try { await this.deps.terminateRemoteSession(item.remote!.nodeId, sessionId); return true; }
     catch {
@@ -200,7 +204,7 @@ export class PlanQueueRemoteFlow {
       // Only the caller's successful checkpoint may persist the hand-back.
       if (collected.hold) return { item, notes: [collected.hold], keepThere: true };
       const current = this.host.getItem(item.id);
-      const idle = { ...current, remote: { ...current.remote!, turnId: null, instanceId: null, returned: true, leftOut: collected.leftOut } };
+      const idle = { ...current, remote: { ...current.remote!, turnId: null, instanceId: null, sessionId: null, returned: true, leftOut: collected.leftOut } };
       return { item: idle, notes: [collected.summary], keepThere: false };
     } catch (error) {
       if (error instanceof RemoteCollectRefused) return { item, notes: [error.message], keepThere: !!this.deps.turns.strictPlacement?.() || !hasNoCopy(error) };
