@@ -820,13 +820,13 @@ describe('disposable-worker start and stop together', () => {
     expect(existsSync(paths.home)).toBe(false);
   });
 
-  it.skipIf(!openssl)('refuses a test browser on Windows, and a data folder whose relay socket path would be too long, before anything is made', async () => {
+  it.skipIf(!openssl)('refuses a test browser on Windows (pointing at worker-start --test-browser), and a data folder whose relay socket path would be too long, before anything is made', async () => {
     const paths = worker.ownedPaths(freshData());
     worker.writeCertificates(paths);
     const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, chromePath: null };
     const copy = fakeCopy();
     const deps = { entry: standInWorker(), probe: async () => true };
-    await expect(worker.start({ options, paths, copy, write: () => undefined, deps: { ...deps, platform: 'win32' } })).rejects.toThrow(/refused on Windows/);
+    await expect(worker.start({ options, paths, copy, write: () => undefined, deps: { ...deps, platform: 'win32' } })).rejects.toThrow(/Mac or Linux computer only.*worker-start --test-browser/);
     const long = worker.ownedPaths(`/tmp/aio-lt-${'x'.repeat(70)}`);
     await expect(worker.start({ options, paths: { ...long, cert: paths.cert, ca: paths.ca }, copy, write: () => undefined, deps })).rejects.toThrow(/too long/);
     expect(copy.calls).not.toContain('issue');

@@ -161,8 +161,8 @@ const BROWSER_NODE_WAIT_SECONDS = 90;
 const LIVE_NODE_HEARD_MS = 25_000;
 /** The line disposable-worker.js prints its receipts on. */
 const LINK_RECEIPT_PREFIX = 'AIO_DISPOSABLE_WORKER_RECEIPT ';
-/** The stand-in `claude` a worker may be given (--claude-stand-in), and how long a turn of it pretends to take by default. */
-const STAND_IN_FILE = path.join(__dirname, 'claude-limit-stand-in.js');
+/** The stand-in `claude` a worker may be given (--claude-stand-in), within the checkout it is sent from, and how long a turn of it pretends to take by default. */
+const STAND_IN_FILE = path.join('scripts', 'remote-checks', 'claude-limit-stand-in.js');
 const DEFAULT_STAND_IN_SECONDS = 120;
 /** The placeholder account the stand-in's `auth status` answers with (claude-limit-stand-in.js). */
 const STAND_IN_IDENTITY = 'stand-in@example.invalid';
@@ -261,20 +261,26 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       --test-browser gives the worker its own Chrome for Testing (the pinned build, fetched into its folder) and Browser Gateway relay.
       Windows keeps Chrome's native hosts in one registry folder for the whole user, where the PC's real workers hold their entries, so
       the worker never uses those names: it registers one of its own (\`..._relay_test_<12 hex digits>\`, pointing at a manifest in its
-      folder) and its browser loads a private copy of the extension that connects to that name only. It runs the worker program of this
-      checkout (built here, like --claude-stand-in), takes the extension from the installed worker, and adds nothing but that one
-      registry entry. The start waits until the copy lists the node with browser automation, the relay and a running test browser and
-      shares its harmless local sign-in tab with the gateway, and puts that in the receipt (testBrowser). The receipt also says installedRelayUnchanged: the real workers' three entries, and
+      folder) and its browser loads a private copy of the extension that connects to that name only. It runs the worker program of the
+      checkout you run it from (built here, like --claude-stand-in) and the browser extension of that checkout (resources/browser-extension, sent
+      packed; the Windows side answers with the hash of the archive it was sent and the receipt names it as extensionSha256), and adds nothing
+      but that one registry entry. The start waits until the copy lists the node with browser automation, the relay and a running test browser and
+      shares its harmless local sign-in tab with the gateway, its relay registration ok, and the copy's own browser health showing
+      the extension's requests reaching the copy since then with commands deliverable, and puts that in the receipt (testBrowser).
+      A start whose test browser falls short of that stops the worker and removes what it made. The receipt also says installedRelayUnchanged: the real workers' three entries, and
       the manifest files they name, read before and after. worker-stop ends the browser (and every process whose command line names the
       fixture folder), deletes the registry entry and the folder, and says registryGone and installedRelayUnchanged. Needs npm
       access from the PC to fetch the browser. The browser is not signed in to anything.
       --checkout-program runs the worker program of the checkout you run it from (as start does, so the two match; built
       here) with the PC user's own AI tool sign-ins, as a plain worker has them, for a check of a change that needs a real
-      signed-in Claude before it is released. It signs nothing in. The receipt gives the program's commit and SHA-256 (checkoutProgram), whether the checkout had
-      uncommitted changes, the claudeLinearRun and claudeReplyOnly flags as the copy sees them, and the state of each
+      signed-in Claude before it is released. It signs nothing in. The receipt gives the claudeLinearRun and claudeReplyOnly flags as the copy sees them, and the state of each
       Claude sign-in on the worker (claudeSignIns, account ids and states only; null when none had been reported after
-      ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds). Not with --claude-stand-in or --test-browser (those workers run this checkout's program already, with
+      ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds). Not with --claude-stand-in or --test-browser (those workers run the checkout's program already, with
       sign-ins of their own) or with --codex-login-identity.
+      With any of --checkout-program, --test-browser and --claude-stand-in, everything of ours the worker runs (its program, the stand-in
+      and the extension) comes from the checkout you run it from, never from the folder this script is in, and the receipt gives
+      that checkout's commit, whether it had uncommitted changes and the program's SHA-256 (checkoutProgram). Run outside a Harness
+      checkout, they are refused. This script and remote-run.sh are the tool that sends them, not what is tested.
       --claude-stand-in gives the worker a \`claude\` of its own, in a folder it searches before any installed one,
       that answers \`auth status\` as signed in (a placeholder account) and takes --stand-in-seconds (default ${DEFAULT_STAND_IN_SECONDS}) over each turn, then reports
       success and changes nothing. The worker then reports Claude as signed in, which is what the Plan Queue needs
@@ -296,8 +302,9 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       away while it keeps what it saved for it (takes jobs, jobs at once, project checks). The copy notices after about
       30 seconds. Says whether the processes are gone. Does not revoke anything: worker-stop still removes it all.
   worker-resume --port <debugging port>
-      Starts a held worker again from its own folder; it reconnects as the same node, and the answer comes once the
-      copy has accepted it. A resume that fails leaves it held. Needs no token: the worker saved its own.
+      Starts a held worker again from its own folder; it reconnects as the same node. A worker already running and
+      registered is kept; anything else left in its folder (a test browser, a cmd.exe) is ended first. It is done only once
+      the copy lists the node as connected. A resume that fails on the PC leaves it held. Needs no token: the worker saved its own.
   worker-linux-space status|off|on --port <debugging port>
       For a worker started with --remote-checks: reads (status) or sets the test-runs switch of that worker's own
       test-machine config, the one its jobs read. \`off\` leaves the PC's Linux space configured but switched off, so a full
@@ -557,11 +564,13 @@ async function lookAt(machine, port) {
     return { machine, script, reachable: false, busy: `${machine.label} could not be reached`, copy: null, kept: false, job: null };
   }
   const load = resultOf(sent.stdout);
-  if (!Number.isFinite(load?.load) || !Number.isFinite(load?.cores)) {
+  // A reply without `copy` or `kept` is not "no copy here": it is an answer that says nothing about the copy.
+  const copyShape = load?.copy === null || (typeof load?.copy === 'object' && !Array.isArray(load.copy) && typeof load.copy.tree === 'string');
+  if (!['load', 'cores', 'copies', 'limit'].every(name => Number.isFinite(load?.[name])) || !copyShape || typeof load.kept !== 'boolean') {
     return { machine, script, reachable: false, busy: `${machine.label} did not say how busy it is`, copy: null, kept: false, job: null };
   }
   const job = typeof load.job === 'string' && JOB_ID.test(load.job) ? load.job : null;
-  return { machine, script, reachable: true, busy: busyReason(machine.label, load), copy: load.copy ?? null, kept: load.kept === true, job };
+  return { machine, script, reachable: true, busy: busyReason(machine.label, load), copy: load.copy, kept: load.kept, job };
 }
 
 /**
@@ -1735,36 +1744,94 @@ function targetEvaluate(port, targetId, expression, timeoutMs) {
   });
 }
 
-/** The first page of the copy behind the debugging port here, or null when it gives no list. */
+/**
+ * The first page of the copy behind the debugging port here: `{ page }`; `{ refused: true }` when nothing listens on the
+ * port (the copy, or only the tunnel to it, has gone: copyStillRunning tells which); or `{ error }` when something
+ * answered but gave no page to ask, or did not answer in time, which never says the copy has gone.
+ */
 function firstPageOf(port) {
   return new Promise((resolve) => {
+    let timedOut = false;
     const request = http.get({ host: '127.0.0.1', port, path: '/json/list', timeout: 3_000 }, (response) => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
+      response.on('error', () => resolve({ error: 'the copy stopped answering part way through its page list' }));
       response.on('end', () => {
-        try {
-          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')).find(target => target.type === 'page' && !String(target.url).startsWith('devtools://')) ?? null);
-        } catch {
-          resolve(null);
+        if (response.statusCode !== 200) {
+          resolve({ error: `the copy answered its page list with status ${response.statusCode}` });
+          return;
         }
+        let list;
+        try {
+          list = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          resolve({ error: 'the copy\'s page list could not be read' });
+          return;
+        }
+        const page = Array.isArray(list) ? list.find(target => target.type === 'page' && !String(target.url).startsWith('devtools://')) : undefined;
+        resolve(page ? { page } : { error: 'the copy lists no page to ask' });
       });
     });
-    request.on('timeout', () => request.destroy());
-    request.on('error', () => resolve(null));
+    request.on('timeout', () => {
+      timedOut = true;
+      request.destroy();
+    });
+    request.on('error', (error) => resolve(error.code === 'ECONNREFUSED' && !timedOut ? { refused: true }
+      : { error: timedOut ? 'the copy did not answer in time' : `the connection to the copy failed (${error.code ?? error.message})` }));
   });
+}
+
+/**
+ * Nothing answers on the debugging port here. A copy of this runner's is on another computer and the port is the tunnel to
+ * it, which also drops while the copy runs (this Mac asleep, the network down), so the computers are asked, the ones its
+ * record and its worker's record name first, as the copy may have moved. The record here can be gone while the copy runs
+ * (removed by hand, or a start cut off before it was written), so every test computer is asked without one too. A paused
+ * computer is asked as well: pausing stops new copies there, not one already running. Every computer that gives no readable
+ * answer counts, paused or not: one that cannot be reached may only have lost its link for now, and one whose command failed
+ * is on, so neither says the copy is gone. Null when no test computer has a copy on the port now (or none is set up);
+ * otherwise why the copy may still be there.
+ */
+async function copyStillRunning(env, port) {
+  const state = readState(env, port);
+  const workerRecord = readWorkerRecord(env, port);
+  const config = readConfig(env);
+  if (!state && !workerRecord && !config) return null;
+  const all = config?.machines ?? [];
+  const unasked = [];
+  const named = [];
+  for (const host of new Set([state?.host, workerRecord?.copyHost].filter(Boolean))) {
+    const machine = all.find(entry => entry.host === host);
+    if (machine) named.push(machine);
+    else unasked.push(`${host} (no longer in the test machines)`);
+  }
+  const machines = [...named, ...all.filter(machine => !named.includes(machine))];
+  if (!machines.length) return 'no test computer could be asked whether the copy is still running';
+  for (const machine of machines) {
+    const look = await lookAt(machine, port);
+    if (look.copy) return `the copy is still running on ${machine.label}; only the connection to it from here has closed`;
+    if (!look.reachable) unasked.push(machine.label);
+  }
+  return unasked.length ? `${unasked.join(' and ')} could not be asked whether the copy is still running` : null;
 }
 
 /**
  * A stopped worker's node stays in its copy's list of nodes: the copy keeps a record of every worker that signed in, and
  * lists it as disconnected until the record is revoked. A worker made for a check is revoked with its stop, so the copy
- * lists nothing of it. Says what happened, plainly; `ok` is false only when a copy that is there could not do it.
+ * lists nothing of it. Says what happened, plainly; `ok` is true without a revoke only when the copy is shown to have
+ * stopped, and false whenever a copy that may still be there could not do it.
  */
-async function revokeWorkerNode(port, nodeId, write) {
-  const target = await firstPageOf(port);
-  if (!target) {
-    write(`dev-app: the copy on port ${port} does not answer, so there is no record of the worker's node ${nodeId} left to revoke.\n`);
+async function revokeWorkerNode(port, nodeId, env, write) {
+  const found = await firstPageOf(port);
+  const running = found.refused ? await copyStillRunning(env, port) : null;
+  if (found.refused && !running) {
+    write(`dev-app: the copy on port ${port} does not answer and is not running, so there is no record of the worker's node ${nodeId} left to revoke.\n`);
     return { ok: true, revoked: false };
   }
+  if (!found.page) {
+    write(`dev-app: the worker's node ${nodeId} could not be revoked in the copy (${running ?? found.error}): run electronAPI.remoteNodeRevokeNode('${nodeId}') in it.\n`);
+    return { ok: false, revoked: false };
+  }
+  const target = found.page;
   if (typeof WebSocket === 'undefined') {
     write(`dev-app: this Node has no WebSocket, so the worker's node ${nodeId} was not revoked in the copy: run electronAPI.remoteNodeRevokeNode('${nodeId}') in it.\n`);
     return { ok: false, revoked: false };
@@ -1798,8 +1865,9 @@ async function revokeWorkerNode(port, nodeId, write) {
  * needs before it is placed there, and gives that entry, or `{ error }` saying what the copy showed instead.
  */
 async function standInSignIn(port, nodeId) {
-  const target = await firstPageOf(port);
-  if (!target) return { error: 'the copy does not answer' };
+  const found = await firstPageOf(port);
+  if (!found.page) return { error: found.refused ? 'the copy does not answer' : found.error };
+  const target = found.page;
   if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket to ask the copy with' };
   const id = JSON.stringify(nodeId);
   const done = await targetEvaluate(port, target.id, `(async () => {
@@ -1832,8 +1900,9 @@ async function standInSignIn(port, nodeId) {
  * Gives `{ facts }` or `{ error }` saying what the copy showed instead.
  */
 async function checkoutWorkerFacts(port, nodeId) {
-  const target = await firstPageOf(port);
-  if (!target) return { error: 'the copy does not answer' };
+  const found = await firstPageOf(port);
+  if (!found.page) return { error: found.refused ? 'the copy does not answer' : found.error };
+  const target = found.page;
   if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket to ask the copy with' };
   const id = JSON.stringify(nodeId);
   const done = await targetEvaluate(port, target.id, `(async () => {
@@ -1868,12 +1937,20 @@ async function checkoutWorkerFacts(port, nodeId) {
  * since it registered), and the copy's server takes only encrypted connections, so a live node there is on the verified
  * link. With `wantBrowser` it also waits for what a worker with a test browser reports: browser automation, the extension
  * relay, a test browser that is running and its harmless local sign-in tab shared with the gateway (a refused or failed
- * browser or tab ends the wait at once with the worker's own reason).
- * Gives `{ node }` (with `testBrowser: { state, sharedTab, extensionVersion }` then) or `{ error }` saying what the copy showed instead.
+ * browser or tab ends the wait at once with the worker's own reason). The shared state is set once and kept, so it also
+ * needs the relay's native-host registration ok or repaired now, and the copy's own Browser Gateway health to show a request
+ * from the extension that reached the copy after everything else was ready, on a channel it calls fresh with commands
+ * deliverable. The worker's own relay contact time is no proof: the relay stamps it before forwarding, so it moves on while
+ * nothing reaches the copy (relay_not_forwarding). The poll's age is measured on the copy's clock, so comparing it with the
+ * copy's time when everything else became ready mixes no clocks, and a request from before the registration recovered does
+ * not count. The extension asks the copy for work about every 10 seconds, so a working browser shows one well inside the wait.
+ * Gives `{ node }` (with `testBrowser: { state, sharedTab, extensionVersion, channelState, commandsDeliverable }` then) or
+ * `{ error }` saying what the copy showed instead.
  */
 async function liveWorkerNode(port, nodeId, wantBrowser = false) {
-  const target = await firstPageOf(port);
-  if (!target) return { error: 'the copy does not answer' };
+  const found = await firstPageOf(port);
+  if (!found.page) return { error: found.refused ? 'the copy does not answer' : found.error };
+  const target = found.page;
   if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket to ask the copy with' };
   const id = JSON.stringify(nodeId);
   const waitSeconds = wantBrowser ? BROWSER_NODE_WAIT_SECONDS : LIVE_NODE_WAIT_SECONDS;
@@ -1881,7 +1958,10 @@ async function liveWorkerNode(port, nodeId, wantBrowser = false) {
     const api = window.electronAPI;
     if (!api || !api.remoteNodeList) return { error: 'the copy has no remote node controls' };
     let seen = 'the node is not listed';
+    // The copy's time at the first listing where everything but a request reaching the copy is ready; null until then.
+    let baseline = null;
     for (let tries = 0; ; tries += 1) {
+      const listedAt = Date.now();
       const listed = await api.remoteNodeList();
       if (!listed || !Array.isArray(listed.data)) return { error: 'the copy did not list its nodes' };
       const node = listed.data.find(row => row.id === ${id});
@@ -1893,13 +1973,42 @@ async function liveWorkerNode(port, nodeId, wantBrowser = false) {
         }
         const tab = browser && browser.sharedTab;
         if (${wantBrowser} && tab && tab.state === 'failed') return { error: 'the worker test browser could not share its sign-in tab: ' + String(tab.reason ?? 'no reason given').slice(0, 120) };
-        const browserReady = !${wantBrowser} || (node.hasBrowserMcp === true && node.hasExtensionRelay === true && browser && browser.state === 'running' && tab && tab.state === 'shared');
+        const relay = node.extensionRelay ?? {};
+        const registered = relay.registration === 'ok' || relay.registration === 'repaired';
+        const browserUp = node.hasBrowserMcp === true && node.hasExtensionRelay === true && browser && browser.state === 'running' && tab && tab.state === 'shared';
+        const restReady = node.status === 'connected' && heardAgo < ${LIVE_NODE_HEARD_MS} && browserUp && registered;
+        if (!restReady) baseline = null;
+        else if (baseline === null) baseline = listedAt;
+        // What the copy's Browser Gateway says of the channel to this node: read only once everything else is ready.
+        let channel = null;
+        if (${wantBrowser} && restReady) {
+          const askedAt = Date.now();
+          const health = api.browserGetHealth ? await api.browserGetHealth() : null;
+          // The IPC answer wraps the gateway's own result, whose data is the health report.
+          const report = health && health.success && health.data ? health.data.data : null;
+          const rows = report && report.remoteExtensions && report.remoteExtensions.nodes;
+          const row = Array.isArray(rows) ? rows.find(entry => entry.nodeId === ${id}) : undefined;
+          // The age was taken in the copy after askedAt, so askedAt minus it is never later than the request itself.
+          channel = !Array.isArray(rows) ? { unread: true }
+            : !row ? { unlisted: true }
+            : { state: row.channelState, deliverable: row.commandsDeliverable === true, reason: row.commandsUndeliverableReason,
+              pollAt: typeof row.coordinatorPollAgeMs === 'number' ? askedAt - row.coordinatorPollAgeMs : undefined };
+        }
+        const channelUp = channel !== null && channel.state === 'fresh' && channel.deliverable === true;
+        const reached = channelUp && channel.pollAt !== undefined && channel.pollAt > baseline;
+        const browserReady = !${wantBrowser} || (restReady && reached);
         if (node.status === 'connected' && heardAgo < ${LIVE_NODE_HEARD_MS} && browserReady) {
-          return { node: { status: node.status, platform: node.platform ?? null, ...(${wantBrowser} ? { testBrowser: { state: browser.state, sharedTab: tab.state, extensionVersion: node.extensionRelay.extensionVersion ?? null } } : {}) } };
+          return { node: { status: node.status, platform: node.platform ?? null, ...(${wantBrowser} ? { testBrowser: { state: browser.state, sharedTab: tab.state, extensionVersion: relay.extensionVersion ?? null, channelState: channel.state, commandsDeliverable: true } } : {}) } };
         }
         seen = node.status !== 'connected' ? 'the node is ' + node.status
           : heardAgo >= ${LIVE_NODE_HEARD_MS} ? 'the copy last heard from the node ' + Math.round(heardAgo / 1000) + ' seconds ago'
-          : 'the worker test browser is ' + (browser ? browser.state : 'not reported') + ', its sign-in tab ' + (tab ? tab.state : 'not reported') + ' (browser automation ' + (node.hasBrowserMcp ? 'reported' : 'not reported') + ', extension relay ' + (node.hasExtensionRelay ? 'on' : 'off') + ')';
+          : !browserUp ? 'the worker test browser is ' + (browser ? browser.state : 'not reported') + ', its sign-in tab ' + (tab ? tab.state : 'not reported') + ' (browser automation ' + (node.hasBrowserMcp ? 'reported' : 'not reported') + ', extension relay ' + (node.hasExtensionRelay ? 'on' : 'off') + ')'
+          : !registered ? 'the extension relay registration is ' + String(relay.registration ?? 'not reported') + (relay.registrationError ? ' (' + String(relay.registrationError).slice(0, 120) + ')' : '')
+          : channel.unread ? "the copy's browser health could not be read"
+          : channel.unlisted ? "the copy's browser health does not list the node's extension channel"
+          : !channelUp ? "the copy's browser health says the extension channel is " + String(channel.state ?? 'not reported') + ' with commands ' + (channel.deliverable ? 'deliverable' : 'not deliverable' + (channel.reason ? ' (' + String(channel.reason).slice(0, 120) + ')' : ''))
+          : channel.pollAt === undefined ? 'no request from the extension has reached the copy'
+          : 'no request from the extension has reached the copy since the registration and the test browser were ready';
       }
       if (tries >= ${waitSeconds / 2}) return { error: seen + ' after ${waitSeconds} seconds' };
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -1915,8 +2024,9 @@ async function liveWorkerNode(port, nodeId, wantBrowser = false) {
  * the copy, which compares it with the hashes of its own unused tokens. `{ ok: true }` or `{ error }`, in plain words.
  */
 async function pairingTokenHeld(port, token) {
-  const target = await firstPageOf(port);
-  if (!target) return { error: 'the copy does not answer, so the pairing token could not be checked' };
+  const found = await firstPageOf(port);
+  if (!found.page) return { error: `${found.refused ? 'the copy does not answer' : found.error}, so the pairing token could not be checked` };
+  const target = found.page;
   if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket, so the pairing token could not be checked with the copy' };
   const digest = JSON.stringify(crypto.createHash('sha256').update(token).digest('hex'));
   const done = await targetEvaluate(port, target.id, `(async () => {
@@ -2024,21 +2134,37 @@ function readCheckoutState(write, root) {
   }
 }
 
+/** The build id the worker program is built with, replaced afterwards by one named from its content (`nameBuildByContent`). */
+const PENDING_BUILD_ID = 'checkout-build-id-pending';
+
 /**
- * The worker program built from the checkout at `root` (this script's own unless given), gzipped, or null when it could
- * not be built (the reason is written).
- * Built the way the worker's own updater builds it (build-worker-agent.ts with AIO_WORKER_BUILD_OUTFILE), into a folder
- * of its own that is removed again, so nothing in the checkout is touched but its ignored dist/worker-tools.
+ * The worker program as built with PENDING_BUILD_ID, with that id replaced by one named from these bytes. A build embeds an id
+ * that is otherwise new each time, so two builds of the same checkout would differ and the PC would replace a running worker
+ * of this very build instead of joining it; another build still gets another id, which the relay and its native host compare.
+ * Throws when the build does not carry the pending id.
  */
-function buildWorkerBundle(write, root = path.resolve(__dirname, '..', '..')) {
+function nameBuildByContent(built) {
+  const text = built.toString('latin1');
+  if (!text.includes(PENDING_BUILD_ID)) throw new Error('the built worker program does not carry its build id');
+  const id = `checkout-${crypto.createHash('sha256').update(built).digest('hex').slice(0, 16)}`;
+  return Buffer.from(text.replaceAll(PENDING_BUILD_ID, id), 'latin1');
+}
+
+/**
+ * The worker program built from the checkout at `root`, gzipped, or null when it could not be built (the reason is written).
+ * Built the way the worker's own updater builds it (build-worker-agent.ts with AIO_WORKER_BUILD_OUTFILE), into a folder
+ * of its own that is removed again, so nothing in the checkout is touched but its ignored dist/worker-tools. The same
+ * checkout gives the same bytes (`nameBuildByContent`).
+ */
+function buildWorkerBundle(write, root) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-worker-bundle-'));
   const outfile = path.join(folder, 'worker-agent', 'index.js');
   try {
     write('dev-app: building the worker program from this checkout for the disposable worker\n');
     execFileSync(process.execPath, [path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'build-worker-agent.ts'], {
-      cwd: root, env: { ...process.env, AIO_WORKER_BUILD_OUTFILE: outfile }, stdio: ['ignore', 'ignore', 'pipe'], timeout: WORKER_BUILD_LIMIT_MS,
+      cwd: root, env: { ...process.env, AIO_WORKER_BUILD_OUTFILE: outfile, AIO_WORKER_FIXED_BUILD_ID: PENDING_BUILD_ID }, stdio: ['ignore', 'ignore', 'pipe'], timeout: WORKER_BUILD_LIMIT_MS,
     });
-    return zlib.gzipSync(fs.readFileSync(outfile), { level: 9 });
+    return zlib.gzipSync(nameBuildByContent(fs.readFileSync(outfile)), { level: 9 });
   } catch (err) {
     const detail = String(err.stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 300);
     write(`dev-app: the worker program could not be built from this checkout: ${detail}\n`);
@@ -2048,22 +2174,57 @@ function buildWorkerBundle(write, root = path.resolve(__dirname, '..', '..')) {
   }
 }
 
-async function workerStart({ options, env, write, secretInput, buildBundle, checkoutState, cwd, commonDir }) {
+/**
+ * The browser extension folder (resources/browser-extension) of the checkout at `root` as a gzipped tar, or null when it could
+ * not be packed (the reason is written). A worker with a test browser loads a private copy of it, so the extension under test is
+ * the one in that checkout, never the one installed on the PC. Hidden files are left out (the far side refuses them); ustar and
+ * COPYFILE_DISABLE keep macOS metadata out of the archive, and the gzip is made here so the same folder packs the same way.
+ */
+function packBrowserExtension(write, root) {
+  const folder = path.join(root, 'resources', 'browser-extension');
+  try {
+    const names = fs.readdirSync(folder).filter(name => !name.startsWith('.')).sort();
+    if (!names.includes('manifest.json')) throw new Error(`${folder} has no manifest.json`);
+    const packed = execFileSync('tar', ['-cf', '-', '--format=ustar', '-C', folder, ...names], {
+      env: { ...process.env, COPYFILE_DISABLE: '1' }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024,
+    });
+    return zlib.gzipSync(packed, { level: 9 });
+  } catch (err) {
+    const detail = String(err.stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 300);
+    write(`dev-app: the browser extension of this checkout could not be packed: ${detail}\n`);
+    return null;
+  }
+}
+
+async function workerStart({ options, env, write, secretInput, buildBundle, packExtension, checkoutState, cwd, commonDir }) {
   const { port, coordinatorPort, codexLoginIdentity } = options;
   const standInSeconds = options.claudeStandIn ? options.standInSeconds ?? DEFAULT_STAND_IN_SECONDS : null;
-  // Read before anything is sent, so a checkout with no stand-in fails here, plainly, and not on the PC.
-  const standIn = standInSeconds === null ? null : fs.readFileSync(STAND_IN_FILE).toString('base64');
-  // A stand-in worker runs this checkout's worker program: the one installed on the PC may predate its isolation from the PC's real sign-ins.
-  // So does a worker with a test browser: only this checkout knows how to give it a host name of its own. --checkout-program
-  // asks for the program alone, on the PC's own sign-ins, built from the caller's checkout as `start` sends the copy's, so
-  // the two match even when this script is the main folder's; its receipt names the commit the program came from.
-  const root = options.checkoutProgram ? harnessRoot(cwd, commonDir) : undefined;
-  if (root === null) throw new UsageError('run it from inside a Harness checkout (the main checkout or a queue worktree)');
+  // A stand-in worker runs the checkout's worker program: the one installed on the PC may predate its isolation from the PC's real sign-ins.
+  // So does a worker with a test browser: only the checkout knows how to give it a host name of its own. --checkout-program
+  // asks for the program alone, on the PC's own sign-ins. Whichever it is, the program, the stand-in and the extension all come
+  // from the caller's checkout, as `start` sends the copy's, so the copy and its worker are one build even when this script is
+  // the main folder's; the receipt names that checkout's commit. This script and remote-run.sh are the tool, not what is tested.
+  const ownProgram = standInSeconds !== null || options.testBrowser || options.checkoutProgram;
+  const root = ownProgram ? harnessRoot(cwd, commonDir) : null;
+  if (ownProgram && !root) throw new UsageError('run it from inside a Harness checkout (the main checkout or a queue worktree)');
   const source = root ? checkoutState(write, root) : null;
   if (root && !source) return 1;
-  const ownProgram = standInSeconds !== null || options.testBrowser || options.checkoutProgram;
+  // Read before anything is sent, so a checkout with no stand-in fails here, plainly, and not on the PC.
+  let standIn = null;
+  if (standInSeconds !== null) {
+    try {
+      standIn = fs.readFileSync(path.join(root, STAND_IN_FILE)).toString('base64');
+    } catch (err) {
+      write(`dev-app: the stand-in Claude of the checkout at ${root} could not be read, so no worker was started: ${err.message}\n`);
+      return 1;
+    }
+  }
   const bundle = ownProgram ? buildBundle(write, root) : null;
   if (ownProgram && !bundle) return 1;
+  // Its test browser loads that checkout's extension too; the Windows side answers with the hash of the archive it was sent.
+  const extension = options.testBrowser ? packExtension(write, root) : null;
+  if (options.testBrowser && !extension) return 1;
+  const extensionSha256 = extension && crypto.createHash('sha256').update(extension).digest('hex');
   const found = await windowsMachineFor(env, port, true, write, true);
   if (!found) return 1;
   const { machine, copyOn, copyJob } = found;
@@ -2116,8 +2277,10 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
       }
     };
     write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}${copyOn ? ` on ${copyOn.label}, at ${address}${authority ? ', over verified TLS' : ''}` : ''}\n`);
-    // The pipe's lines in order: the token, the stand-in Claude (stand-in only), the worker program (stand-in, test browser or --checkout-program), the authority's public certificate (--tls only).
-    const input = Buffer.concat([token.subarray(0, end), Buffer.from(`\n${standIn === null ? '' : `${standIn}\n`}${bundle === null ? '' : `${bundle.toString('base64')}\n`}${authority === null ? '' : `${authority}\n`}`)]);
+    // The pipe's lines in order: the token, the stand-in Claude (stand-in only), the worker program (stand-in, test browser or
+    // --checkout-program), the browser extension (test browser only), the authority's public certificate (--tls only).
+    const input = Buffer.concat([token.subarray(0, end), Buffer.from(`\n${standIn === null ? '' : `${standIn}\n`}${bundle === null ? '' : `${bundle.toString('base64')}\n`}`
+      + `${extension === null ? '' : `${extension.toString('base64')}\n`}${authority === null ? '' : `${authority}\n`}`)]);
     // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks, verified TLS, test browser, checkout program;
     // `-` stands for none, and what none follows is left off.
     const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-', authority ? 'tls' : '-', options.testBrowser ? 'test-browser' : '-', options.checkoutProgram ? 'checkout-program' : '-'];
@@ -2128,45 +2291,55 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
     const result = resultOf(ran.stdout);
     if (ran.code !== 0 || ran.timedOut || !result) {
       // The far script cleans up after itself when it is cut off, but the line to it may be what failed, so ask again.
-      const cleared = await stopRemoteWorker(machine, script, port, workerId);
-      const clean = cleared?.status === 'stopped' && cleared.processGone === true && cleared.folderGone === true;
+      const clean = await undoWorkerStart({ machine, script, port, workerId, own, env, write });
       write(`dev-app: the worker's start on ${machine.label} gave no answer${ran.timedOut ? ' in time' : ''}. `
         + (clean ? 'What it left was removed.\n'
           : `Its clean-up could not be confirmed: run worker-stop --port ${port}. If ${machine.label} stays unreachable it is removed when the copy stops${copyOn ? ' or, at the latest, 4 hours after it started' : ''}.\n`));
-      if (cleared?.nodeId) await revokeWorkerNode(port, cleared.nodeId, write);
-      if (!clean) await recordAgain();
       return 1;
     }
+    const replaced = await revokeReplacedNodes(port, result, env, write);
     if (result.status !== 'ready') {
-      write(`dev-app: the Windows worker did not start: ${result.reason}${result.folderGone === false || result.processGone === false ? ' (its clean-up could not be confirmed: run worker-stop)' : ''}\n`);
-      if (result.nodeId) await revokeWorkerNode(port, result.nodeId, write);
+      // A start the far side cut off (its own time bound, while this side still listens) answers with the facts of the stop that undid it.
+      write(`dev-app: the Windows worker did not start: ${result.reason}${result.folderGone === false || result.processGone === false ? ' (its clean-up could not be confirmed: run worker-stop)' : ''}`
+        + `${result.installedRelayUnchanged === false ? ' (the real workers\' browser registrations changed while it ran)' : ''}\n`);
+      if (result.nodeId) await revokeWorkerNode(port, result.nodeId, env, write);
       if (!(result.processGone === true && result.folderGone === true)) await recordAgain();
       return 1;
     }
     await recordAgain();
+    // A start that came up but cannot be used ends here. With a test browser it undoes itself (stops the worker, removes its folder
+    // and registry entry, revokes its node): a browser and a registry entry on the PC that nothing would use must not stay. A worker
+    // without one stays for its owner to look at.
+    const notUsable = async (reason) => {
+      if (!options.testBrowser) {
+        write(`dev-app: ${reason}. The worker is still there; stop it with: node ${__filename} worker-stop --port ${port}\n`);
+        return 1;
+      }
+      const clean = await undoWorkerStart({ machine, script, port, workerId, own, nodeId: result.nodeId, env, write });
+      write(`dev-app: ${reason}. ${clean ? 'The worker was stopped, its folder and registry entry removed and its node revoked.'
+        : `Its clean-up could not be confirmed: run worker-stop --port ${port}.`}\n`);
+      return 1;
+    };
     // Only the Windows side can say the worker registered over the encrypted address, so a start that asked for it is not a success without that answer.
     const linkUrl = `wss://${address}:${coordinatorPort}`;
     if (options.tls && !(result.tls === true && result.tlsEnforced === true && result.coordinatorUrl === linkUrl)) {
-      write(`dev-app: the Windows worker started but did not report a verified link at ${linkUrl} that it proved it enforces (it said ${JSON.stringify(result.coordinatorUrl ?? null)}). `
-        + `Stop it with: node ${__filename} worker-stop --port ${port}\n`);
-      return 1;
+      return notUsable(`the Windows worker started but did not report a verified link at ${linkUrl} that it proved it enforces (it said ${JSON.stringify(result.coordinatorUrl ?? null)})`);
     }
     // The worker's own answer can come from a registration that has since dropped, so the copy has to show the node connected now.
     let live = null;
     if (options.tls || options.testBrowser) {
       live = await liveWorkerNode(port, result.nodeId, options.testBrowser);
       if (live.error) {
-        write(`dev-app: the copy does not show the Windows worker ${options.testBrowser ? 'connected with a running test browser' : 'connected over verified TLS'}: ${live.error}. The worker is still there; `
-          + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
-        return 1;
+        return notUsable(`the copy does not show the Windows worker ${options.testBrowser ? 'connected with a running test browser that reaches it' : 'connected over verified TLS'}: ${live.error}`);
       }
     }
     // The real workers' registry entries must be what they were before the fixture touched anything; the Windows side read them before and after.
-    if (options.testBrowser && !(result.testBrowser === true && result.installedRelayUnchanged === true && Array.isArray(result.hostKeys) && result.hostKeys.length === 1)) {
-      write(`dev-app: the Windows worker started with a test browser but its own answer is not the expected one (testBrowser ${JSON.stringify(result.testBrowser ?? null)}, `
-        + `installedRelayUnchanged ${JSON.stringify(result.installedRelayUnchanged ?? null)}, host entries ${JSON.stringify(result.hostKeys ?? null)}). The worker is still there; `
-        + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
-      return 1;
+    // Its browser must load the extension sent from this checkout: the Windows side names the hash of the archive it was sent.
+    if (options.testBrowser && !(result.testBrowser === true && result.installedRelayUnchanged === true && Array.isArray(result.hostKeys) && result.hostKeys.length === 1
+      && result.extensionSha256 === extensionSha256)) {
+      return notUsable(`the Windows worker started with a test browser but its own answer is not the expected one (testBrowser ${JSON.stringify(result.testBrowser ?? null)}, `
+        + `installedRelayUnchanged ${JSON.stringify(result.installedRelayUnchanged ?? null)}, host entries ${JSON.stringify(result.hostKeys ?? null)}, `
+        + `extension ${JSON.stringify(result.extensionSha256 ?? null)} where this checkout sent ${extensionSha256})`);
     }
     // Unreleased code on the PC's own sign-ins: the Windows side must say it runs that program and left the real workers alone.
     if (options.checkoutProgram && !(result.checkoutProgram === true && result.installedRelayUnchanged === true)) {
@@ -2178,11 +2351,7 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
       + `is ${result.workspace}. Stop it with: node ${__filename} worker-stop --port ${port}\n`);
     // The stand-in is only of use once the copy sees its Claude sign-in: the Plan Queue places no job before that.
     const claude = standInSeconds === null ? null : await standInSignIn(port, result.nodeId);
-    if (claude?.error) {
-      write(`dev-app: the copy does not show the stand-in worker signed in to Claude: ${claude.error}. The worker is still running; `
-        + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
-      return 1;
-    }
+    if (claude?.error) return notUsable(`the copy does not show the stand-in worker signed in to Claude: ${claude.error}`);
     if (claude) write(`dev-app: the copy shows the worker signed in to Claude as ${claude.signIn.identity}, so the Plan Queue can place jobs there.\n`);
     const checkout = options.checkoutProgram ? await checkoutWorkerFacts(port, result.nodeId) : null;
     if (checkout?.error) {
@@ -2197,16 +2366,21 @@ async function workerStart({ options, env, write, secretInput, buildBundle, chec
     }
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({
       computer: computerName(machine), port, startedAt: started, joined: result.joined, nodeId: result.nodeId, name: result.name,
+      ...(replaced ? { replacedNodeIds: replaced.ids, replacedNodeRevoked: replaced.revoked } : {}),
       workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true, remoteChecks: result.remoteChecks === true,
       ...(standInSeconds === null ? {} : { claudeStandIn: result.claudeStandIn === true, standInSeconds, claudeSignIn: claude.signIn }),
       ...(copyOn ? { copyComputer: computerName(copyOn), coordinatorAddress: address } : {}),
       ...(options.tls ? { verifiedTls: true, coordinatorUrl: linkUrl, copyShowsNodeConnected: true } : {}),
-      ...(options.testBrowser ? { testBrowser: { ...live.node.testBrowser, signedIn: false, hostEntry: result.hostKeys[0], installedRelayUnchanged: true, copyShowsNodeConnected: true } } : {}),
-      ...(checkout ? {
-        checkoutProgram: { ...source, bundleSha256: crypto.createHash('sha256').update(bundle).digest('hex') },
-        ...checkout.facts, installedRelayUnchanged: true, copyShowsNodeConnected: true,
-      } : {}),
+      ...(options.testBrowser ? { testBrowser: { ...live.node.testBrowser, signedIn: false, hostEntry: result.hostKeys[0], installedRelayUnchanged: true, extensionSha256, copyShowsNodeConnected: true } } : {}),
+      ...(bundle ? { checkoutProgram: { ...source, bundleSha256: crypto.createHash('sha256').update(bundle).digest('hex') } } : {}),
+      ...(checkout ? { ...checkout.facts, installedRelayUnchanged: true, copyShowsNodeConnected: true } : {}),
     })}\n`);
+    // The new worker is kept, but a start that leaves an earlier worker's node listed is not a success.
+    if (replaced && !replaced.ok) {
+      write(`dev-app: the new worker (node ${result.nodeId}) is running, but ${replaced.listed.length === 1 ? `the earlier worker's node ${replaced.listed[0]} is` : `the earlier workers' nodes ${replaced.listed.join(', ')} are`} still listed in the copy. `
+        + `Remove ${replaced.listed.length === 1 ? 'it' : 'each'} with ${replaced.listed.map(id => `electronAPI.remoteNodeRevokeNode('${id}')`).join(' and ')} in the copy; worker-stop --port ${port} also tries again when it stops the new worker.\n`);
+      return 1;
+    }
     return 0;
   } finally {
     token.fill(0);
@@ -2226,6 +2400,58 @@ async function stopRemoteWorker(machine, script, port, workerId) {
     if (result?.status !== 'busy' || attempt >= WORKER_STOP_ATTEMPTS) return result;
     await sleep(WORKER_STOP_PAUSE_MS);
   }
+}
+
+/**
+ * Whether a far stop answer shows the worker gone: its processes, and its folder with its own test host registry entry
+ * (`folderGone` covers both). A change to the real workers' entries is never clean.
+ */
+function workerStopClean(result) {
+  return result?.status === 'stopped' && result.processGone === true && result.folderGone === true && result.installedRelayUnchanged !== false;
+}
+
+/**
+ * An earlier worker for this port that the PC ended to make a later one (another build, say) stays listed in the copy,
+ * disconnected, until it is revoked; nothing on the PC knows it once its folder is gone, so every start's and stop's answer names
+ * each such node (`replacedNodeIds`) until the copy goes (the PC cannot tell that an answer it wrote arrived here, and a node
+ * revoked again stays revoked). Revokes them all: null when the answer names none, else the nodes, whether every one is
+ * confirmed revoked, and those that may still be listed (`ok` only when there are none).
+ */
+async function revokeReplacedNodes(port, result, env, write) {
+  const ids = Array.isArray(result?.replacedNodeIds)
+    ? [...new Set(result.replacedNodeIds.filter(id => typeof id === 'string' && id !== '' && id !== result.nodeId))] : [];
+  if (!ids.length) return null;
+  const listed = [];
+  let revoked = true;
+  for (const id of ids) {
+    const one = await revokeWorkerNode(port, id, env, write);
+    revoked &&= one.revoked;
+    if (!one.ok) listed.push(id);
+  }
+  return { ids, ok: listed.length === 0, revoked, listed };
+}
+
+/**
+ * Undoes a worker start that is of no use: asks the far script to stop this start's worker (`workerId`) and remove its folder,
+ * revokes its node in the copy (the one the stop read, else `nodeId` from the start's answer) and any earlier workers' nodes
+ * the stop names. Once all are done the record that a copy elsewhere has this worker (`own`) goes, while it is still that one;
+ * otherwise it names this start's worker again (see recordAgain in workerStart). True when the worker is confirmed gone and revoked.
+ */
+async function undoWorkerStart({ machine, script, port, workerId, own = null, nodeId = null, env, write }) {
+  const cleared = await stopRemoteWorker(machine, script, port, workerId);
+  const node = cleared?.nodeId ?? nodeId;
+  const revoked = node ? await revokeWorkerNode(port, node, env, write) : { ok: true };
+  const replaced = await revokeReplacedNodes(port, cleared, env, write);
+  const clean = workerStopClean(cleared) && revoked.ok && (replaced?.ok ?? true);
+  if (own) {
+    const unlocked = clean ? await replaceWorkerRecord(env, port, own) === 'unlocked' : !await recordWorker(env, port, own);
+    if (unlocked) write(`dev-app: the lock on port ${port}'s record here could not be taken to bring it up to date; its record is ${workerRecordFile(env, port)}.\n`);
+  }
+  // Said here and nowhere else: once this answer has reached this side the far script forgets the change, so a later worker-stop cannot repeat it.
+  if (cleared?.installedRelayUnchanged === false) {
+    write(`dev-app: stopping the worker found that the real workers' browser registrations on ${machine.label} changed while it ran (worker-stop will not report this again).\n`);
+  }
+  return clean;
 }
 
 /**
@@ -2273,7 +2499,9 @@ function replacedWorkerRecord(record, workerId) {
 }
 
 /**
- * Stops the worker on `port` on `machine`, removes its folder and revokes its node in the copy; says what happened. With
+/**
+ * Stops the worker on `port` on `machine`, removes its folder and revokes its node in the copy, and any earlier worker's
+ * nodes the stop names (revokeReplacedNodes); says what happened. With
  * `record` (this computer's record of a worker for a copy elsewhere, read before this stop) only the worker that record
  * names by its id is stopped (see stopRemoteWorker), and the record goes only while it is still that one (see
  * replaceWorkerRecord). When the PC holds an earlier start's worker that the record replaced (a later start it never
@@ -2312,19 +2540,29 @@ async function stopWorker({ machine, port, env, write, record = null, retry }) {
     return 1;
   }
   if (result.status === 'none') {
-    const forgotten = await replaceWorkerRecord(env, port, record);
-    write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result })}\n`);
     write(`dev-app: ${result.reason}.\n`);
+    // An earlier stop found that worker gone; the PC still names its node (and earlier workers' nodes) until the copy goes,
+    // so one that could not be revoked then is revoked now, and the record stays until it is.
+    const revoked = result.nodeId ? await revokeWorkerNode(port, result.nodeId, env, write) : { ok: true, revoked: false };
+    const replaced = await revokeReplacedNodes(port, result, env, write);
+    write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result,
+      ...(result.nodeId ? { nodeRevoked: revoked.revoked } : {}), ...(replaced ? { replacedNodeRevoked: replaced.revoked } : {}) })}\n`);
+    if (result.installedRelayUnchanged === false) {
+      write(`dev-app: the earlier stop of that worker found that the real workers' browser registrations on ${machine.label} changed while it ran (worker-stop will not report this again).\n`);
+    }
+    if (!revoked.ok || !(replaced?.ok ?? true) || result.installedRelayUnchanged === false) return 1;
+    const forgotten = await replaceWorkerRecord(env, port, record);
     if (forgotten === 'kept') write(kept);
     return forgotten === 'unlocked' ? 1 : 0;
   }
-  // `folderGone` also means the worker's own test host registry entry is gone. A change to the real workers' entries is never clean.
-  const clean = result.status === 'stopped' && result.processGone === true && result.folderGone === true && result.installedRelayUnchanged !== false;
+  const clean = workerStopClean(result);
   write(clean ? `dev-app: the Windows worker for port ${port} is stopped and its folder removed.\n`
     : `dev-app: the Windows worker for port ${port} could not be confirmed gone (${result.reason ?? (result.installedRelayUnchanged === false ? 'the real workers\' browser registrations changed while it ran' : 'see the receipt above')}).\n`);
-  const revoked = result.nodeId ? await revokeWorkerNode(port, result.nodeId, write) : { ok: true, revoked: false };
-  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result, nodeRevoked: revoked.revoked })}\n`);
-  if (!clean || !revoked.ok) return 1;
+  const revoked = result.nodeId ? await revokeWorkerNode(port, result.nodeId, env, write) : { ok: true, revoked: false };
+  const replaced = await revokeReplacedNodes(port, result, env, write);
+  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result, nodeRevoked: revoked.revoked,
+    ...(replaced ? { replacedNodeRevoked: replaced.revoked } : {}) })}\n`);
+  if (!clean || !revoked.ok || !(replaced?.ok ?? true)) return 1;
   const forgotten = await replaceWorkerRecord(env, port, record);
   if (forgotten === 'kept') write(kept);
   return forgotten === 'unlocked' ? 1 : 0;
@@ -2332,7 +2570,8 @@ async function stopWorker({ machine, port, env, write, record = null, retry }) {
 
 /**
  * worker-hold and worker-resume: one call to the far script, then what it answered. Neither removes anything, so there is
- * no revoke and no record to clear; the worker stays the copy's until worker-stop. 0 when the worker is as asked.
+ * no revoke and no record to clear; the worker stays the copy's until worker-stop. 0 when the worker is as asked: for a
+ * resume, only once the copy itself lists the node as connected, whether the far side started the worker or found it running.
  */
 async function workerHoldOrResume(action, { options, env, write }) {
   const { port } = options;
@@ -2350,10 +2589,19 @@ async function workerHoldOrResume(action, { options, env, write }) {
     write(`dev-app: ${machine.label} gave no answer to worker-${action}${ran.timedOut ? ' in time' : ''}. Look with: node ${__filename} status\n`);
     return 1;
   }
-  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result })}\n`);
   const done = action === 'hold' ? result.status === 'held' && result.processGone === true : result.status === 'resumed';
+  // The far side's answer says a worker registered or is running there, not that the copy holds its node now.
+  const live = done && action === 'resume'
+    ? (result.nodeId ? await liveWorkerNode(port, result.nodeId) : { error: 'the PC did not say which node the worker is' })
+    : null;
+  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result, ...(live ? { copyShowsNodeConnected: !live.error } : {}) })}\n`);
   if (!done) {
     write(`dev-app: the worker for port ${port} was not ${action === 'hold' ? 'held' : 'resumed'}: ${result.reason ?? 'its processes could not be confirmed gone'}.\n`);
+    return 1;
+  }
+  if (live?.error) {
+    write(`dev-app: the worker for port ${port} was not confirmed back: the copy does not show it connected: ${live.error}. `
+      + `Hold it again with: node ${__filename} worker-hold --port ${port}, or stop it with: node ${__filename} worker-stop --port ${port}\n`);
     return 1;
   }
   write(action === 'hold'
@@ -2531,12 +2779,13 @@ async function seed({ options, env, write, evaluate }) {
 /**
  * Resolves with the exit code. `commonDir` (the Harness repository's git folder), `browserOn` (the browser a debugging port
  * answers for), `localLoad` (this Mac's load), `secretInput` (where a pairing token is piped in), `buildBundle` (builds the
- * worker program a disposable worker runs) and `checkoutState` (the commit it is built from) are only ever different in tests.
+ * worker program a disposable worker runs), `checkoutState` (the commit it is built from) and `packExtension` (packs the
+ * browser extension a test browser loads) are only ever different in tests.
  */
 async function main(argv, {
   cwd = process.cwd(), env = process.env, write = text => process.stdout.write(text),
   commonDir = gitPath(__dirname, '--git-common-dir'), browserOn = browserOnPort, localLoad = thisMacLoad, evaluate = cdpEvaluate,
-  secretInput = process.stdin, buildBundle = buildWorkerBundle, checkoutState = readCheckoutState,
+  secretInput = process.stdin, buildBundle = buildWorkerBundle, packExtension = packBrowserExtension, checkoutState = readCheckoutState,
 } = {}) {
   try {
     const { action, options } = parse(argv);
@@ -2549,7 +2798,7 @@ async function main(argv, {
     if (action === 'extend') return await extend({ options, env, write });
     if (action === 'reopen') return await reopen({ options, env, write });
     if (action === 'shell') return await shell({ options, env, write });
-    if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle, checkoutState, cwd, commonDir });
+    if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle, packExtension, checkoutState, cwd, commonDir });
     if (action === 'worker-stop') return await workerStop({ options, env, write });
     if (action === 'worker-hold' || action === 'worker-resume') return await workerHoldOrResume(action.slice('worker-'.length), { options, env, write });
     if (action === 'worker-linux-space') return await workerLinuxSpace({ options, env, write });
@@ -2578,4 +2827,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { main, parse, readSecretPipe, cdpEvaluate, validCaCertificate, DATA_FOLDER };
+module.exports = { main, parse, readSecretPipe, cdpEvaluate, validCaCertificate, nameBuildByContent, PENDING_BUILD_ID, DATA_FOLDER };

@@ -308,7 +308,8 @@ export const ACCOUNT_CHROME_PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$
  * The migration-created profile bound to `~/.claude` or `~/.codex`. A profile
  * is legacy exactly when its id is this value (the schema enforces
  * `isLegacy === (id === 'legacy')`), so a wire route needs no extra flag: the
- * legacy route sets no `CLAUDE_CONFIG_DIR` and links the shared
+ * legacy route sets no `CLAUDE_CONFIG_DIR` (except on an isolated disposable
+ * worker, whose default sign-in is its own folder) and links the shared
  * `~/.codex/auth.json`.
  */
 export const LEGACY_ACCOUNT_PROFILE_ID = 'legacy';

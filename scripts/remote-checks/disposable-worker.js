@@ -468,7 +468,7 @@ async function start({ options, paths, copy, write, deps = {} }) {
   if (lstatOrNull(paths.home)) throw new UsageError(`${paths.home} is already there: run stop first`);
   if (options.claudeStandIn && (deps.platform ?? process.platform) === 'win32') throw new UsageError('--claude-stand-in is not for Windows: use dev-app.js worker-start --claude-stand-in there');
   if (options.testBrowser) {
-    if ((deps.platform ?? process.platform) === 'win32') throw new UsageError('a test-owned browser is refused on Windows (its native-host registry is machine-wide); use the test Mac');
+    if ((deps.platform ?? process.platform) === 'win32') throw new UsageError('this runner starts its test-owned browser on a Mac or Linux computer only; a worker on the Windows PC gets one from dev-app.js worker-start --test-browser');
     if (paths.relaySocket.length > MAX_SOCKET_PATH) throw new UsageError(`the data folder name is too long: the worker's relay socket would be ${paths.relaySocket.length} bytes (limit ${MAX_SOCKET_PATH}). Use a shorter /tmp/aio-lt- name`);
   }
   const host = listenHost(paths);

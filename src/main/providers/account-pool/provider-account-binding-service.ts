@@ -35,7 +35,7 @@ import { BINDING_CHECK_TIMEOUT, opencodeAccountProviderName } from '../../../sha
 import { resolveLiveTestClaudeStandIn } from '../../app/live-test-context';
 import { buildCliSpawnOptions } from '../../cli/cli-environment';
 import { resolveAccountProfileHome, type AccountProfileHome } from '../../cli/adapters/account-pool/provider-account-home-resolver';
-import { CLAUDE_STRIPPED_AUTH_ENV_VARS } from '../../cli/adapters/adapter-spawn-helpers';
+import { CLAUDE_STRIPPED_AUTH_ENV_VARS, legacyClaudeConfigDir } from '../../cli/adapters/adapter-spawn-helpers';
 import { readSelectedOpenCodeAuthList } from '../opencode-auth-command';
 import { parseOpenCodeAuthCredentialNames, parseOpenCodeAuthList, openCodeAuthNamesFor } from '../opencode-auth-status';
 import { getSafeEnvForTrustedProcess } from '../../security/env-filter';
@@ -301,7 +301,8 @@ export class ProviderAccountBindingService {
     const env: NodeJS.ProcessEnv = { ...getSafeEnvForTrustedProcess() };
     delete env['CLAUDECODE'];
     for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS) delete env[key];
-    if (home.kind === 'derived') env['CLAUDE_CONFIG_DIR'] = home.home;
+    const configDir = home.kind === 'derived' ? home.home : legacyClaudeConfigDir();
+    if (configDir !== undefined) env['CLAUDE_CONFIG_DIR'] = configDir;
 
     const run = isLiveTestStandInAccountId(profile.id)
       ? runStandInAuthStatus

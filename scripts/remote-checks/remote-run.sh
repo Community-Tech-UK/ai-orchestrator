@@ -2131,7 +2131,11 @@ cmd_devapp_status() {
     case "$started" in '' | *[!0-9]*) continue ;; esac
     at=$((10#$started + DEVAPP_LIFETIME_SECONDS))
     if [ "$MAC" = 1 ]; then at="$(date -r "$at" +%H:%M)"; else at="$(date -d "@$at" +%H:%M)"; fi
-    echo "a disposable Windows worker here for the copy on port ${port%.remote} on another computer, stops by itself at $at"
+    if [ "$(awk 'NR == 1 { print $2 }' "$marker" 2>/dev/null)" = copy-stopped ]; then
+      echo "a disposable Windows worker here for the copy on port ${port%.remote}, which has stopped, could not be confirmed removed: the next start here tries again"
+    else
+      echo "a disposable Windows worker here for the copy on port ${port%.remote} on another computer, stops by itself at $at"
+    fi
   done
 }
 
@@ -2152,7 +2156,7 @@ WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-240}"
 # The Windows side's script, sent whole to PowerShell as a file in Windows's temp folder. It sits in a single-quoted
 # string here, so it can hold no single quote.
 WINWORKER_PS='
-param([string]$Action, [int]$Port, [int]$CoordinatorPort, [string]$LinuxAddress = "none", [string]$CoordinatorHost = "none", [string]$Bundle = "")
+param([string]$Action, [int]$Port, [int]$CoordinatorPort, [string]$LinuxAddress = "none", [string]$CoordinatorHost = "none", [string]$Bundle = "", [string]$Extension = "", [string]$ExtensionHash = "", [string]$NodeId = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $root = Join-Path ([IO.Path]::GetTempPath()) "aio-lt-winworker-$Port"
@@ -2164,39 +2168,96 @@ function Say($result) { Write-Output ($prefix + ($result | ConvertTo-Json -Compr
 $nativeHosts = "HKCU:\Software\Google\Chrome\NativeMessagingHosts"
 $realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")
 # What the real workers have registered: each entry, the manifest it names and that file hash. Read before and after, never written.
+# Only an entry or manifest that is not there reads as absent. Any other failure (Windows refusing the read) is thrown: two refused
+# reads would otherwise both say "absent" and compare equal, and that is no proof the entries were left alone.
 function Read-RealRelay {
   $seen = [ordered]@{}
   foreach ($name in $realHostNames) {
-    $entry = Get-ItemProperty -LiteralPath "$nativeHosts\$name" -ErrorAction SilentlyContinue
-    $manifest = if ($entry) { "$($entry."(default)")" } else { "" }
-    $hash = if ($manifest -and (Test-Path -LiteralPath $manifest)) { (Get-FileHash -Algorithm SHA256 -LiteralPath $manifest).Hash } else { "" }
-    $seen[$name] = if ($entry) { "$manifest|$hash" } else { "absent" }
+    try { $entry = Get-ItemProperty -LiteralPath "$nativeHosts\$name" -ErrorAction Stop }
+    catch [System.Management.Automation.ItemNotFoundException] { $seen[$name] = "absent"; continue }
+    $manifest = "$($entry."(default)")"
+    $hash = ""
+    if ($manifest) {
+      try { $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $manifest -ErrorAction Stop).Hash }
+      catch [System.Management.Automation.ItemNotFoundException] { $hash = "" }
+    }
+    $seen[$name] = "$manifest|$hash"
   }
   return ($seen | ConvertTo-Json -Compress)
 }
-# The host name of this fixture test browser, worked out from the worker home as workerTestBrowserRelayHostName does.
+# Whether the real workers entries still read as $baseline: $null when there is no baseline or Windows refused a read, never a guess.
+# Character for character: -ceq compares by language rules, under which a soft hyphen added to a path counts for nothing.
+function Test-RealRelayUnchanged($baseline) {
+  if (-not $baseline) { return $null }
+  try { return [string]::Equals((Read-RealRelay), [string]$baseline, [StringComparison]::Ordinal) } catch { return $null }
+}
+# The copy of those entries a start with a test browser or a checkout program saved in the fixture: "" when there is none (a worker
+# without either). A missing or empty file reads as none (empty only when a start was cut off writing it, before it touched any
+# registry entry). Any other failure (Windows refusing the read) is thrown: a stop that took an
+# unreadable copy for none would delete it, and with it the only record a later stop can compare the real entries against.
+function Read-RelayBaseline {
+  try { return "$(Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop)".Trim() }
+  catch [System.Management.Automation.ItemNotFoundException] { return "" }
+}
+# The host name of this fixture test browser, worked out from the worker home as workerTestBrowserRelayHostName does. That
+# lowers the case of the home as JavaScript does, which is the same as here only for plain ASCII text, so a home with any other
+# character is thrown: its name cannot be known, and a caller must not take that for "no entry".
 function Own-HostName {
+  if ("$root\home" -cmatch "[^\x20-\x7E]") { throw "the fixture folder name is not plain ASCII, so the name of its test browser entry cannot be worked out" }
   $bytes = [Text.Encoding]::UTF8.GetBytes("$root\home".ToLowerInvariant())
   $digest = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))).Replace("-", "").Substring(0, 12).ToLowerInvariant()
   return "com.ai_orchestrator.browser_gateway_relay_test_$digest"
 }
-# The registry entry of this fixture test browser, if there is one. The rule is the worker one: its own host name, pointing at its own
-# manifest file. Any other entry was not written by this worker and is left alone, also one that points into this folder.
+# Every entry under the host name $name, whatever its value, with the name compared as Windows compares key names (case aside).
+# Only for saying whether any is left: one Own-HostKeys did not take still answers to that name, so the stop is not clean while
+# it is there. A missing NativeMessagingHosts folder is none; any other failed read is thrown.
+function Named-HostKeys($name) {
+  try { $children = @(Get-ChildItem -LiteralPath $nativeHosts -ErrorAction Stop) } catch [System.Management.Automation.ItemNotFoundException] { return @() }
+  @($children | Where-Object { [string]::Equals([string]$_.PSChildName, $name, [StringComparison]::OrdinalIgnoreCase) })
+}
+# The registry entry of this fixture test browser, if there is one. The rule is the worker one: its own host name, whose default
+# value is plain text (REG_SZ) naming its own manifest file. Any other entry was not written by this worker and is left alone, also
+# one that points into this folder and one whose value is of another type (an expandable REG_EXPAND_SZ among them), which the worker
+# reads as belonging to another. The value is read unexpanded, as the worker reads it.
+# The name and the value must be exactly, character for character, what the worker writes: the name itself and the manifest
+# path it registers. A looser match here (PowerShell -eq, a path made full, trimmed text) also takes entries the worker calls
+# another one: -eq compares by language rules, under which a soft hyphen or a zero-width joiner counts for nothing, and making
+# a path full drops trailing dots, which the worker keeps. Taking fewer than the worker would is safe; taking more is not.
+# A read that fails is not an empty answer: only a missing NativeMessagingHosts folder means there is no entry, and any other
+# failure (listing the folder or reading the entry) is thrown to the caller, which must not take it for "none left".
 function Own-HostKeys {
   $name = Own-HostName
-  $own = [IO.Path]::GetFullPath("$root\home\test-browser\profile\NativeMessagingHosts\$name.json")
-  @(Get-ChildItem -LiteralPath $nativeHosts -ErrorAction SilentlyContinue | Where-Object {
-    if ($_.PSChildName -ne $name) { return $false }
-    $manifest = "$((Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue)."(default)")"
-    if (-not $manifest) { return $false }
-    try { $resolved = [IO.Path]::GetFullPath($manifest) } catch { return $false }
-    $resolved -eq $own })
+  $own = "$root\home\test-browser\profile\NativeMessagingHosts\$name.json"
+  @(Named-HostKeys $name | Where-Object {
+    if (-not [string]::Equals([string]$_.PSChildName, $name, [StringComparison]::Ordinal)) { return $false }
+    $value = $_.GetValue("", $null, "DoNotExpandEnvironmentNames")
+    if ($null -eq $value -or $_.GetValueKind("").ToString() -ne "String") { return $false }
+    [string]::Equals([string]$value, $own, [StringComparison]::Ordinal) })
 }
 # Only processes that run something in this fixture are touched: node.exe (and the cmd.exe that started it) and the test browser, chrome.exe, with the folder in its command line.
 function OwnProcesses {
   $mark = $root + "\"
   @(Get-CimInstance Win32_Process | Where-Object {
     ($_.Name -eq "node.exe" -or $_.Name -eq "cmd.exe" -or $_.Name -eq "chrome.exe") -and $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($mark, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+# This fixture worker, and only it: the node.exe running $root\dist\worker-agent\index.js whose parent is the cmd.exe Start-Worker
+# launched, the one that sends its output to $root\worker.out. A leftover test browser or cmd.exe is not a worker; OwnProcesses
+# finds those too, and is for ending them, never for saying a worker runs. $null when there is none.
+function Find-Worker {
+  $entry = "$root\dist\worker-agent\index.js"
+  $all = @(Get-CimInstance Win32_Process)
+  foreach ($p in $all) {
+    if ($p.Name -ne "node.exe" -or -not $p.CommandLine -or $p.CommandLine.IndexOf($entry, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+    $parent = @($all | Where-Object { $_.ProcessId -eq $p.ParentProcessId }) | Select-Object -First 1
+    if ($parent -and $parent.Name -eq "cmd.exe" -and $parent.CommandLine -and $parent.CommandLine.IndexOf("$root\worker.out", [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $p }
+  }
+  return $null
+}
+# Whether this fixture worker is running and was accepted by the coordinator, as the output of its own run says. That output is
+# its own: its launcher empties worker.out as it starts the worker, and Start-Worker removes the output of an earlier run first.
+function Test-WorkerRegistered {
+  if (-not (Find-Worker)) { return $false }
+  return [bool]((Test-Path -LiteralPath "$root\worker.out") -and (Select-String -LiteralPath "$root\worker.out" -Pattern "Registration accepted" -Quiet -ErrorAction SilentlyContinue))
 }
 function Read-NodeId {
   try { return (Get-Content -Raw -LiteralPath "$root\home\worker-node.json" -ErrorAction Stop | ConvertFrom-Json).nodeId } catch { return $null }
@@ -2213,19 +2274,32 @@ function Stop-OwnProcesses {
 function Stop-Fixture {
   # The node id is read before the folder goes: the copy keeps a record of the worker that signed in, which its owner must revoke.
   $nodeId = Read-NodeId
-  $before = $null
-  try { $before = (Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop).Trim() } catch { $null = $_ }
+  $before = ""
+  $baselineUnread = $false
+  try { $before = Read-RelayBaseline } catch { $baselineUnread = $true }
   $processGone = Stop-OwnProcesses
   # The test browser host entry of this fixture, if there is one (Own-HostKeys).
-  foreach ($key in (Own-HostKeys)) { try { Remove-Item -LiteralPath $key.PSPath -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
-  $registryGone = ((Own-HostKeys).Count -eq 0)
-  for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $root); $try++) {
-    try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
+  # It is gone only when a read after the removal succeeds and finds no entry under its name at all (Named-HostKeys), so one
+  # left because it was not exactly ours keeps the stop unconfirmed too; a read that fails leaves it unconfirmed.
+  $registryGone = $false
+  try {
+    foreach ($key in (Own-HostKeys)) { try { Remove-Item -LiteralPath $key.PSPath -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
+    $registryGone = ((Named-HostKeys (Own-HostName)).Count -eq 0)
+  } catch { $null = $_ }
+  # The real workers entries are read again: a fixture that never had a test browser has no baseline and says nothing about them,
+  # and one whose saved copy or fresh read Windows refused cannot say they are unchanged.
+  $unchanged = Test-RealRelayUnchanged $before
+  $relayUnread = $baselineUnread -or ($before -and ($null -eq $unchanged))
+  # The folder holds what a later stop needs to answer truly (the node id and the real workers baseline), so it goes only once
+  # the processes and the registry entry are confirmed gone and the real entries were read; otherwise it stays, and the next stop
+  # tries again from it.
+  if ($processGone -and $registryGone -and -not $relayUnread) {
+    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $root); $try++) {
+      try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
+    }
   }
-  # The real workers entries are read again: a fixture that never had a test browser has no baseline and says nothing about them.
-  $unchanged = if ($before) { (Read-RealRelay) -ceq $before } else { $null }
   # The registry entry belongs to the folder: it is gone only when both are.
-  [pscustomobject]@{ processGone = $processGone; folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone); nodeId = $nodeId; registryGone = $registryGone; installedRelayUnchanged = $unchanged }
+  [pscustomobject]@{ processGone = $processGone; folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone); nodeId = $nodeId; registryGone = $registryGone; installedRelayUnchanged = $unchanged; relayUnread = [bool]$relayUnread }
 }
 # How long a start or a resume waits for the coordinator to accept the worker. Before it connects, the worker starts its relay
 # and test browser and checks which AI tools this computer has, which took 52 to 60 seconds on the PC (29 December 2026): a
@@ -2249,6 +2323,12 @@ function Start-Worker($seconds) {
   # A worker made with a verified link trusts the authority of its copy, for this process and what it starts, and nothing else of this computer changes.
   # The worker is also told to verify: a setting of this computer that turns certificate checks off is not passed on to it.
   if (Test-Path -LiteralPath "$root\tls\ca.pem") { $env:NODE_EXTRA_CA_CERTS = "$root\tls\ca.pem"; Remove-Item -LiteralPath Env:NODE_TLS_REJECT_UNAUTHORIZED -ErrorAction SilentlyContinue }
+  # The output of an earlier run (a held worker being resumed) goes first: cmd.exe opens the new file only some time after it
+  # starts, and until then the wait below would read "Registration accepted" from the earlier worker as coming from this one.
+  foreach ($log in @("$root\worker.out", "$root\worker.err")) {
+    Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $log) { return [pscustomobject]@{ ok = $false; reason = "the output of the earlier worker ($log) could not be removed, so this start could not tell its own registration from the earlier one"; process = $null } }
+  }
   $process = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/s", "/c", "`"$workerLine`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
@@ -2260,7 +2340,9 @@ function Start-Worker($seconds) {
   }
   $tail = (Get-Content -Tail 4 -LiteralPath "$root\worker.out", "$root\worker.err" -ErrorAction SilentlyContinue) -join " | "
   if ($tail.Length -gt 600) { $tail = $tail.Substring($tail.Length - 600) }
-  return [pscustomobject]@{ ok = $false; reason = ("the worker did not register with the coordinator: " + $tail); process = $process }
+  # Which of the two ended the wait, so a slow start is never mistaken for a worker that stopped.
+  $why = if ($process.HasExited) { "the worker stopped (exit code $($process.ExitCode)) before it registered with the coordinator" } else { "the worker did not register with the coordinator within $seconds seconds" }
+  return [pscustomobject]@{ ok = $false; reason = ($why + ": " + $tail); process = $process }
 }
 # Proof that the worker program, in this environment, really checks the certificate of the copy: a connection to the address of the copy
 # made from Node with the authority succeeds as authorized, and the same connection without it is refused. A setting that turns
@@ -2312,14 +2394,25 @@ socket.on("error", function (err) { finish({ error: String(err.code || err.messa
   }
   return $null
 }
+# The node of an earlier worker this start ended to make its own (below), named in the answer, failed or ready, so the caller
+# revokes it in the copy: once its folder is gone nothing else here knows it.
+$replacedNodeId = $null
 function Fail($reason) {
   $gone = Stop-Fixture
-  Say ([ordered]@{ status = "failed"; reason = $reason; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; installedRelayUnchanged = $gone.installedRelayUnchanged })
+  Say ([ordered]@{ status = "failed"; reason = $reason; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; installedRelayUnchanged = $gone.installedRelayUnchanged; replacedNodeId = $replacedNodeId })
   exit 0
+}
+# The names of the test-host entries of this fixture, for a ready answer. A start with a test browser fails when they cannot be
+# read, since its receipt names its entry; a worker without one has none to name.
+function Own-HostKeyNames {
+  try { return @((Own-HostKeys) | ForEach-Object { $_.PSChildName }) }
+  catch { if ($wantBrowser) { Fail ("the test browser registry entry could not be read: " + $_.Exception.Message) }; return @() }
 }
 if ($Action -eq "stop") {
   $gone = Stop-Fixture
-  Say ([ordered]@{ status = "stopped"; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; registryGone = $gone.registryGone; installedRelayUnchanged = $gone.installedRelayUnchanged })
+  $answer = [ordered]@{ status = "stopped"; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; registryGone = $gone.registryGone; installedRelayUnchanged = $gone.installedRelayUnchanged }
+  if ($gone.relayUnread) { $answer["reason"] = "Windows refused reading the browser registrations of the real workers, or the copy of them saved when the worker started, so they could not be confirmed unchanged; the folder is kept for the next stop" }
+  Say $answer
   exit 0
 }
 # A worker made with remote checks has a test-machine config of its own (below). These read its test-runs switch, or set it
@@ -2371,7 +2464,13 @@ if ($Action -eq "hold" -or $Action -eq "resume") {
     Say ([ordered]@{ status = "held"; processGone = $processGone; nodeId = (Read-NodeId); folder = $root })
     exit 0
   }
-  if ((OwnProcesses).Count -gt 0) { Say ([ordered]@{ status = "resumed"; joined = $true; nodeId = (Read-NodeId); folder = $root }); exit 0 }
+  # Kept as it is only when its worker runs and is registered. Anything else left in the folder (a test browser, a cmd.exe, a
+  # worker that never registered) is ended first, so the worker started below is the only one there.
+  if (Test-WorkerRegistered) { Say ([ordered]@{ status = "resumed"; joined = $true; nodeId = (Read-NodeId); folder = $root }); exit 0 }
+  if (-not (Stop-OwnProcesses)) {
+    Say ([ordered]@{ status = "failed"; reason = "what was left running of the earlier worker (its test browser, a cmd.exe or a worker that never registered) could not be ended"; processGone = $false; nodeId = (Read-NodeId) })
+    exit 0
+  }
   $resumed = Start-Worker $registerSeconds
   if (-not $resumed.ok) {
     # Back to held, so a failed resume leaves nothing running; the folder stays for a stop to remove.
@@ -2384,6 +2483,9 @@ if ($Action -eq "hold" -or $Action -eq "resume") {
 }
 if ($Action -ne "start") { Say ([ordered]@{ status = "failed"; reason = "unknown action" }); exit 0 }
 if (-not $env:AIO_WORKER_TOKEN) { Say ([ordered]@{ status = "failed"; reason = "no pairing token reached Windows" }); exit 0 }
+# The node id a new worker registers as, chosen and written down by the Linux side before it asked for this start, so a start
+# whose answer is lost never leaves a node that only this folder knew (devapp-worker-do, winworker-<port>.starting).
+if ($NodeId -cnotmatch "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$") { Say ([ordered]@{ status = "failed"; reason = "the start was not given a node id in the form expected" }); exit 0 }
 
 # The one account this worker local Codex sign-in policy may name, or none. It comes from the caller as plain text and is
 # checked again here, before it reaches a config file.
@@ -2428,6 +2530,12 @@ if ($wantStandIn -ne "" -or $wantBrowser -or $wantCheckout) {
   if (-not $Bundle -or -not (Test-Path -LiteralPath $Bundle)) { Say ([ordered]@{ status = "failed"; reason = "a stand-in worker, a test browser and a checkout program need the worker program built from the checkout, and none reached Windows" }); exit 0 }
   $bundleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Bundle).Hash
 }
+# A test browser loads the browser extension sent from the same checkout (unpacked by the Linux side into this temp folder), never
+# the installed worker one; the hash of what was sent is part of the build a running fixture must hold to be joined.
+if ($wantBrowser) {
+  if (-not $Extension -or -not (Test-Path -LiteralPath "$Extension\manifest.json") -or $ExtensionHash -cnotmatch "^[0-9a-f]{64}$") { Say ([ordered]@{ status = "failed"; reason = "the test browser needs the browser extension from the checkout, and none reached Windows" }); exit 0 }
+  $bundleHash = "$bundleHash $ExtensionHash"
+}
 # A copy on another computer is reached at the Tailscale address of that computer, and only there: 100.64.0.0/10, checked again here.
 $remoteHost = $CoordinatorHost -ne "none"
 if ($remoteHost) {
@@ -2457,11 +2565,11 @@ if ($wantTls) {
   $tlsHash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($tlsBytes))).Replace("-", "")
 }
 $scheme = if ($wantTls) { "wss" } else { "ws" }
-# The fixture already running for this coordinator and registered, with the same policy, is joined; anything else of ours is replaced.
+# The fixture worker already running for this coordinator and registered (Test-WorkerRegistered), with the same policy, is joined;
+# anything else of ours, leftover test browser and cmd.exe included, is replaced.
 $config = Join-Path $root "home\worker-node.json"
-if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
+if ((Test-WorkerRegistered) -and (Test-Path -LiteralPath $config)) {
   $existing = Get-Content -Raw -LiteralPath $config | ConvertFrom-Json
-  $registered = (Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet)
   $havePolicy = if ($existing.codexDeviceLogin -and $existing.codexDeviceLogin.enabled -eq $true) { "$($existing.codexDeviceLogin.expectedIdentity)" } else { "" }
   $sameUrl = if ($remoteHost) { $existing.coordinatorUrl -ceq "${scheme}://${CoordinatorHost}:$CoordinatorPort" } else { $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$" }
   $haveTlsHash = if (Test-Path -LiteralPath "$root\tls\ca.pem") { (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\tls\ca.pem").Hash } else { "" }
@@ -2472,18 +2580,21 @@ if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   $haveChecks = Test-Path -LiteralPath "$root\remote-checks\config.json"
   $haveBrowser = [bool]($existing.extensionRelay -and $existing.extensionRelay.testBrowserPath)
   $haveIsolated = ($existing.isolatedProviderState -eq $true)
-  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks -and $haveBrowser -eq $wantBrowser -and $haveIsolated -eq ($wantStandIn -ne "" -or $wantBrowser) -and $haveTlsHash -ieq $tlsHash `
+  if ($havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks -and $haveBrowser -eq $wantBrowser -and $haveIsolated -eq ($wantStandIn -ne "" -or $wantBrowser) -and $haveTlsHash -ieq $tlsHash `
       -and ((-not $wantTls) -or -not (Test-VerifiedLink $CoordinatorHost $CoordinatorPort))) {
     # The same facts as a fresh start gives, checked against what the real workers had registered when this fixture began.
-    $joinBaseline = $null
-    try { $joinBaseline = (Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop).Trim() } catch { $null = $_ }
-    $joinUnchanged = if ($joinBaseline) { (Read-RealRelay) -ceq $joinBaseline } else { $null }
+    $joinUnchanged = $null
+    try { $joinUnchanged = Test-RealRelayUnchanged (Read-RelayBaseline) } catch { $null = $_ }
     Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; testBrowser = $wantBrowser; checkoutProgram = $wantCheckout; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $existing.coordinatorUrl
-      hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = $joinUnchanged })
+      hostKeys = @(Own-HostKeyNames); installedRelayUnchanged = $joinUnchanged; extensionSha256 = $ExtensionHash })
     exit 0
   }
 }
-$null = Stop-Fixture
+$replaced = Stop-Fixture
+# A folder that is still there holds an earlier worker whose processes or registry entry could not be confirmed gone, or whose
+# real workers registrations could not be read (and the record a later stop needs), so no new worker is made over it.
+if (Test-Path -LiteralPath $root) { Fail "an earlier worker for this port could not be confirmed removed (its processes, its test browser registry entry, or the check of the real workers browser registrations)" }
+$replacedNodeId = $replaced.nodeId
 
 # Harness names the task after the home of the worker (scripts\windows\worker-home.ps1): plain for the default home, with
 # an 8 digit suffix for any other. The update tasks have a longer name. An enabled task is preferred to a disabled one.
@@ -2504,7 +2615,9 @@ if (-not $node) { Fail "Node is not installed on Windows" }
 
 $null = New-Item -ItemType Directory -Force -Path "$root\home", "$root\work", "$root\dist\worker-agent", "$root\node_modules"
 # What the real workers have registered before this fixture touches anything, so the stop (and the ready answer) can say they are unchanged.
-$realRelayBefore = Read-RealRelay
+# A start that must later say they are unchanged fails when Windows refuses this read; any other start only says nothing about them.
+$realRelayBefore = $null
+try { $realRelayBefore = Read-RealRelay } catch { if ($wantBrowser -or $wantCheckout) { Fail ("the browser registrations of the real workers could not be read: " + $_.Exception.Message) } }
 if ($wantBrowser -or $wantCheckout) { [IO.File]::WriteAllText("$root\real-relay.before", $realRelayBefore, (New-Object Text.UTF8Encoding $false)) }
 function Copy-Tree($from, $to, $skip) {
   if ($skip.Count -gt 0) { & robocopy.exe $from $to /E /NFL /NDL /NJH /NJS /NP /XD $skip | Out-Null }
@@ -2537,9 +2650,8 @@ $utf8 = New-Object Text.UTF8Encoding $false
 $chromeExe = $null
 if ($wantBrowser) {
   # The worker finds its extension at resources\browser-extension beside dist\ (browser-extension-folder.ts). Its test browser loads a
-  # private copy of it that connects to a host name of this fixture only; this is the plain source of that copy.
-  if (-not (Test-Path -LiteralPath "$installed\resources\browser-extension\manifest.json")) { Fail "the installed worker has no browser extension folder to copy" }
-  Copy-Tree "$installed\resources\browser-extension" "$root\resources\browser-extension" @()
+  # private copy of it that connects to a host name of this fixture only; this is the plain source of that copy, from the checkout.
+  Copy-Tree $Extension "$root\resources\browser-extension" @()
   # Chrome for Testing, the pinned build, into this fixture (stable Chrome ignores a loaded extension, and is the everyday browser of a person).
   $npx = (Get-Command npx.cmd -ErrorAction SilentlyContinue).Source
   if (-not $npx) { Fail "npx is not installed on Windows, so Chrome for Testing could not be fetched" }
@@ -2567,7 +2679,7 @@ if ($standIn -ne "") {
   [IO.File]::WriteAllText("$bin\claude-stand-in.json", ([ordered]@{ mode = "work"; workSeconds = [int]$standInSeconds } | ConvertTo-Json -Compress), $utf8)
   [IO.File]::WriteAllText("$bin\claude.cmd", "@echo off`r`n`"$node`" `"$bin\claude-stand-in.js`" %*`r`n", $utf8)
 }
-# Whatever the build was sent for (a stand-in, a test browser or both): a repeat start with the same build joins this worker.
+# Whatever the build was sent for (a stand-in, a test browser or both; with a test browser it covers the extension too): a repeat start with the same build joins this worker.
 if ($bundleHash -ne "") { [IO.File]::WriteAllText("$root\bundle.sha256", $bundleHash, $utf8) }
 # The copy runs in the Linux space on this PC. Windows normally reaches a port there on its own loopback (WSL copies the
 # listener over). When that forwarding is off or does not cover the port, the Linux address given in LinuxAddress (the
@@ -2615,10 +2727,9 @@ if ($wantChecks) {
   if ($proof -notmatch "aio-remote-checks-ok") { Fail ("Windows could not sign in to the Linux space with the worker key: " + (($proof -replace "[^A-Za-z0-9 .:_/@-]", " ").Trim() | Select-Object -First 1)) }
 }
 
-$nodeId = [guid]::NewGuid().ToString()
 # Room for a forced parent session plus its side chat and a spare: with one slot the side chat is refused as "at capacity".
 $settings = [ordered]@{
-  nodeId = $nodeId; name = "lt-disposable-windows-worker"; coordinatorUrl = "${scheme}://${coordinatorHost}:$CoordinatorPort"; namespace = "default"
+  nodeId = $NodeId; name = "lt-disposable-windows-worker"; coordinatorUrl = "${scheme}://${coordinatorHost}:$CoordinatorPort"; namespace = "default"
   maxConcurrentInstances = 4; workingDirectories = @("$root\work"); reconnectIntervalMs = 5000; heartbeatIntervalMs = 10000
   fileTransfer = @{ enabled = $false }; autoUpdate = @{ enabled = $false }
 }
@@ -2651,8 +2762,8 @@ if ($wantTls) {
 }
 $started = Start-Worker $registerSeconds
 if ($started.ok) {
-  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; checkoutProgram = $wantCheckout; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl
-    testBrowser = $wantBrowser; hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = ((Read-RealRelay) -ceq $realRelayBefore) })
+  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $NodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; checkoutProgram = $wantCheckout; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl
+    testBrowser = $wantBrowser; hostKeys = @(Own-HostKeyNames); installedRelayUnchanged = (Test-RealRelayUnchanged $realRelayBefore); extensionSha256 = $ExtensionHash; replacedNodeId = $replacedNodeId })
   exit 0
 }
 Fail $started.reason
@@ -2661,7 +2772,7 @@ Fail $started.reason
 # Runs the Windows script for one action and prints its result as this file's own result line. The token reaches Windows
 # only as an environment variable (WSLENV), never in a command line or a file.
 winworker_ps() {
-  local action="$1" port="$2" coordinator="${3:-0}" tailnet="${4:-none}" temp temp_here script out line linux_address bundle_args
+  local action="$1" port="$2" coordinator="${3:-0}" tailnet="${4:-none}" node="${5:-}" temp temp_here script out line linux_address bundle_args extension_dir
   cd "$WINDOWS_MOUNT/c" 2>/dev/null || true
   temp="$(run_windows "$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' 2>/dev/null < /dev/null | tr -d '\r')"
   case "$temp" in [A-Za-z]:\\*) ;; *) devapp_result failed 'Windows did not say where its temp folder is'; return 0 ;; esac
@@ -2675,6 +2786,16 @@ winworker_ps() {
     cp -- "$AIO_WORKER_BUNDLE_FILE" "$temp_here/aio-lt-winworker-$port.bundle.gz" || { devapp_result failed 'the worker program could not be put in the Windows temp folder'; return 0; }
     bundle_args=(-Bundle "${temp}aio-lt-winworker-$port.bundle.gz")
   fi
+  [ -z "$node" ] || bundle_args+=(-NodeId "$node")
+  # The browser extension of a worker with a test browser, unpacked here (Windows needs no tool for it) into the same temp folder,
+  # with the hash of the archive that was sent, which the Windows side reports back and keeps as part of the build.
+  extension_dir="$temp_here/aio-lt-winworker-$port.extension"
+  rm -rf -- "$extension_dir"
+  if [ "$action" = start ] && [ -n "${AIO_WORKER_EXTENSION_FILE:-}" ]; then
+    { mkdir -- "$extension_dir" && tar --no-same-owner -xzf "$AIO_WORKER_EXTENSION_FILE" -C "$extension_dir"; } 2>/dev/null \
+      || { rm -rf -- "$extension_dir" "$temp_here/aio-lt-winworker-$port.bundle.gz"; devapp_result failed 'the browser extension could not be put in the Windows temp folder'; return 0; }
+    bundle_args+=(-Extension "${temp}aio-lt-winworker-$port.extension" -ExtensionHash "$(sha256 "$AIO_WORKER_EXTENSION_FILE" | cut -c1-64)")
+  fi
   # This Linux space's own address, the second way for Windows to reach the coordinator; a stop needs none, and a copy on
   # another computer is reached only at that computer's Tailscale address. A worker with remote checks needs it too, to
   # reach this space's ssh, whichever computer its copy is on.
@@ -2682,12 +2803,14 @@ winworker_ps() {
   # Without its script Windows runs nothing, so this is a refusal (no processGone), like the ones above (devapp-worker-do).
   if ! printf '%s\n' "$WINWORKER_PS" 2>/dev/null > "$temp_here/$script"; then
     rm -f -- "$temp_here/$script" "$temp_here/aio-lt-winworker-$port.bundle.gz" 2>/dev/null
+    rm -rf -- "$extension_dir" 2>/dev/null
     devapp_result failed 'the worker script could not be put in the Windows temp folder'
     return 0
   fi
   out="$(run_windows "$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
     -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" ${bundle_args[@]+"${bundle_args[@]}"} 2>&1 < /dev/null | tr -d '\r')"
   rm -f -- "$temp_here/$script" "$temp_here/aio-lt-winworker-$port.bundle.gz"
+  rm -rf -- "$extension_dir"
   line="$(printf '%s\n' "$out" | grep '^AIO_WINWORKER_RESULT ' | tail -n 1)"
   if [ -n "$line" ]; then
     printf '%s%s\n' "$RESULT_PREFIX" "${line#AIO_WINWORKER_RESULT }"
@@ -2759,7 +2882,10 @@ winworker_tidy_remote() {
 
 # Removes a copy's Windows worker as the copy goes, if it made one and it is still the one on the port: the copy's mark names
 # the start that made it, and devapp-worker-do reads it under the worker's lock (copy-mark) and stops only that start's
-# worker; a mark gone by then names no worker, so none is stopped. Says so plainly when that could not be confirmed.
+# worker; a mark gone by then names no worker, so none is stopped. Says so plainly when that could not be confirmed. The
+# copy's folder, and the worker's mark in it, goes next, so an unconfirmed stop (including one where PowerShell could not be
+# reached just now) leaves a winworker-<port>.remote mark dated a lifetime back instead (`copy-stopped` where a copy
+# elsewhere has its address, written by devapp-worker-do under the lock): the next tidy here tries the stop again.
 winworker_stop_for_copy() {
   local dir="$1" port="${1##*/}" result code
   [ ! -f "$dir/queue-owner" ] || return 0
@@ -2768,21 +2894,18 @@ winworker_stop_for_copy() {
     [ ! -f "$DEVAPPS/winworker-$port.node" ] || with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do forget "$port"
     return 0
   fi
-  if ! winworker_available; then
-    echo "the disposable Windows worker could not be stopped: there is no Windows side here"
-    return 0
-  fi
   result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" copy-mark forget-node)"
   code=$?
   if [ "$code" -eq "$BUSY" ]; then
     echo "the disposable Windows worker for the copy on port $port could not be stopped: another start or stop of that worker is running; run worker-stop --port $port"
     return 0
   fi
+  winworker_available || result=
   case "$result" in
     *'"status":"left"'*) echo "left the disposable Windows worker on port $port running: it is another start's now" ;;
     *'"status":"none"'*) echo "the disposable Windows worker for the copy on port $port was already gone" ;;
     *'"processGone":true'*'"folderGone":true'*) echo "stopped the disposable Windows worker for the copy on port $port" ;;
-    *) echo "the disposable Windows worker for the copy on port $port could not be confirmed stopped: $result" ;;
+    *) echo "the disposable Windows worker for the copy on port $port could not be confirmed stopped (the next start here tries again): ${result:-there is no Windows side to reach here just now}" ;;
   esac
 }
 
@@ -2910,32 +3033,61 @@ winworker_put_back() {
 # as null, as either may have replaced the worker.
 # A stop given an id stops only while winworker-<port>.worker names it, and `unclaimed` (a mark from before ids) only while
 # no start is recorded: otherwise it is left alone ("left", with that start's id as `worker`, so the caller can tell which of
-# its starts it is) or there is no worker of that start here ("none"), and the only marks it removes are its own, as the
-# worker they describe has gone. A stop that goes ahead gives back every remote-checks key of the port and, once the worker
-# is confirmed gone, every mark of the port (all describe that worker); with forget-node the node id too (and with "none").
+# its starts it is) or there is no worker of that start here ("none", naming the saved node id, while there is one, and what
+# goes with it, as a stop through Windows would), and the only marks it removes are its own, as the worker they describe has
+# gone. A stop that goes ahead gives back every remote-checks key of the port and, once the worker is confirmed gone, every
+# mark of the port (all describe that worker); with forget-node the node id too (and with "none").
 # The automatic clean-ups name no id of their own: they name the mark that records it, read here under the lock, so a mark
 # another start or stop changed while they waited is what they act on. `copy-mark` is the copy's mark (the copy's stop): with
 # none, nothing is stopped ("none"; with forget-node the node id goes only while no start is recorded). `expired-remote` is
 # the tidy's marker: with none, or one not yet past the standard limit, nothing is stopped or removed.
+# A copy's stop (copy-mark) that could not confirm the worker gone leaves winworker-<port>.remote "<a lifetime ago> copy-stopped
+# <id>", as the copy's mark goes with its folder: the next tidy here (expired-remote) tries that start's worker again. Without
+# PowerShell such a stop asks Windows nothing and fails.
 # devapp-worker-do forget <port>: removes the node id when no start is recorded on the port, so a later copy never inherits it.
+# The records below go with the node id, as they describe that copy's workers.
+# An answer (a stop's, or a failed start's, which stops what it made) that found the real workers' browser registrations
+# changed leaves winworker-<port>.relay-changed, naming the node a later stop of the port reports: the record they were
+# compared with went with the folder, so a later stop can only say "unknown" (null), and says "changed" instead while that
+# file names the same node (a later worker on the port is never blamed for it). It goes once a stop's answer saying so has
+# reached the caller (winworker_relay_told), or with the node id when the copy is gone.
+# The node of an earlier worker that a start ended to make its own is the caller's to revoke, and once that worker's folder is
+# gone only these files know it. winworker-<port>.replaced lists every such node (one a line) from the answer naming it until the
+# copy goes, and every start's and stop's answer names them all (replacedNodeIds, less the node the answer is about): an answer
+# written here can still be lost on its way to the caller, so nothing here can tell that the caller heard it, and revoking a node
+# again changes nothing.
+# A start cut off before it could answer (its own bound, a dropped connection, or this script killed) never names it, and
+# Windows keeps a node only in its worker's folder, which goes when a later start or stop ends that worker. So a start first
+# leaves winworker-<port>.starting holding the node saved before it and then the node its own worker will register as, chosen
+# here (Windows is given it), one a line, before Windows is asked anything. A mark already there is an earlier start's that
+# nobody has read yet, and stays: this start adds the node saved now and its own, and the mark holds every node not accounted
+# for. The mark goes only once everything an answer says is written down (Windows answered the start, or a stop read the mark),
+# so this script ended at any point leaves it for the next stop. A stop that reads it, or a start that answered after an earlier
+# start's mark, lists each of its nodes other than the one the worker there now has and (for a start) its own, which the answer
+# accounts for (a node already revoked, or one that never registered, is only revoked to no effect). A stop that Windows names
+# no node for takes the newest node of the mark as the one it is about, else the saved one.
 cmd_devapp_worker_do() {
   local action="${1:-}" port="${2:-}" worker="${3:--}" result id file mark have dir copy_mark copy_line forget= proceed=1 tag=
-  local had_mark=0 had_copy=0 previous= previous_copy= remote started
+  local had_mark=0 had_copy=0 previous= previous_copy= remote started selector relay replaced starting prior inherited= settle= fresh=
   file="$DEVAPPS/winworker-$port.node"
+  relay="$DEVAPPS/winworker-$port.relay-changed"
+  replaced="$DEVAPPS/winworker-$port.replaced"
+  starting="$DEVAPPS/winworker-$port.starting"
   mark="$DEVAPPS/winworker-$port.worker"
   dir="$(devapp_dir "$port")"
   [ "$worker" != - ] || worker=
   have="$(cat "$mark" 2>/dev/null)"
   if [ "$action" = forget ]; then
-    [ -n "$have" ] || rm -f -- "$file"
+    [ -n "$have" ] || rm -f -- "$file" "$relay" "$replaced" "$starting"
     return 0
   fi
   if [ "$action" = stop ]; then
     [ "${4:-}" != forget-node ] || forget=1
+    selector="$worker"
     case "$worker" in
       copy-mark)
         if [ ! -f "$dir/winworker" ]; then
-          [ -z "$forget" ] || [ -n "$have" ] || rm -f -- "$file"
+          [ -z "$forget" ] || [ -n "$have" ] || rm -f -- "$file" "$relay" "$replaced" "$starting"
           devapp_result none 'there is no worker of that copy here'
           return 0
         fi
@@ -2961,9 +3113,19 @@ cmd_devapp_worker_do() {
       if printf '%s' "$have" | grep -Eq '^[0-9a-f]{32}$'; then
         printf '%s{"status":"left","reason":"the worker on that port is another start'"'"'s, so it was left alone","worker":"%s"}\n' "$RESULT_PREFIX" "$have"
       elif [ -n "$have" ]; then devapp_result left 'the worker on that port is another start'"'"'s, so it was left alone'
-      else
-        [ -z "$forget" ] || rm -f -- "$file"
+      elif [ -n "$forget" ]; then
+        rm -f -- "$file" "$relay" "$replaced" "$starting"
         devapp_result none 'there is no worker of that start here'
+      else
+        # An earlier stop confirmed that start's worker gone (its marks go only then), and its node, the earlier workers'
+        # nodes and a "registrations changed" verdict may still be the caller's to act on, so the answer names them again.
+        id="$(winworker_saved_node "$file")"
+        if [ -n "$id" ]; then
+          printf '%s{"status":"none","reason":"there is no worker of that start here","nodeId":"%s"%s%s}\n' "$RESULT_PREFIX" "$id" \
+            "$([ "$(cat "$relay" 2>/dev/null)" != "$id" ] || printf ',"installedRelayUnchanged":false')" "$(winworker_replaced_json "$replaced" "$id")"
+        else
+          devapp_result none 'there is no worker of that start here'
+        fi
       fi
       return 0
     fi
@@ -2995,7 +3157,26 @@ cmd_devapp_worker_do() {
       devapp_result failed 'the worker could not be recorded'
       return 0
     fi
-    result="$(winworker_ps start "$port" "${4:-0}" "${5:-none}")"
+    if [ -f "$starting" ]; then
+      inherited=1
+      winworker_replaced_add "$starting" "$(winworker_saved_node "$file")"
+    else
+      winworker_saved_node "$file" > "$starting"
+    fi
+    # The node a new worker of this start registers as is written down before Windows is asked: an earlier worker's folder,
+    # the only other place a node is kept, goes when a later start or stop ends that worker.
+    fresh="$(winworker_new_node_id)"
+    winworker_replaced_add "$starting" "$fresh"
+    if ! grep -qxF -- "$fresh" "$starting" 2>/dev/null; then
+      winworker_put_back "$mark" "$had_mark" "$previous"
+      winworker_put_back "$copy_mark" "$had_copy" "$previous_copy" 2>/dev/null
+      [ -z "$tag" ] || winworker_keys remove "$tag"
+      devapp_result failed 'the node of the new worker could not be written down'
+      return 0
+    fi
+    result="$(winworker_ps start "$port" "${4:-0}" "${5:-none}" "$fresh")"
+  elif [ "$action" = stop ] && ! winworker_available; then
+    result="$(devapp_result failed 'there is no Windows side to reach here just now')"
   else
     result="$(winworker_ps "$action" "$port")"
   fi
@@ -3012,18 +3193,95 @@ cmd_devapp_worker_do() {
       esac ;;
     stop)
       winworker_forget_keys "$port"
-      case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$mark" "$dir/winworker" "$DEVAPPS/winworker-$port.remote" ;; esac ;;
+      case "$result" in
+        *'"processGone":true'*'"folderGone":true'*) rm -f -- "$mark" "$dir/winworker" "$DEVAPPS/winworker-$port.remote" ;;
+        *) [ "$selector" != copy-mark ] \
+             || printf '%s copy-stopped %s\n' "$(($(date +%s) - DEVAPP_LIFETIME_SECONDS))" "$worker" > "$DEVAPPS/winworker-$port.remote" ;;
+      esac ;;
   esac
   id="$(printf '%s' "$result" | sed -n 's/.*"nodeId":"\([0-9a-fA-F-]*\)".*/\1/p')"
-  if [ -n "$id" ]; then
-    printf '%s\n' "$id" > "$file"
-  elif [ "$action" = stop ] && [ -s "$file" ]; then
-    result="$(printf '%s' "$result" | sed "s/\"nodeId\":null/\"nodeId\":\"$(cat "$file")\"/")"
+  if [ -z "$id" ] && [ "$action" = stop ]; then
+    # A stop that found no node names the newest one written down: that of a start nobody heard (its worker may have
+    # registered before this stop or an earlier one ended it), else the saved one. It is saved, as the start mark goes below.
+    id="$(winworker_saved_nodes "$starting" | tail -n 1)"
+    [ -n "$id" ] || id="$(winworker_saved_node "$file")"
+    [ -z "$id" ] || result="$(printf '%s' "$result" | sed "s/\"nodeId\":null/\"nodeId\":\"$id\"/")"
   fi
+  [ -z "$id" ] || printf '%s\n' "$id" > "$file"
+  # The node the answer is about: the answer's own, else the saved one.
+  [ -n "$id" ] || id="$(cat "$file" 2>/dev/null)"
+  # Read into a variable first: macOS bash 3.2 brace-expands `{1,64}` inside a quoted command substitution used as an argument.
+  prior="$(printf '%s' "$result" | sed -nE 's/.*"replacedNodeId":"([0-9a-fA-F-]{1,64})".*/\1/p')"
+  winworker_replaced_add "$replaced" "$prior"
+  # Only an answer of the Windows script after it may have ended the earlier worker (ready, or failed with what it removed) says
+  # what was replaced; with no answer, the next stop still needs the mark. It goes last, once all the answer says is written down.
+  case "$action" in
+    stop) [ ! -f "$starting" ] || settle=1 ;;
+    start) case "$result" in *'"status":"ready"'* | *'"processGone":true'* | *'"processGone":false'*) settle=1 ;; esac ;;
+  esac
+  if [ -n "$settle" ]; then
+    if [ "$action" = stop ] || [ -n "$inherited" ]; then
+      # A start's own node is left out: Windows answered, so the answer says whether a worker registered as it.
+      for prior in $(winworker_saved_nodes "$starting"); do
+        [ "$prior" = "$id" ] || [ "$prior" = "$fresh" ] || winworker_replaced_add "$replaced" "$prior"
+      done
+    fi
+    rm -f -- "$starting"
+  fi
+  case "$action:$result" in start:*'}' | stop:*'}') result="${result%\}}$(winworker_replaced_json "$replaced" "$id")}" ;; esac
+  case "$result" in
+    *'"installedRelayUnchanged":false'*) printf '%s\n' "$id" > "$relay" ;;
+    *'"installedRelayUnchanged":null'*)
+      if [ "$action" = stop ] && [ -f "$relay" ] && [ "$(cat "$relay")" = "$id" ]; then
+        result="$(printf '%s' "$result" | sed 's/"installedRelayUnchanged":null/"installedRelayUnchanged":false/')"
+      fi ;;
+  esac
   if [ -n "$forget" ]; then
-    case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$file" ;; esac
+    case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$file" "$relay" "$replaced" "$starting" ;; esac
   fi
-  printf '%s\n' "$result"
+  # A start's answer goes straight to the caller; the other actions' answers are passed on by whoever ran them (devapp-worker-stop tells the caller).
+  if [ "$action" = start ]; then winworker_relay_told "$port" "$result"; else printf '%s\n' "$result"; fi
+}
+
+# Prints a stop's answer to the caller, and only once that has worked drops the saved "registrations changed" verdict the
+# answer carries: a caller that has gone (the write fails, or ends this script) never heard it, so the next stop says it again.
+# The earlier worker's node an answer names is not dropped here (winworker-<port>.replaced, cmd_devapp_worker_do).
+winworker_relay_told() {
+  local port="$1" result="$2"
+  printf '%s\n' "$result" || return 0
+  case "$result" in *'"installedRelayUnchanged":false'*) rm -f -- "$DEVAPPS/winworker-$port.relay-changed" ;; esac
+}
+
+# The node id saved in a file beside the lock: its first line when that is a node id, else nothing.
+winworker_saved_node() {
+  sed -n '1s/^\([0-9a-fA-F-]\{1,64\}\)$/\1/p' "$1" 2>/dev/null
+}
+
+# A new random node id, in the form of a version 4 UUID (the form the copy's revoke accepts).
+winworker_new_node_id() {
+  local hex
+  hex="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  printf '%s-%s-4%s-%x%s-%s\n' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" $(( (16#${hex:16:1} & 3) | 8 )) "${hex:17:3}" "${hex:20:12}"
+}
+
+# Every node id a file beside the lock lists, one a line (lines that are not node ids are left out).
+winworker_saved_nodes() {
+  sed -n '/^[0-9a-fA-F-]\{1,64\}$/p' "$1" 2>/dev/null
+}
+
+# winworker_replaced_add <file> <node id>: adds the node to the list of earlier workers' nodes (winworker-<port>.replaced) unless
+# it is there already; nothing for an empty id.
+winworker_replaced_add() {
+  [ -n "$2" ] || return 0
+  grep -qxF -- "$2" "$1" 2>/dev/null || printf '%s\n' "$2" >> "$1"
+}
+
+# winworker_replaced_json <file> <node id>: `,"replacedNodeIds":[...]` naming every node the list holds other than the one given
+# (the node the answer is about), or nothing when there is none.
+winworker_replaced_json() {
+  local list
+  list="$(awk -v current="$2" '/^[0-9a-fA-F-]+$/ && length($0) <= 64 && $0 != current && !seen[$0]++ { printf "%s\"%s\"", (n++ ? "," : ""), $0 }' "$1" 2>/dev/null)"
+  [ -z "$list" ] || printf ',"replacedNodeIds":[%s]' "$list"
 }
 
 # devapp-worker-start <port> <coordinator port> <worker id> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-] [test-browser|-] [checkout-program|-], with the pairing token on stdin
@@ -3048,9 +3306,10 @@ cmd_devapp_worker_do() {
 # A 9th argument `test-browser` (dev-app.js worker-start --test-browser) gives the worker its own Chrome for Testing and a private
 # copy of the browser extension that connects to a native host name of this fixture only (removed with it). Like a stand-in worker
 # it runs the worker program built from the caller's checkout: the gzipped, base64 program is the line after the stand-in's (or the
-# first one after the token when there is no stand-in).
+# first one after the token when there is no stand-in). The extension comes from that checkout too, never from the installed worker:
+# the next line is its folder as a gzipped tar, base64 on one line, holding only plain files and folders, manifest.json at the top.
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" worker="${3:-}" identity="${4:-}" tailnet="${5:-}" standin_seconds="${6:-}" checks="${7:-}" tls="${8:-}" browser="${9:-}" checkout="${10:-}" token standin bundle ca bundle_file dir code
+  local port="${1:-}" coordinator="${2:-}" worker="${3:-}" identity="${4:-}" tailnet="${5:-}" standin_seconds="${6:-}" checks="${7:-}" tls="${8:-}" browser="${9:-}" checkout="${10:-}" token standin bundle extension ca bundle_file extension_file dir code
   printf '%s' "$worker" | grep -Eq '^[0-9a-f]{32}$' || { echo 'remote-run.sh: the worker id must be 32 hex digits' >&2; exit 4; }
   [ "$identity" != - ] || identity=
   [ "$tailnet" != - ] || tailnet=
@@ -3092,6 +3351,12 @@ cmd_devapp_worker_start() {
     case "$bundle" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the worker program must be one line of base64' >&2; exit 4 ;; esac
     [ "${#bundle}" -le 16000000 ] || { echo 'remote-run.sh: the worker program is too long' >&2; exit 4; }
   fi
+  extension=
+  if [ -n "$browser" ]; then
+    IFS= read -r extension
+    case "$extension" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the browser extension must be one line of base64' >&2; exit 4 ;; esac
+    [ "${#extension}" -le 8000000 ] || { echo 'remote-run.sh: the browser extension is too long' >&2; exit 4; }
+  fi
   # The last line, only with a verified link: the public certificate of the copy's own authority (base64 of one PEM certificate).
   ca=
   if [ -n "$tls" ]; then
@@ -3122,7 +3387,8 @@ cmd_devapp_worker_start() {
   mkdir -p "$DEVAPPS"
   # The copy's mark (or, for a copy elsewhere, the tidy's marker) is written under the worker's lock just before Windows is
   # asked anything (devapp-worker-do), so a start cut off part-way is still cleaned up when the copy stops or the tidy finds
-  # it past its time, and no other start or stop can remove it in between.
+  # it past its time, and no other start or stop can remove it in between. A retry mark an earlier copy's unconfirmed stop
+  # left on this port names that copy's start, so the tidy never stops this start's worker for it.
   # The worker program is a file, not an environment variable: Windows limits one to 32,767 characters.
   bundle_file=
   if [ -n "$bundle" ]; then
@@ -3133,6 +3399,16 @@ cmd_devapp_worker_start() {
       return 0
     fi
   fi
+  extension_file=
+  if [ -n "$extension" ]; then
+    extension_file="$(mktemp "$DEVAPPS/winworker-$port.extension.XXXXXX")" || { rm -f -- "$bundle_file"; devapp_result failed 'the browser extension could not be put on this computer'; return 0; }
+    if ! { printf '%s' "$extension" | base64 -d > "$extension_file" && winworker_extension_ok "$extension_file"; } 2>/dev/null; then
+      rm -f -- "$extension_file" "$bundle_file"
+      devapp_result failed 'the browser extension sent is not a gzipped tar of plain files and folders with manifest.json at its top'
+      return 0
+    fi
+  fi
+  export AIO_WORKER_EXTENSION_FILE="$extension_file"
   export AIO_WORKER_BUNDLE_FILE="$bundle_file"
   export AIO_WORKER_TOKEN="$token"
   export AIO_WORKER_CODEX_IDENTITY="$identity"
@@ -3149,10 +3425,24 @@ cmd_devapp_worker_start() {
   # Fetching Chrome for Testing takes longer than the rest of a start put together.
   [ -z "$browser" ] || WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-420}"
   export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_CHECKOUT_PROGRAM:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER${WSLENV:+:$WSLENV}"
-  unset token bundle ca
+  unset token bundle extension ca
   winworker_start_guarded "$port" "$worker" "$coordinator" "$tailnet"
   [ -z "$bundle_file" ] || rm -f -- "$bundle_file"
+  [ -z "$extension_file" ] || rm -f -- "$extension_file"
   return 0
+}
+
+# Whether a file is a gzipped tar of a browser extension folder that is safe to unpack anywhere: only plain files and folders,
+# every name made of plain characters (none starting with a dot or a slash, so no ".." and nothing hidden or absolute), and
+# manifest.json at the top. -P lists the names as stored: GNU tar would otherwise show an absolute name without its slash.
+winworker_extension_ok() {
+  local names
+  gzip -t "$1" || return 1
+  names="$(tar -tPzf "$1")" || return 1
+  [ -n "$names" ] || return 1
+  ! printf '%s\n' "$names" | grep -Ev '^(\./)?([A-Za-z0-9_][A-Za-z0-9._-]*/)*[A-Za-z0-9_][A-Za-z0-9._-]*/?$' >/dev/null || return 1
+  printf '%s\n' "$names" | grep -Ex '(\./)?manifest\.json' >/dev/null || return 1
+  ! tar -tvPzf "$1" | cut -c1 | grep -v '^[-d]$' >/dev/null
 }
 
 # Ends a process and what it started (the lock helper starts the real command as its child on Linux), so the lock is
@@ -3191,30 +3481,73 @@ winworker_start_guarded() {
     result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" "$worker")"
     case "$result" in
       *'"status":"left"'*) devapp_result failed "the worker's start was cut off or ran too long, and the worker on that port is another start's, so it was left alone" ;;
-      *'"processGone":true'*'"folderGone":true'*)
-        devapp_result failed "the worker's start was cut off or ran too long, so it was removed again (cleanup confirmed)" ;;
-      *) devapp_result failed "the worker's start was cut off or ran too long, and its clean-up could not be confirmed: run worker-stop" ;;
+      *) winworker_cut_answer "$port" "$result" ;;
     esac
     return 0
   fi
   [ "$code" -ne "$BUSY" ] || devapp_result busy 'another start or stop of that worker is running'
 }
 
+# The answer to a start that was cut off, from the stop that undid it: the stop's own facts go with it (the node the copy
+# must revoke, and whether the real workers' browser registrations were left as they were), so the caller, which may still
+# be listening, revokes the node and does not take a changed registration for a clean undo. The stop has already removed the
+# marks (devapp-worker-do) if the processes and the folder are confirmed gone.
+winworker_cut_answer() {
+  local port="$1" result="$2" process folder node unchanged reason replaced
+  process="$(printf '%s' "$result" | sed -nE 's/.*"processGone":(true|false).*/\1/p')"
+  folder="$(printf '%s' "$result" | sed -nE 's/.*"folderGone":(true|false).*/\1/p')"
+  node="$(printf '%s' "$result" | sed -nE 's/.*"nodeId":"([0-9a-fA-F-]{1,64})".*/"\1"/p')"
+  # An earlier worker the start ended before it was cut off: the stop named it from the start's mark (cmd_devapp_worker_do).
+  replaced="$(printf '%s' "$result" | sed -nE 's/.*("replacedNodeIds":\[[^]]*\]).*/,\1/p')"
+  unchanged="$(printf '%s' "$result" | sed -nE 's/.*"installedRelayUnchanged":(true|false).*/\1/p')"
+  if [ "$process" = true ] && [ "$folder" = true ]; then
+    if [ "$unchanged" = false ]; then reason="the worker's start was cut off or ran too long, so it was removed again"
+    elif [ -n "$replaced" ]; then reason="the worker's start was cut off or ran too long, so it was removed again (cleanup confirmed here; the node of the earlier worker it replaced is still the copy's to revoke)"
+    else reason="the worker's start was cut off or ran too long, so it was removed again (cleanup confirmed)"; fi
+  else
+    # processGone or folderGone false says the rest: the caller adds that the clean-up could not be confirmed and what to run.
+    reason="the worker's start was cut off or ran too long, and it could not be confirmed removed"
+  fi
+  winworker_relay_told "$port" "$(printf '%s{"status":"failed","reason":"%s","processGone":%s,"folderGone":%s,"nodeId":%s,"installedRelayUnchanged":%s%s}' \
+    "$RESULT_PREFIX" "$reason" "${process:-false}" "${folder:-false}" "${node:-null}" "${unchanged:-null}" "$replaced")"
+}
+
 # devapp-worker-stop <port> [worker id]: stops that port's Windows worker and removes its folder. It only ever touches the fixture
 # folder named for the port, so it is safe to run when nothing is there, or after the copy has gone. With a worker id it
 # stops only the worker of the start that made that id, and leaves another start's alone ("left"), with its marks. The marks
 # go under the worker's lock (devapp-worker-do) once the worker is confirmed gone; until then they stay, so the copy's stop
-# or the tidy still tries again.
+# or the tidy still tries again. Without PowerShell
+# there is nothing to stop only when this computer has no mark of a worker for the port; with one, the worker may still
+# be running on Windows, so the stop fails and the marks stay for the next stop or tidy here. With no mark but a saved
+# node id, an earlier stop confirmed the worker gone (the marks go only then) and its node may still need revoking, so
+# the answer is that stop's again, with the node id (and its "registrations changed" verdict while one is saved), as a stop
+# through PowerShell would give it.
 cmd_devapp_worker_stop() {
-  local port="${1:-}" worker="${2:-}" code result
+  local port="${1:-}" worker="${2:-}" dir code result id unchanged replaced
   devapp_port_ok "$port" || exit 4
   [ -z "$worker" ] || printf '%s' "$worker" | grep -Eq '^[0-9a-f]{32}$' || { echo 'remote-run.sh: the worker id must be 32 hex digits' >&2; exit 4; }
-  winworker_available || { devapp_result none 'this computer has no Windows side, so there is nothing to stop'; return 0; }
+  dir="$(devapp_dir "$port")"
+  if ! winworker_available; then
+    id="$(sed -n '1s/^\([0-9a-fA-F-]\{1,64\}\)$/\1/p' "$DEVAPPS/winworker-$port.node" 2>/dev/null)"
+    if [ -f "$DEVAPPS/winworker-$port.worker" ] || [ -f "$dir/winworker" ] || [ -f "$DEVAPPS/winworker-$port.remote" ]; then
+      devapp_result failed 'PowerShell on the Windows side cannot be reached just now, so the worker made here for that port could not be stopped; its marks are kept and the next stop or tidy here tries again'
+    elif [ -n "$id" ]; then
+      unchanged=null
+      [ "$(cat "$DEVAPPS/winworker-$port.relay-changed" 2>/dev/null)" != "$id" ] || unchanged=false
+      replaced="$(winworker_replaced_json "$DEVAPPS/winworker-$port.replaced" "$id")"
+      winworker_relay_told "$port" "$(printf '%s{"status":"stopped","processGone":true,"folderGone":true,"nodeId":"%s","installedRelayUnchanged":%s%s}' "$RESULT_PREFIX" "$id" "$unchanged" "$replaced")"
+    elif [ -s "$DEVAPPS/winworker-$port.node" ]; then
+      devapp_result failed "the saved node id of the worker for that port cannot be read, so its node may still need revoking: look in $DEVAPPS/winworker-$port.node"
+    else
+      devapp_result none 'this computer has no Windows side, so there is nothing to stop'
+    fi
+    return 0
+  fi
   mkdir -p "$DEVAPPS"
   result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port" "${worker:--}")"
   code=$?
   [ "$code" -ne "$BUSY" ] || { devapp_result busy 'another start or stop of that worker is running'; return 0; }
-  printf '%s\n' "$result"
+  winworker_relay_told "$port" "$result"
 }
 
 # devapp-worker-hold|devapp-worker-resume <port> and devapp-worker-linux-space <port> <status|off|on>: under the same lock as

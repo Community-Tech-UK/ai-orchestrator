@@ -19,13 +19,16 @@ const require = createRequire(import.meta.url);
 const { prepareOwner } = require('./live-test-copy.js') as { prepareOwner(options: Record<string, unknown>): unknown };
 const codexPin = require('./codex-pin.js') as { place(folder: string, data: string, deps: { job: string }): { target: string } };
 interface Load { load: number; cores: number; copies: number; limit: number }
-const { main, parse, readSecretPipe, validCaCertificate } = require('./dev-app.js') as {
+const { main, parse, readSecretPipe, validCaCertificate, nameBuildByContent, PENDING_BUILD_ID } = require('./dev-app.js') as {
   validCaCertificate(base64: unknown): boolean;
+  nameBuildByContent(built: Buffer): Buffer;
+  PENDING_BUILD_ID: string;
   readSecretPipe(input: Readable & { isTTY?: boolean }, timeoutMs?: number, what?: string): Promise<Buffer>;
   main(argv: string[], options: {
     cwd?: string; env?: NodeJS.ProcessEnv; write?: (text: string) => void; commonDir?: string;
     browserOn?: (port: number, waitMs?: number) => Promise<string | null>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
-    evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void, root?: string) => Buffer | null;
+    evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void, root: string) => Buffer | null;
+    packExtension?: (write: (text: string) => void, root: string) => Buffer | null;
     checkoutState?: (write: (text: string) => void, root: string) => { commit: string; uncommittedChanges: boolean } | null;
   }): Promise<number>;
   parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; checkoutProgram: boolean; tls: boolean; fakeKeys: string[]; claudeSignIns: string[]; codexPin: string | null; linuxSpace: string | null; macOnly: boolean; remoteOnly: boolean } };
@@ -41,6 +44,8 @@ const WORKER_START_ID = 'abcdef0123456789'.repeat(2);
 const BROWSER = '0f2a9c1e-1d2b-4c3d-8e4f-5a6b7c8d9e0f';
 /** Another browser's id: a different Harness answering on the same port. */
 const OTHER_BROWSER = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b';
+// The node of the earlier worker the Windows stand-in that replaces workers begins with (later ones are the nodes each start gives it).
+const REPLACED_FIRST = 'cccccccc-1111-4222-8333-dddddddddddd';
 /**
  * Public certificates of a throwaway authority (no key is kept anywhere) and of a leaf it signed, for the link check's answer:
  * a worker may be given an authority only, never a leaf.
@@ -104,7 +109,9 @@ const LOADED: Load = { load: 40, cores: 10, copies: 0, limit: 3 };
  * Stands in for `ssh` to the test machines. `bases` and `receive` go to the real remote-run.sh, so the snapshot really
  * travels; the dev-app commands are acted out per scenario. A scenario ending `-<host>` applies to that host only.
  * `devapp-load` answers from `load-<host>` (quiet, with no copy there, when there is none; a `job` in it is the port's
- * folder's job id when no live copy names one), and a `load-<host>.next`
+ * folder's job id when no live copy names one; a `load-garbled-<host>` file makes it exit 0 with no result line, a
+ * `load-fails-<host>` file makes the far command fail (exit 1, no result line), and a `load-partial-<host>` file gives a
+ * result line with only the load), and a `load-<host>.next`
  * replaces it after one look. A script in `after-look-<host>` runs once, after that host's first look. A copy that
  * started (or whose start lost its connection) is kept in `copy-<host>` until a stop, and `devapp-load` reports it.
  * `devapp-providers` answers with the result line in `tools-<host>` (nothing installed when there is none), a
@@ -122,18 +129,24 @@ case "$scenario" in unreachable | "unreachable-$host") exit 255 ;; esac
 case "$cmd" in
   *' devapp-load '*)
     bash -c "${'$'}{cmd% && bash *}" || exit 1
+    [ -f "$FAKE_DIR/load-garbled-$host" ] && { echo 'devapp-load: no result'; exit 0; }
+    [ -f "$FAKE_DIR/load-fails-$host" ] && { echo 'devapp-load: failed' >&2; exit 1; }
     # A silent-load-<host> file: the connection ends cleanly with no result line.
     [ -f "$FAKE_DIR/silent-load-$host" ] && exit 0
     load='{"load":1,"cores":10,"copies":0,"limit":3}'
     [ -f "$FAKE_DIR/load-$host" ] && load="$(cat "$FAKE_DIR/load-$host")"
+    [ -f "$FAKE_DIR/load-partial-$host" ] && { echo "AIO_REMOTE_RESULT $load"; exit 0; }
     [ -f "$FAKE_DIR/load-$host.next" ] && mv "$FAKE_DIR/load-$host.next" "$FAKE_DIR/load-$host"
     [ -f "$FAKE_DIR/after-look-$host" ] && { bash "$FAKE_DIR/after-look-$host"; rm -f "$FAKE_DIR/after-look-$host"; }
     copy=null
-    [ -f "$FAKE_DIR/copy-$host" ] && copy="$(cat "$FAKE_DIR/copy-$host")"
+    kept=
+    [ -f "$FAKE_DIR/copy-$host" ] && { copy="$(cat "$FAKE_DIR/copy-$host")"; kept=',"kept":true'; }
+    # A load file may say itself whether the port's folder is there; otherwise it is there while a copy is.
+    case "$load" in *'"kept"'*) kept= ;; *) [ -n "$kept" ] || kept=',"kept":false' ;; esac
     # A live copy's job id is also the port's, as the real one says; a load file may name one for a folder alone.
     job="$(printf '%s' "$copy" | sed -n 's/.*"job":"\([0-9a-f]\{32\}\)".*/\1/p')"
     [ -n "$job" ] && job=",\"job\":\"$job\""
-    echo "AIO_REMOTE_RESULT ${'$'}{load%\}},\"copy\":$copy$job}"
+    echo "AIO_REMOTE_RESULT ${'$'}{load%\}},\"copy\":$copy$kept$job}"
     ;;
   *' devapp-providers')
     bash -c "${'$'}{cmd% && bash *}" || exit 1
@@ -255,20 +268,31 @@ case "$cmd" in
       esac ;;
     esac
     if [ "$lines" -ge 2 ]; then standin=true; else standin=false; fi
-    # A worker with a test browser reports its own host entry and that the real workers' entries were not changed.
+    # A worker with a test browser reports its own host entry, that the real workers' entries were not changed, and the hash of the
+    # browser extension it was sent (the last line, or the one before the certificate), as the real Windows side does.
     browserfields=''
     case "$cmd" in *test-browser*)
-      browserfields=',"testBrowser":true,"hostKeys":["com.ai_orchestrator.browser_gateway_relay_test_0123456789ab"],"installedRelayUnchanged":true'
+      ext="$(tail -n 1 "$FAKE_DIR/worker-token")"
+      case "$cmd" in *' tls test-browser') ext="$(tail -n 2 "$FAKE_DIR/worker-token" | head -n 1)" ;; esac
+      exthash="$(printf '%s' "$ext" | node -e 'const b = []; process.stdin.on("data", c => b.push(c)).on("end", () => process.stdout.write(require("crypto").createHash("sha256").update(Buffer.from(Buffer.concat(b).toString(), "base64")).digest("hex")))')"
+      [ "$worker" = browser-other-extension ] && exthash=0000000000000000000000000000000000000000000000000000000000000000
+      browserfields=',"testBrowser":true,"hostKeys":["com.ai_orchestrator.browser_gateway_relay_test_0123456789ab"],"installedRelayUnchanged":true,"extensionSha256":"'"$exthash"'"'
       case "$worker" in
-        browser-relay-changed) browserfields=',"testBrowser":true,"hostKeys":["com.ai_orchestrator.browser_gateway_relay_test_0123456789ab"],"installedRelayUnchanged":false' ;;
-        browser-no-entry) browserfields=',"testBrowser":true,"hostKeys":[],"installedRelayUnchanged":true' ;;
+        browser-relay-changed) browserfields=',"testBrowser":true,"hostKeys":["com.ai_orchestrator.browser_gateway_relay_test_0123456789ab"],"installedRelayUnchanged":false,"extensionSha256":"'"$exthash"'"' ;;
+        browser-no-entry) browserfields=',"testBrowser":true,"hostKeys":[],"installedRelayUnchanged":true,"extensionSha256":"'"$exthash"'"' ;;
       esac ;;
     esac
+    # A start that ended an earlier worker for the port names that worker's node, as the real Windows side does, and the far
+    # script lists it with any other earlier node it still holds for the port.
+    replacedfields=''
+    [ "$worker" = replaced ] && replacedfields=',"replacedNodeId":"99999999-8888-4777-8666-555555555555","replacedNodeIds":["99999999-8888-4777-8666-555555555555"]'
     case "$worker" in
-      lost | lost-unclean | lost-busy) exit 255 ;;
+      lost | lost-unclean | lost-busy | lost-replaced) exit 255 ;;
+      fails-replaced) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","replacedNodeId":"99999999-8888-4777-8666-555555555555","replacedNodeIds":["99999999-8888-4777-8666-555555555555"]}' ;;
       fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       fails-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":false,"folderGone":true}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields$browserfields$checkoutfields"'}' ;;
+      cut-relay-changed) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the start was cut off or ran too long, so it was removed again","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","installedRelayUnchanged":false}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields$browserfields$checkoutfields$replacedfields"'}' ;;
     esac
     ;;
   *' devapp-worker-hold '*)
@@ -285,6 +309,8 @@ case "$cmd" in
     case "$worker" in
       lost) exit 255 ;;
       resume-fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
+      resume-joined) echo 'AIO_REMOTE_RESULT {"status":"resumed","joined":true,"nodeId":"11111111-2222-4333-8444-555555555555","folder":"C:\\Temp\\aio-lt-winworker-9"}' ;;
+      resume-no-node) echo 'AIO_REMOTE_RESULT {"status":"resumed","joined":false,"nodeId":null,"folder":"C:\\Temp\\aio-lt-winworker-9","pid":43}' ;;
       *) echo 'AIO_REMOTE_RESULT {"status":"resumed","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","folder":"C:\\Temp\\aio-lt-winworker-9","pid":43}' ;;
     esac
     ;;
@@ -306,7 +332,10 @@ case "$cmd" in
     [ -f "$FAKE_DIR/during-worker-stop" ] && { bash "$FAKE_DIR/during-worker-stop"; rm -f "$FAKE_DIR/during-worker-stop"; }
     set -- ${'$'}{cmd#* devapp-worker-stop }
     if [ -n "${'$'}{2:-}" ] && [ ! -f "$FAKE_DIR/worker-id" ]; then
-      echo 'AIO_REMOTE_RESULT {"status":"none","reason":"there is no worker of that start here"}'; exit 0
+      # Once a stop has found the worker gone, the real far script names its saved node again (until the copy goes).
+      node=''
+      [ -f "$FAKE_DIR/stopped-node" ] && node=",\"nodeId\":\"$(cat "$FAKE_DIR/stopped-node")\""
+      echo 'AIO_REMOTE_RESULT {"status":"none","reason":"there is no worker of that start here"'"$node"'}'; exit 0
     fi
     if [ -n "${'$'}{2:-}" ] && [ "$(cat "$FAKE_DIR/worker-id")" != "$2" ]; then
       echo 'AIO_REMOTE_RESULT {"status":"left","reason":"the worker on that port is another start'"'"'s, so it was left alone","worker":"'"$(cat "$FAKE_DIR/worker-id")"'"}'; exit 0
@@ -317,8 +346,14 @@ case "$cmd" in
                  else touch "$FAKE_DIR/busy-seen"; echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"another start or stop of that worker is running"}'; fi ;;
       unclean | lost-unclean) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":false,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       none) echo 'AIO_REMOTE_RESULT {"status":"none","reason":"this computer has no Windows side, so there is nothing to stop"}' ;;
+      no-powershell) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"PowerShell on the Windows side cannot be reached just now, so the worker made here for that port could not be stopped; its marks are kept and the next stop or tidy here tries again"}' ;;
       stop-relay-changed) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","registryGone":true,"installedRelayUnchanged":false}' ;;
-      *) rm -f "$FAKE_DIR/worker-id"; echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
+      # An earlier worker's node no answer has carried to the caller yet (a start cut off, or whose answer was lost), as the far script names it.
+      stop-replaced | lost-replaced) rm -f "$FAKE_DIR/worker-id"; echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","replacedNodeIds":["99999999-8888-4777-8666-555555555555"]}' ;;
+      # Two starts each replaced a worker and neither answer reached the caller: the far script keeps and names both.
+      stop-replaced-two) rm -f "$FAKE_DIR/worker-id"; echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","replacedNodeIds":["99999999-8888-4777-8666-555555555555","77777777-6666-4555-8444-333333333333"]}' ;;
+      *) rm -f "$FAKE_DIR/worker-id"; echo 11111111-2222-4333-8444-555555555555 > "$FAKE_DIR/stopped-node"
+         echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
     esac
     ;;
   # The screen reader's answers come from sr-scenario, apart from the copy's.
@@ -468,7 +503,8 @@ async function run(setup: Setup, argv: string[], {
   onWrite = (_text: string) => { /* optional scheduler observation */ },
   evaluate = async (_port: number, _expression: string): Promise<unknown> => 'Win32',
   env = {} as NodeJS.ProcessEnv,
-  buildBundle = (_write: (text: string) => void, _root?: string): Buffer | null => gzipSync(WORKER_PROGRAM),
+  buildBundle = (_write: (text: string) => void, _root: string): Buffer | null => gzipSync(WORKER_PROGRAM),
+  packExtension = undefined as ((write: (text: string) => void, root: string) => Buffer | null) | undefined,
   checkoutState = ((_write: (text: string) => void, _root: string) => ({ ...CHECKOUT })) as null | ((write: (text: string) => void, root: string) => typeof CHECKOUT | null),
 } = {}) {
   writeFileSync(join(setup.fake, 'scenario'), scenario);
@@ -489,6 +525,7 @@ async function run(setup: Setup, argv: string[], {
     ...(secretInput ? { secretInput } : {}),
     evaluate,
     buildBundle,
+    ...(packExtension ? { packExtension } : {}),
     ...(checkoutState ? { checkoutState } : {}),
   });
   // Most tests check only the exit code, which alone doesn't say what went wrong.
@@ -570,6 +607,22 @@ describe('dev-app arguments', () => {
       text(AUTHORITY_PEM.replace(/CERTIFICATE/g, 'PRIVATE KEY')), text(`junk\n${AUTHORITY_PEM}`), text('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n'),
       '', 'not base64!', `${AUTHORITY_B64}\n`, AUTHORITY_B64.slice(0, 120), undefined, null, 42,
     ]) expect(validCaCertificate(bad), String(bad).slice(0, 40)).toBe(false);
+  });
+
+  it('names a built worker program by its own content, so the same checkout sends the same bytes and another build another id', () => {
+    const built = (code: string) => Buffer.from(`${code}\nconst a = "${PENDING_BUILD_ID}";\nconst b = "${PENDING_BUILD_ID}";\n// \u00e9\n`, 'latin1');
+    const first = nameBuildByContent(built('one'));
+    expect(nameBuildByContent(built('one')).equals(first)).toBe(true);
+    const id = `checkout-${createHash('sha256').update(built('one')).digest('hex').slice(0, 16)}`;
+    // Every place the pending id was is the content id, and every other byte is as built.
+    expect(first.equals(Buffer.from(built('one').toString('latin1').replaceAll(PENDING_BUILD_ID, id), 'latin1'))).toBe(true);
+    expect(first.toString('latin1')).not.toContain(PENDING_BUILD_ID);
+    // The id passes the native host's own check of a build id.
+    expect(id).toMatch(/^[A-Za-z0-9._-]{1,64}$/);
+    const second = nameBuildByContent(built('two'));
+    expect(second.equals(first)).toBe(false);
+    expect(second.toString('latin1')).not.toContain(id);
+    expect(() => nameBuildByContent(Buffer.from('no id here'))).toThrow('does not carry its build id');
   });
 
   it('takes whole hours from 1 to 168 for extend, and nothing else does', () => {
@@ -1677,11 +1730,24 @@ describe('dev-app Windows worker', () => {
   const worker = (setup: Setup, port: number, scenario = 'pass') => run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791'], {
     workerScenario: scenario, secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
   });
+  /** The checkout the dev-app.js under test lives in: never where a worker's program, stand-in or extension may come from. */
+  const SCRIPT_CHECKOUT = realpathSync(join(__dirname, '..', '..'));
+  /** The test checkout's own stand-in Claude and browser extension, different from those beside this script. */
+  const SPEC_STAND_IN = '#!/usr/bin/env node\n// the stand-in Claude of the test checkout\n';
+  function addWorkerFiles(root: string) {
+    mkdirSync(join(root, 'scripts', 'remote-checks'), { recursive: true });
+    writeFileSync(join(root, 'scripts', 'remote-checks', 'claude-limit-stand-in.js'), SPEC_STAND_IN);
+    const extension = join(root, 'resources', 'browser-extension');
+    mkdirSync(extension, { recursive: true });
+    writeFileSync(join(extension, 'manifest.json'), '{"name":"test checkout extension","manifest_version":3}\n');
+    writeFileSync(join(extension, 'background.js'), '// the background of the test checkout\n');
+  }
   /** A copy started on the PC, as a Windows check would. */
   async function copyOnPc() {
     const setup = setUp({}, { pc: true });
     const port = await freePort();
     expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--pc'])).code).toBe(0);
+    addWorkerFiles(setup.root);
     return { setup, port };
   }
 
@@ -1803,11 +1869,13 @@ describe('dev-app Windows worker', () => {
     expect(parse(['worker-resume', '--port', '9444']).action).toBe('worker-resume');
   });
 
-  it('sends the stand-in Claude and the worker program built from this checkout as the second and third stdin lines, and the work time as an argument', async () => {
+  it('sends the stand-in Claude and the worker program built from the checkout it is run in as the second and third stdin lines, and the work time as an argument', async () => {
     const { setup, port } = await copyOnPc();
     await fakeCopy(port);
+    const builtFrom: string[] = [];
     const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--claude-stand-in', '--stand-in-seconds', '45'], {
       workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+      checkoutState: null, buildBundle: (_write, root) => { builtFrom.push(root); return gzipSync(WORKER_PROGRAM); },
     });
     expect(code).toBe(0);
     expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - - 45$`, 'm'));
@@ -1817,8 +1885,37 @@ describe('dev-app Windows worker', () => {
     expect(rest).toEqual(['']);
     // The worker program of this checkout, gzipped, is the third line: the installed one on the PC may predate the isolation.
     expect(gunzipSync(Buffer.from(bundle!, 'base64')).equals(WORKER_PROGRAM)).toBe(true);
-    expect(Buffer.from(standIn!, 'base64').toString('utf8')).toBe(readFileSync(join(__dirname, 'claude-limit-stand-in.js'), 'utf8'));
-    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ nodeId: WORKER_ID, claudeStandIn: true, standInSeconds: 45 });
+    // Both come from the checkout it is run in, never from the one this script is in, and the receipt names that checkout's commit.
+    expect(Buffer.from(standIn!, 'base64').toString('utf8')).toBe(SPEC_STAND_IN);
+    expect(builtFrom).toEqual([setup.root]);
+    expect(setup.root).not.toBe(SCRIPT_CHECKOUT);
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: setup.root, encoding: 'utf8' }).trim();
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({
+      nodeId: WORKER_ID, claudeStandIn: true, standInSeconds: 45,
+      checkoutProgram: { commit: head, uncommittedChanges: true, bundleSha256: createHash('sha256').update(gzipSync(WORKER_PROGRAM)).digest('hex') },
+    });
+  }, LIMIT);
+
+  it('refuses a stand-in or a test browser outside a Harness checkout, and a checkout with no stand-in, before anything is built or sent', async () => {
+    for (const option of ['--claude-stand-in', '--test-browser']) {
+      const { setup, port } = await copyOnPc();
+      const outside = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', option], {
+        cwd: setup.base, secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+        buildBundle: () => { throw new Error('nothing is built outside a checkout'); },
+        packExtension: () => { throw new Error('nothing is packed outside a checkout'); },
+      });
+      expect(outside.code, option).not.toBe(0);
+      expect(outside.output, option).toContain('from inside a Harness checkout');
+      expect(outside.sshLog, option).not.toContain('devapp-worker-start');
+    }
+    const { setup, port } = await copyOnPc();
+    rmSync(join(setup.root, 'scripts', 'remote-checks', 'claude-limit-stand-in.js'));
+    const missing = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--claude-stand-in'], {
+      secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]), buildBundle: () => { throw new Error('nothing is built without the stand-in'); },
+    });
+    expect(missing.code).toBe(1);
+    expect(missing.output).toContain(`the stand-in Claude of the checkout at ${setup.root} could not be read`);
+    expect(missing.sshLog).not.toContain('devapp-worker-start');
   }, LIMIT);
 
   describe('--test-browser', () => {
@@ -1837,11 +1934,66 @@ describe('dev-app Windows worker', () => {
       expect(code).toBe(0);
       expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 [0-9a-f]{32} - - - - - test-browser$`, 'm'));
       expect(sshLog).not.toContain(TOKEN);
-      const [token, bundle, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
+      const [token, bundle, extension, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
       expect(token).toBe(TOKEN);
       expect(rest).toEqual(['']);
       expect(gunzipSync(Buffer.from(bundle!, 'base64')).equals(WORKER_PROGRAM)).toBe(true);
       expect(output).not.toContain('signed in to Claude');
+      // The line after the program is the browser extension folder of the checkout it is run in (not the one beside this script),
+      // packed: every file, byte for byte, and nothing else.
+      const unpacked = realpathSync(mkdtempSync(join(tmpdir(), 'dev-app-extension-')));
+      temps.push(unpacked);
+      writeFileSync(join(unpacked, 'sent.tgz'), Buffer.from(extension!, 'base64'));
+      mkdirSync(join(unpacked, 'out'));
+      execFileSync('tar', ['-xzf', join(unpacked, 'sent.tgz'), '-C', join(unpacked, 'out')]);
+      const checkout = join(setup.root, 'resources', 'browser-extension');
+      const files = readdirSync(checkout).filter(name => !name.startsWith('.')).sort();
+      expect(files).toEqual(['background.js', 'manifest.json']);
+      expect(setup.root).not.toBe(SCRIPT_CHECKOUT);
+      expect(readdirSync(join(unpacked, 'out')).sort()).toEqual(files);
+      for (const name of files) expect(readFileSync(join(unpacked, 'out', name)).equals(readFileSync(join(checkout, name))), name).toBe(true);
+      expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!).testBrowser.extensionSha256)
+        .toBe(createHash('sha256').update(Buffer.from(extension!, 'base64')).digest('hex'));
+    }, LIMIT);
+
+    it('builds the program and packs the extension from the checkout it is run in, not the one this script is in, and names that commit', async () => {
+      const { setup, port } = await copyOnPc();
+      await fakeCopy(port, { live: BROWSER_LIVE });
+      const builtFrom: string[] = [];
+      const packedFrom: string[] = [];
+      const { code, output } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--test-browser'], {
+        workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]), checkoutState: null,
+        buildBundle: (_write, root) => { builtFrom.push(root); return gzipSync(WORKER_PROGRAM); },
+        packExtension: (_write, root) => { packedFrom.push(root); return gzipSync('extension'); },
+      });
+      expect(code).toBe(0);
+      expect(builtFrom).toEqual([setup.root]);
+      expect(packedFrom).toEqual([setup.root]);
+      expect(setup.root).not.toBe(SCRIPT_CHECKOUT);
+      const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: setup.root, encoding: 'utf8' }).trim();
+      expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!).checkoutProgram).toEqual({
+        commit: head, uncommittedChanges: true, bundleSha256: createHash('sha256').update(gzipSync(WORKER_PROGRAM)).digest('hex'),
+      });
+    }, LIMIT);
+
+    it('does not call the start done when the Windows side names another extension than the one this checkout sent, and undoes it', async () => {
+      const other = await startWithBrowser('browser-other-extension');
+      expect(other.code).toBe(1);
+      expect(other.output).toContain('extension "0000000000000000000000000000000000000000000000000000000000000000" where this checkout sent ');
+      expect(other.output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+      expect(other.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${other.port} [0-9a-f]{32}$`, 'm'));
+    }, LIMIT);
+
+    it('sends nothing to the PC when the checkout\'s extension cannot be packed', async () => {
+      const { setup, port } = await copyOnPc();
+      await fakeCopy(port, { live: BROWSER_LIVE });
+      const failed = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--test-browser'], {
+        workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+        packExtension: (write) => { write('dev-app: the browser extension of this checkout could not be packed: boom\n'); return null; },
+      });
+      expect(failed.code).toBe(1);
+      expect(failed.output).toContain('could not be packed');
+      expect(failed.sshLog).not.toContain('devapp-worker-start');
     }, LIMIT);
 
     it('waits for the copy to list the node with browser automation, the relay and a running test browser, and puts that in the receipt', async () => {
@@ -1859,27 +2011,138 @@ describe('dev-app Windows worker', () => {
       });
     }, LIMIT);
 
+    it('the real wait needs the relay registration ok or repaired and the copy\'s own health showing a request that reached it once everything else was ready, not only a shared tab', async () => {
+      const { expressions } = await startWithBrowser();
+      const wait = expressions.find(expression => expression.includes('node.lastHeartbeat'))!;
+      const start = 1_000_000;
+      // Runs the wait the copy would run, against a node that moves through `shapes` one listing at a time (the last one repeats),
+      // on a clock that moves 2 seconds per pause. `health` is the copy's Browser Gateway row for the node: `pollAt` is when a
+      // request from the extension last reached the copy, given to the wait as an age, as the copy gives it.
+      interface Shape { status?: string; relay?: Record<string, unknown>; health?: 'unread' | 'unlisted' | Record<string, unknown> }
+      const evaluate = async (shapes: Shape[]) => {
+        let call = 0;
+        let clock = start;
+        let healthReads = 0;
+        const shapeNow = () => shapes[Math.min(call - 1, shapes.length - 1)]!;
+        const remoteNodeList = async () => {
+          const { relay, health: _health, ...rest } = shapes[Math.min(call, shapes.length - 1)]!;
+          call += 1;
+          return { data: [{
+            id: WORKER_ID, status: 'connected', platform: 'win32', lastHeartbeat: clock, hasBrowserMcp: true, hasExtensionRelay: true, ...rest,
+            extensionRelay: { extensionVersion: '0.2.70', testBrowser: { state: 'running', sharedTab: { state: 'shared' } }, ...relay },
+          }] };
+        };
+        const browserGetHealth = async () => {
+          healthReads += 1;
+          const health = shapeNow().health ?? { channelState: 'fresh', commandsDeliverable: true };
+          if (health === 'unread') return { success: false, error: { message: 'gateway unavailable' } };
+          const { pollAt, ...row } = health as { pollAt?: number };
+          const nodes = health === 'unlisted' ? [] : [{ nodeId: WORKER_ID, ...row, ...(pollAt === undefined ? {} : { coordinatorPollAgeMs: clock - pollAt }) }];
+          return { success: true, data: { outcome: 'succeeded', data: { remoteExtensions: { nodes } } } };
+        };
+        const run = new Function('window', 'setTimeout', 'Date', `return ${wait};`);
+        const result = await (run({ electronAPI: { remoteNodeList, browserGetHealth } }, (resolve: () => void) => { clock += 2000; resolve(); }, { now: () => clock }) as Promise<{ node?: unknown; error?: string }>);
+        return { result, healthReads };
+      };
+      const ok = { registration: 'ok' };
+      const deliverable = (pollAt?: number) => ({ channelState: 'fresh', commandsDeliverable: true, ...(pollAt === undefined ? {} : { pollAt }) });
+      // A browser whose requests reach the copy: one arrives after the listing where everything else was ready.
+      for (const registration of ['ok', 'repaired']) {
+        expect((await evaluate([{ relay: { registration }, health: deliverable(start - 5000) }, { relay: { registration }, health: deliverable(start + 1000) }])).result)
+          .toMatchObject({ node: { testBrowser: { state: 'running', sharedTab: 'shared', channelState: 'fresh', commandsDeliverable: true } } });
+      }
+      // The verifier's case: the worker's relay contact keeps moving, but the copy says nothing it sent is reaching it.
+      const notForwarding = await evaluate([
+        { relay: { ...ok, lastExtensionContactAt: start }, health: { channelState: 'relay_not_forwarding', commandsDeliverable: false, commandsUndeliverableReason: 'relay_not_forwarding', pollAt: start - 3_600_000 } },
+        { relay: { ...ok, lastExtensionContactAt: start + 10_000 }, health: { channelState: 'relay_not_forwarding', commandsDeliverable: false, commandsUndeliverableReason: 'relay_not_forwarding', pollAt: start - 3_600_000 } },
+      ]);
+      expect(notForwarding.healthReads).toBeGreaterThan(0);
+      expect(notForwarding.result).toEqual({ error: expect.stringMatching(/extension channel is relay_not_forwarding with commands not deliverable \(relay_not_forwarding\) after 90 seconds/) });
+      // Requests reach the copy but nothing comes back.
+      expect((await evaluate([{ relay: ok, health: { channelState: 'commands_unanswered', commandsDeliverable: false, commandsUndeliverableReason: 'commands_unanswered', pollAt: start + 1000 } }])).result)
+        .toEqual({ error: expect.stringMatching(/channel is commands_unanswered with commands not deliverable \(commands_unanswered\)/) });
+      // The copy's grace for a node that has just connected: fresh, but no request from the extension has reached it.
+      expect((await evaluate([{ relay: ok, health: deliverable() }])).result)
+        .toEqual({ error: expect.stringMatching(/no request from the extension has reached the copy after 90 seconds/) });
+      // A request from before everything else was ready, which never moves on, does not count.
+      expect((await evaluate([{ relay: ok, health: deliverable(start - 1000) }])).result)
+        .toEqual({ error: expect.stringMatching(/has reached the copy since the registration and the test browser were ready after 90 seconds/) });
+      // One that reached the copy while the registration had failed does not count once it recovers; a later one does.
+      expect((await evaluate([{ relay: { registration: 'error' }, health: deliverable(start) }, { relay: ok, health: deliverable(start + 1000) }])).result)
+        .toEqual({ error: expect.stringMatching(/since the registration and the test browser were ready/) });
+      expect((await evaluate([{ relay: { registration: 'error' }, health: deliverable(start) }, { relay: ok, health: deliverable(start + 1000) },
+        { relay: ok, health: deliverable(start + 3000) }])).result)
+        .toMatchObject({ node: { testBrowser: { state: 'running' } } });
+      // The same while the test browser was not yet running, and the health is not read until everything else is ready.
+      const starting = await evaluate([{ relay: { ...ok, testBrowser: { state: 'starting' } }, health: deliverable(start + 1) }, { relay: ok, health: deliverable(start + 1) }]);
+      expect(starting.result).toEqual({ error: expect.stringMatching(/since the registration and the test browser were ready/) });
+      // A registration that is not ok or repaired fails however the channel looks, and the health is never read.
+      const failedRegistration = await evaluate([{ relay: { registration: 'error', registrationError: 'windows_native_messaging_registration_failed' }, health: deliverable(start + 1000) }]);
+      expect(failedRegistration.result).toEqual({ error: expect.stringMatching(/registration is error \(windows_native_messaging_registration_failed\) after 90 seconds/) });
+      expect(failedRegistration.healthReads).toBe(0);
+      expect((await evaluate([{ relay: { registration: 'contested', registrationError: 'foreign_registry_key' }, health: deliverable(start + 1000) }])).result)
+        .toEqual({ error: expect.stringMatching(/registration is contested \(foreign_registry_key\)/) });
+      // A health the copy cannot give, or one without the node, is not ready.
+      expect((await evaluate([{ relay: ok, health: 'unread' }])).result).toEqual({ error: expect.stringMatching(/browser health could not be read after 90 seconds/) });
+      expect((await evaluate([{ relay: ok, health: 'unlisted' }])).result).toEqual({ error: expect.stringMatching(/browser health does not list the node's extension channel/) });
+      // A disconnected node fails however fresh its channel looks.
+      expect((await evaluate([{ status: 'disconnected', relay: ok, health: deliverable(start + 1000) }])).result)
+        .toEqual({ error: expect.stringMatching(/the node is disconnected/) });
+    }, LIMIT);
+
     it('puts the test browser last, after the other options', async () => {
       const { sshLog } = await startWithBrowser('pass', ['--remote-checks']);
       expect(sshLog).toMatch(/devapp-worker-start \d+ 49791 [0-9a-f]{32} - - - linux-space - test-browser$/m);
     }, LIMIT);
 
-    it('does not call the start done when the copy shows a refused or not yet running test browser', async () => {
+    it('does not call the start done when the copy shows a refused or not yet running test browser, and stops the worker it made', async () => {
       const refused = await startWithBrowser('pass', [], { error: 'the worker test browser is refused: test_browser_extension_has_no_test_bridge' });
       expect(refused.code).toBe(1);
-      expect(refused.output).toContain('connected with a running test browser: the worker test browser is refused: test_browser_extension_has_no_test_bridge');
-      expect(refused.output).toContain('worker-stop');
+      expect(refused.output).toContain('connected with a running test browser that reaches it: the worker test browser is refused: test_browser_extension_has_no_test_bridge');
       expect(refused.output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+      // The browser and its registry entry are not left on the PC: the far side is asked to stop the worker, and its node is revoked.
+      expect(refused.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${refused.port} 49791 .*test-browser$[\\s\\S]*^pc: .* devapp-worker-stop ${refused.port} [0-9a-f]{32}$`, 'm'));
+      expect(refused.expressions.some(expression => expression.includes(`remoteNodeRevokeNode("${WORKER_ID}")`))).toBe(true);
+      expect(refused.output).toContain('The worker was stopped, its folder and registry entry removed and its node revoked.');
+      // The verifier's case: the relay never reaches the copy in the wait, and the stop cannot be confirmed.
+      const unclean = await startWithBrowser('unclean', [], { error: 'no request from the extension has reached the copy after 90 seconds' });
+      expect(unclean.code).toBe(1);
+      expect(unclean.sshLog).toMatch(/^pc: .* devapp-worker-stop \d+ [0-9a-f]{32}$/m);
+      expect(unclean.output).toContain(`no request from the extension has reached the copy after 90 seconds. Its clean-up could not be confirmed: run worker-stop --port ${unclean.port}.`);
     }, LIMIT);
 
-    it('does not call the start done when the real workers\' registrations changed or no own entry was made', async () => {
+    it('says so when the stop that undoes a failed start finds the real workers\' registrations changed, as no later stop will', async () => {
+      const changed = await startWithBrowser('stop-relay-changed', [], { error: 'no request from the extension has reached the copy after 90 seconds' });
+      expect(changed.code).toBe(1);
+      expect(changed.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${changed.port} [0-9a-f]{32}$`, 'm'));
+      expect(changed.output).toContain('stopping the worker found that the real workers\' browser registrations on the Windows PC changed while it ran (worker-stop will not report this again)');
+      expect(changed.output).toContain(`Its clean-up could not be confirmed: run worker-stop --port ${changed.port}.`);
+    }, LIMIT);
+
+    it('does not claim a failed start\'s node revoked when the copy is still there but stops listing a page to ask', async () => {
+      const { setup, port } = await copyOnPc();
+      const expressions = await fakeCopy(port, { live: { error: 'no request from the extension has reached the copy after 90 seconds' }, pages: 'none-after-live' });
+      const failed = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--test-browser'], {
+        workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+      });
+      expect(failed.code).toBe(1);
+      expect(failed.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port} [0-9a-f]{32}$`, 'm'));
+      expect(expressions.some(expression => expression.includes('remoteNodeRevokeNode'))).toBe(false);
+      expect(failed.output).toContain(`the worker's node ${WORKER_ID} could not be revoked in the copy (the copy lists no page to ask)`);
+      expect(failed.output).toContain(`Its clean-up could not be confirmed: run worker-stop --port ${port}.`);
+      expect(failed.output).not.toContain('its node revoked');
+    }, LIMIT);
+
+    it('does not call the start done when the real workers\' registrations changed or no own entry was made, and stops the worker it made', async () => {
       const changed = await startWithBrowser('browser-relay-changed');
       expect(changed.code).toBe(1);
       expect(changed.output).toContain('installedRelayUnchanged false');
       expect(changed.output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+      expect(changed.sshLog).toMatch(/^pc: .* devapp-worker-stop \d+ [0-9a-f]{32}$/m);
       const none = await startWithBrowser('browser-no-entry');
       expect(none.code).toBe(1);
       expect(none.output).toContain('host entries []');
+      expect(none.sshLog).toMatch(/^pc: .* devapp-worker-stop \d+ [0-9a-f]{32}$/m);
     }, LIMIT);
 
     it('without the flag: no program is built, and a stop that finds the real workers\' entries changed is not clean', async () => {
@@ -2059,11 +2322,32 @@ describe('dev-app Windows worker', () => {
     expect(held.output).toContain('is held');
     // Nothing was stopped or removed, so the record that the copy has a worker is still there.
     expect(held.sshLog).not.toContain('devapp-worker-stop');
+    const expressions = await fakeCopy(port);
     const back = await run(setup, ['worker-resume', '--port', String(port)]);
     expect(back.code).toBe(0);
     expect(back.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-resume ${port}$`, 'm'));
     expect(back.output).toContain(`is back as node ${WORKER_ID}`);
-    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(back.output)![1])).toMatchObject({ status: 'resumed', nodeId: WORKER_ID });
+    // Done only once the copy itself lists that node as connected.
+    expect(expressions.find(expression => expression.includes('node.lastHeartbeat'))).toContain(JSON.stringify(WORKER_ID));
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(back.output)![1])).toMatchObject({ status: 'resumed', nodeId: WORKER_ID, copyShowsNodeConnected: true });
+  }, LIMIT);
+
+  it('does not call a resume done, joined or not, until the copy lists the node as connected', async () => {
+    for (const workerScenario of ['pass', 'resume-joined']) {
+      const { setup, port } = await copyOnPc();
+      await fakeCopy(port, { live: { error: 'the node is disconnected after 30 seconds' } });
+      const back = await run(setup, ['worker-resume', '--port', String(port)], { workerScenario });
+      expect(back.code, workerScenario).toBe(1);
+      expect(back.output).toContain(`the worker for port ${port} was not confirmed back: the copy does not show it connected: the node is disconnected after 30 seconds`);
+      expect(back.output).not.toContain('is back as node');
+      expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(back.output)![1])).toMatchObject({ status: 'resumed', copyShowsNodeConnected: false });
+    }
+    // A resume that names no node cannot be confirmed either.
+    const { setup, port } = await copyOnPc();
+    await fakeCopy(port);
+    const unnamed = await run(setup, ['worker-resume', '--port', String(port)], { workerScenario: 'resume-no-node' });
+    expect(unnamed.code).toBe(1);
+    expect(unnamed.output).toContain('the PC did not say which node the worker is');
   }, LIMIT);
 
   it('does not call a hold done when the processes could not be confirmed gone, or a resume done when the worker would not register', async () => {
@@ -2133,6 +2417,7 @@ describe('dev-app Windows worker', () => {
     const setup = setUp({}, { pc: true });
     const port = await freePort();
     expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--mac'])).code).toBe(0);
+    addWorkerFiles(setup.root);
     return { setup, port };
   }
   const tokenPipe = () => Readable.from([Buffer.from(`${TOKEN}\n`)]);
@@ -2284,6 +2569,7 @@ describe('dev-app Windows worker', () => {
       });
       expect(code).toBe(0);
       expect(builtFrom).toEqual([setup.root]);
+      expect(setup.root).not.toBe(SCRIPT_CHECKOUT);
       const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: setup.root, encoding: 'utf8' }).trim();
       expect(receiptOf(output)['checkoutProgram']).toMatchObject({ commit: head, uncommittedChanges: expect.any(Boolean) });
     }, LIMIT);
@@ -2669,6 +2955,8 @@ describe('dev-app Windows worker', () => {
   it('worker-stop names the recorded worker, and keeps a record a newer start saved meanwhile', async () => {
     const { setup, port } = await copyOnMac();
     expect((await worker(setup, port)).code).toBe(0);
+    // The copy answers here, so the stop can revoke the worker's node in it (a copy that does not, but runs on its Mac, keeps the node).
+    await fakeCopy(port);
     const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
     const first = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
     writeFileSync(join(setup.fake, 'during-worker-stop'), `echo '${JSON.stringify({ ...first, workerId: WORKER_START_ID })}' > '${workerRecord}'\n`);
@@ -2688,6 +2976,8 @@ describe('dev-app Windows worker', () => {
       const name = `${starts.join(', ')} then ${command}`;
       const { setup, port } = await copyOnMac();
       expect((await worker(setup, port)).code).toBe(0);
+      // The copy answers here, so the stop can revoke the worker's node in it (a copy that does not, but runs on its Mac, keeps the node).
+      await fakeCopy(port);
       const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
       const first = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
       for (const scenario of starts) expect((await worker(setup, port, scenario)).code, name).toBe(1);
@@ -2708,6 +2998,8 @@ describe('dev-app Windows worker', () => {
     for (const stopDid of ['removed', 'put back']) {
       const { setup, port } = await copyOnMac();
       expect((await worker(setup, port)).code).toBe(0);
+      // The copy answers here, so the stop can revoke the worker's node in it (a copy that does not, but runs on its Mac, keeps the node).
+      await fakeCopy(port);
       const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
       const first = readFileSync(workerRecord, 'utf8');
       // The stop stopped the earlier worker on the PC and removed its record, or had put the earlier record back over this
@@ -2741,6 +3033,8 @@ describe('dev-app Windows worker', () => {
   it('keeps its own record when a start the PC took fails, as whatever is on the port is now that start\'s', async () => {
     const { setup, port } = await copyOnMac();
     expect((await worker(setup, port)).code).toBe(0);
+    // The copy answers here, so the stop can revoke the worker's node in it (a copy that does not, but runs on its Mac, keeps the node).
+    await fakeCopy(port);
     const workerRecord = join(setup.dir, 'dev-apps', `${port}.worker.json`);
     const { workerId: firstId } = JSON.parse(readFileSync(workerRecord, 'utf8')) as { workerId: string };
     const failed = await worker(setup, port, 'fails-unclean');
@@ -2766,12 +3060,73 @@ describe('dev-app Windows worker', () => {
     expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
   }, LIMIT);
 
+  it('keeps the record of the PC\'s worker when the Mac copy is still running, or its computer cannot be asked, though the port here refuses', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const record = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    const running = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(running.code).toBe(1);
+    expect(running.output).toContain('(the copy is still running on the test Mac; only the connection to it from here has closed)');
+    expect(existsSync(record)).toBe(true);
+    // A Mac that cannot be asked does not count as the copy having gone either.
+    const unasked = await run(setup, ['worker-stop', '--port', String(port)], { scenario: 'unreachable-far' });
+    expect(unasked.code).toBe(1);
+    expect(unasked.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(existsSync(record)).toBe(true);
+    // Nor does a Mac whose answer cannot be read: it says nothing about the copy.
+    writeFileSync(join(setup.fake, 'load-garbled-far'), '');
+    const garbled = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(garbled.code).toBe(1);
+    expect(garbled.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(garbled.output).not.toContain('is not running');
+    expect(existsSync(record)).toBe(true);
+    // Nor one whose result line leaves out whether a copy is there.
+    rmSync(join(setup.fake, 'load-garbled-far'));
+    writeFileSync(join(setup.fake, 'load-partial-far'), '');
+    const partial = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(partial.code).toBe(1);
+    expect(partial.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(partial.output).not.toContain('is not running');
+    expect(existsSync(record)).toBe(true);
+  }, LIMIT);
+
+  it('asks a paused test Mac too whether the copy still runs there, though the record of the copy here is gone', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const record = join(setup.dir, 'dev-apps', `${port}.worker.json`);
+    // Paused takes no new copy; the one already running there keeps the worker's node. Only the worker record names the Mac.
+    rmSync(join(setup.dir, 'dev-apps', `${port}.json`));
+    const config = join(setup.dir, 'config.json');
+    const paused = JSON.parse(readFileSync(config, 'utf8'));
+    paused.moreMachines[0].paused = true;
+    writeFileSync(config, JSON.stringify(paused));
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('(the copy is still running on the test Mac; only the connection to it from here has closed)');
+    expect(stopped.sshLog).toMatch(new RegExp(`^far: .* devapp-load ${port}$`, 'm'));
+    expect(existsSync(record)).toBe(true);
+    // Named by that record, the paused Mac holds the stop up when it cannot be asked as well.
+    const unasked = await run(setup, ['worker-stop', '--port', String(port)], { scenario: 'unreachable-far' });
+    expect(unasked.code).toBe(1);
+    expect(unasked.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(existsSync(record)).toBe(true);
+  }, LIMIT);
+
   it('forgets the record of a worker that is no longer there, so a later copy on that port starts clean', async () => {
     const { setup, port } = await copyOnMac();
     expect((await worker(setup, port)).code).toBe(0);
     const stopped = await run(setup, ['worker-stop', '--port', String(port)], { workerScenario: 'none' });
     expect(stopped.code).toBe(0);
     expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+  }, LIMIT);
+
+  it('keeps the record when the PC cannot reach PowerShell to stop a worker it has a mark of', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)], { workerScenario: 'no-powershell' });
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('could not be confirmed gone (PowerShell on the Windows side cannot be reached just now');
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
   }, LIMIT);
 
   it('asks the PC nothing when a copy is stopped that never had a worker elsewhere', async () => {
@@ -2822,6 +3177,7 @@ describe('dev-app Windows worker', () => {
 
   it('asks for the clean-up itself when a start gives no answer, and says if that could not be confirmed', async () => {
     const { setup, port } = await copyOnPc();
+    await fakeCopy(port);
     const lost = await worker(setup, port, 'lost');
     expect(lost.code).toBe(1);
     expect(lost.output).toContain('What it left was removed');
@@ -2841,6 +3197,7 @@ describe('dev-app Windows worker', () => {
 
   it('stops the worker and says both its process and folder are gone', async () => {
     const { setup, port } = await copyOnPc();
+    await fakeCopy(port);
     const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
     expect(stopped.code).toBe(0);
     expect(stopped.output).toContain('stopped and its folder removed');
@@ -2855,19 +3212,24 @@ describe('dev-app Windows worker', () => {
    * whether the revoked node is still listed (`listed`) or that the revoke was refused (`refuse`), and answering a stand-in
    * start's wait for the worker's Claude sign-in with `signIn` (by default the stand-in's placeholder account, signed in),
    * and its check of the piped pairing token with `pairing` (by default held, with an hour left), and the --tls start's
-   * check that the copy lists the worker's node as connected now with `live` (by default connected).
+   * check that the copy lists the worker's node as connected now with `live` (by default connected). A copy that is there
+   * but gives no page to ask answers its page list with `[]` from the start (`pages: 'none'`), once its check of the node
+   * has been answered (`pages: 'none-after-live'`), or never answers it (`pages: 'silent'`).
    */
   async function fakeCopy(port: number, {
     listed = false, refuse = false, signIn = STAND_IN_SIGNED_IN as unknown, pairing = { held: true, expiresAt: Date.now() + 3_600_000 } as unknown,
-    live = { node: { status: 'connected', platform: 'win32' } } as unknown,
+    live = { node: { status: 'connected', platform: 'win32' } } as unknown, pages = 'one' as 'one' | 'none' | 'none-after-live' | 'silent',
     nodeLists = null as null | unknown[][],
   } = {}) {
     const expressions: string[] = [];
     const server: Server = createHttpServer((request, response) => {
+      if (request.url === '/json/list' && pages === 'silent') return;
+      const listsPage = pages === 'one' || (pages === 'none-after-live' && !expressions.some(expression => expression.includes('node.lastHeartbeat')));
       response.setHeader('content-type', 'application/json');
-      response.end(request.url === '/json/list' ? JSON.stringify([{ type: 'page', id: 'page-1', url: 'http://127.0.0.1/' }]) : '{}');
+      response.end(request.url === '/json/list' ? JSON.stringify(listsPage ? [{ type: 'page', id: 'page-1', url: 'http://127.0.0.1/' }] : []) : '{}');
     });
-    const sockets = new WebSocketServer({ server });
+    // Only the listed page's own debugging address is answered, as the copy does, so a wrong target is refused.
+    const sockets = new WebSocketServer({ server, path: '/devtools/page/page-1' });
     /** The real expression the page would run, against `lists`: one per ask, the last one repeated, with no real waiting. */
     const readInPage = async (expression: string, lists: unknown[][]) => {
       let asked = 0;
@@ -2927,10 +3289,75 @@ describe('dev-app Windows worker', () => {
 
   it('does not fail the stop for a copy that has gone: there is no record left to revoke', async () => {
     const { setup, port } = await copyOnPc();
+    // The copy stopped on the PC (its time limit), and the tunnel here closed with it.
+    rmSync(join(setup.fake, 'copy-pc'));
     const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
     expect(stopped.code).toBe(0);
-    expect(stopped.output).toContain('does not answer, so there is no record of the worker');
+    expect(stopped.output).toContain('does not answer and is not running, so there is no record of the worker');
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-load ${port}$`, 'm'));
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(stopped.output)![1]!)).toMatchObject({ nodeRevoked: false });
+    // A paused test Mac that cannot be reached, though no record names it, holds the stop up: it may only have lost its link,
+    // and the copy can still be running there.
+    const config = join(setup.dir, 'config.json');
+    const paused = JSON.parse(readFileSync(config, 'utf8'));
+    paused.moreMachines[0].paused = true;
+    writeFileSync(config, JSON.stringify(paused));
+    const offline = await run(setup, ['worker-stop', '--port', String(port)], { scenario: 'unreachable-far' });
+    expect(offline.code).toBe(1);
+    expect(offline.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(offline.output).not.toContain('is not running');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(offline.output)![1]!)).toMatchObject({ nodeRevoked: false });
+    // One that is on but whose answer leaves out whether a copy is there says nothing about the copy, paused or not.
+    writeFileSync(join(setup.fake, 'load-partial-far'), '');
+    const partial = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(partial.code).toBe(1);
+    expect(partial.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(partial.output).not.toContain('is not running');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(partial.output)![1]!)).toMatchObject({ nodeRevoked: false });
+    // Nor does one that is on but whose command failed: ssh connected and the far command exited 1, with no answer.
+    rmSync(join(setup.fake, 'load-partial-far'));
+    writeFileSync(join(setup.fake, 'load-fails-far'), '');
+    const failed = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(failed.code).toBe(1);
+    expect(failed.output).toContain('(the test Mac could not be asked whether the copy is still running)');
+    expect(failed.output).not.toContain('is not running');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(failed.output)![1]!)).toMatchObject({ nodeRevoked: false });
+  }, LIMIT);
+
+  it('fails the stop when only the connection here has closed: the copy still running on its computer keeps the node', async () => {
+    const { setup, port } = await copyOnPc();
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain(`the worker's node ${WORKER_ID} could not be revoked in the copy (the copy is still running on the Windows PC; only the connection to it from here has closed)`);
+    expect(stopped.output).not.toContain('no record of the worker');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(stopped.output)![1]!)).toMatchObject({ nodeRevoked: false });
+  }, LIMIT);
+
+  it('fails the stop when the record here is gone but the copy still runs on its computer, which keeps the node', async () => {
+    const { setup, port } = await copyOnPc();
+    // The record here was removed (by hand, or a start cut off before writing it) and the tunnel with it.
+    rmSync(join(setup.dir, 'dev-apps', `${port}.json`));
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain(`the worker's node ${WORKER_ID} could not be revoked in the copy (the copy is still running on the Windows PC; only the connection to it from here has closed)`);
+    expect(stopped.output).not.toContain('no record of the worker');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(stopped.output)![1]!)).toMatchObject({ nodeRevoked: false });
+  }, LIMIT);
+
+  it('fails the stop when the copy answers but gives no page to revoke from, or does not answer in time: only a refused port means it has gone', async () => {
+    const { setup, port } = await copyOnPc();
+    const expressions = await fakeCopy(port, { pages: 'none' });
+    const empty = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(empty.code).toBe(1);
+    expect(expressions).toHaveLength(0);
+    expect(empty.output).toContain(`the worker's node ${WORKER_ID} could not be revoked in the copy (the copy lists no page to ask)`);
+    expect(empty.output).not.toContain('no record of the worker');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(empty.output)![1]!)).toMatchObject({ nodeRevoked: false });
+    const other = await copyOnPc();
+    await fakeCopy(other.port, { pages: 'silent' });
+    const silent = await run(other.setup, ['worker-stop', '--port', String(other.port)]);
+    expect(silent.code).toBe(1);
+    expect(silent.output).toContain('could not be revoked in the copy (the copy did not answer in time)');
   }, LIMIT);
 
   it('revokes the node of a worker whose start failed after it had signed in', async () => {
@@ -2940,6 +3367,83 @@ describe('dev-app Windows worker', () => {
     expect(failed.code).toBe(1);
     expect(expressions).toHaveLength(1);
     expect(failed.output).toContain('was revoked in the copy');
+  }, LIMIT);
+
+  it('revokes the node of an earlier worker the start ended to make its own, so the copy does not keep listing it', async () => {
+    const REPLACED_ID = '99999999-8888-4777-8666-555555555555';
+    const { setup, port } = await copyOnPc();
+    const expressions = await fakeCopy(port);
+    const started = await worker(setup, port, 'replaced');
+    expect(started.code).toBe(0);
+    expect(expressions).toHaveLength(1);
+    expect(expressions[0]).toContain(`remoteNodeRevokeNode("${REPLACED_ID}")`);
+    expect(started.output).toContain(`the worker's node ${REPLACED_ID} was revoked in the copy and is no longer listed`);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(started.output)![1]!)).toMatchObject({ nodeId: WORKER_ID, replacedNodeIds: [REPLACED_ID], replacedNodeRevoked: true });
+    // A start that replaced nothing revokes nothing and names no replaced node.
+    const plain = await copyOnPc();
+    const none = await fakeCopy(plain.port);
+    const fresh = await worker(plain.setup, plain.port);
+    expect(fresh.code).toBe(0);
+    expect(none).toHaveLength(0);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(fresh.output)![1]!)).not.toHaveProperty('replacedNodeIds');
+    // A revoke the copy did not carry out is not called done.
+    const kept = await copyOnPc();
+    await fakeCopy(kept.port, { listed: true });
+    const unrevoked = await worker(kept.setup, kept.port, 'replaced');
+    // The new worker is kept, but the start fails, says so and names the command that removes the earlier node.
+    expect(unrevoked.code).toBe(1);
+    expect(unrevoked.output).toContain(`the worker's node ${REPLACED_ID} could not be revoked in the copy (the node is still listed)`);
+    expect(unrevoked.output).toContain(`the new worker (node ${WORKER_ID}) is running, but the earlier worker's node ${REPLACED_ID} is still listed in the copy`);
+    expect(unrevoked.output).toContain(`electronAPI.remoteNodeRevokeNode('${REPLACED_ID}')`);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(unrevoked.output)![1]!)).toMatchObject({ nodeId: WORKER_ID, replacedNodeIds: [REPLACED_ID], replacedNodeRevoked: false });
+    // A start that failed after ending the earlier worker revokes both nodes.
+    const failing = await copyOnPc();
+    const both = await fakeCopy(failing.port);
+    const failed = await worker(failing.setup, failing.port, 'fails-replaced');
+    expect(failed.code).toBe(1);
+    expect(both.map(expression => /remoteNodeRevokeNode\("([^"]+)"\)/.exec(expression)?.[1])).toEqual([REPLACED_ID, WORKER_ID]);
+  }, LIMIT);
+
+  it('revokes the node of a start the far side cut off, and says when the real workers\' registrations changed while it ran', async () => {
+    const { setup, port } = await copyOnPc();
+    const expressions = await fakeCopy(port);
+    const cut = await worker(setup, port, 'cut-relay-changed');
+    expect(cut.code).toBe(1);
+    expect(expressions).toHaveLength(1);
+    expect(cut.output).toContain('was revoked in the copy');
+    expect(cut.output).toContain('(the real workers\' browser registrations changed while it ran)');
+  }, LIMIT);
+
+  it('revokes an earlier worker\'s node that the far stop names, as after a start cut off before its answer arrived', async () => {
+    const REPLACED_ID = '99999999-8888-4777-8666-555555555555';
+    const { setup, port } = await copyOnPc();
+    const expressions = await fakeCopy(port);
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)], { workerScenario: 'stop-replaced' });
+    expect(stopped.code).toBe(0);
+    expect(expressions.map(expression => /remoteNodeRevokeNode\("([^"]+)"\)/.exec(expression)?.[1])).toEqual([WORKER_ID, REPLACED_ID]);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(stopped.output)![1]!)).toMatchObject({ nodeId: WORKER_ID, nodeRevoked: true, replacedNodeIds: [REPLACED_ID], replacedNodeRevoked: true });
+    // One the copy still lists is not a clean stop, and the command that removes it is printed.
+    const kept = await copyOnPc();
+    await fakeCopy(kept.port, { listed: true });
+    const listed = await run(kept.setup, ['worker-stop', '--port', String(kept.port)], { workerScenario: 'stop-replaced' });
+    expect(listed.code).toBe(1);
+    expect(listed.output).toContain(`electronAPI.remoteNodeRevokeNode('${REPLACED_ID}')`);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(listed.output)![1]!)).toMatchObject({ replacedNodeIds: [REPLACED_ID], replacedNodeRevoked: false });
+    // A start whose answer never arrived is undone by a stop, which revokes the earlier worker's node it names too.
+    const lost = await copyOnPc();
+    const both = await fakeCopy(lost.port);
+    const started = await worker(lost.setup, lost.port, 'lost-replaced');
+    expect(started.code).toBe(1);
+    expect(started.output).toContain('What it left was removed.');
+    expect(both.map(expression => /remoteNodeRevokeNode\("([^"]+)"\)/.exec(expression)?.[1])).toEqual([WORKER_ID, REPLACED_ID]);
+    // Every earlier node the stop names is revoked, not only one.
+    const SECOND_ID = '77777777-6666-4555-8444-333333333333';
+    const two = await copyOnPc();
+    const all = await fakeCopy(two.port);
+    const stoppedTwo = await run(two.setup, ['worker-stop', '--port', String(two.port)], { workerScenario: 'stop-replaced-two' });
+    expect(stoppedTwo.code).toBe(0);
+    expect(all.map(expression => /remoteNodeRevokeNode\("([^"]+)"\)/.exec(expression)?.[1])).toEqual([WORKER_ID, REPLACED_ID, SECOND_ID]);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(stoppedTwo.output)![1]!)).toMatchObject({ replacedNodeIds: [REPLACED_ID, SECOND_ID], replacedNodeRevoked: true });
   }, LIMIT);
 
   it('still stops a worker whose copy has gone, on the PC', async () => {
@@ -4742,11 +5246,44 @@ printf '%s' "$WSLENV" > "$AIO_WINDOWS_MOUNT/wslenv-seen"
 printf '%s' "$AIO_WORKER_CODEX_IDENTITY" > "$AIO_WINDOWS_MOUNT/identity-seen"
 for f in "$AIO_WINDOWS_MOUNT"/c/Temp/aio-lt-winworker-*.ps1; do cp "$f" "$AIO_WINDOWS_MOUNT/script-seen"; done 2>/dev/null
 ls "$AIO_WINDOWS_MOUNT/c/Temp" > "$AIO_WINDOWS_MOUNT/temp-during"
+# The fixture folder of the worker on the port, as the real script keeps it: a start writes the node it is given (-NodeId) there,
+# and a stop reads it and removes the folder. The replace scenarios begin with an earlier worker (cccc...) already there.
+fixture="$AIO_WINDOWS_MOUNT/fixture-node"
+given="$(printf '%s\n' "$*" | sed -n 's/.*-NodeId \([0-9a-f-]*\).*/\1/p')"
+held() { if [ -s "$fixture" ]; then printf '"%s"' "$(cat "$fixture")"; else printf null; fi; }
+make() { printf '%s\n' "$given" > "$fixture"; }
+case "$(cat "$AIO_WINDOWS_MOUNT/scenario" 2>/dev/null)" in
+  replace-*) [ -e "$AIO_WINDOWS_MOUNT/seeded" ] || { touch "$AIO_WINDOWS_MOUNT/seeded"; echo cccccccc-1111-4222-8333-dddddddddddd > "$fixture"; } ;;
+esac
 case "$(cat "$AIO_WINDOWS_MOUNT/scenario" 2>/dev/null)" in
   silent) exit 0 ;;
   hang) case "$*" in *'-Action start'*) echo $$ > "$AIO_WINDOWS_MOUNT/hanging"; exec sleep 60 ;; esac
         printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true}\r\n' ;;
+  hang-relay-once) case "$*" in *'-Action start'*) make; echo $$ > "$AIO_WINDOWS_MOUNT/hanging"; exec sleep 60 ;; esac
+        if [ -e "$AIO_WINDOWS_MOUNT/stopped-once" ]; then printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":%s,"registryGone":true,"installedRelayUnchanged":null}\r\n' "$(held)"
+        else touch "$AIO_WINDOWS_MOUNT/stopped-once"; printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":%s,"registryGone":true,"installedRelayUnchanged":false}\r\n' "$(held)"; fi
+        rm -f "$fixture" ;;
+  hang-unclean) case "$*" in *'-Action start'*) echo $$ > "$AIO_WINDOWS_MOUNT/hanging"; exec sleep 60 ;; esac
+        printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":false,"folderGone":true,"nodeId":null}\r\n' ;;
+  hang-relay-changed) case "$*" in *'-Action start'*) make; echo $$ > "$AIO_WINDOWS_MOUNT/hanging"; exec sleep 60 ;; esac
+        printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":%s,"registryGone":true,"installedRelayUnchanged":false}\r\n' "$(held)"; rm -f "$fixture" ;;
   unclean) printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":false,"folderGone":true}\r\n' ;;
+  replace-cut) case "$*" in
+       *'-Action start'*) rm -f "$fixture"; make
+                          if [ -e "$AIO_WINDOWS_MOUNT/started-once" ]; then echo $$ > "$AIO_WINDOWS_MOUNT/hanging"; exec sleep 60; fi
+                          touch "$AIO_WINDOWS_MOUNT/started-once"
+                          printf 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"%s","replacedNodeId":null}\r\n' "$given" ;;
+       *) printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":%s,"registryGone":true,"installedRelayUnchanged":true}\r\n' "$(held)"; rm -f "$fixture" ;;
+     esac ;;
+  replace-ready | replace-twice) case "$*" in
+       *'-Action start'*) replaced="$(held)"; make
+                          printf 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"%s","replacedNodeId":%s,"name":"w","folder":"f","workspace":"w"}\r\n' "$given" "$replaced" ;;
+       *) printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":%s,"registryGone":true,"installedRelayUnchanged":true}\r\n' "$(held)"; rm -f "$fixture" ;;
+     esac ;;
+  registry-left) case "$*" in
+       *'-Action stop'*) printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":false,"nodeId":null,"registryGone":false,"installedRelayUnchanged":true}\r\n' ;;
+       *) printf 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"n","name":"w","folder":"f","workspace":"w"}\r\n' ;;
+     esac ;;
   node-once) case "$*" in
        *'-Action stop'*) if [ -e "$AIO_WINDOWS_MOUNT/stopped-once" ]; then printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":null}\r\n'
                          else touch "$AIO_WINDOWS_MOUNT/stopped-once"; printf 'AIO_WINWORKER_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb"}\r\n'; fi ;;
@@ -4786,7 +5323,9 @@ esac
       far.endAll();
       for (const server of servers) server.close();
     };
-    return { ...far, copy, endAll, listen, mount, run, read, scenario: (value: string) => writeFileSync(join(mount, 'scenario'), value) };
+    // The node each start gave Windows (-NodeId), in order.
+    const given = () => [...read('calls.log').matchAll(/-NodeId ([0-9a-f-]+)/g)].map(match => match[1]!);
+    return { ...far, copy, endAll, given, listen, mount, run, read, scenario: (value: string) => writeFileSync(join(mount, 'scenario'), value) };
   }
 
   it('refuses a bad port, the installed Harness\'s port or a token that is not one word, before anything else', () => {
@@ -4811,7 +5350,8 @@ esac
       far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'placeholder-token\n');
       far.run(['devapp-worker-stop', '9444']);
       const calls = far.read('calls.log').split('\n');
-      expect(calls.find((line) => line.includes('-Action start'))).toMatch(new RegExp(`-CoordinatorPort ${coordinator} -LinuxAddress (none|(?!127\\.)\\d{1,3}(\\.\\d{1,3}){3}) -CoordinatorHost none$`));
+      expect(calls.find((line) => line.includes('-Action start'))).toMatch(new RegExp(`-CoordinatorPort ${coordinator} -LinuxAddress (none|(?!127\\.)\\d{1,3}(\\.\\d{1,3}){3}) -CoordinatorHost none -NodeId [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`));
+      // Only a start is given the node its worker registers as.
       expect(calls.find((line) => line.includes('-Action stop'))).toMatch(/-LinuxAddress none -CoordinatorHost none$/);
     } finally {
       far.endAll();
@@ -4947,6 +5487,305 @@ esac
     }
   }, LIMIT);
 
+  it('passes on the node and the registration check of the stop that undid a start past its bound, and claims no clean undo when the real entries changed', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    try {
+      const dir = far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('hang-relay-changed');
+      const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator, WORKER_START_ID], {
+        input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
+      });
+      const line = started.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop();
+      expect(line, started.stderr).toBeDefined();
+      expect(JSON.parse(line!.slice('AIO_REMOTE_RESULT '.length))).toEqual({
+        status: 'failed', reason: 'the worker\'s start was cut off or ran too long, so it was removed again',
+        processGone: true, folderGone: true, nodeId: far.given()[0], installedRelayUnchanged: false,
+      });
+      // The processes and the folder are gone, so the marks go too; the node is the caller's to revoke.
+      expect(existsSync(join(dir, 'winworker'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('says the real entries changed again at the next stop when nobody heard the cut-off start\'s answer, and only until that is heard', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('hang-relay-once');
+      // The caller has gone: the answer cannot be written anywhere (stdout closed), as after a dropped connection.
+      const lost = spawnSync('bash', ['-c', `bash "$1" devapp-worker-start 9444 "$2" "$3" >&-`, 'start', join(far.base, 'remote-run.sh'), coordinator, WORKER_START_ID], {
+        input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
+      });
+      expect(far.read('calls.log'), lost.stderr).toContain('-Action stop -Port 9444');
+      // The undoing stop found the change and removed the folder with the record it compared against; Windows can now only say "unknown".
+      const stopOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+      const told = far.run(['devapp-worker-stop', '9444']);
+      expect(stopOf(told)).toMatchObject({ status: 'stopped', nodeId: far.given()[0], installedRelayUnchanged: false });
+      // Heard once, it is not said again.
+      expect(stopOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({ status: 'stopped', installedRelayUnchanged: null });
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('names the earlier worker a start past its bound had replaced, so the caller revokes it, and keeps naming it until the copy goes', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-cut');
+      // The first worker comes up and answers; its node is saved beside the lock.
+      expect(answerOf(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n'))).toMatchObject({ status: 'ready', nodeId: far.given()[0] });
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.starting'))).toBe(false);
+      // The second start ends it, makes another worker (aaaa...) and is cut off before Windows answers.
+      const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator, WORKER_START_ID], {
+        input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
+      });
+      expect(answerOf(started), started.stderr).toEqual({
+        status: 'failed', reason: 'the worker\'s start was cut off or ran too long, so it was removed again (cleanup confirmed here; the node of the earlier worker it replaced is still the copy\'s to revoke)',
+        processGone: true, folderGone: true, nodeId: far.given()[1], installedRelayUnchanged: true, replacedNodeIds: [far.given()[0]],
+      });
+      // A written answer may still be lost on its way, so every later stop names it again until the copy goes.
+      expect(answerOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({ replacedNodeIds: [far.given()[0]] });
+      far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.replaced'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('names the earlier worker a cut-off start had replaced at the next stops when nobody heard that start\'s answer', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-cut');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      // The caller has gone: the cut-off start's answer cannot be written anywhere, as after a dropped connection.
+      const lost = spawnSync('bash', ['-c', `bash "$1" devapp-worker-start 9444 "$2" "$3" >&-`, 'start', join(far.base, 'remote-run.sh'), coordinator, WORKER_START_ID], {
+        input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
+      });
+      expect(far.read('calls.log'), lost.stderr).toContain('-Action stop -Port 9444');
+      expect(answerOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({
+        status: 'stopped', nodeId: far.given()[1], replacedNodeIds: [far.given()[0]],
+      });
+      // That stop's answer can be lost after it was written too, so the next one names it again.
+      expect(answerOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({ replacedNodeIds: [far.given()[0]] });
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('names the earlier worker a ready start replaced at every later stop, because an answer written here can still be lost on its way', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-ready');
+      // The start's answer is written whole (here it is read and then dropped, as when the connection fails after the write).
+      expect(answerOf(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n'))).toMatchObject({
+        status: 'ready', nodeId: far.given()[0], replacedNodeIds: ['cccccccc-1111-4222-8333-dddddddddddd'],
+      });
+      // The stop that undoes the start (the caller heard nothing) names both nodes, and so does the stop after it.
+      for (let stop = 0; stop < 2; stop += 1) {
+        expect(answerOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({
+          status: 'stopped', nodeId: far.given()[0], replacedNodeIds: ['cccccccc-1111-4222-8333-dddddddddddd'],
+        });
+      }
+      // It goes with the copy, so a later copy on this port never inherits it.
+      far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.replaced'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('keeps every earlier worker\'s node when a later start replaces the worker an earlier start had made', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-twice');
+      // The first start ends cccc... to make aaaa..., the second ends aaaa... to make eeee...; either answer may have been lost.
+      expect(answerOf(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n'))).toMatchObject({ status: 'ready', replacedNodeIds: [REPLACED_FIRST] });
+      expect(answerOf(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n'))).toMatchObject({
+        status: 'ready', nodeId: far.given()[1], replacedNodeIds: [REPLACED_FIRST, far.given()[0]],
+      });
+      expect(answerOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({ status: 'stopped', nodeId: far.given()[1], replacedNodeIds: [REPLACED_FIRST, far.given()[0]] });
+      far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.replaced'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  // The start's lock holder ended (as by a signal) at the two ends of the stretch where it writes down what Windows answered:
+  // just after the answer arrived, with nothing written yet, and just after its start mark went, with everything written.
+  for (const [where, from, to] of [
+    ['just after Windows answered', '    result="$(winworker_ps "$action" "$port")"\n  fi\n  case "$action" in\n', '    result="$(winworker_ps "$action" "$port")"\n  fi\n  kill -TERM $$\n  case "$action" in\n'],
+    ['just after its start mark went', '    rm -f -- "$starting"\n  fi\n', '    rm -f -- "$starting"\n    kill -TERM $$\n  fi\n'],
+  ] as const) {
+    it(`keeps the earlier worker's node when the start is ended ${where}`, async () => {
+      const far = farWithWindows();
+      const coordinator = await far.listen();
+      const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+      try {
+        far.copy(9444, '/tmp/aio-lt-w');
+        far.scenario('replace-twice');
+        const script = readFileSync(join(far.base, 'remote-run.sh'), 'utf8');
+        expect(script.split(from)).toHaveLength(2);
+        writeFileSync(join(far.base, 'remote-run-ended.sh'), script.replace(from, () => to));
+        mkdirSync(join(far.base, 'devapps'), { recursive: true });
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), `${REPLACED_FIRST}\n`);
+        // Windows ends cccc... and makes aaaa..., and this script is ended before it can answer.
+        const ended = spawnSync('bash', [join(far.base, 'remote-run-ended.sh'), 'devapp-worker-do', 'start', '9444', WORKER_START_ID, coordinator], {
+          input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount },
+        });
+        expect([143, 'SIGTERM'], ended.stderr).toContain(ended.signal ?? ended.status);
+        expect(ended.stdout).not.toContain('AIO_REMOTE_RESULT');
+        // A later start (nobody stopped in between) ends aaaa... to make eeee...; it and the stops after it name both earlier nodes.
+        const later = answerOf(far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n'));
+        expect(later).toMatchObject({ status: 'ready', nodeId: far.given()[1] });
+        expect([...later.replacedNodeIds].sort()).toEqual([far.given()[0], REPLACED_FIRST].sort());
+        for (let stop = 0; stop < 2; stop += 1) {
+          const stopped = answerOf(far.run(['devapp-worker-stop', '9444']));
+          expect(stopped).toMatchObject({ status: 'stopped', nodeId: far.given()[1] });
+          expect([...stopped.replacedNodeIds].sort()).toEqual([far.given()[0], REPLACED_FIRST].sort());
+        }
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+  }
+
+  it('keeps the middle worker\'s node when two starts in a row are ended after saving the new node and before listing the old one', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-twice');
+      const script = readFileSync(join(far.base, 'remote-run.sh'), 'utf8');
+      const from = '  [ -z "$id" ] || printf \'%s\\n\' "$id" > "$file"\n';
+      expect(script.split(from)).toHaveLength(2);
+      writeFileSync(join(far.base, 'remote-run-ended.sh'), script.replace(from, () => `${from}  kill -TERM $$\n`));
+      mkdirSync(join(far.base, 'devapps'), { recursive: true });
+      writeFileSync(join(far.base, 'devapps/winworker-9444.node'), `${REPLACED_FIRST}\n`);
+      // cccc... -> aaaa..., then aaaa... -> eeee...: each start saves its new node and is ended before it lists the one it ended.
+      for (let start = 0; start < 2; start += 1) {
+        const ended = spawnSync('bash', [join(far.base, 'remote-run-ended.sh'), 'devapp-worker-do', 'start', '9444', WORKER_START_ID, coordinator], {
+          input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount },
+        });
+        expect([143, 'SIGTERM'], ended.stderr).toContain(ended.signal ?? ended.status);
+        expect(ended.stdout).not.toContain('AIO_REMOTE_RESULT');
+      }
+      const stopped = answerOf(far.run(['devapp-worker-stop', '9444']));
+      expect(stopped).toMatchObject({ status: 'stopped', nodeId: far.given()[1] });
+      expect([...stopped.replacedNodeIds].sort()).toEqual([far.given()[0], REPLACED_FIRST].sort());
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.starting'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('names the earlier worker a stop finds after a start that was ended once Windows had answered', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-ready');
+      const script = readFileSync(join(far.base, 'remote-run.sh'), 'utf8');
+      const from = '    result="$(winworker_ps "$action" "$port")"\n  fi\n  case "$action" in\n';
+      expect(script.split(from)).toHaveLength(2);
+      writeFileSync(join(far.base, 'remote-run-ended.sh'), script.replace(from, () => '    result="$(winworker_ps "$action" "$port")"\n  fi\n  kill -TERM $$\n  case "$action" in\n'));
+      mkdirSync(join(far.base, 'devapps'), { recursive: true });
+      writeFileSync(join(far.base, 'devapps/winworker-9444.node'), `${REPLACED_FIRST}\n`);
+      const ended = spawnSync('bash', [join(far.base, 'remote-run-ended.sh'), 'devapp-worker-do', 'start', '9444', WORKER_START_ID, coordinator], {
+        input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount },
+      });
+      expect([143, 'SIGTERM'], ended.stderr).toContain(ended.signal ?? ended.status);
+      // The worker there now is aaaa...; the stop takes cccc..., saved before the start, as the one it replaced.
+      expect(answerOf(far.run(['devapp-worker-stop', '9444']))).toMatchObject({ status: 'stopped', nodeId: far.given()[0], replacedNodeIds: [REPLACED_FIRST] });
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.starting'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  // The lock holder ended just after Windows answered, before it wrote anything down: Windows has by then removed the worker it
+  // ended, and with it the only record there of that worker's node.
+  it('names every node when starts and a stop are each ended just after Windows answered', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const answerOf = (ran: { stdout: string }) => JSON.parse(ran.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('replace-twice');
+      const script = readFileSync(join(far.base, 'remote-run.sh'), 'utf8');
+      const from = '    result="$(winworker_ps "$action" "$port")"\n  fi\n  case "$action" in\n';
+      expect(script.split(from)).toHaveLength(2);
+      writeFileSync(join(far.base, 'remote-run-ended.sh'), script.replace(from, () => '    result="$(winworker_ps "$action" "$port")"\n  fi\n  kill -TERM $$\n  case "$action" in\n'));
+      mkdirSync(join(far.base, 'devapps'), { recursive: true });
+      writeFileSync(join(far.base, 'devapps/winworker-9444.node'), `${REPLACED_FIRST}\n`);
+      const ended = (action: string) => {
+        const ran = spawnSync('bash', [join(far.base, 'remote-run-ended.sh'), 'devapp-worker-do', action, '9444', WORKER_START_ID, ...(action === 'start' ? [coordinator] : [])], {
+          input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount },
+        });
+        expect([143, 'SIGTERM'], ran.stderr).toContain(ran.signal ?? ran.status);
+        expect(ran.stdout).not.toContain('AIO_REMOTE_RESULT');
+      };
+      // cccc... -> the first start's node -> the second start's node, neither answer written down.
+      ended('start');
+      ended('start');
+      const [first, second] = far.given();
+      expect(far.read('fixture-node').trim()).toBe(second);
+      const stopped = answerOf(far.run(['devapp-worker-stop', '9444']));
+      expect(stopped).toMatchObject({ status: 'stopped', processGone: true, folderGone: true, nodeId: second });
+      expect([...stopped.replacedNodeIds].sort()).toEqual([REPLACED_FIRST, first].sort());
+      // A third start, and then a stop that is ended once Windows has removed that start's worker: the next stop still names it.
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      ended('start');
+      const fourth = far.given()[3]!;
+      ended('stop');
+      expect(existsSync(join(far.mount, 'fixture-node'))).toBe(false);
+      const retried = answerOf(far.run(['devapp-worker-stop', '9444']));
+      expect(retried).toMatchObject({ status: 'stopped', processGone: true, folderGone: true, nodeId: fourth });
+      expect(retried.replacedNodeIds).toContain(far.given()[2]);
+      expect(existsSync(join(far.base, 'devapps/winworker-9444.starting'))).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('keeps the mark and says so when the stop that undid a start past its bound cannot confirm the worker gone', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    try {
+      const dir = far.copy(9444, '/tmp/aio-lt-w');
+      far.scenario('hang-unclean');
+      const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', coordinator, WORKER_START_ID], {
+        input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
+      });
+      const line = started.stdout.split('\n').filter(row => row.startsWith('AIO_REMOTE_RESULT ')).pop();
+      expect(line, started.stderr).toBeDefined();
+      expect(JSON.parse(line!.slice('AIO_REMOTE_RESULT '.length))).toEqual({
+        status: 'failed', reason: 'the worker\'s start was cut off or ran too long, and it could not be confirmed removed',
+        processGone: false, folderGone: true, nodeId: far.given()[0], installedRelayUnchanged: null,
+      });
+      expect(existsSync(join(dir, 'winworker'))).toBe(true);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
   it('removes a worker when the start is cut off by a signal, as a dropped connection does', async () => {
     const far = farWithWindows();
     const coordinator = await far.listen();
@@ -5052,6 +5891,100 @@ esac
       expect(far.run(['devapp-stop', '9445', copyJob(far.base, 9445)]).stdout).not.toContain('Windows worker');
       expect(far.read('calls.log')).toBe(callsBefore);
       expect(existsSync(other)).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('keeps the copy\'s mark when a stop leaves the worker\'s registry entry, so the copy\'s stop and then the tidy try again', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const marker = join(far.base, 'devapps/winworker-9444.remote');
+    const stops = () => far.read('calls.log').split('\n').filter(line => line.includes('-Action stop -Port 9444')).length;
+    try {
+      const dir = far.copy(9444, '/tmp/aio-lt-w');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      // The verifier's case: processes gone, but the folder (and with it the worker's own registry entry) is not.
+      far.scenario('registry-left');
+      expect(far.run(['devapp-worker-stop', '9444']).stdout).toContain('"registryGone":false');
+      expect(existsSync(join(dir, 'winworker'))).toBe(true);
+      expect(existsSync(marker)).toBe(false);
+      // The copy's own stop therefore asks Windows again; still not confirmed, the copy goes but a mark is left for the tidy.
+      const copyStopped = far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
+      expect(copyStopped.stdout).toContain('could not be confirmed stopped (the next start here tries again)');
+      expect(stops()).toBe(2);
+      expect(existsSync(dir)).toBe(false);
+      const [at, kind] = readFileSync(marker, 'utf8').trim().split(' ');
+      expect(Number(at)).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) - 14400);
+      expect(kind).toBe('copy-stopped');
+      expect(far.run(['devapp-status']).stdout).toContain('for the copy on port 9444, which has stopped, could not be confirmed removed: the next start here tries again');
+      // The next start's tidy tries the stop at once (the mark is a lifetime old), keeps the mark while that still fails, and drops it when it works.
+      far.copy(9446, '/tmp/aio-lt-other');
+      far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+      expect(stops()).toBe(3);
+      expect(existsSync(marker)).toBe(true);
+      far.scenario('pass');
+      far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+      expect(stops()).toBe(4);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('leaves the retry mark when PowerShell cannot be reached as the copy goes, and the tidy stops the worker once it can', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const marker = join(far.base, 'devapps/winworker-9444.remote');
+    const powershell = join(far.mount, 'c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe');
+    const stops = () => far.read('calls.log').split('\n').filter(line => line.includes('-Action stop -Port 9444')).length;
+    try {
+      const dir = far.copy(9444, '/tmp/aio-lt-w');
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      expect(existsSync(join(dir, 'winworker'))).toBe(true);
+      // The verifier's case: PowerShell is briefly out of reach as the copy stops, so the copy's own mark goes with its folder.
+      chmodSync(powershell, 0o644);
+      const copyStopped = far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]);
+      expect(copyStopped.stdout).toContain('could not be confirmed stopped (the next start here tries again): there is no Windows side to reach here just now');
+      expect(existsSync(dir)).toBe(false);
+      expect(stops()).toBe(0);
+      expect(readFileSync(marker, 'utf8').trim().split(' ')[1]).toBe('copy-stopped');
+      // A tidy while PowerShell is still out of reach keeps the mark; once it is back, the tidy stops the worker and drops it.
+      far.copy(9446, '/tmp/aio-lt-other');
+      far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+      expect(existsSync(marker)).toBe(true);
+      chmodSync(powershell, 0o755);
+      far.scenario('pass');
+      far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+      expect(stops()).toBe(1);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('drops the copy\'s mark only on a clean stop, and never lets a mark an earlier copy on that port left stop a new worker', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    const marker = join(far.base, 'devapps/winworker-9444.remote');
+    const stops = () => far.read('calls.log').split('\n').filter(line => line.includes('-Action stop -Port 9444')).length;
+    try {
+      const dir = far.copy(9444, '/tmp/aio-lt-w');
+      // An earlier copy's retry mark: it names that copy's start (here one from before starts had ids), not this one.
+      writeFileSync(marker, `${Math.floor(Date.now() / 1000) - 5 * 3600} copy-stopped\n`);
+      far.run(['devapp-worker-start', '9444', coordinator, WORKER_START_ID], 'token\n');
+      expect(existsSync(join(dir, 'winworker'))).toBe(true);
+      // The next start's tidy finds the port's worker is this start's, so it stops nothing and drops the earlier mark.
+      far.copy(9446, '/tmp/aio-lt-other');
+      far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+      expect(stops()).toBe(0);
+      expect(existsSync(marker)).toBe(false);
+      far.scenario('pass');
+      far.run(['devapp-worker-stop', '9444']);
+      expect(existsSync(join(dir, 'winworker'))).toBe(false);
+      // A clean copy stop leaves no mark.
+      expect(far.run(['devapp-stop', '9444', copyJob(far.base, 9444)]).stdout).not.toContain('Windows worker');
+      expect(existsSync(marker)).toBe(false);
     } finally {
       far.endAll();
     }

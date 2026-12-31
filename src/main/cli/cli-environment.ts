@@ -173,6 +173,13 @@ function getExistingPathValue(env: NodeJS.ProcessEnv): string {
  */
 export const ISOLATED_WORKER_CLI_DIR_ENV = 'AIO_ISOLATED_WORKER_CLI_DIR';
 
+/**
+ * Set only by that same isolated disposable worker: the folder holding its default (no account profile) Claude sign-in.
+ * Every legacy-route Claude check and spawn strips the ambient `CLAUDE_CONFIG_DIR`, which would otherwise fall back to
+ * this computer's real `~/.claude`, so they read this instead (`legacyClaudeConfigDir`).
+ */
+export const ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV = 'AIO_ISOLATED_WORKER_CLAUDE_CONFIG_DIR';
+
 export function getCliAdditionalPaths(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,

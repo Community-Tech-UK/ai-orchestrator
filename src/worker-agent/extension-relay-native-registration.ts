@@ -13,6 +13,7 @@ import {
 } from '../main/browser-gateway/browser-extension-native-runtime';
 import {
   createWindowsNativeMessagingRegistry,
+  type WindowsNativeMessagingRegistration,
   type WindowsNativeMessagingRegistry,
 } from '../main/browser-gateway/windows-native-messaging-registry';
 import type { WorkerExtensionRelayConfig } from './worker-config';
@@ -105,8 +106,33 @@ export class ExtensionRelayNativeRegistration {
     }
 
     try {
-      const registeredManifestPath = this.readRegisteredManifestPath();
-      const validationError = this.validate(paths, config, registeredManifestPath);
+      const registered = this.readRegistration();
+      if (this.allowTemporaryWindowsRegistration && registered.state === 'unreadable') {
+        // Whose entry this is cannot be told, so a disposable test host does not write it; the next check reads again.
+        this.lastSummary = {
+          ...base,
+          registration: 'error',
+          registrationError: 'registry_unreadable',
+        };
+        return this.lastSummary;
+      }
+      if (
+        this.allowTemporaryWindowsRegistration
+        && (registered.state === 'other'
+          || (registered.state === 'path' && registered.path !== paths.manifestPath))
+      ) {
+        // A disposable test host's name is unique to its worker home, so a value under that name that is not exactly this
+        // worker's own manifest path (case and spacing included) was not written by this worker. Leave it alone rather than
+        // registering over it.
+        this.warnContested(paths.manifestPath);
+        this.lastSummary = {
+          ...base,
+          registration: 'contested',
+          registrationError: 'foreign_registry_key',
+        };
+        return this.lastSummary;
+      }
+      const validationError = this.validate(paths, config, registered);
       if (!validationError) {
         this.lastSummary = { ...base, registration: 'ok' };
         return this.lastSummary;
@@ -165,10 +191,10 @@ export class ExtensionRelayNativeRegistration {
     wrapperPath: string;
     manifestPath: string;
     nativeDir: string;
-  }, config: WorkerExtensionRelayConfig, registeredManifestPath: string | undefined): string | undefined {
+  }, config: WorkerExtensionRelayConfig, registered: WindowsNativeMessagingRegistration): string | undefined {
     if (
       process.platform === 'win32'
-      && registeredManifestPath !== paths.manifestPath
+      && (registered.state !== 'path' || registered.path !== paths.manifestPath)
     ) {
       return 'registry_mismatch';
     }
@@ -246,9 +272,9 @@ export class ExtensionRelayNativeRegistration {
     return undefined;
   }
 
-  private readRegisteredManifestPath(): string | undefined {
+  private readRegistration(): WindowsNativeMessagingRegistration {
     if (process.platform !== 'win32') {
-      return undefined;
+      return { state: 'absent' };
     }
     return this.registry.readManifestPath(this.hostName);
   }

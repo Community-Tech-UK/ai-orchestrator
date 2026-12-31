@@ -33,8 +33,12 @@ const FAKE_POWERSHELL = `#!/usr/bin/env bash
 case "$*" in *GetTempPath*) printf 'C:\\\\Temp\\\\\\r\\n'; exit 0 ;; esac
 action=""
 bundle=""
+extension=""
+extension_hash=""
 file=""
-while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && bundle="$2"; [ "$1" = -File ] && file="$2"; shift; done
+while [ $# -gt 0 ]; do
+  [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && bundle="$2"; [ "$1" = -Extension ] && extension="$2"; [ "$1" = -ExtensionHash ] && extension_hash="$2"; [ "$1" = -File ] && file="$2"; shift
+done
 # Like the real PowerShell, it runs nothing when the script file it was given is not there.
 if [ -n "$file" ] && [ ! -f "$AIO_WINDOWS_MOUNT/c/Temp/\${file##*\\\\}" ]; then echo "The argument '$file' to the -File parameter does not exist."; exit 1; fi
 {
@@ -42,6 +46,13 @@ if [ -n "$file" ] && [ ! -f "$AIO_WINDOWS_MOUNT/c/Temp/\${file##*\\\\}" ]; then 
   # The Windows path of the worker program, and what is in the file it names (the temp folder C:\\Temp\\ is $AIO_WINDOWS_MOUNT/c/Temp here).
   printf 'bundle=%s\\n' "$bundle"
   if [ -n "$bundle" ]; then printf 'bundle-text=%s\\n' "$(gzip -dc "$AIO_WINDOWS_MOUNT/c/Temp/\${bundle##*\\\\}" 2>&1 | tr '\\n' ' ')"; fi
+  # The unpacked browser extension folder (its files and what manifest.json holds) and the hash given with it.
+  printf 'extension=%s\\n' "$extension"
+  if [ -n "$extension" ]; then
+    printf 'extension-files=%s\\n' "$(cd "$AIO_WINDOWS_MOUNT/c/Temp/\${extension##*\\\\}" && find . -type f | LC_ALL=C sort | tr '\\n' ' ')"
+    printf 'extension-manifest=%s\\n' "$(cat "$AIO_WINDOWS_MOUNT/c/Temp/\${extension##*\\\\}/manifest.json")"
+  fi
+  printf 'extension-hash=%s\\n' "$extension_hash"
   printf 'stand-in=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN"
   printf 'checkout-program=%s\\n' "$AIO_WORKER_CHECKOUT_PROGRAM"
   printf 'seconds=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN_SECONDS"
@@ -56,6 +67,7 @@ if [ -n "$file" ] && [ ! -f "$AIO_WINDOWS_MOUNT/c/Temp/\${file##*\\\\}" ]; then 
 } >> "$FAKE_LOG"
 if [ "$action" = start ] && [ -n "$FAKE_START_SILENT" ]; then exit 0; fi
 if [ "$action" = start ] && [ -n "$FAKE_START_RESULT" ]; then echo "AIO_WINWORKER_RESULT $FAKE_START_RESULT"; exit 0; fi
+if [ "$action" = stop ] && [ -n "$FAKE_STOP_RESULT" ]; then echo "AIO_WINWORKER_RESULT $FAKE_STOP_RESULT"; exit 0; fi
 case "$action" in
   start) echo 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"${NODE_ID}","name":"lt-disposable-windows-worker","claudeStandIn":'"$([ -n "$AIO_WORKER_CLAUDE_STAND_IN" ] && echo true || echo false)"'}' ;;
   hold) echo 'AIO_WINWORKER_RESULT {"status":"held","processGone":true,"nodeId":"${NODE_ID}"}' ;;
@@ -103,6 +115,40 @@ const resultOf = (stdout: string) => JSON.parse(stdout.split('\n').filter(line =
 const STAND_IN_B64 = Buffer.from('#!/usr/bin/env node\nconsole.log("stand-in");\n').toString('base64');
 const PROGRAM = 'worker program built from the checkout';
 const BUNDLE_B64 = gzipSync(Buffer.from(PROGRAM)).toString('base64');
+
+/**
+ * A gzipped ustar archive of `entries`, written here byte by byte so a test can hold what no tar tool would make on request
+ * (a name that climbs out, a link): `type` '0' is a file, '5' a folder and '2' a symbolic link to `link`.
+ */
+function ustarGz(entries: { name: string; body?: string; type?: '0' | '2' | '5'; link?: string }[]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const { name, body = '', type = '0', link = '' } of entries) {
+    const data = Buffer.from(type === '0' ? body : '');
+    const header = Buffer.alloc(512);
+    const put = (text: string, at: number, size: number) => header.write(text.slice(0, size), at, size, 'utf8');
+    const octal = (value: number, at: number, size: number) => put(`${value.toString(8).padStart(size - 1, '0')}\0`, at, size);
+    put(name, 0, 100);
+    octal(type === '5' ? 0o755 : 0o644, 100, 8);
+    octal(0, 108, 8);
+    octal(0, 116, 8);
+    octal(data.length, 124, 12);
+    octal(1_700_000_000, 136, 12);
+    header.fill(' ', 148, 156);
+    put(type, 156, 1);
+    put(link, 157, 100);
+    put('ustar\0', 257, 6);
+    put('00', 263, 2);
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
+    blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+}
+const MANIFEST = '{"manifest_version":3,"name":"checkout extension"}';
+const EXTENSION = ustarGz([{ name: 'manifest.json', body: MANIFEST }, { name: 'background.js', body: '// checkout background\n' }, { name: 'icons/', type: '5' }, { name: 'icons/a.png', body: 'png' }]);
+const EXTENSION_B64 = EXTENSION.toString('base64');
+const EXTENSION_SHA256 = createHash('sha256').update(EXTENSION).digest('hex');
 
 describe('starting Windows programs when WSL has lost its hook for them', () => {
   /** PowerShell as a real program file (MZ), which only the stand-in launcher can start; it notes each program it was given. */
@@ -408,12 +454,17 @@ describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () =
 
   it('reads the worker program as the line after the token, and tells the Windows side by environment, never by argument', () => {
     const m = machine();
-    const ran = start(m, `placeholder-token\n${BUNDLE_B64}\n`);
+    const ran = start(m, `placeholder-token\n${BUNDLE_B64}\n${EXTENSION_B64}\n`);
     expect(ran.status).toBe(0);
     expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', nodeId: NODE_ID });
     expect(m.calls()).toContain('test-browser=1\n');
     expect(m.calls()).toContain('bundle=C:\\Temp\\aio-lt-winworker-9500.bundle.gz\n');
     expect(m.calls()).toContain(`bundle-text=${PROGRAM}\n`);
+    // The extension sent from the checkout, unpacked into the temp folder for the Windows side, with the hash of what was sent.
+    expect(m.calls()).toContain('extension=C:\\Temp\\aio-lt-winworker-9500.extension\n');
+    expect(m.calls()).toContain('extension-files=./background.js ./icons/a.png ./manifest.json \n');
+    expect(m.calls()).toContain(`extension-manifest=${MANIFEST}\n`);
+    expect(m.calls()).toContain(`extension-hash=${EXTENSION_SHA256}\n`);
     expect(m.calls()).toContain('stand-in=\n');
     expect(m.calls()).toMatch(/wslenv=[A-Z_:]*:AIO_WORKER_TEST_BROWSER\n/);
     expect(readdirSync(join(m.root, 'mnt', 'c', 'Temp'))).toEqual([]);
@@ -422,18 +473,20 @@ describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () =
 
   it('reads the stand-in first and the program second when there is both, and the certificate last', () => {
     const m = machine();
-    const ran = start(m, `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n${CA_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '30', '-', 'tls', 'test-browser']);
+    const ran = start(m, `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n${EXTENSION_B64}\n${CA_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '30', '-', 'tls', 'test-browser']);
     expect(ran.status).toBe(0);
     expect(m.calls()).toContain(`stand-in=${STAND_IN_B64}\n`);
     expect(m.calls()).toContain(`tls-ca=${CA_B64}\n`);
     expect(m.calls()).toContain('test-browser=1\n');
     expect(m.calls()).toContain(`bundle-text=${PROGRAM}\n`);
+    expect(m.calls()).toContain(`extension-hash=${EXTENSION_SHA256}\n`);
   });
 
   it('asks for no test browser without the option, whatever the caller\'s environment holds', () => {
     const plain = machine();
     expect(start(plain, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7'], { AIO_WORKER_TEST_BROWSER: '1' }).status).toBe(0);
     expect(plain.calls()).toContain('test-browser=\n');
+    expect(plain.calls()).toContain('extension=\n');
     const dash = machine();
     start(dash, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', '-'], { AIO_WORKER_TEST_BROWSER: '1' });
     expect(dash.calls()).toContain('test-browser=\n');
@@ -446,12 +499,35 @@ describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () =
     expect(ranBad.status).toBe(4);
     expect(ranBad.stderr).toContain('test browser option');
     expect(bad.calls()).toBe('');
-    for (const input of ['placeholder-token\n', 'placeholder-token\n\n', 'placeholder-token\nnot base64!\n', `placeholder-token\n${notGzip}\n`]) {
+    for (const input of ['placeholder-token\n', 'placeholder-token\n\n', 'placeholder-token\nnot base64!\n', `placeholder-token\n${notGzip}\n${EXTENSION_B64}\n`]) {
       const m = machine();
       const ran = start(m, input);
       expect(ran.status === 4 || /"status":"failed"/.test(ran.stdout), input.slice(-20)).toBe(true);
       expect(ran.stderr + ran.stdout).toMatch(/worker program/);
       expect(m.calls()).toBe('');
+    }
+  }, 60_000);
+
+  it('refuses a browser extension that is missing, damaged or not safe to unpack, before the Windows side is asked anything', () => {
+    const archives: Record<string, string> = {
+      missing: '',
+      'not base64': 'not base64!',
+      'not gzip': Buffer.from('plain text, not gzip').toString('base64'),
+      'no manifest at the top': ustarGz([{ name: 'background.js', body: 'x' }, { name: 'sub/', type: '5' }, { name: 'sub/manifest.json', body: '{}' }]).toString('base64'),
+      'a name that climbs out': ustarGz([{ name: 'manifest.json', body: '{}' }, { name: '../evil.js', body: 'x' }]).toString('base64'),
+      'an absolute name': ustarGz([{ name: 'manifest.json', body: '{}' }, { name: '/tmp/evil.js', body: 'x' }]).toString('base64'),
+      'a hidden name': ustarGz([{ name: 'manifest.json', body: '{}' }, { name: '.hidden', body: 'x' }]).toString('base64'),
+      'a link': ustarGz([{ name: 'manifest.json', body: '{}' }, { name: 'out', type: '2', link: '/etc' }]).toString('base64'),
+    };
+    for (const [what, line] of Object.entries(archives)) {
+      const m = machine();
+      const ran = start(m, `placeholder-token\n${BUNDLE_B64}\n${line}\n`);
+      expect(ran.status === 4 || /"status":"failed"/.test(ran.stdout), what).toBe(true);
+      expect(ran.stderr + ran.stdout, what).toMatch(/browser extension/);
+      expect(m.calls(), what).toBe('');
+      expect(readdirSync(join(m.root, 'mnt', 'c', 'Temp')), what).toEqual([]);
+      const devapps = join(m.base, 'devapps');
+      expect(existsSync(devapps) ? readdirSync(devapps).filter(name => /bundle|extension/.test(name)) : [], what).toEqual([]);
     }
   }, 60_000);
 });
@@ -643,11 +719,105 @@ describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {
     expect(resultOf(none.run(['devapp-worker-resume', '9500']).stdout)).toMatchObject({ status: 'failed' });
   });
 
+  it('does not call a stop done when PowerShell cannot be reached and this computer has a mark of a worker for the port', () => {
+    const none = machine(false);
+    expect(resultOf(none.run(['devapp-worker-stop', '9500']).stdout)).toMatchObject({ status: 'none', reason: expect.stringContaining('nothing to stop') });
+    // A copy elsewhere's worker (the .remote mark), then this computer's own copy's (the winworker mark in its folder).
+    const devapps = join(none.base, 'devapps');
+    mkdirSync(join(devapps, 'apps', '9501'), { recursive: true });
+    writeFileSync(join(devapps, 'winworker-9500.remote'), `${Math.floor(Date.now() / 1000)}\n`);
+    writeFileSync(join(devapps, 'apps', '9501', 'winworker'), '');
+    for (const port of ['9500', '9501']) {
+      const stopped = none.run(['devapp-worker-stop', port]);
+      expect(stopped.status).toBe(0);
+      expect(resultOf(stopped.stdout)).toMatchObject({ status: 'failed', reason: expect.stringContaining('could not be stopped') });
+    }
+    expect(existsSync(join(devapps, 'winworker-9500.remote'))).toBe(true);
+    expect(existsSync(join(devapps, 'apps', '9501', 'winworker'))).toBe(true);
+  });
+
+  it('gives back the saved node id when PowerShell cannot be reached after an earlier stop confirmed the worker gone, so its node is still revoked', () => {
+    const none = machine(false);
+    const devapps = join(none.base, 'devapps');
+    mkdirSync(devapps, { recursive: true });
+    // An earlier stop removed the marks once it confirmed the worker gone; the node id stays until the node is revoked.
+    writeFileSync(join(devapps, 'winworker-9502.node'), '11111111-2222-4333-8444-555555555555\n');
+    const stopped = none.run(['devapp-worker-stop', '9502']);
+    expect(stopped.status).toBe(0);
+    expect(resultOf(stopped.stdout)).toEqual({ status: 'stopped', processGone: true, folderGone: true, nodeId: '11111111-2222-4333-8444-555555555555', installedRelayUnchanged: null });
+    expect(existsSync(join(devapps, 'winworker-9502.node'))).toBe(true);
+    // A saved "registrations changed" verdict nobody has heard yet is given with it, once; one saved for another node is not.
+    writeFileSync(join(devapps, 'winworker-9502.relay-changed'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+    expect(resultOf(none.run(['devapp-worker-stop', '9502']).stdout)).toMatchObject({ installedRelayUnchanged: null });
+    writeFileSync(join(devapps, 'winworker-9502.relay-changed'), '11111111-2222-4333-8444-555555555555\n');
+    expect(resultOf(none.run(['devapp-worker-stop', '9502']).stdout)).toMatchObject({ nodeId: '11111111-2222-4333-8444-555555555555', installedRelayUnchanged: false });
+    expect(existsSync(join(devapps, 'winworker-9502.relay-changed'))).toBe(false);
+    // A saved id that cannot be read is not taken as nothing to stop either.
+    writeFileSync(join(devapps, 'winworker-9502.node'), 'not a node id\n');
+    expect(resultOf(none.run(['devapp-worker-stop', '9502']).stdout)).toMatchObject({ status: 'failed', reason: expect.stringContaining('cannot be read') });
+  });
+
   it('refuses a port with a leading zero for a start and a stop too, so every action on one worker takes the same lock', () => {
     const { run, calls } = machine();
     expect(run(['devapp-worker-start', '09500', '49791', '-', '100.64.0.7'], 'placeholder-token\n').status).toBe(4);
     expect(run(['devapp-worker-stop', '09500']).status).toBe(4);
     expect(calls()).toBe('');
+  });
+});
+
+describe('remote-run.sh devapp-worker-stop and a change to the real workers\' registrations', () => {
+  const CHANGED = `{"status":"stopped","processGone":true,"folderGone":true,"nodeId":"${NODE_ID}","registryGone":true,"installedRelayUnchanged":false}`;
+  const UNKNOWN = '{"status":"stopped","processGone":true,"folderGone":true,"nodeId":null,"registryGone":true,"installedRelayUnchanged":null}';
+  const verdict = (m: ReturnType<typeof machine>) => join(m.base, 'devapps', 'winworker-9500.relay-changed');
+
+  it('says the change once when the caller hears it, and "unknown" after, as before', () => {
+    const m = machine();
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: CHANGED }).stdout)).toMatchObject({ installedRelayUnchanged: false });
+    expect(existsSync(verdict(m))).toBe(false);
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: UNKNOWN }).stdout)).toMatchObject({ nodeId: NODE_ID, installedRelayUnchanged: null });
+  });
+
+  it('says it again at the next stop when the answer could not reach the caller, whose record of the entries went with the folder', () => {
+    const m = machine();
+    // stdout closed: the answer cannot be written, as when the connection has dropped.
+    const lost = spawnSync('bash', ['-c', `bash "$1" devapp-worker-stop 9500 >&-`, 'stop', join(m.base, 'remote-run.sh')], {
+      encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: join(m.root, 'mnt'), FAKE_LOG: join(m.root, 'powershell.log'), WSLENV: '', FAKE_STOP_RESULT: CHANGED },
+    });
+    expect(m.calls(), lost.stderr).toContain('action=stop');
+    expect(existsSync(verdict(m))).toBe(true);
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: UNKNOWN }).stdout)).toMatchObject({ nodeId: NODE_ID, installedRelayUnchanged: false });
+    expect(existsSync(verdict(m))).toBe(false);
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: UNKNOWN }).stdout)).toMatchObject({ installedRelayUnchanged: null });
+  });
+
+  it('says it at the next stop when a failed start found the change and nobody heard that answer', () => {
+    const m = machine();
+    // The start fails after it had made the fixture: its own clean-up compared the entries, then removed the folder with the record.
+    const failed = `{"status":"failed","reason":"Chrome for Testing could not be fetched into the fixture","processGone":true,"folderGone":true,"nodeId":"${NODE_ID}","installedRelayUnchanged":false}`;
+    spawnSync('bash', ['-c', `printf 'placeholder-token\\n' | bash "$1" devapp-worker-start 9500 49791 ${WORKER_START_ID} - 100.64.0.7 >&-`, 'start', join(m.base, 'remote-run.sh')], {
+      encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: join(m.root, 'mnt'), FAKE_LOG: join(m.root, 'powershell.log'), WSLENV: '', AIO_WINWORKER_START_SECONDS: '30', FAKE_START_RESULT: failed },
+    });
+    expect(m.calls()).toContain('action=start');
+    expect(existsSync(verdict(m))).toBe(true);
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: UNKNOWN }).stdout)).toMatchObject({ nodeId: NODE_ID, installedRelayUnchanged: false });
+    expect(existsSync(verdict(m))).toBe(false);
+    // Heard, the failed start's answer is not repeated by the next stop.
+    const heard = m.run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7'], 'placeholder-token\n', { FAKE_START_RESULT: failed });
+    expect(resultOf(heard.stdout)).toMatchObject({ status: 'failed', installedRelayUnchanged: false });
+    expect(existsSync(verdict(m))).toBe(false);
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: UNKNOWN }).stdout)).toMatchObject({ installedRelayUnchanged: null });
+  });
+
+  it('never blames a later worker on the port for an earlier one\'s change that nobody heard', () => {
+    const m = machine();
+    const later = 'cccccccc-1111-4222-8333-dddddddddddd';
+    spawnSync('bash', ['-c', `bash "$1" devapp-worker-stop 9500 >&-`, 'stop', join(m.base, 'remote-run.sh')], {
+      encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: join(m.root, 'mnt'), FAKE_LOG: join(m.root, 'powershell.log'), WSLENV: '', FAKE_STOP_RESULT: CHANGED },
+    });
+    expect(existsSync(verdict(m))).toBe(true);
+    const started = m.run(['devapp-worker-start', '9500', '49791', WORKER_START_ID, '-', '100.64.0.7'], 'placeholder-token\n', { FAKE_START_RESULT: `{"status":"ready","joined":false,"nodeId":"${later}"}` });
+    expect(resultOf(started.stdout)).toMatchObject({ status: 'ready', nodeId: later });
+    expect(resultOf(m.run(['devapp-worker-stop', '9500'], '', { FAKE_STOP_RESULT: UNKNOWN }).stdout)).toMatchObject({ nodeId: later, installedRelayUnchanged: null });
   });
 });
 
@@ -890,6 +1060,21 @@ describe('the Windows worker script text', () => {
   it('gives a test browser its own registry entry and removes only that', () => {
     // The real workers' names are read (before and after) and never written or removed.
     expect(script).toContain('function Read-RealRelay');
+    // A refused read is never "absent": only a missing entry or manifest is, so two refused reads cannot compare equal.
+    // The same holds for the comparison over it and the read of the saved copy (Read-RelayBaseline), which only a missing file empties.
+    const relayReads = script.slice(script.indexOf('function Read-RealRelay'), script.indexOf('function Own-HostKeys'));
+    expect(relayReads).not.toContain('SilentlyContinue');
+    expect(relayReads).not.toContain('Test-Path');
+    const readRealRelay = script.slice(script.indexOf('function Read-RealRelay'), script.indexOf('function Test-RealRelayUnchanged'));
+    expect(readRealRelay.match(/catch \[System\.Management\.Automation\.ItemNotFoundException\]/g)).toHaveLength(2);
+    const readBaseline = script.slice(script.indexOf('function Read-RelayBaseline'), script.indexOf('function Own-HostKeys'));
+    expect(readBaseline).toContain('-ErrorAction Stop');
+    // Every comparison goes through the check that says $null, never true, when a read was refused; a start that needs the
+    // baseline fails when it cannot be read.
+    expect(script.match(/\[string\]::Equals\(\(Read-RealRelay\), \[string\]\$baseline, \[StringComparison\]::Ordinal\)/g)).toHaveLength(1);
+    expect(script).not.toMatch(/\(Read-RealRelay\) -c?eq/);
+    expect(script).toContain('installedRelayUnchanged = (Test-RealRelayUnchanged $realRelayBefore)');
+    expect(script).toContain('try { $realRelayBefore = Read-RealRelay } catch { if ($wantBrowser -or $wantCheckout) { Fail (');
     expect(script).toContain('$realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")');
     expect(script).not.toMatch(/Remove-Item[^\n]*\$realHostNames/);
     expect(script).not.toMatch(/(?:New-Item|Set-Item|New-ItemProperty|Set-ItemProperty|reg(?:\.exe)? )[^\n]*\$nativeHosts/);
@@ -897,16 +1082,56 @@ describe('the Windows worker script text', () => {
     const removals = script.split('\n').filter(line => /Remove-Item -LiteralPath \$key\.PSPath/.test(line));
     expect(removals).toHaveLength(1);
     expect(script).toContain('foreach ($key in (Own-HostKeys))');
+    // A failed read is never "none left": only a missing NativeMessagingHosts folder is empty, other read errors are thrown,
+    // and the stop counts the entry gone only when the read after the removal succeeded.
+    const ownHostKeys = script.slice(script.indexOf('function Own-HostKeys'), script.indexOf('function OwnProcesses'));
+    const namedHostKeys = script.slice(script.indexOf('function Named-HostKeys'), script.indexOf('function Own-HostKeys'));
+    expect(ownHostKeys).not.toContain('SilentlyContinue');
+    expect(namedHostKeys).not.toContain('SilentlyContinue');
+    expect(ownHostKeys).toContain('@(Named-HostKeys $name | Where-Object {');
+    expect(namedHostKeys).toContain('catch [System.Management.Automation.ItemNotFoundException] { return @() }');
+    // The value is read as the worker reads it: unexpanded, and only a plain-text (REG_SZ) one can be its own. Get-ItemProperty
+    // would hand back an expandable value already expanded, with no word of its type.
+    expect(ownHostKeys).not.toContain('Get-ItemProperty');
+    expect(ownHostKeys).toContain('$value = $_.GetValue("", $null, "DoNotExpandEnvironmentNames")');
+    expect(ownHostKeys).toContain('if ($null -eq $value -or $_.GetValueKind("").ToString() -ne "String") { return $false }');
+    // Gone means no entry at all under its name is left, one it did not take as its own included.
+    expect(script).toMatch(/\$registryGone = \$false\n  try \{\n    foreach \(\$key in \(Own-HostKeys\)\)[^\n]*\n    \$registryGone = \(\(Named-HostKeys \(Own-HostName\)\)\.Count -eq 0\)\n  \} catch \{ \$null = \$_ \}/);
+    // Names and values are compared character for character: PowerShell -eq ignores a soft hyphen or a zero-width joiner, and a
+    // path made full loses trailing dots, so either would take an entry the worker calls another one.
+    expect(ownHostKeys).not.toMatch(/(?:PSChildName|\$value|\$manifest|\$resolved|\$own)\s+-(?:i|c)?(?:eq|ne)\b|GetFullPath|Trim\(/);
+    expect(ownHostKeys).toContain('if (-not [string]::Equals([string]$_.PSChildName, $name, [StringComparison]::Ordinal)) { return $false }');
+    expect(ownHostKeys).toContain('[string]::Equals([string]$value, $own, [StringComparison]::Ordinal) })');
+    // A ready answer names the entries; a test-browser start that cannot read them fails (and is undone) instead.
+    expect(script).toContain('catch { if ($wantBrowser) { Fail ("the test browser registry entry could not be read: " + $_.Exception.Message) }; return @() }');
+    expect(script.match(/hostKeys = @\(Own-HostKeyNames\)/g)).toHaveLength(2);
     // The entry belongs to the folder: a stop is not clean while it is there, and says whether the real entries changed.
     expect(script).toContain('folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone)');
     expect(script).toContain('installedRelayUnchanged = $unchanged');
+    // The folder holds the node id and the real workers' baseline a retry needs, so it is removed only once the processes and the
+    // entry are confirmed gone; a start never makes a worker over a folder that is still there.
+    const stopFixture = script.slice(script.indexOf('function Stop-Fixture'), script.indexOf('function Start-Worker'));
+    expect(stopFixture).toMatch(/if \(\$processGone -and \$registryGone -and -not \$relayUnread\) \{\n {4}for \(\$try = 0; [^\n]*\n {6}try \{ Remove-Item -LiteralPath \$root -Recurse -Force/);
+    // The real workers' entries are read before the folder goes, and a read Windows refused keeps the folder and its baseline.
+    expect(stopFixture.indexOf('$unchanged = Test-RealRelayUnchanged $before')).toBeLessThan(stopFixture.indexOf('Remove-Item -LiteralPath $root'));
+    expect(stopFixture).toContain('$relayUnread = $baselineUnread -or ($before -and ($null -eq $unchanged))');
+    // The saved copy is read in one place, where only a missing file is "none": a refused read is never taken for no baseline.
+    expect(script.match(/real-relay\.before"/g)).toHaveLength(2);
+    expect(script.slice(script.indexOf('function Read-RelayBaseline'), script.indexOf('function Own-HostKeys'))).toContain('catch [System.Management.Automation.ItemNotFoundException] { return "" }');
+    expect(stopFixture).toContain('try { $before = Read-RelayBaseline } catch { $baselineUnread = $true }');
+    expect(script).toContain('if ($gone.relayUnread) { $answer["reason"] = "Windows refused reading the browser registrations of the real workers');
+    expect(stopFixture.match(/Remove-Item -LiteralPath \$root/g)).toHaveLength(1);
+    expect(script).toMatch(/\$replaced = Stop-Fixture\n(?:#[^\n]*\n)*if \(Test-Path -LiteralPath \$root\) \{ Fail "an earlier worker for this port could not be confirmed removed[^\n]*\n\$replacedNodeId = \$replaced\.nodeId\n/);
+    // The node of the worker a start ended is named in every answer after that, failed or ready, for the caller to revoke.
+    expect(script).toContain('$replacedNodeId = $null\nfunction Fail($reason) {');
+    expect(script.match(/replacedNodeId = \$replacedNodeId/g)).toHaveLength(2);
     // Hold and resume never touch the registry.
     const holdResume = script.slice(script.indexOf('if ($Action -eq "hold" -or'), script.indexOf('if ($Action -ne "start")'));
     expect(holdResume).not.toMatch(/Own-HostKeys|nativeHosts/);
   });
 
   // Runs only the rule for whose registry entry it is, on stand-in entries: no real registry entry is read.
-  it.skipIf(!existsSync(REAL_POWERSHELL))('takes as its own only the entry its worker registers: that name, pointing at that manifest file', async () => {
+  it.skipIf(!existsSync(REAL_POWERSHELL))('takes as its own only the entry exactly as its worker registers it: that name, a plain-text value naming that manifest file', async () => {
     // Both come from the worker's own code, with Windows paths.
     vi.resetModules();
     vi.doMock('node:path', () => ({ ...win32, default: win32 }));
@@ -915,24 +1140,49 @@ describe('the Windows worker script text', () => {
     vi.doUnmock('node:path');
     vi.resetModules();
     const root = 'C:\\Users\\Some PC\\AppData\\Local\\Temp\\aio-lt-winworker-8443';
-    const home = `${root}\\home`;
+    // The worker's home is the marker's text made absolute (resolveWorkerHome), and the marker holds "$root\\home".
+    const home = win32.resolve(`${root}\\home`);
     const hostName = workerTestBrowserRelayHostName(home);
     const { manifestPath } = browserExtensionNativeHostPaths({ userDataPath: home, chromeNativeMessagingDir: workerTestBrowserNativeMessagingDir(home), hostName });
     const otherName = `${hostName.slice(0, -12)}${'0'.repeat(12)}`;
-    const entries: [name: string, manifest: string][] = [
-      [hostName, manifestPath], [hostName, manifestPath.toUpperCase()],
-      [hostName, `${root}\\foreign-manifest.json`], [hostName, `${manifestPath}\\..\\other.json`], [hostName, 'D:\\elsewhere\\host.json'], [hostName, ''],
-      [otherName, manifestPath], ['com.ai_orchestrator.browser_gateway_relay', manifestPath],
+    // Each stand-in is a registry key as Get-ChildItem gives it: its default value (null when it has none, as Windows says) and
+    // that value's type. The worker reads any type but REG_SZ ("String") as someone else's entry, an expandable one included.
+    // A soft hyphen or a zero-width joiner in the folder or the name, a trailing dot on a folder and spaces around the path are
+    // all another entry to the worker (verification round 2 found the first two taken here).
+    const softHyphen = manifestPath.replace('\\home\\', '\\ho\u00adme\\');
+    const joiner = manifestPath.replace('\\test-browser\\', '\\test-\u200dbrowser\\');
+    const entries: [name: string, manifest: string | null, kind: string][] = [
+      [hostName, manifestPath, 'String'], [hostName, manifestPath.toUpperCase(), 'String'],
+      [hostName, `${root}\\foreign-manifest.json`, 'String'], [hostName, `${manifestPath}\\..\\other.json`, 'String'],
+      [hostName, 'D:\\elsewhere\\host.json', 'String'], [hostName, '', 'String'], [hostName, null, 'String'],
+      [hostName, manifestPath, 'ExpandString'], [hostName, manifestPath, 'MultiString'],
+      [otherName, manifestPath, 'String'], ['com.ai_orchestrator.browser_gateway_relay', manifestPath, 'String'],
+      [hostName, softHyphen, 'String'], [hostName, joiner, 'String'], [hostName, manifestPath.replace('\\home\\', '\\home.\\'), 'String'],
+      [hostName, ` ${manifestPath} `, 'String'], [hostName.replace('_test_', '_te\u00adst_'), manifestPath, 'String'],
+      [hostName.toUpperCase(), manifestPath, 'String'],
     ];
     const rule = script.slice(script.indexOf('function Own-HostName'), script.indexOf('# Only processes that run something in this fixture'));
-    const list = entries.map(([name, manifest], at) => `@{ PSChildName = "${name}"; PSPath = "${at}"; Manifest = "${manifest}" }`).join(', ');
-    const program = `$ErrorActionPreference = "Stop"\n$root = "${root}"\n$nativeHosts = "none"\n$entries = @(${list}) | ForEach-Object { [pscustomobject]$_ }\n`
-      + 'function Get-ChildItem { $entries }\nfunction Get-ItemProperty($LiteralPath) { [pscustomobject]@{ "(default)" = $entries[[int]$LiteralPath].Manifest } }\n'
-      + `${rule}\nWrite-Output ("OWN " + ((Own-HostKeys | ForEach-Object { $_.PSPath }) -join ","))\n`;
+    const list = entries.map(([name, manifest, kind], at) => `@{ PSChildName = "${name}"; PSPath = "${at}"; Manifest = ${manifest === null ? '$null' : `"${manifest}"`}; Kind = "${kind}" }`).join(', ');
+    // Only the unexpanded read is answered, and the type of a value that is not there cannot be asked, as on Windows.
+    const key = '$entries = @(' + list + ') | ForEach-Object { $entry = [pscustomobject]$_\n'
+      + '  $entry | Add-Member ScriptMethod GetValue { param($name, $default, $options) if ($name -ne "" -or $options -ne "DoNotExpandEnvironmentNames") { throw "not the default value, unexpanded" }; $this.Manifest }\n'
+      + '  $entry | Add-Member ScriptMethod GetValueKind { param($name) if ($null -eq $this.Manifest) { throw "no value" }; $this.Kind }\n'
+      + '  $entry }\n';
+    const program = `$ErrorActionPreference = "Stop"\n$root = "${root}"\n$nativeHosts = "none"\n${key}`
+      + 'function Get-ChildItem { $entries }\n'
+      + `${rule}\nWrite-Output ("OWN " + ((Own-HostKeys | ForEach-Object { $_.PSPath }) -join ","))\n`
+      + 'Write-Output ("NAMED " + ((Named-HostKeys (Own-HostName) | ForEach-Object { $_.PSPath }) -join ","))\n';
 
     const ran = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')), { encoding: 'utf8', input: '' });
 
-    expect(ran.stdout.trim()).toBe('OWN 0,1');
+    // Only the entry exactly as the worker writes it, which is also the only one the worker's own clean-up takes as its own.
+    expect(ran.stdout).toMatch(/^OWN 0\r?$/m);
+    for (const taken of /^OWN (.*?)\r?$/m.exec(ran.stdout)![1]!.split(',').map(Number)) {
+      const [name, manifest, kind] = entries[taken]!;
+      expect(name === hostName && kind === 'String' && manifest !== null && manifest === manifestPath, String(taken)).toBe(true);
+    }
+    // Whether any entry is left goes by the name alone, as Windows finds keys (case aside), so one not taken still keeps the stop unclean.
+    expect(ran.stdout).toMatch(/^NAMED 0,1,2,3,4,5,6,7,8,11,12,13,14,16\r?$/m);
   });
 
   it('joins a repeated browser-only start instead of replacing it, and answers a join with the same facts as a fresh start', () => {
@@ -941,9 +1191,9 @@ describe('the Windows worker script text', () => {
     const standIn = script.slice(script.indexOf('if ($standIn -ne "") {\n  # The own command folder'), script.indexOf('# Whatever the build was sent for'));
     expect(standIn).not.toContain('bundle.sha256');
     // The joined answer carries the host entries and the real-entries check that a browser start requires.
-    const joined = script.slice(script.indexOf('$joinBaseline = $null'), script.indexOf('$null = Stop-Fixture'));
-    expect(joined).toContain('hostKeys = @((Own-HostKeys)');
-    expect(joined).toContain('$joinUnchanged = if ($joinBaseline) { (Read-RealRelay) -ceq $joinBaseline } else { $null }');
+    const joined = script.slice(script.indexOf('$joinUnchanged = $null'), script.indexOf('$replaced = Stop-Fixture'));
+    expect(joined).toContain('hostKeys = @(Own-HostKeyNames)');
+    expect(joined).toContain('try { $joinUnchanged = Test-RealRelayUnchanged (Read-RelayBaseline) } catch { $null = $_ }');
     expect(joined).toContain('installedRelayUnchanged = $joinUnchanged');
   });
 
@@ -952,7 +1202,13 @@ describe('the Windows worker script text', () => {
     expect(script).toContain('"@puppeteer/browsers@3.3.2" install "chrome@159.0.8154.59" --path "$root\\cft"');
     // A browser anywhere else (the PC user\'s own Chrome included) is refused, not used.
     expect(script).toContain('$chromeExe.StartsWith("$root\\cft\\", [StringComparison]::OrdinalIgnoreCase)');
-    expect(script).toContain('Copy-Tree "$installed\\resources\\browser-extension" "$root\\resources\\browser-extension" @()');
+    // The extension is the one sent from the checkout, never the installed worker one, and it is part of the build a join must match.
+    expect(script).toContain('Copy-Tree $Extension "$root\\resources\\browser-extension" @()');
+    expect(script).not.toContain('$installed\\resources\\browser-extension');
+    expect(script).toContain('[string]$Extension = "", [string]$ExtensionHash = ""');
+    expect(script).toContain('$ExtensionHash -cnotmatch "^[0-9a-f]{64}$"');
+    expect(script).toContain('$bundleHash = "$bundleHash $ExtensionHash"');
+    expect(script.match(/extensionSha256 = \$ExtensionHash/g)).toHaveLength(2);
     // The config switches on the worker\'s own browser and relay, with no legacy-name registration, and is written to the file only.
     expect(script).toContain('$settings["extensionRelay"] = [ordered]@{ enabled = $true; legacyNameRegistration = $false; testBrowserPath = $chromeExe; testBrowserSharedTab = $true }');
     expect(script).toContain('$haveBrowser -eq $wantBrowser');
@@ -1076,6 +1332,302 @@ describe('the Windows worker script text', () => {
       rmSync(join(here, name), { force: true });
     }
   });
+
+  // Runs only the real-entries read of the worker script under the real PowerShell, with the registry read replaced by a
+  // stand-in, so nothing of this computer's registry is read or written.
+  it.skipIf(!existsSync(REAL_POWERSHELL))('never takes a read Windows refused for an absent entry, so refused reads never compare as unchanged', () => {
+    const temp = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim();
+    const here = `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}`;
+    const functions = script.slice(script.indexOf('function Read-RealRelay'), script.indexOf('function Own-HostKeys'));
+    const manifest = `aio-relayread-${process.pid}.json`;
+    writeFileSync(join(here, manifest), '{}');
+    const name = `aio-relayread-${process.pid}.ps1`;
+    // $mode picks what the stand-in registry answers: every entry missing, every read refused, or one entry naming a manifest
+    // (present, then gone). "real" uses the real registry read on a key no one has, so only its own missing-key error is seen.
+    writeFileSync(join(here, name), `param([string]$mode)
+$ErrorActionPreference = "Stop"
+$nativeHosts = "HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts"
+if ($mode -eq "real") { $nativeHosts = "HKCU:\\Software\\aio-spec-absent-${process.pid}" }
+$realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")
+if ($mode -ne "real") {
+  function Get-ItemProperty([string]$LiteralPath, $ErrorAction) {
+    if ($mode -eq "denied") { throw (New-Object System.Security.SecurityException "Requested registry access is not allowed.") }
+    if ($mode -ne "missing" -and $LiteralPath.EndsWith("_relay")) { return [pscustomobject]@{ "(default)" = $(if ($mode -eq "gone") { "${temp}nothing-${manifest}" } else { "${temp}${manifest}" }) } }
+    throw (New-Object System.Management.Automation.ItemNotFoundException "Cannot find path because it does not exist.")
+  }
+}
+${functions}
+try { $read = Read-RealRelay; Write-Output ("READ " + $read) } catch { Write-Output ("THROWN " + $_.Exception.GetType().Name) }
+$baseline = "{}"
+if ($mode -ne "denied") { $baseline = Read-RealRelay }
+Write-Output ("UNCHANGED " + $(if ($null -eq (Test-RealRelayUnchanged $baseline)) { "null" } else { Test-RealRelayUnchanged $baseline }))
+# A baseline that differs only by a soft hyphen, which PowerShell -ceq would call equal.
+if ($mode -eq "missing") { Write-Output ("SOFT " + (Test-RealRelayUnchanged $baseline.Replace("absent", "ab$([char]0xAD)sent"))) }
+`);
+    const run = (mode: string) => spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`, mode), { encoding: 'utf8', input: '' }).stdout;
+    try {
+      const allAbsent = '{"com.ai_orchestrator.browser_gateway":"absent","com.ai_orchestrator.browser_gateway_relay":"absent","com.ai_orchestrator.browser_gateway_relay_home_base":"absent"}';
+      expect(run('real')).toContain(`READ ${allAbsent}`);
+      const missing = run('missing');
+      expect(missing).toContain('READ {"com.ai_orchestrator.browser_gateway":"absent","com.ai_orchestrator.browser_gateway_relay":"absent","com.ai_orchestrator.browser_gateway_relay_home_base":"absent"}');
+      expect(missing).toContain('UNCHANGED True');
+      expect(missing).toContain('SOFT False');
+      const denied = run('denied');
+      expect(denied).toContain('THROWN SecurityException');
+      // A refused read against any baseline says nothing, which a start (requiring true) refuses and a stop keeps its folder for.
+      expect(denied).toContain('UNCHANGED null');
+      expect(run('present')).toMatch(/"com\.ai_orchestrator\.browser_gateway_relay":"[^"|]+\|[0-9A-F]{64}"/);
+      expect(run('gone')).toMatch(/"com\.ai_orchestrator\.browser_gateway_relay":"[^"|]+\|"/);
+    } finally {
+      rmSync(join(here, name), { force: true });
+      rmSync(join(here, manifest), { force: true });
+    }
+  });
+
+  // Runs the stop of the worker script under the real PowerShell on a throwaway folder, with its process, registry and real-entries
+  // reads replaced by stand-ins, so nothing of this computer is touched. Only the saved copy of the real entries is read for real.
+  it.skipIf(!existsSync(REAL_POWERSHELL))('keeps the folder and its saved copy when Windows refuses reading that copy, and removes it otherwise', () => {
+    const temp = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim();
+    const here = `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}`;
+    const relay = script.slice(script.indexOf('function Read-RealRelay'), script.indexOf('function Own-HostKeys'));
+    const stop = script.slice(script.indexOf('function Stop-Fixture'), script.indexOf('function Start-Worker'));
+    const name = `aio-stopbaseline-${process.pid}.ps1`;
+    const folder = `aio-stopbaseline-${process.pid}`;
+    // $mode: "saved" has a readable copy that matches, "none" has no copy (a worker without a test browser), "denied" has a copy
+    // that this script holds open with no sharing, so Windows itself refuses the read (a sharing violation, as when another program
+    // holds the file).
+    writeFileSync(join(here, name), `param([string]$mode)
+$ErrorActionPreference = "Stop"
+$root = "${temp}${folder}"
+$null = New-Item -ItemType Directory -Force -Path $root
+if ($mode -ne "none") { [IO.File]::WriteAllText("$root\\real-relay.before", "{}") }
+${relay}
+${stop}
+function Read-RealRelay { return "{}" }
+function Read-NodeId { return "node-1" }
+function Stop-OwnProcesses { return $true }
+function Own-HostKeys { return @() }
+function Named-HostKeys($name) { return @() }
+$held = $null
+if ($mode -eq "denied") { $held = [IO.File]::Open("$root\\real-relay.before", "Open", "Read", "None") }
+$gone = Stop-Fixture
+if ($held) { $held.Close() }
+Write-Output ("RESULT relayUnread=" + $gone.relayUnread + " folderGone=" + $gone.folderGone + " unchanged=" + $(if ($null -eq $gone.installedRelayUnchanged) { "null" } else { $gone.installedRelayUnchanged }) + " savedLeft=" + (Test-Path -LiteralPath "$root\\real-relay.before"))
+Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+`);
+    const run = (mode: string) => spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`, mode), { encoding: 'utf8', input: '' });
+    try {
+      expect(run('saved').stdout).toContain('RESULT relayUnread=False folderGone=True unchanged=True savedLeft=False');
+      // No copy at all is the real missing-file error, which is the only one read as no baseline.
+      expect(run('none').stdout).toContain('RESULT relayUnread=False folderGone=True unchanged=null savedLeft=False');
+      // A refused read keeps the folder, so the stop is not clean (folderGone false) and a later stop still has the copy.
+      expect(run('denied').stdout).toContain('RESULT relayUnread=True folderGone=False unchanged=null savedLeft=True');
+    } finally {
+      rmSync(join(here, name), { force: true });
+      rmSync(join(here, folder), { recursive: true, force: true });
+    }
+  });
+
+  // Runs the wait of the worker script under the real PowerShell and Windows's own Node, with a stand-in worker program in a throwaway
+  // folder: the real cmd.exe launch, its output file read while the stand-in writes it, both ways the wait can end, and a resume
+  // after a hold, whose folder still holds the output of the earlier run. Each case has a folder of its own and they run side by
+  // side: one after another they took 80 to 186 seconds on the PC, most of it listing Windows processes (about 4 seconds a time).
+  it.skipIf(!existsSync(REAL_POWERSHELL))('waits out a slow registration, says whether the worker stopped or only took too long, and never takes an earlier run\'s registration', async () => {
+    const temp = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim();
+    const here = `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}`;
+    const start = script.slice(script.indexOf('function Start-Worker'), script.indexOf('# Proof that the worker program'));
+    // The real hold: it ends the processes of the fixture and waits until Windows has them gone, so their output files are free.
+    const stop = script.slice(script.indexOf('function OwnProcesses'), script.indexOf('function Stop-Fixture'));
+    expect(stop).toContain('function Stop-OwnProcesses');
+    expect(script).toContain('$registerSeconds = 150');
+    const name = `aio-startwait-${process.pid}.ps1`;
+    const folders: string[] = [];
+    // $lateOpen: the launcher opens its output file about 2 seconds after it starts, as cmd.exe can on a busy PC. On an idle one
+    // it opens it before the first look, and an earlier run's registration would go unnoticed by this test.
+    writeFileSync(join(here, name), `param([string]$folder, [string]$mode, [int]$seconds, [string]$lateOpen)
+$ErrorActionPreference = "Stop"
+$root = "${temp}" + $folder
+$env:AIO_SPEC_MODE = $mode
+${start}
+${stop}
+if ($lateOpen -eq "yes") {
+  function Start-Process($FilePath, $ArgumentList, $WorkingDirectory, $WindowStyle, [switch]$PassThru) {
+    $line = $ArgumentList[3].Substring(1, $ArgumentList[3].Length - 2)
+    Microsoft.PowerShell.Management\\Start-Process -FilePath $FilePath -ArgumentList @("/d", "/s", "/c", "\`"ping -n 3 127.0.0.1 >nul & $line\`"") -WorkingDirectory $WorkingDirectory -WindowStyle $WindowStyle -PassThru
+  }
+}
+$result = Start-Worker $seconds
+$gone = Stop-OwnProcesses
+Write-Output ("RESULT ok=" + $result.ok + " reason=" + $result.reason)
+Write-Output ("GONE " + $gone)
+`);
+    // $mode: "slow" registers after 3 seconds of output, "silent" never does, "crash" exits 3 first. $earlier: the folder holds
+    // what a held worker leaves behind, the output of its own run, registration included.
+    const run = (label: string, mode: string, seconds: number, lateOpen = false, earlier = false) => {
+      const folder = `aio-startwait-${process.pid}-${label}`;
+      folders.push(folder);
+      mkdirSync(join(here, folder, 'dist', 'worker-agent'), { recursive: true });
+      writeFileSync(join(here, folder, 'dist', 'worker-agent', 'index.js'), `const mode = process.env.AIO_SPEC_MODE;
+console.log('Connecting to coordinator...');
+if (mode === 'crash') { console.error('boom'); process.exit(3); }
+if (mode === 'slow') setTimeout(() => console.log('[WorkerAgent] Registration accepted { nodeId: 1 }'), 3000);
+setTimeout(() => process.exit(0), 20000);
+`);
+      if (earlier) {
+        writeFileSync(join(here, folder, 'worker.out'), 'Connecting to coordinator...\r\n[WorkerAgent] Registration accepted { nodeId: 0 }\r\n');
+        writeFileSync(join(here, folder, 'worker.err'), 'earlier error\r\n');
+      }
+      return new Promise<{ text: string; out: () => string }>((done) => {
+        const [command, args] = realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`, folder, mode, String(seconds), lateOpen ? 'yes' : 'no');
+        const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let text = '';
+        child.stdout.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+        child.stderr.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+        child.on('close', () => done({ text, out: () => readFileSync(join(here, folder, 'worker.out'), 'utf8') }));
+      });
+    };
+    try {
+      const [slow, silent, crash, resumedSilent, resumedSlow] = await Promise.all([
+        run('slow', 'slow', 15), run('silent', 'silent', 4), run('crash', 'crash', 15),
+        run('resumed-silent', 'silent', 6, true, true), run('resumed-slow', 'slow', 15, true, true),
+      ]);
+      // Each run ends held, its stand-in gone.
+      for (const [label, ran] of Object.entries({ slow, silent, crash, resumedSilent, resumedSlow })) expect(ran.text, label).toContain('GONE True');
+      expect(slow.text).toContain('RESULT ok=True reason=');
+      expect(silent.text).toContain('RESULT ok=False reason=the worker did not register with the coordinator within 4 seconds: Connecting to coordinator...');
+      expect(crash.text).toMatch(/RESULT ok=False reason=the worker stopped \(exit code 3\) before it registered with the coordinator: Connecting to coordinator\.\.\. \| boom/);
+      // A resume after a hold, with a launcher slow to open its output: the earlier registration is never taken for this
+      // worker's, and none of the earlier output is reported as this one's.
+      expect(resumedSilent.text).toContain('RESULT ok=False reason=the worker did not register with the coordinator within 6 seconds: Connecting to coordinator...');
+      expect(resumedSilent.text).not.toContain('earlier error');
+      expect(resumedSilent.text).not.toContain('nodeId: 0');
+      expect(resumedSlow.text).toContain('RESULT ok=True reason=');
+      expect(resumedSlow.out()).toContain('nodeId: 1');
+      expect(resumedSlow.out()).not.toContain('nodeId: 0');
+    } finally {
+      rmSync(join(here, name), { force: true });
+      for (const folder of folders) rmSync(join(here, folder), { recursive: true, force: true });
+    }
+  }, 360_000);
+
+  // Runs the join test of a start and then the resume under the real PowerShell and Windows's own Node, each state in a throwaway
+  // folder of its own, with what a held or broken worker can leave there: its test browser (a copy of node.exe named chrome.exe) or a
+  // cmd.exe, each beside an earlier run's output saying it registered; a worker that never registered; and a registered worker.
+  // The start's join test only reads, so the resume after it finds the same state. A listing of Windows processes takes about 4
+  // seconds on the PC, so the states run side by side.
+  it.skipIf(!existsSync(REAL_POWERSHELL))('keeps or joins only a running, registered worker, and replaces leftover browsers, cmd.exe and unregistered workers', async () => {
+    const temp = spawnSync(...realPowerShell('-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'), { encoding: 'utf8', input: '' }).stdout.trim();
+    const here = `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}`;
+    const functions = script.slice(script.indexOf('function OwnProcesses'), script.indexOf('function Stop-Fixture'));
+    expect(functions).toContain('function Find-Worker');
+    expect(functions).toContain('function Test-WorkerRegistered');
+    const relay = script.slice(script.indexOf('function Read-RealRelay'), script.indexOf('function Own-HostKeys'));
+    const start = script.slice(script.indexOf('function Start-Worker'), script.indexOf('# Proof that the worker program'));
+    const holdResume = script.slice(script.indexOf('if ($Action -eq "hold" -or'), script.indexOf('if ($Action -ne "start")'));
+    const joinFrom = script.indexOf('$config = Join-Path $root "home\\worker-node.json"');
+    const joinBlock = script.slice(joinFrom, script.indexOf('$replaced = Stop-Fixture', joinFrom));
+    // Neither decision may rest on OwnProcesses, which finds leftover browsers and cmd.exe too.
+    expect(holdResume).toContain('if (Test-WorkerRegistered)');
+    expect(joinBlock).toContain('if ((Test-WorkerRegistered) -and');
+    expect(`${holdResume}${joinBlock}`).not.toMatch(/\(OwnProcesses\)\.Count -gt 0/);
+    const name = `aio-workerjoin-${process.pid}.ps1`;
+    const folders: string[] = [];
+    // $state is what is left in the folder; $mode is how the worker the resume starts behaves.
+    writeFileSync(join(here, name), `param([string]$folder, [string]$state, [string]$mode)
+$ErrorActionPreference = "Stop"
+$root = "${temp}" + $folder
+$prefix = "AIO_WINWORKER_RESULT "
+function Say($result) { Write-Output ($prefix + ($result | ConvertTo-Json -Compress)) }
+$registerSeconds = 15
+${functions}
+${relay}
+${start}
+function Own-HostKeyNames { return @() }
+function Describe-Left {
+  $own = @(OwnProcesses)
+  return ("chrome=" + @($own | Where-Object { $_.Name -eq "chrome.exe" }).Count + " cmd=" + @($own | Where-Object { $_.Name -eq "cmd.exe" }).Count + " worker=" + [bool](Find-Worker))
+}
+$earlier = "Connecting to coordinator...\`r\`n[WorkerAgent] Registration accepted { nodeId: 0 }\`r\`n"
+if ($state -eq "chrome") {
+  $null = New-Item -ItemType Directory -Force -Path "$root\\cft"
+  Copy-Item -LiteralPath (Get-Command node.exe).Source -Destination "$root\\cft\\chrome.exe"
+  foreach ($i in 1, 2) { $null = Start-Process -FilePath "$root\\cft\\chrome.exe" -ArgumentList @("-e", "setTimeout(Object,90000)", "--", "\`"$root\\home\\test-browser\\profile\`"") -WindowStyle Hidden -PassThru }
+  [IO.File]::WriteAllText("$root\\worker.out", $earlier)
+}
+if ($state -eq "cmd") {
+  $null = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/c", "ping -n 90 127.0.0.1 >nul & rem $root\\leftover") -WindowStyle Hidden -PassThru
+  [IO.File]::WriteAllText("$root\\worker.out", $earlier)
+}
+if ($state -eq "unregistered") { $env:AIO_SPEC_MODE = "silent"; $null = Start-Worker 3 }
+if ($state -eq "registered") { $env:AIO_SPEC_MODE = "slow"; if (-not (Start-Worker 15).ok) { Write-Output "SETUP FAILED" } }
+Start-Sleep -Milliseconds 800
+Write-Output ("BEFORE " + (Describe-Left))
+$env:AIO_SPEC_MODE = $mode
+$remoteHost = $false; $CoordinatorHost = "none"; $CoordinatorPort = 49791; $scheme = "ws"; $wantPolicy = ""; $wantStandIn = ""; $bundleHash = ""
+$wantChecks = $false; $wantBrowser = $false; $wantTls = $false; $tlsHash = ""; $wantCheckout = $false; $ExtensionHash = ""
+& { ${joinBlock.replace(/exit 0/g, 'return')}
+  Write-Output "START NOT JOINED" }
+$Action = "resume"
+& { ${holdResume.replace(/exit 0/g, 'return')} }
+Write-Output ("AFTER " + (Describe-Left))
+Write-Output ("GONE " + (Stop-OwnProcesses))
+`);
+    const run = (state: string, mode = 'slow') => {
+      const folder = `aio-workerjoin-${process.pid}-${state}-${mode}`;
+      folders.push(folder);
+      mkdirSync(join(here, folder, 'dist', 'worker-agent'), { recursive: true });
+      mkdirSync(join(here, folder, 'home'), { recursive: true });
+      writeFileSync(join(here, folder, 'home', 'worker-node.json'), JSON.stringify({ nodeId: 'node-1', name: 'spec-worker', coordinatorUrl: 'ws://127.0.0.1:49791' }));
+      writeFileSync(join(here, folder, 'dist', 'worker-agent', 'index.js'), `const mode = process.env.AIO_SPEC_MODE;
+console.log('Connecting to coordinator...');
+if (mode === 'crash') { console.error('boom'); process.exit(3); }
+if (mode === 'slow') setTimeout(() => console.log('[WorkerAgent] Registration accepted { nodeId: 1 }'), 1000);
+setTimeout(() => process.exit(0), 90000);
+`);
+      return new Promise<string>((done) => {
+        const [command, args] = realPowerShell('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`, folder, state, mode);
+        const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let text = '';
+        child.stdout.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+        child.stderr.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+        child.on('close', () => done(text.replace(/\r/g, '')));
+      });
+    };
+    try {
+      const [chrome, cmd, unregistered, registered, crashed] = await Promise.all([
+        run('chrome'), run('cmd'), run('unregistered'), run('registered'), run('chrome', 'crash'),
+      ]);
+      for (const [state, text] of Object.entries({ chrome, cmd, unregistered, registered, crashed })) {
+        expect(text, state).toContain('GONE True');
+        expect(text, state).not.toContain('SETUP FAILED');
+      }
+      // What each state left.
+      expect(chrome).toContain('BEFORE chrome=2 cmd=0 worker=False');
+      expect(cmd).toContain('BEFORE chrome=0 cmd=1 worker=False');
+      expect(unregistered).toContain('BEFORE chrome=0 cmd=1 worker=True');
+      expect(registered).toContain('BEFORE chrome=0 cmd=1 worker=True');
+      // A start joins only the registered worker; anything else it replaces.
+      for (const [state, text] of Object.entries({ chrome, cmd, unregistered })) {
+        expect(text, state).toContain('START NOT JOINED');
+        expect(text, state).not.toContain('"status":"ready"');
+      }
+      expect(registered).toContain('AIO_WINWORKER_RESULT {"status":"ready","joined":true,"nodeId":"node-1"');
+      expect(registered).not.toContain('START NOT JOINED');
+      // A resume keeps only the registered worker; anything else is ended, and a worker of its own is started and registers.
+      for (const [state, text] of Object.entries({ chrome, cmd, unregistered })) {
+        expect(text, state).toContain('AIO_WINWORKER_RESULT {"status":"resumed","joined":false,"nodeId":"node-1"');
+        expect(text, state).toContain('AFTER chrome=0 cmd=1 worker=True');
+      }
+      expect(registered).toContain('AIO_WINWORKER_RESULT {"status":"resumed","joined":true,"nodeId":"node-1"');
+      // Leftover browsers and an earlier run's registration, with a worker that will not start: a failure, never "resumed".
+      expect(crashed).toContain('AIO_WINWORKER_RESULT {"status":"failed","reason":"the worker stopped (exit code 3) before it registered');
+      expect(crashed).not.toContain('"status":"resumed"');
+      expect(crashed).toContain('AFTER chrome=0 cmd=0 worker=False');
+    } finally {
+      rmSync(join(here, name), { force: true });
+      for (const folder of folders) rmSync(join(here, folder), { recursive: true, force: true });
+    }
+  }, 360_000);
 
   // Runs only the authority check of the worker script under the real PowerShell, where there is one (the PC's Linux space).
   const hasOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;

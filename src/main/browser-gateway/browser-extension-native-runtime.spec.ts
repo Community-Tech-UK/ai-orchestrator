@@ -308,9 +308,16 @@ describe('browser extension native runtime', () => {
     remove();
     nativeRuntimeMocks.execFileSync.mockImplementationOnce(() => { throw new Error('key not found'); });
     remove();
+    // Its own manifest path with a trailing space, or in other letter case, is another entry: the PC's fixture stop leaves
+    // both, so the worker's own clean-up must too.
+    const own = browserExtensionNativeHostPaths({ userDataPath: tempDir, chromeNativeMessagingDir, hostName }).manifestPath;
+    for (const near of [`${own} `, own.toUpperCase()]) {
+      nativeRuntimeMocks.execFileSync.mockReturnValueOnce(Buffer.from(`\r\n    (Default)    REG_SZ    ${near}\r\n`));
+      remove();
+    }
 
     const calls = nativeRuntimeMocks.execFileSync.mock.calls.map((call) => (call[1] as string[])[0]);
-    expect(calls).toEqual(['QUERY', 'QUERY']);
+    expect(calls).toEqual(['QUERY', 'QUERY', 'QUERY', 'QUERY']);
   });
 
   // LT-520: one Chrome profile has exactly one native-messaging manifest, and

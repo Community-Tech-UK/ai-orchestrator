@@ -21,6 +21,7 @@ vi.mock('../../app/live-test-context', async (importOriginal) => ({
 import { ProviderAccountBindingService, type ClaudeAuthStatusResult } from './provider-account-binding-service';
 import { emitProviderAccountEvent } from './provider-account-events';
 import { materializeWorkerAccountRoute } from '../../../worker-agent/worker-account-route';
+import { ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV } from '../../cli/cli-environment';
 
 const mockExecFile = vi.mocked(execFile);
 
@@ -218,6 +219,17 @@ describe('Claude binding', () => {
     claudeResult = { exitCode: null, stdout: '', timedOut: true };
     expect(await service().checkBinding(profile('claude', 'legacy'))).toMatchObject({ state: 'unavailable', errorCode: 'timeout' });
     expect(seenEnv[0]?.['CLAUDE_CONFIG_DIR']).toBeUndefined();
+  });
+
+  it('checks an isolated disposable worker\'s own default folder for legacy, never this computer\'s sign-in', async () => {
+    process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV] = '/fixture/home/claude-default';
+    try {
+      claudeResult = claudeJson({ loggedIn: false }, 1);
+      expect((await service().checkBinding(profile('claude', 'legacy'))).state).toBe('unauthenticated');
+      expect(seenEnv[0]?.['CLAUDE_CONFIG_DIR']).toBe('/fixture/home/claude-default');
+    } finally {
+      delete process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV];
+    }
   });
 
   it('caches for 30 seconds', async () => {

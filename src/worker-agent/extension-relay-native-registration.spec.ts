@@ -9,6 +9,10 @@ import {
   browserExtensionNativeHostPaths,
 } from '../main/browser-gateway/browser-extension-native-runtime';
 import {
+  createWindowsNativeMessagingRegistry,
+  type WindowsNativeMessagingRegistration,
+} from '../main/browser-gateway/windows-native-messaging-registry';
+import {
   ExtensionRelayNativeRegistration,
   prepareLegacyExtensionRelayNativeHostRuntime,
 } from './extension-relay-native-registration';
@@ -104,6 +108,107 @@ describe('ExtensionRelayNativeRegistration', () => {
     }
   });
 
+  it('leaves a disposable test host key alone when it names a manifest this worker did not write', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-test-host-'));
+    try {
+      const hostName = 'com.ai_orchestrator.browser_gateway_relay_test_0123456789ab';
+      const foreignManifestPath = path.join(scratchRoot, 'foreign-owner', `${hostName}.json`);
+      fs.mkdirSync(path.dirname(foreignManifestPath), { recursive: true });
+      fs.writeFileSync(foreignManifestPath, '{"name":"foreign"}\n', 'utf-8');
+      const registry = makeRegistry();
+      registry.readManifestPath.mockReturnValue({ state: 'path', path: foreignManifestPath });
+      const logger = makeLogger();
+      const chromeNativeMessagingDir = path.join(tempRoot, 'worker', 'NativeMessagingHosts');
+      const manager = new ExtensionRelayNativeRegistration({
+        userDataPath: path.join(tempRoot, 'worker'),
+        hostName,
+        chromeNativeMessagingDir,
+        hostCommand: { exe: AIO_MCP, args: ['native-host'] },
+        registry,
+        allowTemporaryWindowsRegistration: true,
+        logger,
+        now: () => now,
+      });
+
+      const summary = manager.checkAndRepair({ enabled: true, socketPath: path.join(tempRoot, 'relay.sock'), extensionToken: 'extension-token', legacyNameRegistration: false });
+
+      expect(summary).toMatchObject({ registration: 'contested', registrationError: 'foreign_registry_key' });
+      expect(registry.registerHost).not.toHaveBeenCalled();
+      expect(fs.existsSync(browserExtensionNativeHostManifestPath(chromeNativeMessagingDir, hostName))).toBe(false);
+      expect(fs.readFileSync(foreignManifestPath, 'utf-8')).toBe('{"name":"foreign"}\n');
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+
+      // A value of another type (an expandable string naming who knows what) is not this worker's either.
+      registry.readManifestPath.mockReturnValue({ state: 'other' });
+      expect(manager.checkAndRepair({ enabled: true, socketPath: path.join(tempRoot, 'relay.sock'), extensionToken: 'extension-token', legacyNameRegistration: false })).toMatchObject({ registration: 'contested', registrationError: 'foreign_registry_key' });
+      expect(registry.registerHost).not.toHaveBeenCalled();
+
+      // A read that failed says nothing about whose entry it is, so nothing is written until a later read succeeds.
+      registry.readManifestPath.mockReturnValue({ state: 'unreadable' });
+      expect(manager.checkAndRepair({ enabled: true, socketPath: path.join(tempRoot, 'relay.sock'), extensionToken: 'extension-token', legacyNameRegistration: false })).toMatchObject({ registration: 'error', registrationError: 'registry_unreadable' });
+      expect(registry.registerHost).not.toHaveBeenCalled();
+      expect(fs.existsSync(browserExtensionNativeHostManifestPath(chromeNativeMessagingDir, hostName))).toBe(false);
+
+      // Only its own manifest path exactly as it writes it is its own: one differing only in letter case or spacing is another
+      // entry, as the PC's fixture stop also takes it, so nothing is written over it.
+      const own = browserExtensionNativeHostManifestPath(chromeNativeMessagingDir, hostName);
+      for (const near of [own.toUpperCase(), `${own} `]) {
+        registry.readManifestPath.mockReturnValue({ state: 'path', path: near });
+        expect(manager.checkAndRepair({ enabled: true, socketPath: path.join(tempRoot, 'relay.sock'), extensionToken: 'extension-token', legacyNameRegistration: false })).toMatchObject({ registration: 'contested', registrationError: 'foreign_registry_key' });
+      }
+      expect(registry.registerHost).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('with the real registry reader, writes no disposable test host key over an expandable value or a failed read', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-test-host-'));
+    try {
+      const hostName = 'com.ai_orchestrator.browser_gateway_relay_test_0123456789ab';
+      const chromeNativeMessagingDir = path.join(tempRoot, 'worker', 'NativeMessagingHosts');
+      const config = { enabled: true, socketPath: path.join(tempRoot, 'relay.sock'), extensionToken: 'extension-token', legacyNameRegistration: false };
+      const check = (query: () => Buffer) => {
+        const execFileSync = vi.fn((_command: string, args: string[]) => (args[0] === 'QUERY' ? query() : Buffer.from('')));
+        const summary = new ExtensionRelayNativeRegistration({
+          userDataPath: path.join(tempRoot, 'worker'),
+          hostName,
+          chromeNativeMessagingDir,
+          hostCommand: { exe: AIO_MCP, args: ['native-host'] },
+          registry: createWindowsNativeMessagingRegistry({ execFileSync: execFileSync as never }),
+          allowTemporaryWindowsRegistration: true,
+          logger: makeLogger(),
+          now: () => now,
+        }).checkAndRepair(config);
+        return { summary, verbs: execFileSync.mock.calls.map((call) => call[1][0]) };
+      };
+      const failed = (stderr: string) => () => { throw Object.assign(new Error('Command failed'), { status: 1, stderr: Buffer.from(stderr) }); };
+
+      // The verifier's two cases: a present REG_EXPAND_SZ naming an outside manifest, and a query that failed.
+      const expandable = check(() => Buffer.from(`\r\n    (Default)    REG_EXPAND_SZ    C:\\Outside\\${hostName}.json\r\n`));
+      expect(expandable.summary).toMatchObject({ registration: 'contested', registrationError: 'foreign_registry_key' });
+      expect(expandable.verbs).toEqual(['QUERY']);
+      const unreadable = check(failed('ERROR: Access is denied.\r\n'));
+      expect(unreadable.summary).toMatchObject({ registration: 'error', registrationError: 'registry_unreadable' });
+      expect(unreadable.verbs).toEqual(['QUERY']);
+      expect(fs.existsSync(browserExtensionNativeHostManifestPath(chromeNativeMessagingDir, hostName))).toBe(false);
+      // Its own manifest path with a trailing space, or in other letter case, as Windows stores it: another entry.
+      const own = browserExtensionNativeHostManifestPath(chromeNativeMessagingDir, hostName);
+      for (const near of [`${own} `, own.toUpperCase()]) {
+        const spaced = check(() => Buffer.from(`\r\n    (Default)    REG_SZ    ${near}\r\n`));
+        expect(spaced.summary).toMatchObject({ registration: 'contested', registrationError: 'foreign_registry_key' });
+        expect(spaced.verbs).toEqual(['QUERY']);
+      }
+
+      // Only Windows's own "not there" answer lets the test host register.
+      const absent = check(failed('ERROR: The system was unable to find the specified registry key or value.\r\n'));
+      expect(absent.summary).toMatchObject({ registration: 'repaired' });
+      expect(absent.verbs).toEqual(['QUERY', 'ADD']);
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
   it('returns ok without rewriting when registry, manifest, and wrapper already match', () => {
     const registry = makeRegistry();
     const logger = makeLogger();
@@ -125,7 +230,7 @@ describe('ExtensionRelayNativeRegistration', () => {
 
     const first = manager.checkAndRepair(config);
     registry.registerHost.mockClear();
-    registry.readManifestPath.mockReturnValue(first.manifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: first.manifestPath! });
     now += 1_000;
 
     const second = manager.checkAndRepair(config);
@@ -156,7 +261,7 @@ describe('ExtensionRelayNativeRegistration', () => {
       now: () => now,
     });
     const first = before.checkAndRepair(config);
-    registry.readManifestPath.mockReturnValue(first.manifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: first.manifestPath! });
     registry.registerHost.mockClear();
 
     const after = new ExtensionRelayNativeRegistration({
@@ -231,7 +336,7 @@ describe('ExtensionRelayNativeRegistration', () => {
 
     const first = manager.checkAndRepair(originalConfig);
     registry.registerHost.mockClear();
-    registry.readManifestPath.mockReturnValue(first.manifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: first.manifestPath! });
     now += 1_000;
 
     const second = manager.checkAndRepair(updatedConfig);
@@ -258,7 +363,7 @@ describe('ExtensionRelayNativeRegistration', () => {
     );
     fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
     fs.writeFileSync(manifestPath, '{not-json', 'utf-8');
-    registry.readManifestPath.mockReturnValue(manifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: manifestPath });
     const manager = new ExtensionRelayNativeRegistration({
       userDataPath: path.join(scratchRoot, 'worker'),
       chromeNativeMessagingDir,
@@ -301,7 +406,7 @@ describe('ExtensionRelayNativeRegistration', () => {
       allowed_origins: [],
     };
     fs.writeFileSync(manifestPath, `${JSON.stringify(foreignManifest, null, 2)}\n`, 'utf-8');
-    registry.readManifestPath.mockReturnValue(manifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: manifestPath });
     const manager = new ExtensionRelayNativeRegistration({
       userDataPath: path.join(scratchRoot, 'worker'),
       chromeNativeMessagingDir,
@@ -352,7 +457,7 @@ describe('ExtensionRelayNativeRegistration', () => {
       type: 'stdio',
       allowed_origins: [],
     }, null, 2)}\n`, 'utf-8');
-    registry.readManifestPath.mockReturnValue(foreignManifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: foreignManifestPath });
     const manager = new ExtensionRelayNativeRegistration({
       userDataPath: path.join(scratchRoot, 'worker'),
       chromeNativeMessagingDir,
@@ -437,7 +542,7 @@ describe('ExtensionRelayNativeRegistration', () => {
       type: 'stdio',
       allowed_origins: [],
     }, null, 2)}\n`, 'utf-8');
-    registry.readManifestPath.mockReturnValue(foreignManifestPath);
+    registry.readManifestPath.mockReturnValue({ state: 'path', path: foreignManifestPath });
     const manager = new ExtensionRelayNativeRegistration({
       userDataPath: path.join(scratchRoot, 'worker'),
       chromeNativeMessagingDir,
@@ -647,7 +752,7 @@ describe('ExtensionRelayNativeRegistration', () => {
 
   function makeRegistry() {
     return {
-      readManifestPath: vi.fn(() => undefined as string | undefined),
+      readManifestPath: vi.fn((): WindowsNativeMessagingRegistration => ({ state: 'absent' })),
       registerHost: vi.fn(() => true),
       unregisterHost: vi.fn(() => true),
     };

@@ -19,7 +19,13 @@ const extensionManifest = JSON.parse(
 const workerOutfile = process.env['AIO_WORKER_BUILD_OUTFILE'] || 'dist/worker-agent/index.js';
 // Unique per build. The relay and Chrome's native host are the same bundle, so
 // a native host whose id differs from the relay's is running an older build.
-const workerBuildId = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+// A caller may name the id instead (dev-app.js names one from the bundle's own
+// content, so building the same checkout twice gives the same bytes).
+const fixedBuildId = process.env['AIO_WORKER_FIXED_BUILD_ID'];
+if (fixedBuildId !== undefined && !/^[A-Za-z0-9._-]{1,64}$/.test(fixedBuildId)) {
+  throw new Error('AIO_WORKER_FIXED_BUILD_ID must be 1 to 64 letters, digits, dots, underscores or hyphens');
+}
+const workerBuildId = fixedBuildId ?? `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
 
 async function build(): Promise<void> {
   // The same pinned, checksummed fetch used by desktop packaging.

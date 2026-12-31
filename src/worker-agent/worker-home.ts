@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { ISOLATED_WORKER_CLI_DIR_ENV } from '../main/cli/cli-environment';
+import { ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV, ISOLATED_WORKER_CLI_DIR_ENV } from '../main/cli/cli-environment';
 
 /** One checkout owns one worker. The installer writes an absolute path here. */
 export const WORKER_HOME_MARKER = '.aio-worker-home';
@@ -47,16 +47,19 @@ export function isolatedWorkerFolders(workerHome: string): { claudeConfigDir: st
 
 /**
  * Points this worker process at its provider state: the shared root, or (isolated) folders of its own. A worker that is
- * not isolated clears any inherited command folder, so only the config file can redirect which `claude` it runs.
+ * not isolated clears any inherited command folder or default Claude folder, so only the config file can redirect which
+ * `claude` it runs or which sign-in its default account checks and uses.
  */
 export function applyWorkerProviderStateEnv(workerHome: string, serviceMode: boolean, isolated: boolean): void {
   process.env['AI_ORCHESTRATOR_STATE_ROOT'] = workerProviderStateRoot(workerHome, serviceMode, isolated);
   if (!isolated) {
     delete process.env[ISOLATED_WORKER_CLI_DIR_ENV];
+    delete process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV];
     return;
   }
   const folders = isolatedWorkerFolders(workerHome);
   process.env['CLAUDE_CONFIG_DIR'] = folders.claudeConfigDir;
+  process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV] = folders.claudeConfigDir;
   process.env['CODEX_HOME'] = folders.codexHome;
   process.env[ISOLATED_WORKER_CLI_DIR_ENV] = folders.cliDir;
 }

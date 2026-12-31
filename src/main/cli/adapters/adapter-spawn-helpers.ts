@@ -16,6 +16,7 @@ import type { UnifiedSpawnOptions } from './adapter-factory.types';
 import type { ClaudeAccountSpawnEnv } from './account-pool/account-adapter-guards';
 import { configureClaudeNativeSearchMcp } from './claude-native-search-mcp';
 import { getSafeEnvStrict } from '../../security/env-filter';
+import { ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV } from '../cli-environment';
 import { getLogger } from '../../logging/logger';
 import {
   buildBrowserGatewayMcpConfigJson,
@@ -94,6 +95,15 @@ export const CLAUDE_STRIPPED_AUTH_ENV_VARS = [
   'CLAUDE_SECURESTORAGE_CONFIG_DIR',
   'CLAUDE_CONFIG_DIR',
 ] as const;
+
+/**
+ * The `CLAUDE_CONFIG_DIR` a legacy (default sign-in) Claude route or check sets after stripping the ambient one: none, so
+ * `~/.claude` is used, except on an isolated disposable worker, whose default sign-in is its own folder and which must
+ * never read this computer's real one. Read from this process, like the isolated worker's command folder.
+ */
+export function legacyClaudeConfigDir(): string | undefined {
+  return process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV]?.trim() || undefined;
+}
 
 /**
  * Ambient authentication variables removed from profile-routed Codex children.

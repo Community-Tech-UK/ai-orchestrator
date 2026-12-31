@@ -368,7 +368,7 @@ async function teardown(deps, port, files, write) {
 }
 
 async function start({ options, files, deps, write }) {
-  if (deps.platform === 'win32') throw new UsageError('a test-owned browser is refused on Windows (its native-host registry is machine-wide); use the test Mac');
+  if (deps.platform === 'win32') throw new UsageError('this runner starts its test-owned browser on a Mac or Linux computer only; a worker on the Windows PC gets one from dev-app.js worker-start --test-browser');
   const { port, coordinatorPort, count } = options;
   const socketPath = path.join(files.worker(count).configDir, 'browser-gateway', 'extension-relay.sock');
   if (socketPath.length > MAX_SOCKET_PATH) throw new UsageError(`the data folder name is too long: the worker's relay socket would be ${socketPath.length} bytes (limit ${MAX_SOCKET_PATH}). Use a shorter /tmp/aio-lt- name`);

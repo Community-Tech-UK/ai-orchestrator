@@ -9,7 +9,7 @@ describe('two worker native links', () => {
   it('registers the second worker without changing the first worker link', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-native-links-'));
     const chromeNativeMessagingDir = path.join(folder, 'Chrome', 'NativeMessagingHosts');
-    const registry = { readManifestPath: () => undefined, registerHost: () => true, unregisterHost: () => true };
+    const registry = { readManifestPath: () => ({ state: 'absent' as const }), registerHost: () => true, unregisterHost: () => true };
     try {
       const register = (name: string, hostName: string) => new ExtensionRelayNativeRegistration({
         userDataPath: path.join(folder, name), hostName, chromeNativeMessagingDir, registry,

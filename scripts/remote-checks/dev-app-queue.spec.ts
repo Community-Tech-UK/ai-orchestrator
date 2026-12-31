@@ -62,7 +62,8 @@ async function fixture() {
   const machine = { nodeName: 'pc', host: 'pc-host', ssh };
   const mac = { nodeName: 'mac', host: 'mac-host', platform: 'darwin', ssh };
   const config = (changes = {}) => writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...machine, moreMachines: [mac], ...changes }));
-  const load = (changes = {}) => writeFileSync(join(dir, 'load'), JSON.stringify({ load: 0, cores: 4, copies: 0, limit: 2, copy: null, ...changes }));
+  // Every field the far script's devapp-load always writes: an answer without them says nothing about the copy and is not read.
+  const load = (changes = {}) => writeFileSync(join(dir, 'load'), JSON.stringify({ load: 0, cores: 4, copies: 0, limit: 2, copy: null, kept: false, ...changes }));
   config();
   load();
   const args = ['--queue-computer', 'pc', '--queue-run', 'example-run'];
@@ -99,8 +100,10 @@ describe('queue-owned disposable copies', () => {
     expect((await f.run('start', [...f.args, '--needs', 'codex'])).code).toBe(3);
     f.load({ copies: 2 });
     expect((await f.run('start')).code).toBe(1);
-    f.load({ copy: { data: '/tmp/aio-lt-other' } });
-    expect((await f.run('start')).code).toBe(1);
+    f.load({ copy: { tree: 'other', data: '/tmp/aio-lt-other', mode: 'dev', fakeKeys: 'none' }, kept: true });
+    const taken = await f.run('start');
+    expect(taken.code).toBe(1);
+    expect(taken.output).toContain('the debugging port is already taken');
     f.load();
     writeFileSync(join(f.dir, 'pause'), JSON.stringify({ host: 'pc-host', nodeName: 'pc', ssh: join(f.dir, 'fake-ssh'), paused: true }));
     expect((await f.run('start')).code).toBe(1);

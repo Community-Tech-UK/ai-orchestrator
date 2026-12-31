@@ -434,7 +434,8 @@ A check of a **worker-side change with a real signed-in Claude, before it is rel
 one) with the PC user's own AI tool sign-ins, instead of the installed worker's program. It signs nothing in and works
 with `--tls`, but not with `--claude-stand-in`, `--test-browser` or `--codex-login-identity`. Once the node is connected
 and lists its Claude sign-ins, the receipt adds `checkoutProgram` (commit, whether there were uncommitted changes, program
-checksum), `claudeLinearRun`, `claudeReplyOnly` (null means that program does not have it) and `claudeSignIns` (profile id
+checksum; `--test-browser` and `--claude-stand-in` receipts carry it too, as their program and files also come from the checkout
+the command is run from), `claudeLinearRun`, `claudeReplyOnly` (null means that program does not have it) and `claudeSignIns` (profile id
 and state, never an identity). It lists what that worker can use, not permission to use it: which account a turn may run
 on still follows the account rules.
 
@@ -456,10 +457,12 @@ job there, and puts it in the receipt as `claudeSignIn`; if the copy never shows
 In the copy the sign-ins are in `remoteNodeList()`'s `data[i].capabilities.signIns`, not a top-level field.
 Pipe the **bare** token: a script that prints the token as JSON gives it in quotes, which the copy refuses as "Invalid or
 expired pairing token" (seen 10 December 2026). Before the PC is asked anything the start checks, by the token's hash, that
-the copy holds it unused with at least 120 seconds left, and exits 1 saying so if not.
+the copy holds it unused with at least 420 seconds left (the longest the PC may take to register the worker), and exits 1 saying
+so if not.
 No real login is copied and no provider is contacted. `worker-hold --port <p>` ends only that worker's processes (the copy sees
 the computer go away after about 30 seconds, and keeps what it saved for it); `worker-resume --port <p>` starts it again from
-its own folder as the **same node**; `worker-stop` still removes and revokes it. A live-test copy keeps its own test-machine
+its own folder as the **same node** (it keeps a worker that is still running and registered, ends anything else left in that
+folder first, and succeeds only once the copy lists the node as connected); `worker-stop` still removes and revokes it. A live-test copy keeps its own test-machine
 file at `<data folder>/remote-checks/config.json` (never the computer's real `~/.ai-orchestrator/remote-checks/config.json`).
 Make the stand-in the copy's "test Mac" with this switched off, then use the copy's own Computers and Plan Queue controls:
 
@@ -638,23 +641,46 @@ Windows lets Chrome find a native host only through `HKCU\Software\Google\Chrome
 user, where the PC's real workers hold `..._relay` and `..._relay_home_base`. So the disposable worker never uses those names:
 
 - its worker names its relay `com.ai_orchestrator.browser_gateway_relay_test_<12 hex digits of its home>` (`workerTestBrowserRelayHostName`)
-  and registers that one entry, pointing at a manifest inside its own folder;
+  and registers that one entry, pointing at a manifest inside its own folder. An entry under that name that already points at
+  another manifest is left alone: the relay reports `registration: contested` (`foreign_registry_key`) and the start fails;
 - its Chrome for Testing (the pinned 159 build, fetched by `npx @puppeteer/browsers` into `<fixture>\cft`, never stable Chrome) loads a
   private copy of the extension, `<fixture>\home\test-browser\extension`, whose third bridge name is rewritten to that name. A build
   with no such bridge is refused (`test_browser_extension_has_no_test_bridge`) and the real extension folder is never edited;
-- the worker program is the checkout's (built and sent like a stand-in worker's), the extension is the installed worker's.
+- the worker program is the checkout's (built and sent like a stand-in worker's), and so is the extension: `resources/browser-extension`
+  of the checkout you run the command from (never the folder `dev-app.js` is in, so the main checkout's script sends a queue worktree's
+  program and extension when run from that worktree; the script and `remote-run.sh` are the tool, not what is tested) is sent packed, unpacked by the PC's Linux side (plain files and folders only, `manifest.json` at the top), and the
+  Windows side answers with the hash of what it was sent, which must match and is in the receipt as `testBrowser.extensionSha256`. A
+  running worker is joined only when its program and extension are the same build. The program's build id is named from its own
+  content (`nameBuildByContent` in `dev-app.js`), so the same checkout sends the same bytes and a repeated start joins. A start that
+  ends an earlier worker for the port (another build, say) revokes that worker's node in the copy; the receipt lists the earlier
+  workers' nodes as `replacedNodeIds` with `replacedNodeRevoked`. When one could not be revoked the start exits 1, keeps the new worker
+  and prints the command that removes it. The PC keeps every earlier node it replaced on the port (also one a start cut off part way
+  had ended) until the copy goes, and every later `worker-start` and `worker-stop` of the port names them all again and revokes them
+  (the PC cannot tell that an answer arrived; revoking a node twice changes nothing).
 
 Start the copy on the test Mac (`--mac`), prepare the verified link as in the previous section, issue a pairing token, then
 `dev-app.js worker-start --port <p> --coordinator-port <n> --tls --test-browser < token` (add `--codex-login-identity <email>` for the
 sign-in route). The start waits (up to 7 minutes: the browser is fetched) until the copy lists the node with browser automation, the
-relay and `extensionRelay.testBrowser.state` `running`, and the receipt's `testBrowser` carries `hostEntry`, `signedIn: false` and
-`installedRelayUnchanged: true` (the real workers' three entries and the manifest files they name, hashed, read before and after).
+relay, `extensionRelay.testBrowser.state` `running` with its sign-in tab shared, `extensionRelay.registration` `ok` or `repaired`, and the
+copy's own Browser Gateway health (`browserGetHealth`, `remoteExtensions.nodes`) showing that node's channel `fresh` with `commandsDeliverable`
+and a request from the extension that reached the copy after everything else was ready (`coordinatorPollAgeMs`, on the copy's clock). The
+worker's `extensionRelay.lastExtensionContactAt` proves nothing here: the relay stamps it before forwarding, so it moves on while nothing
+reaches the copy (`relay_not_forwarding`). The receipt's `testBrowser` carries `channelState`, `commandsDeliverable`, `hostEntry`, `extensionSha256`,
+`signedIn: false` and `installedRelayUnchanged: true` (the real workers' three entries and the manifest files they name, hashed, read before
+and after). A start that falls short of any of this, after the worker came up, stops the worker, removes its folder and entry and revokes its
+node; it says so, or that the clean-up could not be confirmed.
 Then run Browser Gateway health, preflight and the tab list against that node, as for the Mac recipe above.
 
 `worker-stop --port <p>` ends the worker and every `node.exe`, `cmd.exe` and `chrome.exe` whose command line names the fixture
-folder, deletes the registry entry (only a `..._relay_test_...` entry whose manifest lies in that folder), then the folder. The
-receipt says `registryGone` and `installedRelayUnchanged`; `folderGone` is false while the entry remains, and the runner reports
-the stop as not clean if the real entries changed. Not proved by this: that a person can sign in on that browser, the device login
+folder, deletes the registry entry (only the one its own worker registers, exactly as it registers it: the host name worked out
+from its home, whose value is plain text (`REG_SZ`) that is, character for character, that home's own manifest path; any other
+entry, even one pointing into the folder, one of another value type such as `REG_EXPAND_SZ`, or one that differs only by case, a
+soft hyphen or a trailing dot, is left alone), then the folder. The receipt says `registryGone` and `installedRelayUnchanged`;
+`registryGone` and `folderGone` are false while any entry under that host name remains, one it left alone included, and the runner reports
+the stop as not clean if the real entries changed. The folder holds the node id and the real entries' baseline, so it is kept until the
+processes and the entry are confirmed gone (a registry that cannot be read keeps it), and a start for that port refuses to make a new
+worker over it. A stop that is not clean keeps the PC's record of the worker, so the copy's own stop
+asks again; if that is not clean either, a `winworker-<port>.remote` mark (`copy-stopped`) has the next start's tidy on the PC retry it. Not proved by this: that a person can sign in on that browser, the device login
 or its approvals, or anything in the PC's everyday Chrome profiles.
 
 ##### Opening a tab no gateway session shares, in that test-owned browser

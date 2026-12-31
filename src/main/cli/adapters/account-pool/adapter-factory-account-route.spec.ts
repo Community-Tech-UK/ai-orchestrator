@@ -47,6 +47,7 @@ import {
   _resetOpenCodeRegionModelMetadataForTesting,
 } from '../../../providers/opencode-region-model-metadata';
 import { OPENCODE_CONFIG_CONTENT_ENV } from '../opencode-adapter-factory';
+import { ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV } from '../../cli-environment';
 import { _resetHardenedModeScopingForTesting, setInstanceHardened } from '../../../instance/lifecycle/hardened-mode-scoping';
 import type { UnifiedSpawnOptions } from '../adapter-factory.types';
 import type { ResolvedAccountRoute } from '../../../../shared/types/provider-account.types';
@@ -154,6 +155,19 @@ describe('createClaudeAdapter account routing', () => {
     expect(env[ACCOUNT_DIALOG_ENV]).toBe('1');
     for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS) {
       expect(env[key], key).toBeUndefined();
+    }
+  });
+
+  it('uses an isolated disposable worker\'s own default folder for a legacy route, never this computer\'s ~/.claude', () => {
+    process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV] = '/fixture/home/claude-default';
+    try {
+      const env = childEnvOf(createClaudeAdapter({ ...base, accountRoute: route('claude', 'legacy') }));
+      expect(env['CLAUDE_CONFIG_DIR']).toBe('/fixture/home/claude-default');
+      for (const key of CLAUDE_STRIPPED_AUTH_ENV_VARS.filter((name) => name !== 'CLAUDE_CONFIG_DIR')) {
+        expect(env[key], key).toBeUndefined();
+      }
+    } finally {
+      delete process.env[ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV];
     }
   });
 

@@ -356,6 +356,8 @@ describe('one press, from start to finish', () => {
     const [first, repeat] = await Promise.all([coordinator.setAside.followUp.press(repo), coordinator.setAside.followUp.press(repo)]);
     expect(repeat[0]!.instanceId).toBe(first[0]!.instanceId);
     await until(() => expect(handed).toHaveLength(2));
+    // The second turn names its jobs before it reports them, and the queue settling does not wait for a stand-in's turn.
+    await Promise.all(unfinishedTurns);
     await quiet(); await quiet();
     expect(handed[1]).toHaveLength(5);
     expect(new Set(handed.flat()).size).toBe(45);

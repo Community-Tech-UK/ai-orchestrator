@@ -151,20 +151,17 @@ export function removeBrowserExtensionNativeHostRuntime(options: {
   if (options.registerInOS ?? chromeNativeMessagingDirWasDefaulted) {
     const registry = options.windowsRegistry ?? createWindowsNativeMessagingRegistry();
     if (options.allowTemporaryWindowsRegistration) {
-      // A disposable test host deletes its key only while the key still names this worker's own manifest. A key that now
-      // names another path (or cannot be read) is not ours to delete.
+      // A disposable test host deletes its key only while the key still names this worker's own manifest, exactly as the
+      // worker wrote it (the PC's fixture stop takes the same entries and no more). A key that now names any other text, one
+      // differing only in case or spacing among them, or that cannot be read, is not ours to delete.
       const registered = registry.readManifestPath(hostName);
-      if (registered !== undefined && sameWindowsPath(registered, manifestPath)) registry.unregisterHost(hostName);
+      if (registered.state === 'path' && registered.path === manifestPath) registry.unregisterHost(hostName);
     } else {
       assertWindowsRegistrationPathIsSafe(manifestPath);
       registry.unregisterHost(hostName);
     }
   }
   return { nativeDir, manifestPath };
-}
-
-function sameWindowsPath(a: string, b: string): boolean {
-  return path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase();
 }
 
 export interface BrowserExtensionNativeHostPaths {

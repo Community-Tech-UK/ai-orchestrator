@@ -3,7 +3,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureExtensionRelayDefaults, loadWorkerConfig } from './worker-config';
-import { buildCliPath, ISOLATED_WORKER_CLI_DIR_ENV } from '../main/cli/cli-environment';
+import { buildCliPath, ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV, ISOLATED_WORKER_CLI_DIR_ENV } from '../main/cli/cli-environment';
+import { legacyClaudeConfigDir } from '../main/cli/adapters/adapter-spawn-helpers';
 import { ConfigUpdateParamsSchema, WorkerNodeExtensionRelaySummarySchema } from '../main/remote-node/rpc-schemas';
 import { WorkerBrowserManager } from './worker-browser-manager';
 import { applyWorkerProviderStateEnv, isolatedWorkerFolders, resolveWorkerHome, workerProviderStateRoot, workerRelayHostName, workerRelaySocketPath } from './worker-home';
@@ -67,6 +68,8 @@ describe('worker home', () => {
       applyWorkerProviderStateEnv(home, false, true);
       expect(process.env['AI_ORCHESTRATOR_STATE_ROOT']).toBe(home);
       expect(process.env['CLAUDE_CONFIG_DIR']).toBe(folders.claudeConfigDir);
+      // Legacy-route checks and spawns strip CLAUDE_CONFIG_DIR, so the default folder is also named where they read it.
+      expect(legacyClaudeConfigDir()).toBe(folders.claudeConfigDir);
       expect(process.env['CODEX_HOME']).toBe(folders.codexHome);
       // Its own command folder comes before every installed CLI, whatever env a caller builds for the child.
       expect(buildCliPath({ PATH: '/usr/bin' }, 'linux').split(':')[0]).toBe(folders.cliDir);
@@ -77,9 +80,10 @@ describe('worker home', () => {
       expect(process.env['AI_ORCHESTRATOR_STATE_ROOT']).toBe(path.join(os.homedir(), '.orchestrator'));
       expect(process.env['CODEX_HOME']).toBeUndefined();
       expect(process.env[ISOLATED_WORKER_CLI_DIR_ENV]).toBeUndefined();
+      expect(legacyClaudeConfigDir()).toBeUndefined();
       expect(buildCliPath({ PATH: '/usr/bin' }, 'linux').split(':')).not.toContain(folders.cliDir);
     } finally {
-      for (const key of ['AI_ORCHESTRATOR_STATE_ROOT', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', ISOLATED_WORKER_CLI_DIR_ENV]) {
+      for (const key of ['AI_ORCHESTRATOR_STATE_ROOT', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', ISOLATED_WORKER_CLI_DIR_ENV, ISOLATED_WORKER_CLAUDE_CONFIG_DIR_ENV]) {
         if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
       }
     }

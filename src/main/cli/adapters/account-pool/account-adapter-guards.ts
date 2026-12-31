@@ -37,6 +37,7 @@ import { resolveAccountProfileHome } from './provider-account-home-resolver';
 import {
   CLAUDE_STRIPPED_AUTH_ENV_VARS,
   CODEX_STRIPPED_AUTH_ENV_VARS,
+  legacyClaudeConfigDir,
 } from '../adapter-spawn-helpers';
 
 /** `-c` override pinning file-based credentials on profile-routed Codex spawns. */
@@ -103,7 +104,8 @@ export interface ClaudeAccountSpawnEnv {
  * - Derived profile: `CLAUDE_CONFIG_DIR=<realpath home>`, every other ambient
  *   auth variable removed. `--bare` is refused: it skips OAuth entirely.
  * - Legacy route (only attached while a pool is active): no `CLAUDE_CONFIG_DIR`,
- *   all ambient auth variables removed, so `~/.claude` subscription auth runs.
+ *   all ambient auth variables removed, so `~/.claude` subscription auth runs;
+ *   an isolated disposable worker sets its own default folder instead.
  * - Both pooled routes add {@link CLAUDE_POOLED_SESSION_ENV}.
  * - No route (no pool): nothing changes.
  */
@@ -113,7 +115,13 @@ export function resolveClaudeAccountSpawnEnv(options: UnifiedSpawnOptions, where
   // A route is only attached while a pool is active, so a legacy route strips
   // ambient auth even where no pool settings exist (a worker node, D10).
   if (isLegacyAccountProfileId(route.profileId)) {
-    return { env: { ...CLAUDE_POOLED_SESSION_ENV }, envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS };
+    const configDir = legacyClaudeConfigDir();
+    return configDir === undefined
+      ? { env: { ...CLAUDE_POOLED_SESSION_ENV }, envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS }
+      : {
+          env: { ...CLAUDE_POOLED_SESSION_ENV, CLAUDE_CONFIG_DIR: configDir },
+          envRemove: CLAUDE_STRIPPED_AUTH_ENV_VARS.filter((key) => key !== 'CLAUDE_CONFIG_DIR'),
+        };
   }
   if (options.bare) {
     throw new Error('A profile-routed Claude spawn cannot use --bare: bare mode skips subscription sign-in.');
