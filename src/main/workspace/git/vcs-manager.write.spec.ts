@@ -76,6 +76,30 @@ describe('VcsManager asynchronous panel reads', () => {
       await fs.rm(repo, { recursive: true, force: true });
     }
   });
+
+  it('reads status without writing the index, so a git add in the same folder is never locked out', async () => {
+    const repo = await makeRepo('vcs-no-lock-');
+    try {
+      const file = path.join(repo, 'a.txt');
+      await fs.writeFile(file, 'a');
+      run(repo, ['add', '.']);
+      run(repo, ['commit', '-qm', 'initial']);
+      const index = path.join(repo, '.git', 'index');
+      const readings: [string, (vcs: VcsManager) => unknown][] = [
+        ['getStatusAsync', vcs => vcs.getStatusAsync()],
+        ['getStatus', vcs => vcs.getStatus()],
+      ];
+      for (const [name, read] of readings) {
+        // New file times with the same content are what makes git refresh the index.
+        await fs.utimes(file, new Date(2020, 0, 1), new Date(2020, 0, 1));
+        const before = await fs.readFile(index);
+        await read(new VcsManager(repo));
+        expect((await fs.readFile(index)).equals(before), name).toBe(true);
+      }
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('VcsManager stageFiles / unstageFiles', () => {

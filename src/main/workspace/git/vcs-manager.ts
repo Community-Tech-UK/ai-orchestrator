@@ -190,6 +190,11 @@ const BINARY_EXTENSIONS = new Set([
 /** Pattern git emits for binary files in unified diffs. */
 const BINARY_DIFF_MARKER = /^Binary files .+ and .+ differ$/m;
 const execFileAsync = promisify(execFile);
+/**
+ * The Source Control panel reads status after every change in every folder it watches, Plan Queue job folders included.
+ * Without this, status takes the index lock to save refreshed file times, and a `git add` running there then fails.
+ */
+const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
 const MAX_REPOSITORY_DISCOVERY_RESULTS = 50;
 const DEFAULT_REPOSITORY_SCAN_IGNORES = new Set([
   '.git',
@@ -240,6 +245,7 @@ export class VcsManager {
     try {
       const result = execFileSync('git', args, {
         cwd: options?.cwd || this.workingDirectory,
+        env: gitEnv(),
         encoding: 'utf-8',
         maxBuffer: 10 * 1024 * 1024, // 10MB buffer for large diffs
         timeout: 30000, // 30 second timeout
@@ -272,6 +278,7 @@ export class VcsManager {
     try {
       const result = await execFileAsync('git', args, {
         cwd,
+        env: gitEnv(),
         encoding: 'utf-8',
         maxBuffer: 10 * 1024 * 1024,
         timeout: options?.timeoutMs ?? 30000,
