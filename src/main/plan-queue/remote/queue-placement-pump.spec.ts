@@ -707,11 +707,29 @@ describe('a session without coordinator tools', () => {
       });
     });
 
-    it('starts nothing anywhere while this Mac is over its load limit or Harness is held', async () => {
-      const f = waitingJobs(['a']);
+    it('fills the other computers but starts nothing here while this Mac is over its load limit', async () => {
+      const f = waitingJobs(['a', 'b', 'c', 'd', 'e']);
       f.load.local = 1_000;
       await f.pass();
-      f.load.local = 1;
+      expect(f.on()).toEqual({ a: 'pc', b: 'pc', c: 'pc', d: 'mac', e: null });
+      f.load.local = 0;
+      await f.pass();
+      expect(f.on()).toMatchObject({ e: 'here' });
+    });
+
+    it('starts a checklist only this Mac can run once it is under its load limit', async () => {
+      const f = waitingJobs(['a']);
+      f.host.getRun('a').config.verifierGates = ['npm run check'];
+      f.load.local = 1_000;
+      await f.pass();
+      expect(f.on()).toEqual({ a: null });
+      f.load.local = 0;
+      await f.pass();
+      expect(f.on()).toEqual({ a: 'default' });
+    });
+
+    it('starts nothing anywhere while Harness is held', async () => {
+      const f = waitingJobs(['a']);
       getWorkAdmission().setGlobalPhase('holding');
       await f.pass();
       expect(f.on()).toEqual({ a: null });

@@ -164,7 +164,7 @@ describe('Plan Queue admission wiring', () => {
         checkPlacement: (item: { id: string }, _run: unknown, _commands: unknown, turns?: unknown) => {
           const nodeName = (item.id === 'needs a Mac' ? ['mac'] as const : ['mac', 'pc'] as const).find(name => free[name]);
           if (!nodeName) return { kind: 'wait', reason: 'Waiting for other checks to finish.', full: true };
-          if (turns) { free[nodeName] -= 1; sent.push(`${item.id} on ${nodeName}`); }
+          if (turns instanceof ChecklistTurns) { free[nodeName] -= 1; sent.push(`${item.id} on ${nodeName}`); }
           return { kind: 'there', nodeName };
         } } });
       await pumpPlanQueue(host);
@@ -446,6 +446,34 @@ describe('Plan Queue admission wiring', () => {
       host.flow.computerPlacement = () => ({ kind: 'there' }) as never;
       await pumpPlanQueue(host);
       expect(starts).toEqual(['a-0']);
+    });
+
+    it.each([['there', ['check b-0']], ['here', []]] as const)('at a light workload level, a busy Mac holds back only checks that run on it (%s)', async (kind, expected) => {
+      const { host, starts } = setUp(2, { b: ['awaiting-slot'] });
+      getWorkAdmission().setWorkloadLevel(1);
+      machine.load = 29; // under the run's own limit of 30, over what the lightest level allows
+      host.loadAverage = () => [29, 29, 29];
+      // The room for a job is asked first, and then the computer is chosen with the real turns.
+      Object.assign(host, { remote: remote({ strictPlacement: () => false, places: () => undefined,
+        checkPlacement: (_item: unknown, _run: unknown, _commands: unknown, turns?: unknown) => turns instanceof ChecklistTurns ? { kind, nodeName: 'pc' } : { kind: 'there', nodeName: 'pc' } }) });
+      await pumpPlanQueue(host);
+      expect(starts).toEqual(expected);
+    });
+
+    it.each([['there', [true]], ['default', [false]]] as const)('at a light workload level, a busy Mac lets a paused job join only a check that runs elsewhere (%s)', async (kind, expected) => {
+      const { host, items } = setUp(3, { b: ['awaiting-slot', 'held awaiting-slot'] });
+      items[1].detail = 'Paused';
+      getWorkAdmission().setWorkloadLevel(2); // the lightest level has room for one job only
+      const joined: boolean[] = [];
+      Object.assign(host, { remote: remote({ strictPlacement: () => false, places: () => undefined, checkPlacement: () => ({ kind, nodeName: 'pc' }) }) });
+      host.flow.startVerification = async (item, resume) => {
+        Object.assign(item, { state: 'verifying' });
+        // The Mac gets busy once the check has its turn, so only the paused job's own admission can refuse it.
+        machine.load = 999;
+        if (item.id === 'b-0') joined.push(resume!(items[1]));
+      };
+      await pumpPlanQueue(host);
+      expect(joined).toEqual(expected);
     });
 
     it('keeps no folder for checks that must run here while triage could not be stopped in another run', async () => {

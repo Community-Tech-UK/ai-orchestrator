@@ -172,7 +172,7 @@ export class PlanQueueVerification {
         : this.turns.placement(item.id);
       if (!grouped && placement?.kind === 'wait') return { kind: 'wait', detail: placement.reason };
       if (strict && !grouped) this.turns.take(item.id, placement!);
-      if (!this.host.checksAdmitted(run, strict && placement?.kind === 'there')) return { kind: 'wait', detail: 'Checks are paused or the computer is busy.' };
+      if (!this.host.checksAdmitted(run, placement?.kind === 'there')) return { kind: 'wait', detail: 'Checks are paused or the computer is busy.' };
       const destination = placement?.kind === 'there' ? placement.nodeName : placement?.kind === 'here' ? 'this Mac' : undefined;
       if (destination && !grouped) this.host.remote?.checking?.set(item.id, placement?.kind === 'there' ? placement.nodeName : '');
       this.host.save({ ...this.host.getItem(item.id), detail: destination && !grouped ? `Checks assigned to ${destination}.` : 'Running checks' });

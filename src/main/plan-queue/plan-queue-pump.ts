@@ -1,7 +1,7 @@
 /** Queue dispatch remains separate from run control and persistence. */
 import type { PlanQueueLandingRetries } from './plan-queue-landing-retries';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import type { CheckPlacement } from './plan-queue-checklist-turns';
+import type { CheckPlacement, CheckRoom } from './plan-queue-checklist-turns';
 import type { CheckWait } from './plan-queue-timings';
 import type { PlanQueueDiscardedRefs } from './plan-queue-discard';
 import type { PlanQueueItemFlow } from './plan-queue-item-flow';
@@ -19,6 +19,9 @@ import { isHeldForJames, isLandingWait, isTerminalItemState, itemHoldsWorkerSlot
 import { queueAdmission } from '../work-admission/queue-admission';
 import { localReviewLimit } from './remote/queue-read-only-placement';
 import { pathCompareKey } from '../util/path-helpers';
+
+/** Asks where a checklist could run, whatever is running there now. */
+const ANY_ROOM: CheckRoom = { hasRoom: () => true };
 
 interface QueuePumpHost extends Pick<PlanQueueFlowHost, 'remote' | 'getRun' | 'getItem' | 'transition' | 'notifyParent' | 'resolveRunParent'> {
   store: PlanQueueStore;
@@ -80,17 +83,21 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       if (!sourceReasons.has(run.id)) sourceReasons.set(run.id, workSourceForRun(run).reasonToHold(run));
       return sourceReasons.get(run.id) != null;
     };
+    /** This Mac's load is over the run's limit. It never holds back work that runs on another computer. */
+    const overloadedFor = (run: PlanQueueRun): boolean => {
+      const { maxLoadAverage } = queueAdmission(run.config, totalJobs, verifying);
+      return oneMinute > maxLoadAverage || fiveMinute > maxLoadAverage;
+    };
     /** Why this job's checks could not start even with a folder and a turn free: no computer or reviewer can take them. */
     const whyNowhereToCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): { why: CheckWait | null; elsewhere: boolean } => {
       // A saved result may need rerunning once the base, document and tree have been rechecked.
       // Choose the reviewer for admission, but keep the checklist limit until that check finishes.
       const review = !checklist || strict && flow.hasSavedChecks?.(item.id);
-      const route = !review ? host.remote?.checkPlacement(item, run, strict ? flow.nextChecks?.(item, run) : undefined) : undefined;
+      const route = !review ? host.remote?.checkPlacement(item, run, strict ? flow.nextChecks?.(item, run) : undefined, ANY_ROOM) : undefined;
       const portableReview = strict && review && !host.remote!.mayReview(item, run) && host.remote!.mayStartReview(item, run, places);
       const elsewhere = route?.kind === 'there' || !!portableReview;
-      const { maxLoadAverage } = queueAdmission(run.config, totalJobs, verifying, elsewhere);
       if (route?.kind === 'wait') return { why: { routeWait: route.reason }, elsewhere };
-      if (!elsewhere && (oneMinute > maxLoadAverage || fiveMinute > maxLoadAverage)) return { why: 'computer-busy', elsewhere };
+      if (!elsewhere && overloadedFor(run)) return { why: 'computer-busy', elsewhere };
       return { why: strict && !elsewhere && !host.remote?.mayReview(item, run) ? 'other-checks' : null, elsewhere };
     };
     const whyNoCheck = (run: PlanQueueRun, item: PlanQueueItem, checklist: boolean): CheckWait | null => {
@@ -162,7 +169,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
         const owner = host.getRun(member.runId);
         if (owner.holdReason || !needsOnlyFolder(member)) return false;
         // The group has already found that the member may run on the leader's computer.
-        if (!queueAdmission(owner.config, totalJobs, verifying, strict && turn?.kind === 'there').canStartWorker(0)) return false;
+        if (!queueAdmission(owner.config, totalJobs, verifying, turn?.kind === 'there').canStartWorker(0)) return false;
         totalJobs += 1;
         return true;
       };
@@ -227,7 +234,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       }
       if (run.status === 'running') {
         const policy = queueAdmission(run.config, totalJobs, verifying);
-        const overloaded = oneMinute > policy.maxLoadAverage || fiveMinute > policy.maxLoadAverage;
+        const overloaded = overloadedFor(run);
         const startTriage = () => {
           if (strict && !stillRunning(run) || sourceHolds(run) || !flow.breaker.canStart(run)
             || !queueAdmission(run.config, totalJobs, verifying, true).canStartTriage()) return;
@@ -306,22 +313,20 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
             startWorker(current, checksBlocked && !verifying);
           });
         }
-        if (!overloaded || strict) {
-          runChecks.set(run.id, items.filter(checkingHere).length);
-          const needsMac = !strict && hasProjectChecklist(run.workspaceCwd, run.config.verifierGates);
-          for (const item of awaitingChecks) {
-            if (flow.isWaitingForUsage(item.id)) { explain(item, 'trying-later'); continue; }
-            if (flow.isClaimed(item.id)) { explain(item, 'checked-together'); continue; }
-            // Checklists are chosen across every run below. Runs are visited in a fixed order, so a busy early run would otherwise always win.
-            if (run.config.verifierGates.length) {
-              checklists.push({ item, run, needsMac });
-              if (run.kind === 'plans' && item.heldAt != null && item.detail === 'Paused') pausedChecks.set(item.id, item);
-              continue;
-            }
-            const why = whyNoCheck(run, item, false);
-            if (why) noCheckYet(item, why); else startCheck(item, run);
+        runChecks.set(run.id, items.filter(checkingHere).length);
+        const needsMac = !strict && hasProjectChecklist(run.workspaceCwd, run.config.verifierGates);
+        for (const item of awaitingChecks) {
+          if (flow.isWaitingForUsage(item.id)) { explain(item, 'trying-later'); continue; }
+          if (flow.isClaimed(item.id)) { explain(item, 'checked-together'); continue; }
+          // Checklists are chosen across every run below. Runs are visited in a fixed order, so a busy early run would otherwise always win.
+          if (run.config.verifierGates.length) {
+            checklists.push({ item, run, needsMac });
+            if (run.kind === 'plans' && item.heldAt != null && item.detail === 'Paused') pausedChecks.set(item.id, item);
+            continue;
           }
-        } else for (const item of awaitingChecks) explain(item, 'computer-busy');
+          const why = whyNoCheck(run, item, false);
+          if (why) noCheckYet(item, why); else startCheck(item, run);
+        }
       } else for (const item of awaitingChecks) explain(item, 'run-on-hold');
       // A run with no items at all is also finished.
       if (store.listItems(run.id).every((item) => isTerminalItemState(item.state))) {
@@ -340,6 +345,8 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
       if (why) { noCheckYet(item, why); continue; }
       const turn = freeComputer(host.getRun(run.id), item);
       if (turn.kind === 'wait') noCheckYet(item, turn.full ? 'other-checks' : { routeWait: turn.reason });
+      // The other computers are full, so this Mac was chosen, and only now does its load matter.
+      else if (turn.kind === 'here' && (overloadedFor(run) || queueAdmission(run.config, 0, 0).whyNoCheck(0) === 'computer-busy')) noCheckYet(item, 'computer-busy');
       else startCheck(item, host.getRun(run.id), turn);
     }
     // Only the 80% option defers ordinary workers. All checklists have now had a chance to start.

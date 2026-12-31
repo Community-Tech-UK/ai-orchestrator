@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { ChecklistTurns } from './plan-queue-checklist-turns';
+import { ChecklistTurns, type CheckPlacement, type CheckRoom } from './plan-queue-checklist-turns';
 import { PlanQueueItemFlow } from './plan-queue-item-flow';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { pumpPlanQueue } from './plan-queue-pump';
@@ -15,22 +15,32 @@ vi.mock('os', async (importOriginal) => {
 });
 afterEach(() => WorkAdmission._resetForTesting());
 
-function fixture(overrides: { load?: number; usage?: boolean; claimed?: boolean; breaker?: boolean; turns?: readonly string[]; status?: PlanQueueRun['status'] } = {}) {
+function fixture(overrides: { load?: number; usage?: boolean; claimed?: boolean; breaker?: boolean; turns?: readonly string[]; status?: PlanQueueRun['status'];
+  gates?: string[]; useThisMac?: boolean; pcTurns?: readonly string[] } = {}) {
   const run: PlanQueueRun = { id: 'run', parentInstanceId: 'chat', parentHistoryThreadId: null, kind: 'plans', workspaceCwd: '/repo',
-    status: overrides.status ?? 'running', config: { ...DEFAULT_PLAN_QUEUE_CONFIG.plans, verifierGates: ['npm test'] },
+    status: overrides.status ?? 'running', config: { ...DEFAULT_PLAN_QUEUE_CONFIG.plans, verifierGates: overrides.gates ?? ['npm test'] },
     relaxation: null, workerProvider: null, workerModel: null, startedAt: 1, endedAt: null };
   const waiting = newPlanQueueItem('waiting', 'run', '/repo/waiting_plan.md', 1, { state: 'awaiting-slot', branchName: 'queue/waiting', worktreePath: '/repo/.worktrees/waiting' });
   const items: PlanQueueItem[] = [waiting];
   const checklistTurns = new ChecklistTurns();
   for (const id of overrides.turns ?? []) checklistTurns.take(id, { kind: 'default' });
+  for (const id of overrides.pcTurns ?? []) checklistTurns.take(id, { kind: 'there', nodeName: 'pc' });
+  // As `chooseInOrder` answers with the 80% option off: nothing is chosen unless it is told how to count the room.
+  const remote = { places: () => undefined, strictPlacement: () => false, learnProject: async () => undefined,
+    checkPlacement: (item: PlanQueueItem, _run: unknown, _commands: unknown, turns?: CheckRoom): CheckPlacement => {
+      if (!turns) return { kind: 'default' };
+      if (turns.hasRoom(item.id, { nodeName: 'pc', platform: 'linux', slots: 3 })) return { kind: 'there', nodeName: 'pc' };
+      return overrides.useThisMac && turns.hasRoom(item.id) ? { kind: 'here' } : { kind: 'wait', reason: 'Waiting for other checks to finish.', full: true };
+    } };
   const waits = new PlanQueueSlotWaits({ recordEvent: vi.fn(), readyForChecksAt: () => null } as never);
   const started: string[] = [];
+  const startedOn: (string | undefined)[] = [];
   const finishLandingCleanup = vi.fn(async () => undefined);
   const announceRun = vi.fn();
   const host: Parameters<typeof pumpPlanQueue>[0] = {
     store: { listActiveRuns: () => [run], listAutomaticLandingsInEndedRuns: () => [], listItems: () => items, listItemsWithKeptFolders: () => [], waits } as never,
     flow: {
-      startItem: async () => undefined, startVerification: async (item: PlanQueueItem) => { started.push(item.id); },
+      startItem: async () => undefined, startVerification: async (item: PlanQueueItem, _resume: unknown, turn?: CheckPlacement) => { started.push(item.id); startedOn.push(turn?.kind); },
       isWaitingForUsage: () => overrides.usage ?? false, isClaimed: () => overrides.claimed ?? false,
       checklistTurns, finishLandingCleanup,
       breaker: { canStart: () => overrides.breaker ?? true, started: () => undefined },
@@ -43,7 +53,7 @@ function fixture(overrides: { load?: number; usage?: boolean; claimed?: boolean;
     isShuttingDown: () => false, isControlling: () => false, finishRun: () => undefined,
     logItemError: (_item, error) => { throw error; }, announceRun,
   };
-  return { host, items, waits, started, finishLandingCleanup, announceRun };
+  return { host, remote, items, waits, started, startedOn, finishLandingCleanup, announceRun };
 }
 
 describe('why a job is waiting for its checks', () => {
@@ -60,6 +70,34 @@ describe('why a job is waiting for its checks', () => {
     expect(started).toEqual([]);
     await pumpPlanQueue(host);
     expect(announceRun.mock.calls).toEqual([['run']]);
+  });
+
+  describe('while this Mac is too busy, with the 80% option off', () => {
+    const busy = { load: 10_000 };
+    const pcFull = { pcTurns: ['a', 'b', 'c'] };
+
+    it('still starts checks that run on another computer', async () => {
+      const { host, remote, startedOn } = fixture(busy);
+      await pumpPlanQueue(Object.assign(host, { remote }));
+      expect(startedOn).toEqual(['there']);
+    });
+
+    it.each([
+      ['the other computer is full', 'other-checks', pcFull],
+      ['the other computer is full and this Mac may help', 'computer-busy', { ...pcFull, useThisMac: true }],
+      ['there is no checklist, only a review here', 'computer-busy', { gates: [] }],
+    ] as const)('starts nothing when %s', async (_when, why, overrides) => {
+      const { host, remote, waits, started } = fixture({ ...busy, ...overrides, gates: 'gates' in overrides ? [] : undefined });
+      await pumpPlanQueue(Object.assign(host, { remote }));
+      expect(started).toEqual([]);
+      expect(waits.whyWaiting('waiting')).toBe(why);
+    });
+
+    it('uses this Mac for them once it is quiet', async () => {
+      const { host, remote, startedOn } = fixture({ ...pcFull, useThisMac: true });
+      await pumpPlanQueue(Object.assign(host, { remote }));
+      expect(startedOn).toEqual(['here']);
+    });
   });
 
   it('records a hold across Harness', async () => {

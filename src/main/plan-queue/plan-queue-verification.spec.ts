@@ -127,6 +127,20 @@ describe('queue verification policy', () => {
     expect(turns.hasRoom('another', { nodeName: 'pc', platform: 'linux', slots: 3 })).toBe(pcStillFree);
   });
 
+  it.each([['there', ['pc']], ['here', []]] as const)('while this Mac is too busy, runs only a checklist the scheduler sent elsewhere (%s)', async (kind, expected) => {
+    const run = host.getRun('run');
+    store.upsertRun({ ...run, config: { ...run.config, verifierGates: ['npm run test:quiet'] } });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { 'test:quiet': 'node scripts/run-tests-quiet.js' } }));
+    Object.assign(host, { checksAdmitted: (_run: unknown, otherComputer?: boolean) => otherComputer === true,
+      remote: { strictPlacement: () => false, checking: new Map<string, string>() } });
+    const turns = new ChecklistTurns();
+    turns.take('item', kind === 'there' ? { kind, nodeName: 'pc' } : { kind });
+    const nodes: (string | undefined)[] = [];
+    const gates = createGates(async (_program, _dir, _signal, env) => { nodes.push(env?.['AIO_QUEUE_CHECK_NODE']); return { exitCode: 69, output: 'Not run: the PC had no free slot' }; });
+    await new PlanQueueVerification(host, gates, { lock: async (_id, action) => action(), waiting: () => false }, turns).prepare(host.getItem('item'));
+    expect(nodes).toEqual(expected);
+  });
+
   describe('a job sent to another computer, which checks the saved commit only', () => {
     function sent(output: string, exitCode = 69) {
       const run = host.getRun('run');
