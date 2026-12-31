@@ -13,6 +13,7 @@ export function workSourceFor(kind: PlanQueueSourceKind | undefined): QueueWorkS
   switch (kind ?? 'markdown') {
     case 'markdown': return markdownWorkSource;
     case 'linear': return linearWorkSource;
+    case 'goal': throw new Error('Goal jobs have no work source yet');
   }
 }
 

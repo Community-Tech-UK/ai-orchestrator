@@ -570,7 +570,7 @@ export interface MobilePlanQueueItemDto {
 
 export interface MobilePlanQueueRunDto {
   id: string;
-  kind: 'plans' | 'livetests' | 'tickets';
+  kind: 'plans' | 'livetests' | 'tickets' | 'goals';
   status: MobilePlanQueueRunStatus;
   workspaceCwd: string;
   startedAt: number;

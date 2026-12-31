@@ -6,7 +6,7 @@ import {
   PlanQueueFolderChecklistsSchema, normalizeChecklistFolder, isAbsoluteChecklistFolder,
   PlanQueueFoldersSchema, PlanQueueSourceKindSchema, triageRecordRef,
   PlanQueueKindSchema, PlanQueueLinearRunQuerySchema,
-  DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueRunConfigSchema, PlanQueueGateRunSchema, PlanQueueRunDtoSchema, PlanQueueStartPayloadSchema,
+  DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueGoalCheckSchema, PlanQueueGoalFinishTestSchema, PlanQueueRunConfigSchema, PlanQueueGateRunSchema, PlanQueueRunDtoSchema, PlanQueueStartPayloadSchema,
 } from '../plan-queue.schemas';
 
 const question = {
@@ -353,5 +353,33 @@ describe('Plan Queue Linear run kind and query', () => {
     expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, tickets: [{ ...ticket, identifier: 'not an address' }] }).success).toBe(false);
     expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, tickets: [{ ...ticket, previewHash: 'ABC' }] }).success).toBe(false);
     expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, tickets: [{ ...ticket, previewHash: 'B'.repeat(64) }] }).success).toBe(false);
+  });
+});
+
+describe('Plan Queue goals', () => {
+  const check = { command: 'npm run test:quiet -- a.spec.ts', proves: 'The export works.' };
+  const commands = (count: number) => ({ kind: 'commands', checks: Array.from({ length: count }, () => check) });
+
+  it('takes a finish test of one to eight commands, or the reason no command is possible', () => {
+    expect(PlanQueueGoalFinishTestSchema.safeParse(commands(1)).success).toBe(true);
+    expect(PlanQueueGoalFinishTestSchema.safeParse(commands(8)).success).toBe(true);
+    expect(PlanQueueGoalFinishTestSchema.safeParse(commands(0)).success).toBe(false);
+    expect(PlanQueueGoalFinishTestSchema.safeParse(commands(9)).success).toBe(false);
+    expect(PlanQueueGoalFinishTestSchema.safeParse({ kind: 'reviewer', why: 'It is about how the page reads.' }).success).toBe(true);
+    expect(PlanQueueGoalFinishTestSchema.safeParse({ kind: 'reviewer' }).success).toBe(false);
+    expect(PlanQueueGoalFinishTestSchema.safeParse({ kind: 'reviewer', why: 'x'.repeat(301) }).success).toBe(false);
+  });
+
+  it('refuses a check with an extra field, no words or words past the limit', () => {
+    expect(PlanQueueGoalCheckSchema.safeParse({ ...check, cwd: '/tmp' }).success).toBe(false);
+    expect(PlanQueueGoalCheckSchema.safeParse({ ...check, command: '   ' }).success).toBe(false);
+    expect(PlanQueueGoalCheckSchema.safeParse({ ...check, command: 'x'.repeat(501) }).success).toBe(false);
+    expect(PlanQueueGoalCheckSchema.safeParse({ ...check, proves: 'x'.repeat(201) }).success).toBe(false);
+  });
+
+  it('checks a goal’s jobs one at a time, so the base branch is merged in before each check', () => {
+    expect(DEFAULT_PLAN_QUEUE_CONFIG.goals.checkBatchSize).toBe(1);
+    expect(DEFAULT_PLAN_QUEUE_CONFIG.goals).toEqual({ ...DEFAULT_PLAN_QUEUE_CONFIG.tickets, checkBatchSize: 1 });
+    expect(PlanQueueRunConfigSchema.safeParse(DEFAULT_PLAN_QUEUE_CONFIG.goals).success).toBe(true);
   });
 });

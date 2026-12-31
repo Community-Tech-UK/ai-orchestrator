@@ -59,8 +59,9 @@ export class QueueWorkScope {
 
   forJob(item: PlanQueueItem, run: PlanQueueRun): QueueScope {
     if (this.protectedOwner?.(run) || run.kind === 'tickets' || run.config.linearRunSession || run.config.capabilityRepairLinearTeams?.length
-      || (item.sourceKind && item.sourceKind !== 'markdown')) return 'protected';
-    if (run.config.keepOnThisMac) return 'pinned';
+      || (item.sourceKind && item.sourceKind !== 'markdown' && item.sourceKind !== 'goal')) return 'protected';
+    // A goal's jobs stay on this Mac; its rounds need no ticket permissions, so it is kept here like a pinned run.
+    if (run.config.keepOnThisMac || item.sourceKind === 'goal') return 'pinned';
     const repair = run.config.capabilityRepairId;
     if (repair) {
       const origins = this.store.capabilities.origins(repair);

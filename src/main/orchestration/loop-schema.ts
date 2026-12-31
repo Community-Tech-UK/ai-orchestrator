@@ -1,6 +1,6 @@
 /**
  * Loop, campaign and Plan Queue SQLite schema and migrations.
- * The migration runner follows conversation-ledger-schema.ts.
+ * The runner that applies them is in loop-schema-runner.ts.
  */
 
 import type { SqliteDriver } from '../db/sqlite-driver';
@@ -18,8 +18,9 @@ import { PLAN_QUEUE_LAND_ANYWAY_MIGRATION } from '../plan-queue/plan-queue-land-
 import { PLAN_QUEUE_SET_ASIDE_MIGRATIONS } from '../plan-queue/plan-queue-set-aside-migration';
 import { SINCE_LAST_LOOKED_MIGRATION } from '../since-last-looked/since-last-looked-migration';
 import { PLAN_QUEUE_REPLAY_MIGRATION } from '../plan-queue/plan-queue-replay-migration';
+import { PLAN_QUEUE_GOAL_MIGRATION } from '../plan-queue/plan-queue-goal-migration';
 
-export const LOOP_SCHEMA_VERSION = 73;
+export const LOOP_SCHEMA_VERSION = 74;
 
 export interface LoopMigration {
   version: number;
@@ -647,54 +648,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   PLAN_QUEUE_AUTO_STATE_MIGRATION,
   PLAN_QUEUE_REPLAY_MIGRATION,
   ...PLAN_QUEUE_SET_ASIDE_MIGRATIONS,
+  PLAN_QUEUE_GOAL_MIGRATION,
 ];
 
-export function createLoopMigrationsTable(db: SqliteDriver): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS loop_migrations (
-      version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL UNIQUE,
-      applied_at INTEGER NOT NULL
-    );
-  `);
-}
-
-export function runLoopMigrations(db: SqliteDriver): void {
-  runLoopMigrationsUpTo(db, Number.POSITIVE_INFINITY);
-}
-
-/**
- * Run migrations only up to (and including) `maxVersion`. Production always
- * calls {@link runLoopMigrations} (no cap); this variant exists so tests can
- * reconstruct an *older* app's schema — e.g. apply only versions ≤ 8 to
- * simulate a pre-worktree-columns database, then assert the v9 migration
- * upgrades it cleanly without data loss.
- */
-export function runLoopMigrationsUpTo(db: SqliteDriver, maxVersion: number): void {
-  createLoopMigrationsTable(db);
-  const applied = new Set(
-    db.prepare('SELECT version FROM loop_migrations')
-      .all<{ version: number }>()
-      .map((r) => r.version),
-  );
-
-  const run = db.transaction(() => {
-    for (const m of LOOP_MIGRATIONS) {
-      if (m.version > maxVersion) continue;
-      if (applied.has(m.version)) continue;
-      if (typeof m.up === 'string') db.exec(m.up);
-      else m.up(db);
-      db.prepare(`
-        INSERT INTO loop_migrations (version, name, applied_at)
-        VALUES (?, ?, ?)
-      `).run(m.version, m.name, Date.now());
-    }
-  });
-
-  // A table rebuild (migration 54) must not cascade into the tables that point at it, and SQLite ignores this switch
-  // inside a transaction, so it is flipped here and put back as it was.
-  const foreignKeys = db.pragma('foreign_keys', { simple: true });
-  db.pragma('foreign_keys = OFF');
-  try { run(); }
-  finally { db.pragma(`foreign_keys = ${foreignKeys ? 'ON' : 'OFF'}`); }
-}
+export { createLoopMigrationsTable, runLoopMigrations, runLoopMigrationsUpTo } from './loop-schema-runner';

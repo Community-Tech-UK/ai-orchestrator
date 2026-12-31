@@ -195,6 +195,13 @@ describe('starting a turn on another computer', () => {
     expect(events).toEqual([]);
   });
 
+  it('keeps a goal’s job on this Mac, without calling it a ticket', async () => {
+    run = { ...run, kind: 'goals', config: { ...DEFAULT_PLAN_QUEUE_CONFIG.goals, baseBranch: 'main' } };
+    rows.set(JOB, { ...current(), sourceKind: 'goal', sourceRef: 'goal:goal-1#1' });
+    expect((await turns.arrange(current(), run)).remote).toBeUndefined();
+    expect(events).toEqual([]);
+  });
+
   it('runs a job here and says why on its timeline when no computer can take it', async () => {
     connected = false;
     const placed = await turns.arrange(current(), run);

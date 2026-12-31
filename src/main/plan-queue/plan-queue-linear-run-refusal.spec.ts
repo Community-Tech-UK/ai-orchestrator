@@ -16,7 +16,7 @@ import { createPlanQueueToolDefinitions } from '../mcp/plan-queue-tools';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import * as queueGit from './plan-queue-git';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
-import { LINEAR_RUN_NOT_HERE_MESSAGE } from './plan-queue-run-create';
+import { GOAL_RUN_NOT_HERE_MESSAGE, LINEAR_RUN_NOT_HERE_MESSAGE } from './plan-queue-run-create';
 import { createPlanQueueToolOperations } from './plan-queue-tool-operations';
 import { PlanQueueStore } from './plan-queue-store';
 import { workSourceForRun } from './plan-queue-work-sources';
@@ -81,6 +81,12 @@ describe('a Linear run is refused wherever the ordinary Start can reach', () => 
 
   it('createPlanQueueRun refuses kind tickets before discovery runs', async () => {
     await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'tickets' })).rejects.toThrow(SENTENCE);
+    nothingHappened();
+  });
+
+  it('createPlanQueueRun refuses kind goals before discovery runs', async () => {
+    expect(GOAL_RUN_NOT_HERE_MESSAGE).toBe('A goal is started with /goal, not from here.');
+    await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'goals' })).rejects.toThrow(GOAL_RUN_NOT_HERE_MESSAGE);
     nothingHappened();
   });
 

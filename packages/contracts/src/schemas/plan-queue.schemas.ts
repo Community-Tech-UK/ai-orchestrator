@@ -10,6 +10,7 @@ import { PlanQueueCapabilityGapSchema } from './plan-queue-capability.schemas';
 import { PlanQueueLinearRunQuerySchema } from './plan-queue-linear-run.schemas';
 import { PlanQueueDecisionSchema, PlanQueueQuestionSchema, PlanQueueTriageRecordSchema } from './plan-queue-triage.schemas';
 export * from './plan-queue-capability.schemas';
+export * from './plan-queue-goal.schemas';
 
 // The saved per-folder checklist and the folder list, in their own file to keep this one under the size limit.
 export * from './plan-queue-folders.schemas';
@@ -27,9 +28,9 @@ export * from './plan-queue-set-aside.schemas';
 // Enum schemas
 // -------------------------------------------------------------------------
 
-export const PlanQueueKindSchema = z.enum(['plans', 'livetests', 'tickets']);
-/** Where an item's work comes from: markdown files, or Linear tickets (`plan-queue-work-source.ts`). */
-export const PlanQueueSourceKindSchema = z.enum(['markdown', 'linear']);
+export const PlanQueueKindSchema = z.enum(['plans', 'livetests', 'tickets', 'goals']);
+/** Where an item's work comes from: markdown files, Linear tickets or a goal's rounds (`plan-queue-work-source.ts`). */
+export const PlanQueueSourceKindSchema = z.enum(['markdown', 'linear', 'goal']);
 
 export const PlanQueueRunStatusSchema = z.enum(['running', 'paused', 'completed', 'cancelled']);
 
@@ -712,6 +713,18 @@ const CANONICAL_GATES = [
   'npm run test:quiet',
 ];
 
+// Linear tickets are code work like a plan, so a run of them has the plan numbers and gates.
+const TICKET_RUN_CONFIG: PlanQueueRunConfig = {
+  workerSlots: 3,
+  verificationSlots: 2,
+  checkBatchSize: 4,
+  maxRounds: 3,
+  maxLoadAverage: 30,
+  postMergeGate: ['npx tsc --noEmit', 'npm run typecheck:spec'],
+  verifierGates: CANONICAL_GATES,
+  relaxSettings: false,
+};
+
 export const DEFAULT_PLAN_QUEUE_CONFIG: Record<PlanQueueKind, PlanQueueRunConfig> = {
   plans: {
     workerSlots: 3,
@@ -735,15 +748,7 @@ export const DEFAULT_PLAN_QUEUE_CONFIG: Record<PlanQueueKind, PlanQueueRunConfig
     verifierGates: ['npx tsc --noEmit', 'npm run lint'],
     relaxSettings: false,
   },
-  // Linear tickets are code work like a plan, so a run of them has the plan numbers and gates.
-  tickets: {
-    workerSlots: 3,
-    verificationSlots: 2,
-    checkBatchSize: 4,
-    maxRounds: 3,
-    maxLoadAverage: 30,
-    postMergeGate: ['npx tsc --noEmit', 'npm run typecheck:spec'],
-    verifierGates: CANONICAL_GATES,
-    relaxSettings: false,
-  },
+  tickets: TICKET_RUN_CONFIG,
+  // A batch size of 1 keeps a goal's job out of group checks, so the base branch is always merged in before them.
+  goals: { ...TICKET_RUN_CONFIG, checkBatchSize: 1 },
 };

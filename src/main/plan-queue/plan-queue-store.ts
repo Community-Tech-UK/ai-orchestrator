@@ -36,6 +36,7 @@ import { PlanQueueCheckerHealth } from './plan-queue-checker-health';
 import { PlanQueueReplayStore } from './plan-queue-replay-store';
 import { PlanQueueJamesAnswersStore } from './plan-queue-james-answers-store';
 import { PlanQueueSetAsideStore } from './plan-queue-set-aside-store';
+import { PlanQueueGoalStore } from './plan-queue-goal-store';
 
 const logger = getLogger('PlanQueueStore');
 
@@ -67,12 +68,13 @@ export class PlanQueueStore {
   readonly replay: PlanQueueReplayStore;
   readonly setAside: PlanQueueSetAsideStore;
   readonly jamesAnswers: PlanQueueJamesAnswersStore;
+  readonly goals: PlanQueueGoalStore;
   /** Slot waits the scheduler measures (in memory); they are written to the history when the item starts. */
   readonly waits: PlanQueueSlotWaits;
   constructor(
     private readonly db: SqliteDriver,
     private readonly now: () => number = Date.now,
-  ) { this.history = new PlanQueueHistoryStore(db, now); this.waits = new PlanQueueSlotWaits(this.history, now); this.capabilities = new PlanQueueCapabilityStore(db, now); this.stepLandings = new PlanQueueStepLandingsStore(db); this.checkerHealth = new PlanQueueCheckerHealth(db, now); this.setAside = new PlanQueueSetAsideStore(db); this.jamesAnswers = new PlanQueueJamesAnswersStore(db); this.replay = new PlanQueueReplayStore(db, now); }
+  ) { this.history = new PlanQueueHistoryStore(db, now); this.waits = new PlanQueueSlotWaits(this.history, now); this.capabilities = new PlanQueueCapabilityStore(db, now); this.stepLandings = new PlanQueueStepLandingsStore(db); this.checkerHealth = new PlanQueueCheckerHealth(db, now); this.setAside = new PlanQueueSetAsideStore(db); this.jamesAnswers = new PlanQueueJamesAnswersStore(db); this.replay = new PlanQueueReplayStore(db, now); this.goals = new PlanQueueGoalStore(db, now); }
 
   /** Runs `fn` as one unit: all its writes are kept or none, and it must not await. Writes by other stores over this database join it. */
   inTransaction<R>(fn: () => R): R { return this.db.transaction(fn)(); }
