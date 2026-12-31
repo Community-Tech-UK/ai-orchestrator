@@ -37,3 +37,6 @@ const LINEAR_MENTION = /linear|lin_api_|lin_oauth_/i;
 export function cliServerReachesLinear(name: string, server: unknown): boolean {
   return LINEAR_MENTION.test(name) || serverReachesLinear(server) || LINEAR_MENTION.test(JSON.stringify(server) ?? '');
 }
+
+/** The id of the one connector a live-test copy's stand-in Linear makes for itself. The connector list never lets AI sessions have it. */
+export const LIVE_TEST_LINEAR_CONNECTOR_ID = 'live-test-linear';

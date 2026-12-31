@@ -54,8 +54,11 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  * - the live-test stand-in Linear's IPC handler (`live-test-linear-stand-in-handlers.ts`): registered only in a live-test copy
  *   (it returns before `ipcMain.handle` otherwise), behind the trusted-sender check. It starts and clears a loopback server of
  *   invented tickets; it calls no real Linear and nothing under `src/main/mcp/` names it.
+ * - the app's start-up steps (`initialization-steps.ts`): in a live-test copy only, they restore that same stand-in's kept
+ *   invented tickets after a Quit and reopen.
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
+  join('src', 'main', 'app', 'initialization-steps.ts'),
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
   join('src', 'main', 'ipc', 'handlers', 'live-test-linear-stand-in-handlers.ts'),
   join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'),
@@ -92,12 +95,14 @@ describe('the Linear call is not reachable by agents', () => {
   it('registers no tool, command or RPC method named for it', () => {
     // Two connector builders name Linear only to leave its connectors out of a session working on a Linear ticket
     // (2026-12-05), and the agent connector service only to refuse adding one there (2026-12-13). They import no
-    // Linear call; the service's tools add and sign in connectors and never call Linear themselves. The `plan-queue start-tickets` command exists on
+    // Linear call; the connector list names Linear only to refuse giving a live-test copy's stand-in to AI sessions
+    // (2026-12-31); the service's tools add and sign in connectors and never call Linear themselves. The `plan-queue start-tickets` command exists on
     // purpose (2026-12-07); it names no Linear call or folder, and the start test below pins its one route.
     const takesLinearAway = [
       join('src', 'main', 'mcp', 'orchestrator-injection-reader.ts'),
       join('src', 'main', 'mcp', 'workspace-mcp-connector-materialize.ts'),
       join('src', 'main', 'mcp', 'connector-agent-service.ts'),
+      join('src', 'main', 'mcp', 'orchestrator-mcp-repository.ts'),
     ];
     const agentRoutes = sourceFiles(join(ROOT, 'src/main/mcp'))
       .map((path) => relative(ROOT, path))

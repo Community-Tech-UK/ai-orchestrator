@@ -24,6 +24,7 @@ import { getCodemem } from '../codemem';
 import { initializeAutomations } from '../automations';
 import { createMailWatchInitializationStep } from './mail-watch-step';
 import { installRuntimeDiagnostics } from './runtime-diagnostics';
+import { isHarnessLiveTest } from './live-test-context';
 import { setupInstanceEventForwarding } from './instance-event-forwarding';
 import { initializePauseFeatureRuntime } from './pause-feature-bootstrap';
 import { initializeMainProcessWatchdog } from '../runtime/main-process-watchdog';
@@ -228,6 +229,18 @@ export function createGovernedProposalInitializationStep(
       logger.warn('Governed proposal initialization failed', { error: error instanceof Error ? error.message : String(error) });
     }
   } };
+}
+
+/**
+ * A live-test copy that was quit and opened again serves its kept stand-in Linear before any page or queue code can ask
+ * for it. Nothing is loaded or run in any other app.
+ */
+export function createLiveTestLinearStandInStep(
+  isLiveTest: () => boolean = isHarnessLiveTest,
+  restore: () => Promise<unknown> = async () =>
+    (await import('../plan-queue/linear/linear-live-test-stand-in-singleton')).getLiveTestLinearStandIn().restore(),
+): AppInitializationStep {
+  return { name: 'Live-test Linear stand-in', fn: async () => { if (isLiveTest()) await restore(); } };
 }
 
 export function createInitializationSteps(
@@ -454,6 +467,7 @@ export function createInitializationSteps(
         }
       },
     },
+    createLiveTestLinearStandInStep(),
     {
       name: 'IPC handlers',
       critical: true,

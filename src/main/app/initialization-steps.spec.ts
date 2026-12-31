@@ -20,6 +20,7 @@ import {
   createReasoningCollapseContinuationInitializationStep,
   createGovernedProposalInitializationStep,
   createInitializationSteps,
+  createLiveTestLinearStandInStep,
   createLocalAiGuardInitializationStep,
   createSessionWatcherAttentionInitializationStep,
 } from './initialization-steps';
@@ -244,3 +245,26 @@ describe('Session watcher attention initialization', () => {
   });
 });
 
+describe('Live-test Linear stand-in start-up step', () => {
+  it('restores only in a live-test copy', async () => {
+    const restore = vi.fn(async () => undefined);
+    await createLiveTestLinearStandInStep(() => false, restore).fn();
+    expect(restore).not.toHaveBeenCalled();
+    await createLiveTestLinearStandInStep(() => true, restore).fn();
+    expect(restore).toHaveBeenCalledOnce();
+  });
+
+  it('runs before the page\'s handlers and the Plan Queue can ask Linear anything', () => {
+    const names = createInitializationSteps({
+      instanceManager: {} as InstanceManager,
+      windowManager: {} as WindowManager,
+      isStatelessExecProvider: () => false,
+      getNodeLatencyForInstance: () => undefined,
+      syncRemoteNodeMetricsToLoadBalancer: () => undefined,
+    }).map((candidate) => candidate.name);
+    const at = names.indexOf('Live-test Linear stand-in');
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(names.indexOf('IPC handlers'));
+    expect(at).toBeLessThan(names.indexOf('Plan queue coordinator'));
+  });
+});

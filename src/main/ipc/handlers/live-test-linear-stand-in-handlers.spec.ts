@@ -43,7 +43,9 @@ describe('live-test Linear stand-in handler', () => {
   it('passes each action to the stand-in', async () => {
     registerLiveTestLinearStandInHandlers();
     expect(await call({ action: 'start', tickets: 3 })).toEqual({ success: true, data: { running: true } });
-    expect(standIn.start).toHaveBeenCalledWith(3);
+    expect(standIn.start).toHaveBeenCalledWith(3, undefined);
+    expect(await call({ action: 'start', tickets: 1, keepAcrossRestart: true })).toMatchObject({ success: true });
+    expect(standIn.start).toHaveBeenLastCalledWith(1, true);
     expect(await call({ action: 'status' })).toEqual({ success: true, data: { running: true } });
     expect(await call({ action: 'edit', ticket: 'ORC-1', status: 'Todo' })).toMatchObject({ success: true });
     expect(standIn.edit).toHaveBeenCalledWith('ORC-1', 'Todo');
@@ -63,6 +65,7 @@ describe('live-test Linear stand-in handler', () => {
     ['an unknown action', { action: 'inject' }],
     ['too many tickets', { action: 'start', tickets: 6 }],
     ['extra fields on start', { action: 'start', url: 'https://example.test' }],
+    ['a keep choice that is not yes or no', { action: 'start', keepAcrossRestart: 'yes' }],
     ['a ticket outside the scratch team', { action: 'edit', ticket: 'ENG-1', status: 'Todo' }],
     ['a status the workspace does not have', { action: 'edit', ticket: 'ORC-1', status: 'Shipped' }],
     ['extra fields on clear', { action: 'clear', force: true }],

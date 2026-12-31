@@ -288,7 +288,12 @@ export const LiveTestTestMacPayloadSchema = z.discriminatedUnion('action', [
 
 /** Live-test copy only: its own stand-in Linear. Tickets and statuses are named by this workspace's own identifiers and status names. */
 export const LiveTestLinearStandInPayloadSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('start'), tickets: z.number().int().min(0).max(5).optional() }).strict(),
+  z.object({
+    action: z.literal('start'),
+    tickets: z.number().int().min(0).max(5).optional(),
+    /** Record the invented tickets in the copy's profile, so they are served again after a Quit and reopen. */
+    keepAcrossRestart: z.boolean().optional(),
+  }).strict(),
   z.object({ action: z.literal('status') }).strict(),
   z.object({
     action: z.literal('edit'),

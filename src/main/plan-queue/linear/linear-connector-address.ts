@@ -4,6 +4,7 @@
  * someone later edits the connector to point somewhere else.
  */
 import type { OrchestratorMcpServer } from '../../../shared/types/mcp-orchestrator.types';
+import { LIVE_TEST_LINEAR_CONNECTOR_ID } from '../../../shared/utils/linear-reach';
 import { isHarnessLiveTest } from '../../app/live-test-context';
 import type { LinearConnectorProblem } from './linear-errors';
 
@@ -11,8 +12,6 @@ export const LINEAR_CONNECTOR_HOST = 'mcp.linear.app';
 /** The read-and-write address and the older streaming one, which Linear still serves. */
 export const LINEAR_CONNECTOR_PATHS: readonly string[] = ['/mcp', '/sse'];
 const LINEAR_READ_ONLY_PATH = '/mcp/readonly';
-/** The id of the one connector a live-test copy's stand-in Linear makes for itself. */
-export const LIVE_TEST_LINEAR_CONNECTOR_ID = 'live-test-linear';
 
 export type LinearRecordCheck =
   | { ok: true }

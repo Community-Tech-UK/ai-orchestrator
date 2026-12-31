@@ -68,7 +68,7 @@ export const LinearTicketsPageSchema = z.object({
 });
 
 /** The most state changes one ticket's history is read for; a longer one is treated as unreadable. */
-const LINEAR_STATE_HISTORY_MAX_ITEMS = 500;
+export const LINEAR_STATE_HISTORY_MAX_ITEMS = 500;
 
 /** One stay in a status, as `get_issue` reports it with `fields: ['stateHistory']`: oldest first, no person. */
 const StateHistoryEntry = z.object({

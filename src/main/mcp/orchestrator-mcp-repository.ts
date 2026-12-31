@@ -4,6 +4,7 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import type { OrchestratorMcpScope, OrchestratorRuntimeInjectionProvider } from '../../shared/types/mcp-scopes.types';
 import { ORCHESTRATOR_INJECTION_PROVIDERS } from '../../shared/types/mcp-scopes.types';
 import type { OrchestratorMcpServer } from '../../shared/types/mcp-orchestrator.types';
+import { LIVE_TEST_LINEAR_CONNECTOR_ID } from '../../shared/utils/linear-reach';
 import type { McpSecretStorage } from './secret-storage';
 import {
   ensureMcpTables,
@@ -99,6 +100,7 @@ export class OrchestratorMcpRepository {
     const injectInto = normalizeInjectionTargets(
       input.injectInto ?? existing?.injectInto ?? ORCHESTRATOR_INJECTION_PROVIDERS,
     );
+    assertMayInject(record.id, injectInto);
     const headers = splitEnvForStorage(record.headers, this.secrets);
     const env = splitEnvForStorage(record.env, this.secrets);
     this.db.prepare(`
@@ -145,9 +147,11 @@ export class OrchestratorMcpRepository {
   }
 
   setInjectionTargets(serverId: string, providers: readonly OrchestratorRuntimeInjectionProvider[]): void {
+    const injectInto = normalizeInjectionTargets(providers);
+    assertMayInject(serverId, injectInto);
     this.db
       .prepare('UPDATE orchestrator_mcp_servers SET inject_into_json = ?, updated_at = ? WHERE id = ?')
-      .run(JSON.stringify(normalizeInjectionTargets(providers)), Date.now(), serverId);
+      .run(JSON.stringify(injectInto), Date.now(), serverId);
   }
 
   delete(serverId: string): void {
@@ -180,6 +184,12 @@ export class OrchestratorMcpRepository {
       ),
     };
   }
+}
+
+/** A live-test copy's stand-in Linear is for Harness's own code. Every session's access comes from this list, so it is refused here. */
+function assertMayInject(serverId: string, injectInto: readonly OrchestratorRuntimeInjectionProvider[]): void {
+  if (serverId === LIVE_TEST_LINEAR_CONNECTOR_ID && injectInto.length > 0)
+    throw new Error('AI sessions can\'t be given the stand-in Linear. Only Harness itself uses it.');
 }
 
 function normalizeInjectionTargets(providers: readonly OrchestratorRuntimeInjectionProvider[]): OrchestratorRuntimeInjectionProvider[] {

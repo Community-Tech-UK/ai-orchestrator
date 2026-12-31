@@ -34,7 +34,7 @@ export function registerLiveTestLinearStandInHandlers(deps: {
         try {
           switch (payload.action) {
             case 'start':
-              return { success: true, data: await standIn.start(payload.tickets) };
+              return { success: true, data: await standIn.start(payload.tickets, payload.keepAcrossRestart) };
             case 'edit':
               return { success: true, data: standIn.edit(payload.ticket, payload.status) };
             case 'clear':
