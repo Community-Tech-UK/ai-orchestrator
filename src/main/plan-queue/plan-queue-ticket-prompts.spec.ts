@@ -203,3 +203,17 @@ describe('what each ticket prompt asks of its reader', () => {
     expect(queuePromptSurface(buildTicketCheckerPrompt({ ...context(), baseBranch: 'main', gates: [] }))).toBe('queueTicketChecker');
   });
 });
+
+describe('advice from earlier reviews in the ticket prompts', () => {
+  const advice = ['', 'Advice intro.', '<review_advice>\nmissing test\n</review_advice>'];
+
+  it.each(BUILDERS.filter(([name]) => name !== 'a fix round'))('gives %s the block once, and changes nothing else', (_name, build) => {
+    const given = build(context(fullTicket(), { reviewAdvice: advice }));
+    expect(given.match(/<review_advice>/g)).toHaveLength(1);
+    expect(given.replace(`${advice.join('\n')}\n`, '')).toBe(build(context()));
+  });
+
+  it('gives a fix round none: its worker already had it', () => {
+    expect(buildTicketFixPrompt(context(fullTicket(), { reviewAdvice: advice }), 1, 3, findings)).not.toContain('review_advice');
+  });
+});

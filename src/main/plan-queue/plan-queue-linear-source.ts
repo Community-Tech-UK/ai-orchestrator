@@ -36,7 +36,7 @@ import {
   approvedTicketOf, ticketContentHash, ticketPin, ticketPromptContext, ticketReviewFingerprint, type TicketRoundDeps,
 } from './plan-queue-ticket-round';
 import type { PlanQueueItem } from './plan-queue.types';
-import type { QueueWorkerPrompts, QueueWorkSource, WorkCandidate, WorkItemRef } from './plan-queue-work-source';
+import type { QueueWorkerPrompts, QueueWorkSource, WorkCandidate, WorkerPromptBase, WorkItemRef } from './plan-queue-work-source';
 
 export const LINEAR_REF_PREFIX = 'linear:';
 
@@ -87,10 +87,11 @@ export function createLinearWorkSource(deps: LinearWorkSourceDependencies): Queu
   };
 
   const context = (item: PlanQueueItem, repoRoot: string, worktreePath: string | null) => ticketPromptContext(deps.ticketRound, { item, repoRoot, worktreePath });
+  const workerContext = async (base: WorkerPromptBase) => ({ ...await context(base.item, base.repoRoot, base.worktreePath || null), reviewAdvice: base.reviewAdvice });
   const workerPrompts: QueueWorkerPrompts = {
-    first: async base => buildTicketWorkerPrompt(await context(base.item, base.repoRoot, base.worktreePath || null)),
-    resume: async (base, reason) => buildTicketResumePrompt(await context(base.item, base.repoRoot, base.worktreePath || null), reason),
-    stepUp: async (base, failedRounds, findings) => buildTicketStepUpPrompt(await context(base.item, base.repoRoot, base.worktreePath || null), failedRounds, findings),
+    first: async base => buildTicketWorkerPrompt(await workerContext(base)),
+    resume: async (base, reason) => buildTicketResumePrompt(await workerContext(base), reason),
+    stepUp: async (base, failedRounds, findings) => buildTicketStepUpPrompt(await workerContext(base), failedRounds, findings),
     // A ticket has no planning files to move, so the note is not used.
     fix: async (run, item, round, maxRounds, findings) => buildTicketFixPrompt(await context(item, run.workspaceCwd, item.worktreePath), round, maxRounds, findings),
   };
@@ -141,10 +142,10 @@ export function createLinearWorkSource(deps: LinearWorkSourceDependencies): Queu
     trimAtCheckpoint: async () => undefined,
     workerPrompts,
     stepUpInstruction: (failedRounds, findings) => buildStepUpInstruction(failedRounds, findings, 'ticket'),
-    async checkerPrompt({ run, item, baseBranch, receipts, diffStat, earlierRounds }) {
+    async checkerPrompt({ run, item, baseBranch, receipts, diffStat, earlierRounds, reviewAdvice }) {
       const ctx = await context(item, run.workspaceCwd, item.worktreePath);
       // The checker did not start before the change: only a worker is told the ticket changed since it started.
-      return buildTicketCheckerPrompt({ ...ctx, changedSinceStart: false, baseBranch, gates: run.config.verifierGates, receipts, earlierRounds, diffStat });
+      return buildTicketCheckerPrompt({ ...ctx, changedSinceStart: false, baseBranch, gates: run.config.verifierGates, receipts, earlierRounds, diffStat, reviewAdvice });
     },
 
     // A ticket has no steps and no plan to mark.

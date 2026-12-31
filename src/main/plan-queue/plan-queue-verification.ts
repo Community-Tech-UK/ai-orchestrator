@@ -21,6 +21,7 @@ import { deferredPassProblems } from './plan-queue-deferred-checks';
 import { canStepUp } from './plan-queue-step-up';
 import { directChangesForItem } from './plan-queue-direct-changes';
 import { recordTiming, TIMING_REASONS } from './plan-queue-timings';
+import { reviewerAdviceFor } from './plan-queue-review-advice';
 
 /** `retryMs` holds the job back that long before the pump tries again. */
 type Preparation = { kind: 'ready' } | { kind: 'wait'; detail: string; retryMs?: number }
@@ -311,6 +312,7 @@ export class PlanQueueVerification {
       diffStat: await gitExec(['diff', '--stat', `${baseBranch}...HEAD`], item.worktreePath!),
       earlierRounds: rows.length ? buildEarlierRoundsBlock(earlier, diff) : undefined, pin: this.host.history.getPin(item.id) ?? undefined,
       directChanges: await directChangesForItem(run, item), ownsRepair: !!this.host.store.capabilities.forRepairItem(item.id),
+      reviewAdvice: reviewerAdviceFor(this.host.store, run),
       ...(scope ? { changeScope: { ...scope, documentsOnly: scope.documentsOnly && this.checksLeftOut.has(item.id) } } : {}) }) + jamesAnswersNote(this.host.store.jamesAnswers.forItem(item.id));
   }
 }

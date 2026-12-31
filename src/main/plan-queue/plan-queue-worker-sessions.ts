@@ -13,6 +13,7 @@ import type { PlanQueueFinding } from '@contracts/schemas/plan-queue';
 import type { WorkerPromptBase } from './plan-queue-work-source';
 import { directChangesForItem } from './plan-queue-direct-changes';
 import { recordNightlyResult, recordNightlyStart } from './plan-queue-nightly-events';
+import { workerAdviceFor } from './plan-queue-review-advice';
 const logger = getLogger('PlanQueueWorkerSessions');
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -83,6 +84,7 @@ export class PlanQueueWorkerSessions {
       ...this.continueContext(run, item),
       lastStepOfRun: run.kind === 'plans' && item.section != null && isLastStepJob(this.deps.host.store.listItems(run.id), item),
       directChanges: await directChangesForItem(run, item),
+      reviewAdvice: workerAdviceFor(this.deps.host.store, run),
       ...(run.config.scheduledWindow ? { windowEndsAt: run.config.scheduledWindow.endsAt } : {}),
     };
   }

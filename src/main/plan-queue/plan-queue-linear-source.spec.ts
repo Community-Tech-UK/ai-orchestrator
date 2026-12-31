@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The real wiring reads the saved settings; a test has none, so the app has no Linear connection set up.
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => ({}) }) }));
@@ -11,6 +14,9 @@ import { markdownWorkSource } from './plan-queue-markdown-source';
 import type { DiscoveryResult, DiscoveryRow } from './linear/linear-discovery';
 import { LinearDiscoveryFailure } from './linear/linear-ticket-reader';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
+import { _setPlanQueueDataDirForTesting } from './plan-queue-data-dir';
+import type { PlanQueueLinearTicketRecord } from './plan-queue-linear-ticket-store';
+import { fullTicketText, ticketItem } from './plan-queue-ticket-fixtures.test-helpers';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
 const row = (identifier: string, canTick: boolean): DiscoveryRow => ({
@@ -302,5 +308,40 @@ describe('the real wiring', () => {
     expect(source.reasonToHold(run)).toBe('Linear work is paused: no Linear connection has been chosen yet. Choose one on the Plan Queue page.');
     // No database is open in a test, so there is no row to name the ticket from: the reduced reference is used.
     expect(source.displayName(item('linear:abc-123'))).toBe('abc-123');
+  });
+});
+
+describe('advice from earlier reviews reaches the ticket prompts', () => {
+  let root: string;
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'pq-ticket-advice-')));
+    _setPlanQueueDataDirForTesting(join(root, 'data'));
+  });
+  afterEach(() => {
+    _setPlanQueueDataDirForTesting(null);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const advice = ['', '<review_advice>\nmissing test\n</review_advice>'];
+  const blocks = (prompt: string) => prompt.match(/<review_advice>/g)?.length ?? 0;
+  const record = {
+    identifier: 'ORC-12', approvedTitle: 'Make the sign-in button work', approvedText: fullTicketText(), approvedHash: 'hash', approvedAt: 1, claimedAt: null,
+  } as unknown as PlanQueueLinearTicketRecord;
+  const source = () => make({ ticketRound: { record: () => record } }).source;
+
+  it('in the first, resume and step-up worker prompts', async () => {
+    const base = { item: ticketItem, kind: 'tickets' as const, repoRoot: join(root, 'repo'), worktreePath: '', lastStepOfRun: false, reviewAdvice: advice };
+    const { workerPrompts } = source();
+    expect(blocks(await workerPrompts.first(base))).toBe(1);
+    expect(blocks(await workerPrompts.resume(base, 'James resumed it'))).toBe(1);
+    expect(blocks(await workerPrompts.stepUp(base, 3, []))).toBe(1);
+  });
+
+  it('in the checker\'s prompt', async () => {
+    const input = {
+      run: { kind: 'tickets', workspaceCwd: join(root, 'repo'), config: { verifierGates: ['npm run lint'] } } as unknown as PlanQueueRun,
+      item: ticketItem, baseBranch: 'main', receipts: [], diffStat: '', earlierRounds: undefined, pin: undefined, directChanges: [], ownsRepair: false,
+    };
+    expect(blocks(await source().checkerPrompt({ ...input, reviewAdvice: advice }))).toBe(1);
+    expect(blocks(await source().checkerPrompt(input))).toBe(0);
   });
 });

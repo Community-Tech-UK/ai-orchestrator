@@ -15,6 +15,7 @@ import { newPlanQueueItem } from './plan-queue-state';
 import { documentContentSha256, recordRepeatedFindingObservation } from './plan-queue-progress';
 import { PlanQueueStore } from './plan-queue-store';
 import { PlanQueueVerification } from './plan-queue-verification';
+import { PlanQueueWorkerSessions } from './plan-queue-worker-sessions';
 import type { PlanQueueItem } from './plan-queue.types';
 
 /** What the mocked branch changed against its base (`describeChangeScope` reads these three diffs); `deleted` are removed paths. */
@@ -706,3 +707,25 @@ function createGates(execute: ConstructorParameters<typeof PlanQueueGateRunner>[
 function createPolicy(gates: PlanQueueGateRunner) {
   return new PlanQueueVerification(host, gates, { lock: async (_id, action) => action(), waiting: () => false });
 }
+
+describe('advice from earlier reviews, filled from the stored verdicts', () => {
+  const slip = { severity: 'high' as const, confidence: 90, summary: 'The retry path has no test.', fault: 'missing test' };
+  const sessions = () => new PlanQueueWorkerSessions({ host, lock: async () => undefined, stop: async () => undefined, spawn: async () => undefined, failed: async () => undefined });
+  const fail = () => store.history.recordVerdict({ itemId: 'item', runId: 'run', round: 1, verdict: 'FAIL', findings: [slip, slip, slip],
+    gatesRun: [], notChecked: [], worktreeHead: 'head', documentSha256: 'hash' });
+
+  it('gives a new worker the commonest kinds and the Reviewer the labels in use', async () => {
+    fail();
+    const run = host.getRun('run');
+    expect(await sessions().firstPrompt(run, host.getItem('item'))).toContain('1. missing test (3 findings in 30 days). Example: "The retry path has no test."');
+    expect(await createPolicy(createGates(async () => ({ exitCode: 0, output: '' }))).prompt(host.getItem('item'), run, 'main'))
+      .toContain('<fault_labels>\nmissing test\n</fault_labels>');
+  });
+
+  it('gives a live-check run neither', async () => {
+    fail();
+    const run = { ...host.getRun('run'), kind: 'livetests' as const };
+    expect(await sessions().firstPrompt(run, host.getItem('item'))).not.toContain('review_advice');
+    expect(await createPolicy(createGates(async () => ({ exitCode: 0, output: '' }))).prompt(host.getItem('item'), run, 'main')).not.toContain('fault_labels');
+  });
+});

@@ -10,6 +10,7 @@ import {
   buildTicketCheckerPrompt, buildTicketFixPrompt, buildTicketResumePrompt, buildTicketStepUpPrompt, buildTicketWorkerPrompt,
 } from '../plan-queue/plan-queue-ticket-prompts';
 import { QUEUE_WORKER_RETRY_PROMPT } from '../plan-queue/plan-queue-turn-retry';
+import { buildReviewerAdvice, buildWorkerAdvice } from '../plan-queue/plan-queue-review-advice';
 import { buildWorkerReminderPrompt } from '../plan-queue/plan-queue-report-prompts';
 import type { PlanQueueItem } from '../plan-queue/plan-queue.types';
 import { LoopStageMachine } from '../orchestration/loop-stage-machine';
@@ -71,6 +72,10 @@ const standingNotes = (note: string, count = 1): string => {
   for (let index = 0; index < count; index++) notes.record('thread-budget', 'plan-queue', note);
   return notes.buildInjectionText('thread-budget')!;
 };
+
+// A full advice block: five kinds with 100-character examples, and twelve labels of 40 characters.
+const adviceLabels = Array.from({ length: 12 }, (_, index) => `${String(index).padStart(2, '0')}${'x'.repeat(38)}`);
+const adviceFaults = adviceLabels.slice(0, 5).map((fault) => ({ fault, findings: 999, jobs: 99, example: 'x'.repeat(100), lastSeenAt: 0 }));
 
 // One table, real production renderers, fixed payloads. Initial ceilings are
 // measured from this checkout and rounded to 100 chars for platform path variance.
@@ -199,6 +204,10 @@ const BUDGET = {
   // 16 Nov (merge): main's capability-gap triage wording plus the tool-discovery steps (LT-722): 7,881 chars, rounded to 100.
   // 10 Dec 2026 (Step 14): the `live-only` answer's line, 6,624 chars, rounded to 100.
   queueTriage: { chars: 6700, render: () => buildTriagePrompt('run-budget', ['/workspace/docs/fixture_plan.md']) },
+  // 30 Dec 2026 (Harness learns, step 3): a worker never heard what Reviewers failed earlier jobs for, and a Reviewer named one
+  // mistake several ways. The worker block's ceiling is its own limit (measured 1,156); the labels measured 643, rounded up to 100.
+  queueWorkerAdvice: { chars: 2100, render: () => buildWorkerAdvice({ faults: adviceFaults, lessons: [] }).lines.join('\n') },
+  queueReviewerAdvice: { chars: 700, render: () => buildReviewerAdvice({ labels: adviceLabels, lessons: [] }).lines.join('\n') },
   structuredReview: { chars: 3700, render: () => buildStructuredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts']) },
   tieredReview: { chars: 4600, render: () => buildTieredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts']) },
   structuredRepair: { chars: 1300, render: () => buildReviewFormatRepairPrompt('structured', 'Pinned invalid response') },

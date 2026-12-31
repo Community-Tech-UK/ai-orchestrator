@@ -5,8 +5,8 @@
  * (the wait rule, the report task, the finding and verdict rules) are imported from `plan-queue-prompts.ts` and its
  * neighbours, not copied.
  *
- * Every sentence outside the `ticket_brief` block is fixed wording, or a path or number Harness made. Nothing a ticket
- * says reaches the prompt anywhere else. Each builder takes the approved text and writes the brief again, so a prompt
+ * Every sentence outside the `ticket_brief` block and the review advice block (Reviewers' earlier words, marked as data) is
+ * fixed wording, or a path or number Harness made. Nothing this ticket says reaches the prompt anywhere else. Each builder takes the approved text and writes the brief again, so a prompt
  * never carries text Linear holds now.
  */
 import type { PlanQueueFinding } from '@contracts/schemas/plan-queue';
@@ -32,6 +32,8 @@ export interface TicketPromptContext {
   briefPath: string;
   /** James accepted a change to the ticket after this worker started. */
   changedSinceStart?: boolean;
+  /** Prompt lines from `plan-queue-review-advice.ts`. */
+  reviewAdvice?: readonly string[];
 }
 
 export interface TicketCheckerPromptContext extends TicketPromptContext {
@@ -88,6 +90,7 @@ export function buildTicketWorkerPrompt(ctx: TicketPromptContext): string {
     ...WORKER_CHECK_RULES,
     '',
     ...briefLines(ctx),
+    ...(ctx.reviewAdvice ?? []),
     '',
     `Task: implement the ticket in your worktree. ${WORKER_WAIT_RULE} ${reportReadyInstruction(ctx.item.id, false)}`,
   ].join('\n');
@@ -142,6 +145,7 @@ export function buildTicketCheckerPrompt(ctx: TicketCheckerPromptContext): strin
     '- Architecture fits the existing code; no dead code, no placeholder, no test weakened to pass.',
     '- Security, async/state handling and error paths are correct.',
     '- Anything the worker left for a person genuinely needs a rebuilt app, a human or an outside service, and is in its report.',
+    ...(ctx.reviewAdvice ?? []),
     ...verdictRules('tickets'),
     '',
     ...briefLines(ctx),

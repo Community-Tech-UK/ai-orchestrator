@@ -98,6 +98,8 @@ export interface CheckerPromptInput {
   ownsRepair: boolean;
   /** What the branch changed; sizes the review. Only a plan job reads it. */
   changeScope?: ChangeScope;
+  /** The fault labels already in use, as prompt lines (`plan-queue-review-advice.ts`). */
+  reviewAdvice?: readonly string[];
 }
 
 export interface QueueWorkSource {

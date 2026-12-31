@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildActiveDocumentsPrompt, buildContinuePrompt, buildFixPrompt, buildResumePrompt, buildWorkerPrompt, farPlanningPath, forRemoteJob } from '../plan-queue-prompts';
 import { deferredPassProblems } from '../plan-queue-deferred-checks';
+import { buildWorkerAdvice } from '../plan-queue-review-advice';
 import { newPlanQueueItem } from '../plan-queue-state';
 import type { RemoteJobPrompt } from '../plan-queue-report-prompts';
 
@@ -68,6 +69,19 @@ describe('the other prompts for a job on another computer', () => {
     const prompt = forRemoteJob(buildActiveDocumentsPrompt(['docs/plans/x_plan.md']));
     expect(prompt).not.toContain('root checkout');
     expect(prompt).toContain('your planning folder');
+  });
+
+  it.each([
+    ['plain', 'Edit the plan in the root checkout.'],
+    ['quoting the advice markup', '<review_advice>\nEdit the plan in the root checkout.\n</review_advice>'],
+  ])('leave an example quoted from an earlier review as it was written, and still rewrite pending work, %s', (_, pendingInstruction) => {
+    const example = 'The test writes to the root checkout.';
+    const { lines } = buildWorkerAdvice({ faults: [{ fault: 'wrong folder', findings: 3, jobs: 2, example, lastSeenAt: 1 }], lessons: [] });
+    const again = { ...item, pendingInstruction };
+    const prompt = forRemoteJob(buildResumePrompt(ctx({ remote, reviewAdvice: lines, item: again }), 'the app restarted'));
+    expect(prompt).toContain(`Example: "${example}"`);
+    expect(prompt.split('the root checkout')).toHaveLength(2);
+    expect(prompt).toContain('Edit the plan in your planning folder.');
   });
 
   it('are left alone when the job runs here', () => {

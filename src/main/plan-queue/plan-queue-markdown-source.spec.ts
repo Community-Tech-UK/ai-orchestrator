@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { markdownWorkSource, oversizedNote } from './plan-queue-markdown-source';
 import { LANDING_COMMIT_PREFIXES, type WorkCandidate } from './plan-queue-work-source';
 import { allWorkSources, workSourceFor, workSourceForRun } from './plan-queue-work-sources';
-import type { PlanQueueRun } from './plan-queue.types';
+import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
 const plan = { sourceRef: '/repo/docs/plans/2026-11-04-pq-d1-work-source-layer_plan.md', sourceKind: 'markdown' } as const;
 const livetest = { sourceRef: '/repo/docs/plans/2026-10-18-checkout-timeout_livetest.md', sourceKind: 'markdown' } as const;
@@ -128,5 +128,35 @@ describe('the note for a plan left out as too big', () => {
 
   it('says nothing for a file that is gone', () => {
     expect(oversizedNote(join(root, 'missing_plan.md'))).toBeNull();
+  });
+});
+
+describe('advice from earlier reviews reaches the markdown prompts', () => {
+  let root: string;
+  beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'pq-advice-'))); });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const advice = ['', '<review_advice>\nmissing test\n</review_advice>'];
+  const blocks = (prompt: string) => prompt.match(/<review_advice>/g)?.length ?? 0;
+  const job = () => {
+    const file = join(root, 'work_plan.md');
+    writeFileSync(file, '# Work\n\n## Status\nNext: all of it\n\n- [ ] Do the work\n');
+    return { id: 'item-0123456789', sourceRef: file, sourceKind: 'markdown', section: null, branchName: 'queue/work', worktreePath: root, verdict: null } as PlanQueueItem;
+  };
+
+  it('in the first, resume and step-up worker prompts', async () => {
+    const base = { item: job(), kind: 'plans' as const, repoRoot: root, worktreePath: root, lastStepOfRun: false, reviewAdvice: advice };
+    const { workerPrompts } = markdownWorkSource;
+    expect(blocks(await workerPrompts.first(base))).toBe(1);
+    expect(blocks(await workerPrompts.resume(base, 'James resumed it'))).toBe(1);
+    expect(blocks(await workerPrompts.stepUp(base, 3, []))).toBe(1);
+  });
+
+  it('in the checker\'s prompt', async () => {
+    const input = {
+      run: { kind: 'plans', workspaceCwd: root, config: { verifierGates: ['npm run lint'] } } as unknown as PlanQueueRun,
+      item: job(), baseBranch: 'main', receipts: [], diffStat: '', earlierRounds: undefined, pin: undefined, directChanges: [], ownsRepair: false,
+    };
+    expect(blocks(await markdownWorkSource.checkerPrompt({ ...input, reviewAdvice: advice }))).toBe(1);
+    expect(blocks(await markdownWorkSource.checkerPrompt(input))).toBe(0);
   });
 });

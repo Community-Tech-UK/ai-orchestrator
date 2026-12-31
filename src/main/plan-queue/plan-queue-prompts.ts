@@ -39,9 +39,10 @@ export const WORKER_WAIT_RULE = 'Your work is handed over when you report, not w
 const REMOTE_WAIT_RULE = 'Your work is handed over when your turn ends, with your report file written. A command you start in the background (tests, a build, a gate) must be waited for, polling its output until it exits, before you write the report; never end your turn while one is still running.';
 const REMOTE_REPORT_AGAIN = 'write your report file again (the file named in your first instructions for this turn; the report from an earlier turn is not read),';
 
-/** The same prompt for a job whose worker has no Harness tools: the two sentences that name the tool say the file instead. */
+/** The same prompt for a job whose worker has no Harness tools: the two sentences that name the tool say the file instead. The advice block stays as written; its markup quoted inside another data block does not count. */
 export function forRemoteJob(prompt: string): string {
-  return prompt.replaceAll(REPORT_AGAIN, REMOTE_REPORT_AGAIN).replaceAll(WORKER_WAIT_RULE, REMOTE_WAIT_RULE).replaceAll('the root checkout', 'your planning folder');
+  const reworded = (text: string) => text.replaceAll(REPORT_AGAIN, REMOTE_REPORT_AGAIN).replaceAll(WORKER_WAIT_RULE, REMOTE_WAIT_RULE).replaceAll('the root checkout', 'your planning folder');
+  return prompt.split(/(<([a-z_]+)>\n[\s\S]*?\n<\/\2>)/).map((part, index, parts) => index % 3 === 2 ? '' : parts[index + 1] === 'review_advice' ? part : reworded(part)).join(''); // Splits into text, whole data block, its tag, and so on.
 }
 
 /** A path under this Mac's root checkout, shown at its place under the job's planning folder on the other computer. */
@@ -97,6 +98,8 @@ export interface ItemPromptContext {
   remote?: RemoteJobPrompt;
   /** Changes made directly on the base branch that the job must keep (plan-queue-direct-changes.ts). */
   directChanges?: readonly DirectChange[];
+  /** Prompt lines from `plan-queue-review-advice.ts`: what earlier reviews in this repository failed work for. */
+  reviewAdvice?: readonly string[];
   /** The end time of a nightly live-check run, in epoch milliseconds (`config.scheduledWindow.endsAt`); set only for a run that has one. */
   windowEndsAt?: number;
 }
@@ -241,6 +244,7 @@ export function buildWorkerPrompt(ctx: ItemPromptContext): string {
     ...answer,
     ...briefRules(ctx.brief),
     ...directChangesSection(ctx.directChanges, 'worker'),
+    ...(ctx.reviewAdvice ?? []),
     '',
     `Task: ${workerTask(ctx)}. When the work is complete, rewrite the plan's Status block in place${ctx.item.closeIt ? ' as built' : ''} (and the spec's status, if it has one) and write the round's evidence to the ${ctx.remote ? 'history file in the planning folder' : 'root history file'}. ${ctx.remote ? `${REMOTE_WAIT_RULE} ${reportFileTask(ctx.item.id, ctx.remote)}` : `${WORKER_WAIT_RULE} ${reportReadyInstruction(ctx.item.id)}`}`,
   ].join('\n');
@@ -475,6 +479,7 @@ interface VerifierPromptContext {
   diffStat?: string;
   /** Changes made directly on the base branch that stand over the plan text. */
   directChanges?: readonly DirectChange[];
+  reviewAdvice?: readonly string[];
   /** Whether the Queue linked this item to a capability repair; only then is a runtime probe asked for. */
   ownsRepair?: boolean;
   /** What the branch changed, for a plan job; sizes the review and says when only documents changed. */
@@ -559,6 +564,7 @@ export function buildVerifierPrompt(ctx: VerifierPromptContext): string {
     'Rate a finding critical or high when it breaks an acceptance criterion, fails a gate or shows behaviour the task did not ask for. Rate it medium or low when the work meets every criterion without the change.',
     ...briefRules(ctx.brief),
     ...directChangesSection(ctx.directChanges, 'verifier'),
+    ...(livetest ? [] : ctx.reviewAdvice ?? []),
     ...(ctx.diffStat !== undefined ? ['Change summary (data):', dataBlock('diff_stat', ctx.diffStat)] : []),
     ...changeScopeLines(reviewedScope(ctx)),
     ...(ctx.brief ? ['- Read other acceptance sections of the plan by line range as needed.'] : []),

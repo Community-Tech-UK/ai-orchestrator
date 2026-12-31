@@ -667,3 +667,25 @@ describe('the reviewer is told the size and kind of the change', () => {
     expect(text).toContain('gate_receipts');
   });
 });
+
+describe('advice from earlier reviews in the plan prompts', () => {
+  const advice = ['', 'Advice intro.', '<review_advice>\nmissing test\n</review_advice>'];
+  const ctx = { item, kind: 'plans' as const, repoRoot: '/repo', worktreePath: '/w' };
+  const verify = { ...ctx, baseBranch: 'main', gates: ['npm run lint'] };
+  const PROMPTS = [
+    ['the worker', (over: object) => buildWorkerPrompt({ ...ctx, ...over })],
+    ['a resume', (over: object) => buildResumePrompt({ ...ctx, ...over }, 'James resumed it')],
+    ['a step-up', (over: object) => buildStepUpPrompt({ ...ctx, ...over }, 3, [])],
+    ['the Reviewer', (over: object) => buildVerifierPrompt({ ...verify, ...over })],
+  ] as const;
+
+  it.each(PROMPTS)('gives %s the block once, and changes nothing else', (_name, build) => {
+    const given = build({ reviewAdvice: advice });
+    expect(given.match(/<review_advice>/g)).toHaveLength(1);
+    expect(given.replace(`${advice.join('\n')}\n`, '')).toBe(build({}));
+  });
+
+  it.each(PROMPTS)('gives %s of a live-check run none', (_name, build) => {
+    expect(build({ kind: 'livetests', reviewAdvice: advice })).toBe(build({ kind: 'livetests' }));
+  });
+});
