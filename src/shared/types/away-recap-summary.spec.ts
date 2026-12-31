@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   mergeAwayRecaps,
+  sinceLastLookedLoopText,
   summariseAwayCards,
   type AwayRunCard,
 } from './away-recap-summary';
@@ -26,6 +27,16 @@ function card(over: Partial<AwayRunCard> & { runId: string }): AwayRunCard {
     ...over,
   };
 }
+
+describe('sinceLastLookedLoopText', () => {
+  it.each([
+    ['finished', 'Loop finished: Tidy the desk'],
+    ['stopped-short', 'Loop stopped short: Tidy the desk'],
+    ['needs-you', 'Loop needs you: Tidy the desk'],
+  ] as const)('words a %s run', (outcome, text) => {
+    expect(sinceLastLookedLoopText(card({ runId: 'a', outcome, goal: 'Tidy the desk' }))).toBe(text);
+  });
+});
 
 describe('summariseAwayCards', () => {
   it('returns null for an empty set rather than a "0 loop runs ended" sentence', () => {

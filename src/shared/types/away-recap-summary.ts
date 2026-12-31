@@ -80,6 +80,17 @@ export function summariseAwayCards(input: readonly AwayRunCard[]): AwayRecap | n
   };
 }
 
+const LOOP_TEXT_LEADS: Record<AwayOutcome, string> = {
+  finished: 'Loop finished',
+  'stopped-short': 'Loop stopped short',
+  'needs-you': 'Loop needs you',
+};
+
+/** One ended loop run as a row of "Since you last looked". */
+export function sinceLastLookedLoopText(card: AwayRunCard): string {
+  return `${LOOP_TEXT_LEADS[card.outcome]}: ${card.goal}`;
+}
+
 /**
  * Fold a newly-arrived recap into one already on screen.
  *

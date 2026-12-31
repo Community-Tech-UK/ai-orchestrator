@@ -12,7 +12,7 @@
 
   @if (loadFailed()) {
     <p role="alert">
-      Harness could not load what finished.
+      Harness could not load what happened since you last looked.
       <button type="button" (click)="read()">Try again</button>
     </p>
   }
@@ -44,6 +44,42 @@
           <p class="slq-more">And {{ group.more }} more. <a routerLink="/plan-queue">Open the Plan Queue</a></p>
         }
       }
+    </section>
+  }
+
+  <section aria-labelledby="slq-needs-you-heading">
+    <h2 id="slq-needs-you-heading">Needs you ({{ needsYou.count() }})</h2>
+    @if (needsYou.count() === 0) {
+      <p class="slq-empty">Nothing needs you.</p>
+    } @else {
+      <div class="slq-list" role="list">
+        @for (entry of needsYou.entries(); track entry.key) {
+          <!-- The row for a loop's question is already a list item. -->
+          <div [attr.role]="entry.source === 'loop-question' || entry.source === 'loop-decision' ? null : 'listitem'">
+            <app-needs-you-request-row [entry]="entry" />
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  @if (otherThings().length > 0) {
+    <section aria-labelledby="slq-other-heading">
+      <h2 id="slq-other-heading">Other things Harness did ({{ otherThings().length }})</h2>
+      <ul class="slq-list">
+        @for (row of otherThings(); track row.key) {
+          <li class="slq-job">
+            <p class="slq-summary">{{ row.text }}</p>
+            @if (row.link; as link) {
+              <a [routerLink]="link.tree" [attr.aria-label]="link.label + ': ' + row.text">{{ link.label }}</a>
+            }
+            @if (row.sessionId; as sessionId) {
+              <button type="button" class="slq-open" [attr.aria-label]="'Open session: ' + row.text"
+                (click)="navigator.openSession(sessionId)">Open session</button>
+            }
+          </li>
+        }
+      </ul>
     </section>
   }
 </div>

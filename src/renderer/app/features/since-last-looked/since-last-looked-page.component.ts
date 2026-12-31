@@ -1,9 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { planQueueDocumentLabel, planQueueStepLabel, stripAbsolutePaths } from '../../../../shared/utils/plan-queue-item-display';
+import { sinceLastLookedLoopText } from '../../../../shared/types/away-recap-summary';
 import type { SinceLastLookedFinishedJob, SinceLastLookedSummary } from '../../../../shared/types/since-last-looked.types';
+import { SessionNavigator } from '../../core/services/session-navigator.service';
 import { SinceLastLookedStore } from '../../core/state/since-last-looked.store';
 import { dayAndTime } from '../settings/spare-usage-status-line';
+import { NeedsYouRequestRowComponent } from '../workboard/needs-you-request-row.component';
+import { NeedsYouStore } from '../workboard/needs-you.store';
 
 const SUMMARY_CHARS = 200;
 
@@ -23,13 +27,17 @@ function finishedRow({ at, item }: SinceLastLookedFinishedJob) {
 @Component({
   selector: 'app-since-last-looked-page',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, NeedsYouRequestRowComponent],
   templateUrl: './since-last-looked-page.component.html',
   styleUrl: './since-last-looked-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SinceLastLookedPageComponent {
   protected readonly store = inject(SinceLastLookedStore);
+  /** The desktop's own list, shown as it is. It is live, not part of what this visit read. */
+  protected readonly needsYou = inject(NeedsYouStore);
+  protected readonly navigator = inject(SessionNavigator);
+  private readonly router = inject(Router);
 
   /**
    * What this visit itself read, kept here because the store's copy is shared: an earlier visit's read can still
@@ -53,6 +61,26 @@ export class SinceLastLookedPageComponent {
       rows: finished.jobs.map(finishedRow),
       more: finished.total - finished.jobs.length,
     };
+  });
+
+  /** Added lines, then ended loop runs. A line may open a page, a loop run its session. */
+  protected readonly otherThings = computed(() => {
+    const summary = this.summary();
+    if (!summary) return [];
+    return [
+      ...summary.lines.map((line) => ({
+        key: `line:${line.key}`,
+        text: line.text,
+        link: line.route ? { tree: this.router.parseUrl(line.route), label: line.linkLabel } : null,
+        sessionId: null,
+      })),
+      ...summary.loops.map((card) => ({
+        key: `loop:${card.runId}`,
+        text: sinceLastLookedLoopText(card),
+        link: null,
+        sessionId: card.chatId,
+      })),
+    ];
   });
 
   constructor() {

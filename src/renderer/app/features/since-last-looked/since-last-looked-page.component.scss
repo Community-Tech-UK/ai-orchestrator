@@ -89,3 +89,14 @@ button {
   color: var(--text-primary);
   font-size: var(--text-sm);
 }
+
+/* Reads as the links beside it: it opens a session rather than doing anything to it. */
+button.slq-open {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary-color);
+  font-size: inherit;
+}

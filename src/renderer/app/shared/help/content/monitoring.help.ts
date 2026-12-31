@@ -328,13 +328,13 @@ export const SINCE_LAST_LOOKED_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'info',
       heading: 'What this does',
-      body: 'Lists the work that finished since you last looked.',
+      body: 'Lists what finished since you last looked, what needs you, and other things Harness did.',
     },
     {
       kind: 'callout',
       variant: 'tip',
       heading: 'Leaving the page',
-      body: 'When you leave this page it counts as looked at, so next time it lists only newer work.',
+      body: 'Leaving the page counts as having looked, but what needs you stays until you deal with it.',
     },
   ],
 };

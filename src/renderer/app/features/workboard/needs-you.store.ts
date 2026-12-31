@@ -2,6 +2,8 @@ import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } f
 import type { LoopOutstandingItemPayload } from '@contracts/schemas/loop';
 import { sortNeedsYou, NEEDS_YOU_RECENCY_MS, type NeedsYouEntry } from '../../../../shared/attention/needs-you';
 import { attentionLevelForInstanceStatus, type AttentionLevel } from '../../../../shared/attention/attention-level';
+import { sideChatParentKey } from '../../../../shared/types/side-chat.types';
+import type { NeedsYouMirrorEntry } from '../../../../shared/types/since-last-looked.types';
 import { InstanceStore } from '../../core/state/instance.store';
 import { LoopStore } from '../../core/state/loop.store';
 import { AutomationStore } from '../../core/state/automation.store';
@@ -17,6 +19,7 @@ import { MailAttentionStore } from '../../core/state/mail-attention.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
 import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { ElectronIpcService } from '../../core/services/ipc/electron-ipc.service';
+import { SinceLastLookedIpcService } from '../../core/services/ipc/since-last-looked-ipc.service';
 import { DocReviewStore } from '../doc-review/doc-review.store';
 import { MemoryReviewStore } from '../memory-review/memory-review.store';
 import { LOOP_PAUSE_LABELS, loopPauseForYou, type LoopPauseForYou } from '../../../../shared/attention/loop-pause';
@@ -32,6 +35,22 @@ interface Seen { version: string; at: number }
 
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/**
+ * One entry as main keeps it, cut to the lengths `SinceLastLookedNeedsYouPayloadSchema` allows: main refuses a whole
+ * list for one field that is too long.
+ */
+function mirrorEntry({ key, source, kind, title, detail, instanceId, since }: NeedsYouEntry, sessionIds?: string[]): NeedsYouMirrorEntry {
+  return {
+    key: key.slice(0, 500), source, kind, title: title.slice(0, 500), detail: detail?.slice(0, 2_000),
+    instanceId: instanceId?.slice(0, 500), sessionIds: sessionIds?.slice(0, 20).map((id) => id.slice(0, 500)), since,
+  };
+}
+
+/** `since` is left out: a session entry's can be its session's last activity, which is new on each update. */
+function mirrorContent(entries: NeedsYouMirrorEntry[]): string {
+  return JSON.stringify(entries, (key, value: unknown) => key === 'since' ? undefined : value);
 }
 
 /** The one app-wide attention projection. No page needs to be mounted to count. */
@@ -54,6 +73,7 @@ export class NeedsYouStore {
   private readonly pending = inject(PendingRequestStore);
   private readonly loopIpc = inject(LoopIpcService);
   private readonly ipc = inject(ElectronIpcService);
+  private readonly mirrorIpc = inject(SinceLastLookedIpcService);
   private readonly destroy = inject(DestroyRef);
   private readonly now = signal(Date.now());
   private readonly outstandingSignal = signal<LoopOutstandingItemPayload[]>([]);
@@ -159,6 +179,23 @@ export class NeedsYouStore {
   readonly entries = computed(() => this.rawEntries().filter((entry) =>
     !this.isSeen(entry) && (entry.kind === 'answer' || !this.isSnoozed(entry.key))));
   readonly count = computed(() => this.entries().length);
+  /** The sessions of the side chat each side-chat entry opens, by the entry's key. */
+  private readonly sideChatSessionIds = computed(() => {
+    const byChat = new Map<string, string[]>();
+    for (const { id, metadata } of this.instances.instances()) {
+      const chatId = metadata?.['sideChatId'];
+      if (typeof chatId !== 'string') continue;
+      const ids = byChat.get(chatId);
+      if (ids) ids.push(id);
+      else byChat.set(chatId, [id]);
+    }
+    return new Map(this.sidechats.attentionList().map(({ parent, targetChatId }) =>
+      [`sidechat:${sideChatParentKey(parent)}`, byChat.get(targetChatId ?? '') ?? []]));
+  });
+  /** The list as main is sent it. It only changes when something sent other than `since` does. */
+  private readonly sentEntries = computed(() => this.entries().slice(0, 200).map((entry) =>
+    mirrorEntry(entry, entry.source === 'sidechat' ? this.sideChatSessionIds().get(entry.key) : undefined),
+  ), { equal: (a, b) => mirrorContent(a) === mirrorContent(b) });
   readonly answerEntries = computed(() => this.entries().filter((entry) => entry.kind === 'answer'));
   readonly sessionIds = computed(() => new Set(this.entries().filter((entry) => entry.kind !== 'applied' && entry.instanceId)
     .map((entry) => entry.instanceId!)));
@@ -212,11 +249,22 @@ export class NeedsYouStore {
       }
       if (next.size !== snoozed.size) untracked(() => this.snoozed.set(next));
     });
+    // What main was last sent. The number can change, or a change be undone within the debounce, with the list the same.
+    let mirrored: { content: string } | undefined;
     effect((cleanup) => {
       const count = Math.min(9999, this.count());
+      const entries = this.sentEntries();
       const timer = setTimeout(() => {
         const api = this.ipc.getApi();
         if (api?.setAttentionBadge) void api.setAttentionBadge(count).catch(() => { /* Renderer can outlive preload. */ });
+        const content = mirrorContent(entries);
+        if (content === mirrored?.content) return;
+        const sent = mirrored = { content };
+        // A list main did not take is forgotten, so the next send offers it again. Main reports that in its reply.
+        // A late failure of an older send leaves a newer list alone.
+        const forget = () => { if (mirrored === sent) mirrored = undefined; };
+        void this.mirrorIpc.setNeedsYou(entries).then((reply) => { if (!reply.success) forget(); })
+          .catch(forget /* Renderer can outlive preload. */);
       }, 500);
       cleanup(() => clearTimeout(timer));
     });

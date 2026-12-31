@@ -23,6 +23,8 @@ import type { LoopOutstandingItemPayload, LoopRunSummaryPayload, LoopStatePayloa
 import type { LoopBanner } from '../../core/state/loop-store.types';
 import type { MailAttention } from '../../../../shared/types/mail-watch.types';
 import type { AutomationRun } from '../../../../shared/types/automation.types';
+import { SinceLastLookedNeedsYouPayloadSchema } from '@contracts/schemas/since-last-looked';
+import type { NeedsYouMirrorEntry } from '../../../../shared/types/since-last-looked.types';
 
 type OutstandingReply = Awaited<ReturnType<LoopIpcService['listOutstanding']>>;
 const outstandingItem: LoopOutstandingItemPayload = {
@@ -40,6 +42,7 @@ describe('NeedsYouStore', () => {
   const automationRuns = signal<AutomationRun[]>([]);
   const mail = signal<MailAttention>({ faults: [], reviews: 0, reviewsSince: null }), startMail = vi.fn();
   const setAttentionBadge = vi.fn().mockResolvedValue({ success: true });
+  const sinceLastLookedSetNeedsYou = vi.fn().mockResolvedValue({ success: true });
   const refreshRecentRuns = vi.fn().mockResolvedValue({ ok: true });
   const listOutstanding = vi.fn().mockResolvedValue({ success: true, data: { items: [] } });
   const refreshRepo = vi.fn().mockResolvedValue(true), refreshMemory = vi.fn().mockResolvedValue(undefined);
@@ -65,7 +68,7 @@ describe('NeedsYouStore', () => {
       { provide: ToolLoopAlertStore, useValue: { liveIds: signal(new Set()), alertFor: () => null } },
       { provide: MailAttentionStore, useValue: { attention: mail, initialize: startMail } },
       { provide: LoopIpcService, useValue: { listOutstanding, onOutstandingChanged: vi.fn(() => vi.fn()) } },
-      { provide: ElectronIpcService, useValue: { getApi: () => ({ setAttentionBadge }) } },
+      { provide: ElectronIpcService, useValue: { getApi: () => ({ setAttentionBadge, sinceLastLookedSetNeedsYou }) } },
       { provide: DocReviewStore, useValue: { sessions: signal([]) } },
       { provide: MemoryReviewStore, useValue: { proposals: signal([]), refresh: refreshMemory } },
     ] });
@@ -245,6 +248,186 @@ describe('NeedsYouStore', () => {
     expect(listOutstanding).toHaveBeenCalledWith({ status: 'open', limit: 500 });
     window.dispatchEvent(new Event('focus')); await Promise.resolve();
     expect(refreshRepo).toHaveBeenCalledTimes(2); expect(refreshMemory).toHaveBeenCalledTimes(2);
+  });
+
+  /** Runs the effects and lets the badge's debounce pass. */
+  async function debounce(): Promise<void> {
+    TestBed.flushEffects();
+    await vi.advanceTimersByTimeAsync(500);
+  }
+
+  const lastSent = () => sinceLastLookedSetNeedsYou.mock.lastCall?.[0] as NeedsYouMirrorEntry[];
+
+  it('sends the entries with the number, in the same debounce', async () => {
+    TestBed.inject(NeedsYouStore);
+    TestBed.flushEffects(); await vi.advanceTimersByTimeAsync(499);
+    expect(setAttentionBadge).not.toHaveBeenCalled();
+    expect(sinceLastLookedSetNeedsYou).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(setAttentionBadge).toHaveBeenCalledExactlyOnceWith(1);
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(1);
+    // Only the fields main takes: no route and no version.
+    expect(lastSent()).toStrictEqual([{
+      key: 'session:a', source: 'session', kind: 'check', title: 'Fix login', detail: expect.any(String),
+      instanceId: 'a', sessionIds: undefined, since: 42,
+    }]);
+  });
+
+  it('sends at most 200 entries, each cut to the lengths main accepts', async () => {
+    const long = 'x'.repeat(2_500);
+    instances.set(Array.from({ length: 205 }, (_, index) => ({ ...failure('failed'), id: `${long}${index}`, displayName: long })));
+    // A pending question is what fills `detail` with the agent's own words.
+    TestBed.overrideProvider(PendingRequestStore, { useValue: { forInstance: () => [{ kind: 'question', text: long, since: 50 }] } });
+    const store = TestBed.inject(NeedsYouStore);
+    await debounce();
+
+    expect(store.count()).toBe(205);
+    expect(setAttentionBadge).toHaveBeenCalledExactlyOnceWith(205);
+    expect(lastSent()).toHaveLength(200);
+    expect(lastSent()[0].title).toHaveLength(500);
+    expect(lastSent()[0].detail).toHaveLength(2_000);
+    expect(SinceLastLookedNeedsYouPayloadSchema.safeParse({ entries: lastSent() }).success).toBe(true);
+  });
+
+  it('entries change with the count unchanged: sent again', async () => {
+    TestBed.inject(NeedsYouStore);
+    await debounce();
+    instances.set([{ ...failure(), displayName: 'Fix logout' }]);
+    await debounce();
+
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(2);
+    expect(lastSent().map((sent) => sent.title)).toEqual(['Fix logout']);
+  });
+
+  it('same content recomputed: timer not restarted, nothing sent, also when only since moved', async () => {
+    const store = TestBed.inject(NeedsYouStore);
+    TestBed.flushEffects(); await vi.advanceTimersByTimeAsync(400);
+    instances.set([failure('failed', 43)]);
+    TestBed.flushEffects(); await vi.advanceTimersByTimeAsync(100);
+
+    expect(store.entries()[0].since).toBe(43);
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(1);
+    expect(setAttentionBadge).toHaveBeenCalledTimes(1);
+
+    instances.set([failure('failed', 44)]);
+    await debounce();
+
+    expect(store.entries()[0].since).toBe(44);
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(1);
+    expect(setAttentionBadge).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a sidechat entry with the ids of its sessions', async () => {
+    const parent = { kind: 'session' as const, historyThreadId: 'parent-thread', originNodeId: null };
+    const runtime = (id: string, sideChatId: string) => ({ ...failure('idle'), id, metadata: { hideFromProjectRail: true, sideChatId } });
+    instances.set([runtime('one', 'sidechat'), runtime('other', 'another-sidechat'), runtime('two', 'sidechat')]);
+    TestBed.overrideProvider(SideChatStore, { useValue: { attentionList: () => [{
+      parent, parentTitle: 'Parent session', needsAttention: 1, attentionSince: 50, targetChatId: 'sidechat',
+    }] } });
+    TestBed.inject(NeedsYouStore);
+    await debounce();
+
+    expect(lastSent()).toEqual([expect.objectContaining({ source: 'sidechat', sessionIds: ['one', 'two'] })]);
+
+    instances.set(Array.from({ length: 25 }, (_, index) => runtime(`run-${index}`, 'sidechat')));
+    await debounce();
+
+    expect(lastSent()[0].sessionIds).toHaveLength(20);
+    expect(SinceLastLookedNeedsYouPayloadSchema.safeParse({ entries: lastSent() }).success).toBe(true);
+  });
+
+  it('looks through the sessions once for the list it sends, however many sidechats need you', async () => {
+    let sessionReads = 0, attentionReads = 0;
+    const sessions = Array.from({ length: 48 }, (_, index) => ({
+      ...failure('idle'), id: `run-${index}`,
+      get metadata() { sessionReads++; return { hideFromProjectRail: true, sideChatId: `sidechat-${index % 8}` }; },
+    }));
+    const attention = signal<unknown[]>([]);
+    const needing = (count: number) => Array.from({ length: count }, (_, index) => ({
+      parent: { kind: 'session', historyThreadId: `parent-${index}`, originNodeId: null },
+      parentTitle: `Parent ${index}`, needsAttention: 1, attentionSince: 50 + index,
+      get targetChatId() { attentionReads++; return `sidechat-${index}`; },
+    }));
+    TestBed.overrideProvider(SideChatStore, { useValue: { attentionList: attention } });
+    TestBed.inject(NeedsYouStore);
+    const readsFor = async (count: number) => {
+      sessionReads = attentionReads = 0;
+      // A new session list, as on every update of any session.
+      instances.set([...sessions]); attention.set(needing(count));
+      await debounce();
+      expect(lastSent()).toHaveLength(count);
+      return { sessionReads, attentionReads };
+    };
+
+    const one = await readsFor(1), eight = await readsFor(8);
+
+    expect(lastSent()[7]).toMatchObject({ key: 'sidechat:session:parent-7', sessionIds: [7, 15, 23, 31, 39, 47].map((id) => `run-${id}`) });
+    expect(eight).toEqual({ sessionReads: one.sessionReads, attentionReads: one.attentionReads * 8 });
+  });
+
+  it('a change past the 200 sent: the number is sent, the same list is not sent again', async () => {
+    const failed = (index: number) => ({ ...failure('failed', 1_000 - index), id: `session-${index}` });
+    instances.set(Array.from({ length: 200 }, (_, index) => failed(index)));
+    TestBed.inject(NeedsYouStore);
+    await debounce();
+    // Older than every other check, so it sorts last and the first 200 stay as they were.
+    instances.set(Array.from({ length: 201 }, (_, index) => failed(index)));
+    await debounce();
+
+    expect(setAttentionBadge.mock.calls).toEqual([[200], [201]]);
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change undone within the debounce: nothing sent', async () => {
+    instances.set([]);
+    TestBed.inject(NeedsYouStore);
+    await debounce();
+    instances.set([failure()]);
+    TestBed.flushEffects(); await vi.advanceTimersByTimeAsync(100);
+    instances.set([]);
+    await debounce();
+
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it.each(['rejection', 'unsuccessful reply'])('ignores a list main could not take (%s), and offers it again at the next send', async mode => {
+    if (mode === 'rejection') sinceLastLookedSetNeedsYou.mockRejectedValueOnce(new Error('No handler'));
+    else sinceLastLookedSetNeedsYou.mockResolvedValueOnce({ success: false, error: { message: 'Handler failed' } });
+    TestBed.inject(NeedsYouStore);
+    await debounce();
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(1);
+
+    instances.set([]);
+    TestBed.flushEffects(); await vi.advanceTimersByTimeAsync(100);
+    instances.set([failure()]);
+    await debounce();
+
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(2);
+    expect(lastSent().map((sent) => sent.key)).toEqual(['session:a']);
+  });
+
+  it.each(['rejection', 'unsuccessful reply'])('a late failure of an older send (%s) leaves the newer list counted as sent', async mode => {
+    let failOlder!: () => void;
+    sinceLastLookedSetNeedsYou.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      failOlder = mode === 'rejection' ? () => reject(new Error('No handler')) : () => resolve({ success: false });
+    }));
+    TestBed.inject(NeedsYouStore);
+    await debounce();
+    instances.set([{ ...failure(), displayName: 'Fix logout' }]);
+    await debounce();
+    failOlder();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // A change undone within the debounce reruns the send timer with the newer list unchanged.
+    instances.set([]);
+    TestBed.flushEffects(); await vi.advanceTimersByTimeAsync(100);
+    instances.set([{ ...failure(), displayName: 'Fix logout' }]);
+    await debounce();
+
+    expect(sinceLastLookedSetNeedsYou).toHaveBeenCalledTimes(2);
+    expect(lastSent().map((sent) => sent.title)).toEqual(['Fix logout']);
   });
 
   it('reports failed outstanding refreshes once per episode while retaining entries and count', async () => {

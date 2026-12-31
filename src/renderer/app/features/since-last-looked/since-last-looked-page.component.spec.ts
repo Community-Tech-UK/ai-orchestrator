@@ -1,14 +1,23 @@
-import { ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { computed, signal, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LoopOutstandingItemPayload } from '@contracts/schemas/loop';
 import type { PlanQueueItemDto } from '@contracts/schemas/plan-queue';
+import type { NeedsYouEntry } from '../../../../shared/attention/needs-you';
+import type { AwayRunCard } from '../../../../shared/types/away-recap-summary';
 import type { SinceLastLookedFinishedJob, SinceLastLookedSummary } from '../../../../shared/types/since-last-looked.types';
+import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { SinceLastLookedIpcService } from '../../core/services/ipc/since-last-looked-ipc.service';
+import { SessionNavigator } from '../../core/services/session-navigator.service';
+import { PermissionApprovalsStore } from '../../core/state/permission-approvals.store';
+import { SessionWatcherStore } from '../../core/state/session-watcher.store';
+import { SideChatStore } from '../../core/state/side-chat.store';
 import { dayAndTime } from '../settings/spare-usage-status-line';
+import { NeedsYouStore } from '../workboard/needs-you.store';
 import { SinceLastLookedPageComponent } from './since-last-looked-page.component';
 
 const specDirectory = dirname(fileURLToPath(import.meta.url));
@@ -18,6 +27,8 @@ const styles = readFileSync(resolve(specDirectory, './since-last-looked-page.com
 await resolveComponentResources((url) => {
   if (url.endsWith('since-last-looked-page.component.html')) return Promise.resolve(template);
   if (url.endsWith('since-last-looked-page.component.scss')) return Promise.resolve(styles);
+  // The request row draws a loop's question with its own component.
+  if (url.includes('loop-question-row')) return Promise.resolve(readFileSync(resolve(specDirectory, '../loop', url), 'utf8'));
   return Promise.reject(new Error(`Unexpected resource: ${url}`));
 });
 
@@ -36,17 +47,45 @@ function summaryOf(jobs: SinceLastLookedFinishedJob[], total = jobs.length): Sin
   return { since: SINCE, now: NOW, finished: { total, jobs }, lines: [], loops: [] };
 }
 
+function entry(id: string, title: string): NeedsYouEntry {
+  return { key: `permission-request:${id}`, source: 'permission-request', kind: 'answer', title, instanceId: id, since: 1, version: '1' };
+}
+
+function loop(runId: string, outcome: AwayRunCard['outcome'], goal: string): AwayRunCard {
+  return {
+    runId, chatId: `chat-${runId}`, goal, outcome, status: 'completed', iterations: 1, durationMs: 1,
+    costCents: 0, outstandingCount: 0, endReason: null,
+  };
+}
+
 describe('SinceLastLookedPageComponent', () => {
   const get = vi.fn();
   const mark = vi.fn();
+  const openSession = vi.fn();
+  const entries = signal<NeedsYouEntry[]>([]);
+  const outstanding = signal<LoopOutstandingItemPayload[]>([]);
+  const needsYou = { entries, count: computed(() => entries().length), outstanding, markSeen: vi.fn() };
   let fixture: ComponentFixture<SinceLastLookedPageComponent>;
 
   beforeEach(() => {
     get.mockReset();
     mark.mockReset().mockResolvedValue({ success: true });
+    openSession.mockReset();
+    entries.set([]);
+    outstanding.set([]);
     TestBed.configureTestingModule({
       imports: [SinceLastLookedPageComponent],
-      providers: [provideRouter([]), { provide: SinceLastLookedIpcService, useValue: { get, mark } }],
+      providers: [
+        provideRouter([]),
+        { provide: SinceLastLookedIpcService, useValue: { get, mark } },
+        { provide: NeedsYouStore, useValue: needsYou },
+        // What the request row itself asks for.
+        { provide: SessionNavigator, useValue: { openSession } },
+        { provide: LoopIpcService, useValue: {} },
+        { provide: SideChatStore, useValue: { attentionList: () => [] } },
+        { provide: PermissionApprovalsStore, useValue: { now: signal(NOW) } },
+        { provide: SessionWatcherStore, useValue: { flagFor: () => undefined } },
+      ],
     });
   });
 
@@ -82,13 +121,17 @@ describe('SinceLastLookedPageComponent', () => {
   const text = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ').trim();
   const links = (page: HTMLElement) => Array.from(page.querySelectorAll('a'))
     .map((link) => [text(link), link.getAttribute('href')]);
+  const headings = (page: HTMLElement) => Array.from(page.querySelectorAll('h2')).map(text);
+  /** Each "Other things Harness did" row, as the words of its parts. */
+  const otherRows = (page: HTMLElement) => Array.from(page.querySelectorAll('[aria-labelledby="slq-other-heading"] li'))
+    .map((row) => Array.from(row.children).map(text));
 
   it('shows its title, the time it counts from, and the empty text when nothing finished', async () => {
     const page = await open(summaryOf([]));
 
     expect(text(page.querySelector('h1'))).toBe('Since you last looked');
     expect(text(page.querySelector('.slq-since'))).toBe(`Since ${dayAndTime(SINCE)}.`);
-    expect(text(page.querySelector('h2'))).toBe('Finished (0)');
+    expect(headings(page)).toEqual(['Finished (0)', 'Needs you (0)']);
     expect(text(page.querySelector('.slq-empty'))).toBe('Nothing has finished since you last looked.');
     expect(page.querySelector('li')).toBeNull();
     expect(links(page)).toEqual([]);
@@ -100,7 +143,10 @@ describe('SinceLastLookedPageComponent', () => {
     fixture.detectChanges();
 
     const page = fixture.nativeElement as HTMLElement;
-    expect(text(page)).toBe('Since you last looked');
+    expect(alerts(page)).toEqual([]);
+    expect(headings(page)).toEqual(['Needs you (0)']);
+    expect(text(page)).not.toContain('Nothing has finished');
+    expect(page.querySelector('.slq-since')).toBeNull();
   });
 
   it('names a plain job from its document and links to it in Plan Queue', async () => {
@@ -172,8 +218,8 @@ describe('SinceLastLookedPageComponent', () => {
     get.mockImplementation(fail);
     const page = await show();
 
-    expect(alerts(page)).toEqual(['Harness could not load what finished. Try again']);
-    expect(page.querySelector('.slq-empty')).toBeNull();
+    expect(alerts(page)).toEqual(['Harness could not load what happened since you last looked. Try again']);
+    expect(headings(page)).toEqual(['Needs you (0)']);
 
     get.mockResolvedValue({ success: true, data: summaryOf([job('one')]) });
     (page.querySelector('button') as HTMLButtonElement).click();
@@ -191,9 +237,9 @@ describe('SinceLastLookedPageComponent', () => {
 
     const page = await show();
 
-    expect(alerts(page)).toEqual(['Harness could not load what finished. Try again']);
+    expect(alerts(page)).toEqual(['Harness could not load what happened since you last looked. Try again']);
     expect(page.querySelector('li')).toBeNull();
-    expect(page.querySelector('h2')).toBeNull();
+    expect(headings(page)).toEqual(['Needs you (0)']);
     expect(page.querySelector('.slq-since')).toBeNull();
   });
 
@@ -210,7 +256,10 @@ describe('SinceLastLookedPageComponent', () => {
     const page = await show();
 
     expect(mark).toHaveBeenCalledExactlyOnceWith(NOW);
-    expect(text(page)).toBe('Since you last looked');
+    expect(alerts(page)).toEqual([]);
+    expect(headings(page)).toEqual(['Needs you (0)']);
+    expect(page.querySelector('li')).toBeNull();
+    expect(page.querySelector('.slq-since')).toBeNull();
   });
 
   it('marks nothing when it is left before its own read answers, whatever was read earlier', async () => {
@@ -278,5 +327,95 @@ describe('SinceLastLookedPageComponent', () => {
     mark.mockResolvedValue({ success: true });
     await leave();
     expect(alerts(await show())).toEqual([]);
+  });
+
+  it('shows the Needs you list with its number, one request row per entry in order', async () => {
+    entries.set([entry('b', 'Allow the second tool'), entry('a', 'Allow the first tool')]);
+    const page = await open(summaryOf([]));
+
+    expect(headings(page)).toEqual(['Finished (0)', `Needs you (${TestBed.inject(NeedsYouStore).count()})`]);
+    expect(headings(page)[1]).toBe('Needs you (2)');
+    const rows = Array.from(page.querySelectorAll('app-needs-you-request-row'));
+    expect(rows.map((row) => text(row.querySelector('.request-title'))))
+      .toEqual(['Allow the second tool', 'Allow the first tool']);
+    expect(page.textContent).not.toContain('Nothing needs you.');
+
+    (rows[0].querySelector('button') as HTMLButtonElement).click();
+    expect(openSession).toHaveBeenCalledExactlyOnceWith('b');
+  });
+
+  it('makes each Needs you row one list item, a loop question included', async () => {
+    outstanding.set([{
+      id: 'q', loopRunId: 'loop', chatId: 'a', workspaceCwd: '/repo', kind: 'open-question', status: 'open',
+      loopStatus: 'paused', firstSeenRound: 1, riskClass: null, userResponse: null, recommendedAnswer: null,
+      text: 'Which file?', createdAt: 1, updatedAt: 1, resolvedAt: null,
+    }]);
+    entries.set([
+      entry('a', 'Allow the tool'),
+      { key: 'loop-question:q', source: 'loop-question', kind: 'answer', title: 'Question', since: 2, version: '2' },
+    ]);
+    const page = await open(summaryOf([]));
+
+    const items = Array.from(page.querySelectorAll('[aria-labelledby="slq-needs-you-heading"] [role="listitem"]'));
+    expect(items).toHaveLength(2);
+    expect(items.filter((item) => item.parentElement?.closest('[role="listitem"], li'))).toEqual([]);
+    expect(items[1].closest('app-loop-question-row')).not.toBeNull();
+  });
+
+  it('follows the Needs you list while open, and says when nothing needs you', async () => {
+    const page = await open(summaryOf([]));
+    const section = page.querySelector('[aria-labelledby="slq-needs-you-heading"]');
+    expect(Array.from(section?.children ?? []).map(text)).toEqual(['Needs you (0)', 'Nothing needs you.']);
+
+    entries.set([entry('a', 'Allow the tool')]);
+    fixture.detectChanges();
+
+    expect(text(section?.querySelector('h2') ?? null)).toBe('Needs you (1)');
+    expect(page.querySelectorAll('app-needs-you-request-row')).toHaveLength(1);
+    expect(text(section)).not.toContain('Nothing needs you.');
+  });
+
+  it('has no "Other things Harness did" group without lines or ended loop runs', async () => {
+    const page = await open(summaryOf([job('one')]));
+
+    expect(headings(page)).toEqual(['Finished (1)', 'Needs you (0)']);
+    expect(page.textContent).not.toContain('Other things Harness did');
+  });
+
+  it('lists added lines, with a link only for a line that has a route', async () => {
+    const page = await open({
+      ...summaryOf([]),
+      lines: [
+        { key: 'learning:1', at: NOW, text: 'Learned two things.', route: '/plan-queue?document=%2Frepo%2Fa_plan.md', linkLabel: 'Open' },
+        { key: 'tidy:1', at: SINCE, text: 'Tidied old sessions.' },
+      ],
+    });
+
+    expect(headings(page).at(-1)).toBe('Other things Harness did (2)');
+    expect(otherRows(page)).toEqual([['Learned two things.', 'Open'], ['Tidied old sessions.']]);
+    expect(links(page)).toEqual([['Open', '/plan-queue?document=%2Frepo%2Fa_plan.md']]);
+    expect(page.querySelector('a')?.getAttribute('aria-label')).toBe('Open: Learned two things.');
+    expect(page.querySelector('button')).toBeNull();
+  });
+
+  it('words each ended loop run by how it ended and opens its session', async () => {
+    const page = await open({
+      ...summaryOf([]),
+      lines: [{ key: 'tidy:1', at: SINCE, text: 'Tidied old sessions.' }],
+      loops: [loop('one', 'needs-you', 'Fix the build'), loop('two', 'stopped-short', 'Tidy the desk'), loop('three', 'finished', 'Add a test')],
+    });
+
+    expect(headings(page).at(-1)).toBe('Other things Harness did (4)');
+    expect(otherRows(page)).toEqual([
+      ['Tidied old sessions.'],
+      ['Loop needs you: Fix the build', 'Open session'],
+      ['Loop stopped short: Tidy the desk', 'Open session'],
+      ['Loop finished: Add a test', 'Open session'],
+    ]);
+
+    const buttons = page.querySelectorAll('button');
+    expect(buttons[1].getAttribute('aria-label')).toBe('Open session: Loop stopped short: Tidy the desk');
+    buttons[1].click();
+    expect(openSession).toHaveBeenCalledExactlyOnceWith('chat-two');
   });
 });
