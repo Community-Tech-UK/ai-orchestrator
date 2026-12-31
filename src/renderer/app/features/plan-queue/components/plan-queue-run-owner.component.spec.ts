@@ -82,6 +82,14 @@ describe('PlanQueueRunOwnerComponent', () => {
     expect(element().textContent).toContain('Parent session: a session that is no longer open');
   });
 
+  it('says when the parent session keeps the browser from the run, and what gives it back', async () => {
+    await render(makeRun({ ownerWithholdsBrowser: true }));
+    expect(element().querySelector('.pq-run-owner-warning')?.textContent).toContain('move the run to an ordinary session');
+    fixture.componentRef.setInput('run', makeRun());
+    fixture.detectChanges();
+    expect(element().querySelector('.pq-run-owner-warning')).toBeNull();
+  });
+
   it('names an owner that cannot take a run itself, such as a helper session', async () => {
     await render(makeRun({ parentInstanceId: 'failed' }));
     expect(element().textContent).toContain('Parent session: Failed (claude) — /repo');

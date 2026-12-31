@@ -76,7 +76,7 @@ import { getPauseCoordinator } from '../pause/pause-coordinator';
 import { hasPendingLandingCleanup } from './plan-queue-item-landing';
 import { QueueLocalReviews, spawnQueueInstance } from './plan-queue-spawn';
 import { PlanQueueRunControl, saveResumedRun } from './plan-queue-run-control';
-import { buildRunSummaryMessage, runToDto } from './plan-queue-messages';
+import { buildRunSummaryMessage, runToDto, withOwnerToolNotice } from './plan-queue-messages';
 import { itemStages } from './plan-queue-item-stage';
 import { PlanQueueParentTracker } from './plan-queue-parent';
 import { withTestMachine } from './plan-queue-test-machine';
@@ -480,12 +480,12 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     const run = this.requireDeps().store.getRun(runId);
     if (!run) return null;
     const items = this.requireDeps().store.listItems(run.id);
-    return runToDto(run, items, this.history.checksSummary(run.id), this.stagesOf(items), this.history.totalRoundsByDocument(), answersForPage(this.store, items));
+    return withOwnerToolNotice(runToDto(run, items, this.history.checksSummary(run.id), this.stagesOf(items), this.history.totalRoundsByDocument(), answersForPage(this.store, items)), this.requireDeps().instances);
   }
   listRunDtos(limit = 20): PlanQueueRunDto[] {
     const snapshots = this.requireDeps().store.listRunSnapshots(limit);
     const all = snapshots.flatMap(snapshot => snapshot.items), stages = this.stagesOf(all), rounds = this.history.totalRoundsByDocument(), answers = answersForPage(this.store, all);
-    return snapshots.map(({ run, items, checks }) => runToDto(run, items, checks, stages, rounds, answers));
+    return snapshots.map(({ run, items, checks }) => withOwnerToolNotice(runToDto(run, items, checks, stages, rounds, answers), this.requireDeps().instances));
   }
   listRunEvents(runId: string, limit: number) { return this.history.listRunEvents(runId, limit); }
   listVerdictEvidence(runId: string) { return describeRunVerdicts(this.history, runId, this.store.listItems(runId)); }

@@ -471,6 +471,8 @@ export const PlanQueueRunDtoSchema = z.object({
   checks: z.object({ runs: z.number().int().nonnegative(), jobs: z.number().int().nonnegative() }).optional(),
   id: IdSchema,
   parentInstanceId: IdSchema,
+  /** The parent session's Linear mark keeps the browser and desktop from this run's sessions; a move ends it. */
+  ownerWithholdsBrowser: z.boolean().optional(),
   kind: PlanQueueKindSchema,
   workspaceCwd: PathSchema,
   status: PlanQueueRunStatusSchema,

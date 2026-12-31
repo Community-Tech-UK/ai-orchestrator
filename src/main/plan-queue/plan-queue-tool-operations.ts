@@ -71,6 +71,10 @@ function clearTicketFreeMarkForTickets(coordinator: PlanQueueCoordinator, caller
   }
 }
 
+/** Names no command: moving a run to end a restriction on its own sessions is James's to do. */
+const OWNER_WITHHOLDS_BROWSER = 'Sessions this run starts get no browser or desktop control, because its parent session counts as Linear ticket work '
+  + '(every Set aside session does). This is intended. James can move the run to an ordinary session: Move on the Plan Queue page.';
+
 function runSummary(run: PlanQueueRunDto) {
   const accountRules = accountRulesLine();
   return {
@@ -78,6 +82,7 @@ function runSummary(run: PlanQueueRunDto) {
     parentInstanceId: run.parentInstanceId,
     kind: run.kind,
     status: run.status,
+    ...(run.ownerWithholdsBrowser ? { ownerNotice: OWNER_WITHHOLDS_BROWSER } : {}),
     workspace: run.workspaceCwd,
     baseBranch: run.config.baseBranch,
     ...(run.config.routing ? { routing: describeRouting(run.config.routing) } : {}),

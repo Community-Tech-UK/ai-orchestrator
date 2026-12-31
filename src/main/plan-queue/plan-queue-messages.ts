@@ -20,6 +20,9 @@ import type { JobAnswers } from './plan-queue-james-answer';
 import { workSourceFor, workSourceForRun } from './plan-queue-work-sources';
 import { planQueueChecksLabel } from '../../shared/utils/plan-queue-item-display';
 import { isNotReachedItem } from '../../shared/utils/plan-queue-item-outcome';
+import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import type { PlanQueueInstancePort } from './plan-queue-host';
 import { relaxedSettingsFor } from './plan-queue-relaxation';
 import { usageHoldOf } from './plan-queue-run-hold';
 import { roundsKey, stepLabelFor } from './plan-queue-sections';
@@ -107,6 +110,18 @@ export function runToDto(run: PlanQueueRun, items: readonly PlanQueueItem[], che
     endedAt: run.endedAt,
     items: items.map(item => itemToDto(item, stages.get(item.id), totalRounds.get(roundsKey(item.sourceRef, item.section)), stepLabelFor(items, item), answers.get(item.id))),
   };
+}
+
+/**
+ * A job session takes its parent's Linear mark, and a marked session gets no browser or desktop control
+ * (`mcp-role-policy.ts`). A run that is not itself Linear work loses them only through its parent session, so moving it
+ * to an ordinary session gives its later sessions both back: say so. A run that is Linear work (`linearRunSession`, or
+ * tickets) keeps the restriction wherever it moves, so it carries no notice. This grants and moves nothing.
+ */
+export function withOwnerToolNotice(run: PlanQueueRunDto, instances: Pick<PlanQueueInstancePort, 'getInstance'>): PlanQueueRunDto {
+  const withheld = run.kind !== 'tickets' && !run.config.linearRunSession && planQueueRunCanMove(run)
+    && isLinearRunSession(instances.getInstance(run.parentInstanceId)?.metadata);
+  return withheld ? { ...run, ownerWithholdsBrowser: true } : run;
 }
 
 /** Every readiness question offers a way to leave the document alone. */

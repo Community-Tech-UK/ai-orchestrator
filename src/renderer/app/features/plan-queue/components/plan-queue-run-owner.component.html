@@ -1,6 +1,12 @@
 @if (canMove()) {
   <div class="pq-run-owner">
     <span class="pq-run-owner-name">Parent session: {{ ownerLabel() }}</span>
+    @if (run().ownerWithholdsBrowser) {
+      <span class="pq-run-owner-warning">
+        Sessions this run starts get no browser or desktop control, because its parent session counts as Linear ticket
+        work (every Set aside session does). To give them back, move the run to an ordinary session.
+      </span>
+    }
     @if (choosing()) {
       <span class="pq-run-owner-move" role="group" aria-label="Move this run to another session">
         <label>

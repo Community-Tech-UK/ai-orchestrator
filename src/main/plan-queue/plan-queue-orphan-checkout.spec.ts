@@ -110,7 +110,9 @@ describe('explicit orphan Discard through the real queue flow', () => {
       const control = new PlanQueueCoordinator();
       vi.spyOn(control, 'setAside', 'get').mockReturnValue({ agents: { folderOf: () => undefined, checkRestart: () => undefined }, scope: { begin: () => null, assertItem: () => null, sortsOut: () => false } } as unknown as PlanQueueCoordinator['setAside']);
       // Resuming a job in a finished run runs the start checks, which choose a checker.
-      Object.assign(control, { deps: { store, now: Date.now, selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }) }, worktreeService: service,
+      // A run change reads the parent session when it is announced; this run's parent is gone.
+      Object.assign(control, { deps: { store, now: Date.now, instances: { getInstance: () => undefined },
+        selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }) }, worktreeService: service,
         parents: { follow: (value: unknown) => value }, authorizeControl: () => 'James',
         reopen: () => undefined, requestPump: () => undefined });
       Object.assign(control, { flow: new PlanQueueItemFlow(control) });

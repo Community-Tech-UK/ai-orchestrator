@@ -17,6 +17,11 @@
   color: var(--text-secondary);
 }
 
+.pq-run-owner-warning {
+  flex-basis: 100%;
+  color: color-mix(in srgb, var(--warning-color) 50%, var(--text-primary));
+}
+
 .pq-run-owner-error {
   color: var(--error-color);
 }
