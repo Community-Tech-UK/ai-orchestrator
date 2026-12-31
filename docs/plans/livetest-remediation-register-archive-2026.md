@@ -8001,6 +8001,34 @@ On the test Mac, Work Finding at e0b656a5d7fc passed setup and the contracts che
 
 Run Desk's type check before Runner on a fresh install. Keep every required package check, stop at the first failure, verify the requested revision and clean up the scratch folder. Test the order and repeat the worker check on the same real revision.
 
+<a id="lt-1373-archived-detail"></a>
+
+## LT-1373
+
+### LT-1373 — a scheduled job held back for its computer shows no reason
+
+**Status: closed 27 December 2026 by decision. Source fix verified on a Harness copy 10 December 2026. James closed the installed-app check (LT-B1b of the Part B live check) as not completed, won't complete on 18 December 2026, so this is not a pass on the installed app.**
+
+### Observed behaviour
+
+Part B live check, LT-B1b ([evidence](2026-11-12-mac-still-pinned-part-b_livetest.md#evidence-run--10-december-2026-plan-queue-livetest-worker-after-both-capability-repairs)),
+Harness copy on the test Mac, 10 December 2026 19:29 UTC: with the only other computer away, a job that prefers the test Mac stayed `pending` and started 11 s after the
+computer returned, as required. But the required wording "Waiting for the test Mac: ..." appeared nowhere a person or agent could read it: not in the run record, not on
+the Automations screen, not in `app.log` (which only repeated `Session stays on this Mac`). The wording existed only as the admission note (`work-admission.ts`).
+
+### Root cause
+
+`AutomationRunner.fire` and `promotePendingIfAny` checked admission and, when refused, dropped the reason; the pending run had no place to keep it, and the run display
+had no text for a pending run.
+
+### Required behaviour and acceptance
+
+A pending run keeps the admission reason as its note (`AutomationRunner.noteWhyHeld` -> `AutomationStore.setPendingNote`), logs `Scheduled job run is waiting to start` with it,
+updates it when the reason changes (away, then "already has 1 job (its limit)"), clears it when the run starts, and `describeRun`
+(`automation-run-display.ts`) shows it as the run's text. Acceptance: on a Harness copy, a held run showed `Waiting for the test Mac: no other computer is connected` on the
+Automations screen, in the log and the run record, and the note was cleared on start (met 10 December 2026, round 2 of the live check; the automation specs assert the note, its update and its clearing).
+Never run: LT-B1b on the installed app with a job saved from the Automations form and the real test Mac paused (closed as won't complete, James, 18 December 2026).
+
 <a id="lt-1546-archived-detail"></a>
 
 ## LT-1546
