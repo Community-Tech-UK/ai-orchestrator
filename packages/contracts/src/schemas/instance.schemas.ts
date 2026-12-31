@@ -411,7 +411,7 @@ export type LiveTestPageZoomPayload = z.infer<typeof LiveTestPageZoomPayloadSche
 // ============ Live-test native UI ============
 
 /**
- * Live-test app only (see live-test-native-ui-handlers.ts): what an agent cannot reach over CDP on the test Mac. `path` is
+ * Live-test app only (see live-test-native-ui-handlers.ts): what an agent cannot reach over CDP. `path` is
  * menu labels from the top level down. `ipcAuthToken` is added by the preload bridge.
  */
 export const LiveTestNativeUiPayloadSchema = z.discriminatedUnion('action', [
@@ -426,6 +426,11 @@ export const LiveTestNativeUiPayloadSchema = z.discriminatedUnion('action', [
     action: z.literal('dialog-answer'),
     dialogId: z.string().min(1).max(100),
     button: z.number().int().min(0).max(20),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('notification-click'),
+    notificationId: z.string().min(1).max(100),
     ipcAuthToken: z.string().optional(),
   }).strict(),
   z.object({

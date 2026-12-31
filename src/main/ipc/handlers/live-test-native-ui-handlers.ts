@@ -1,7 +1,8 @@
 /**
- * Live-test app only: the native parts of Harness an agent cannot reach over CDP or SSH on the test Mac. It lists and
- * clicks items in the application menu and the Dock menu, lists and answers open message boxes (see
- * live-test-message-boxes.ts), and minimises, restores, hides, shows or closes the main window.
+ * Live-test app only: the native parts of Harness an agent cannot reach over CDP or SSH on the test Mac or the PC. It
+ * lists and clicks items in the application menu and the Dock menu, lists and answers open message boxes (see
+ * live-test-message-boxes.ts), lists and clicks desktop notifications and lists the taskbar overlay (see
+ * live-test-desktop-alerts.ts), and minimises, restores, hides, shows or closes the main window.
  *
  * A menu item is run through its own click, the same handler the menu or the Dock runs, so a check exercises the real
  * action. On macOS Electron leaves most built-in roles (Quit, Hide, About, Minimize...) to Cocoa, so their own click does
@@ -16,6 +17,9 @@ import { IPC_CHANNELS } from '@contracts/channels';
 import { LiveTestNativeUiPayloadSchema, type LiveTestNativeUiPayload } from '@contracts/schemas/instance';
 import type { IpcResponse } from '../../../shared/types/ipc.types';
 import { isHarnessLiveTest } from '../../app/live-test-context';
+import {
+  clickLiveTestNotification, installLiveTestDesktopAlertRecorder, liveTestNotifications, liveTestOverlayChanges,
+} from '../../app/live-test-desktop-alerts';
 import { answerLiveTestMessageBox, installLiveTestMessageBoxRecorder, openLiveTestMessageBoxes } from '../../app/live-test-message-boxes';
 import { startLiveTestNativeUiSocket } from '../../app/live-test-native-ui-socket';
 import type { WindowManager } from '../../window-manager';
@@ -121,6 +125,8 @@ export function runLiveTestNativeUi(payload: LiveTestNativeUiPayload, deps: Nati
           appMenu: describeMenu(Menu.getApplicationMenu()),
           dockMenu: describeMenu(app.dock?.getMenu() ?? null),
           messageBoxes: openLiveTestMessageBoxes(),
+          notifications: liveTestNotifications(),
+          taskbarOverlay: liveTestOverlayChanges(),
           window: windowState(deps),
         },
       };
@@ -141,6 +147,13 @@ export function runLiveTestNativeUi(payload: LiveTestNativeUiPayload, deps: Nati
         return refuse((error as Error).message);
       }
       return { success: true, data: { answered: payload.dialogId, button: payload.button } };
+    case 'notification-click':
+      try {
+        clickLiveTestNotification(payload.notificationId);
+      } catch (error) {
+        return refuse((error as Error).message);
+      }
+      return { success: true, data: { clicked: payload.notificationId, window: windowState(deps) } };
     case 'window': {
       const window = deps.windowManager.getMainWindow();
       if (!window || window.isDestroyed()) return refuse('The live-test copy has no open main window.');
@@ -155,6 +168,7 @@ export function registerLiveTestNativeUiHandler(deps: NativeUiDeps & {
 }): void {
   if (!isHarnessLiveTest()) return;
   installLiveTestMessageBoxRecorder();
+  installLiveTestDesktopAlertRecorder();
   startLiveTestNativeUiSocket((payload) => runLiveTestNativeUi(payload, deps));
   ipcMain.handle(
     IPC_CHANNELS.LIVE_TEST_NATIVE_UI,

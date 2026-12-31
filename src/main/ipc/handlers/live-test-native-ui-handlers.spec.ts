@@ -27,6 +27,13 @@ vi.mock('../../app/live-test-message-boxes', () => ({
   openLiveTestMessageBoxes: () => ui.boxes,
   answerLiveTestMessageBox: ui.answer,
 }));
+const alerts = vi.hoisted(() => ({ install: vi.fn(), click: vi.fn() }));
+vi.mock('../../app/live-test-desktop-alerts', () => ({
+  installLiveTestDesktopAlertRecorder: alerts.install,
+  clickLiveTestNotification: alerts.click,
+  liveTestNotifications: () => [{ id: 'alert-1', title: 'Session A needs you' }],
+  liveTestOverlayChanges: () => [{ description: '1 thing needs you', icon: true, at: 1 }],
+}));
 const socket = vi.hoisted(() => ({ start: vi.fn() }));
 vi.mock('../../app/live-test-native-ui-socket', () => ({ startLiveTestNativeUiSocket: socket.start }));
 
@@ -62,6 +69,7 @@ describe('live-test native UI handler', () => {
     registerLiveTestNativeUiHandler({ windowManager });
     expect(handlers.size).toBe(0);
     expect(ui.install).not.toHaveBeenCalled();
+    expect(alerts.install).not.toHaveBeenCalled();
     expect(socket.start).not.toHaveBeenCalled();
   });
 
@@ -72,9 +80,10 @@ describe('live-test native UI handler', () => {
     expect(run({ action: 'list' })).toMatchObject({ success: true, data: { window: { exists: true } } });
   });
 
-  it('lists both menus, open message boxes and the window state', async () => {
+  it('lists both menus, open message boxes, desktop alerts and the window state', async () => {
     registerLiveTestNativeUiHandler({ windowManager });
     expect(ui.install).toHaveBeenCalledOnce();
+    expect(alerts.install).toHaveBeenCalledOnce();
     ui.boxes = [{ id: 'box-1', message: 'Restart?', attached: true }];
     const response = await call({ action: 'list' });
     expect(response).toMatchObject({
@@ -83,6 +92,8 @@ describe('live-test native UI handler', () => {
         appMenu: [{ label: 'View', submenu: [{ label: 'Reload', accelerator: 'CmdOrCtrl+R', enabled: true }, { type: 'separator' }, { enabled: false }] }],
         dockMenu: [{ label: 'Pause for restart…' }],
         messageBoxes: [{ id: 'box-1', attached: true }],
+        notifications: [{ id: 'alert-1', title: 'Session A needs you' }],
+        taskbarOverlay: [{ description: '1 thing needs you', icon: true }],
         window: { exists: true, visible: true, minimized: false, focused: true },
       },
     });
@@ -158,6 +169,18 @@ describe('live-test native UI handler', () => {
     expect((await call({ action: 'dialog-answer', dialogId: 'box-1', button: 0 })).error?.message).toBe('That message box is no longer open.');
   });
 
+  it('clicks a recorded notification, and reports why it cannot', async () => {
+    registerLiveTestNativeUiHandler({ windowManager });
+    expect(await call({ action: 'notification-click', notificationId: 'alert-1' })).toMatchObject({
+      success: true, data: { clicked: 'alert-1', window: { exists: true } },
+    });
+    expect(alerts.click).toHaveBeenCalledExactlyOnceWith('alert-1');
+    alerts.click.mockImplementationOnce(() => { throw new Error('That notification has no click action.'); });
+    expect(await call({ action: 'notification-click', notificationId: 'alert-2' })).toMatchObject({
+      success: false, error: { code: 'LIVE_TEST_NATIVE_UI_REFUSED', message: 'That notification has no click action.' },
+    });
+  });
+
   it('changes only the main window, and refuses when there is none', async () => {
     registerLiveTestNativeUiHandler({ windowManager });
     for (const operation of ['minimize', 'restore', 'hide', 'show', 'close'] as const) {
@@ -173,6 +196,8 @@ describe('live-test native UI handler', () => {
     ['an empty path', { action: 'menu-click', menu: 'app', path: [] }],
     ['an unknown menu', { action: 'menu-click', menu: 'tray', path: ['Quit'] }],
     ['a negative button', { action: 'dialog-answer', dialogId: 'box-1', button: -1 }],
+    ['an empty notification id', { action: 'notification-click', notificationId: '' }],
+    ['a click that names no notification', { action: 'notification-click' }],
     ['an unknown window operation', { action: 'window', operation: 'maximize' }],
     ['an unexpected field', { action: 'list', target: 'other-app' }],
     ['no payload', undefined],

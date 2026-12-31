@@ -135,6 +135,8 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
 - Over SSH a Mac accepts no key presses, clicks or screen capture. For menus, the Dock menu, native message boxes
   (Allow, Don't allow, OK) and minimising, hiding or closing the window, use `electronAPI.liveTestNativeUi` over CDP, or
   `scripts/remote-checks/native-ui.js` through `shell` when the page is stopped (see the capability repair runbook).
+  On a PC `--windows` copy the same control also lists the desktop notifications and taskbar overlay changes Harness
+  made and clicks a notification (`notification-click`), so those checks need nobody watching the screen.
   A copy ends when Harness quits. For a check that quits Harness and opens it again, run `dev-app.js reopen --port <p>`
   first (Mac copies): the next quit is followed by a fresh opening with the same data, ready when `start` would be.
 - A check that needs Harness to see a paid helper fallback (so it can be shown blocked at a limit) or to compact a chat
