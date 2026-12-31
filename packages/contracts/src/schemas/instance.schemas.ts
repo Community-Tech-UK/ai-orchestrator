@@ -480,6 +480,8 @@ export const LiveTestCodexStandInPayloadSchema = z.discriminatedUnion('action', 
     dropStreams: z.number().int().min(0).max(LIVE_TEST_CODEX_MAX_DROPS).optional(),
     /** The session's first typed send is refused once before Codex accepts it (a known refusal, so the renderer retries it). */
     refuseFirstSend: z.boolean().optional(),
+    /** Codex records a fixed three-step to-do list (step 2 active) during the session's first answered turn. */
+    todoList: z.boolean().optional(),
     ipcAuthToken: z.string().optional(),
   }).strict(),
   z.object({ action: z.literal('status'), instanceId: InstanceIdSchema, ipcAuthToken: z.string().optional() }).strict(),

@@ -1,6 +1,6 @@
 /**
  * Live-test app only: a disposable Codex session whose model provider is a loopback stand-in, so a
- * native Codex stream retry can be provoked on demand (see live-test-codex-stand-in.ts).
+ * native Codex stream retry or to-do list can be provoked on demand (see live-test-codex-stand-in.ts).
  *
  * The handler exists only when Harness was started as a live-test copy (its own profile and ownership
  * receipt, see live-test-context.ts); a normal app never registers it. A session is made in a folder
@@ -72,14 +72,15 @@ export function registerLiveTestCodexStandInHandler(deps: {
           const folder = await mkdtemp(join(dataPath, 'codex-stand-in-'));
           let server: LiveTestCodexStandInServer | undefined;
           try {
-            server = await LiveTestCodexStandInServer.start(payload.dropStreams ?? DEFAULT_LIVE_TEST_CODEX_DROPS);
-            if (!claimLiveTestCodexStandInFolder(folder, server.port, { refuseFirstSend: payload.refuseFirstSend })) {
+            const { dropStreams = DEFAULT_LIVE_TEST_CODEX_DROPS, refuseFirstSend, todoList } = payload;
+            server = await LiveTestCodexStandInServer.start(dropStreams, todoList);
+            if (!claimLiveTestCodexStandInFolder(folder, server.port, { refuseFirstSend, todoList })) {
               throw new Error(`At most ${MAX_LIVE_TEST_CODEX_STAND_INS} live-test Codex stand-in sessions may exist at once. Remove one first.`);
             }
             const instance = await instanceManager.createInstance({
               workingDirectory: folder,
               provider: 'codex',
-              // The stand-in only ever answers with fixed text; nothing here may run a tool unasked.
+              // The stand-in answers with fixed text and at most one to-do list; nothing here may run a tool unasked.
               yoloMode: false,
               displayName: 'Live-test Codex stand-in',
             });

@@ -10,6 +10,10 @@
  * adapter, before the message is admitted or dispatched. That is a refusal before acceptance, so the renderer replays
  * the same message and the retry reaches the stand-in's server and is accepted natively.
  *
+ * A session started with `todoList` records a to-do list: the first answered request calls Codex's `update_plan`
+ * with a fixed list, so the list reaches Harness the way a real one does (`turn/plan/updated` from the app-server).
+ * Codex does not offer that tool unless configured to, so only such a session's spawn switches it on.
+ *
  * Every spawn path (first start, respawn, wake) reaches the adapter factory with only a working
  * directory, so the folder is what marks a session as a stand-in session (same shape as
  * `live-test-question-fixtures.ts`). The folder is only ever added here by the live-test handler. In
@@ -36,6 +40,14 @@ const STREAM_MAX_RETRIES = 5;
 const STREAM_IDLE_TIMEOUT_MS = 10_000;
 const PROVIDER_ID = 'harness_livetest';
 const REPLY_TEXT = 'Stand-in reply from the live-test provider.';
+/** Fixed, so a caller supplies no content. One done and one active step read "Step 2 of 3" on the session's hover card. */
+const TODO_LIST_ARGUMENTS = JSON.stringify({
+  plan: [
+    { step: 'Stand-in step one', status: 'completed' },
+    { step: 'Stand-in step two', status: 'in_progress' },
+    { step: 'Stand-in step three', status: 'pending' },
+  ],
+});
 /** A directory that never exists, so the prepared Codex home links no `auth.json`. */
 const NO_SIGN_IN_DIR = '.no-sign-in';
 
@@ -59,14 +71,14 @@ export class LiveTestCodexStandInServer {
   private dropped = 0;
   private completed = 0;
 
-  private constructor(private readonly dropStreams: number) {
+  private constructor(private readonly dropStreams: number, private todoListDue: boolean) {
     this.server = createServer((req, res) => this.handle(req, res));
     // Never keeps the app alive on its own.
     this.server.unref();
   }
 
-  static async start(dropStreams: number): Promise<LiveTestCodexStandInServer> {
-    const stand = new LiveTestCodexStandInServer(dropStreams);
+  static async start(dropStreams: number, todoList = false): Promise<LiveTestCodexStandInServer> {
+    const stand = new LiveTestCodexStandInServer(dropStreams, todoList);
     await new Promise<void>((resolveListen, rejectListen) => {
       stand.server.once('error', rejectListen);
       stand.server.listen(0, '127.0.0.1', () => {
@@ -115,10 +127,14 @@ export class LiveTestCodexStandInServer {
       setTimeout(() => res.destroy(), 50);
       return;
     }
-    const message = { type: 'message', id: `msg_${n}`, role: 'assistant', content: [{ type: 'output_text', text: REPLY_TEXT }] };
-    send(res, 'response.output_item.done', { item: message });
+    // Once: Codex runs the call and asks again, and that request gets the reply that ends the turn.
+    const item = this.todoListDue
+      ? { type: 'function_call', id: `fc_${n}`, call_id: `call_${n}`, name: 'update_plan', arguments: TODO_LIST_ARGUMENTS }
+      : { type: 'message', id: `msg_${n}`, role: 'assistant', content: [{ type: 'output_text', text: REPLY_TEXT }] };
+    this.todoListDue = false;
+    send(res, 'response.output_item.done', { item });
     send(res, 'response.completed', {
-      response: { ...response, status: 'completed', output: [message], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } },
+      response: { ...response, status: 'completed', output: [item], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } },
     });
     this.completed++;
     res.end();
@@ -131,6 +147,7 @@ function send(res: ServerResponse, type: string, data: Record<string, unknown>):
 
 interface Claim {
   port: number;
+  todoList: boolean;
   /** A refusal still to give: one typed send is turned away before Codex sees it. */
   refusalArmed: boolean;
   sendAttempts: number;
@@ -151,11 +168,21 @@ export interface LiveTestCodexStandInSendStatus {
 export const LIVE_TEST_CODEX_STAND_IN_REFUSAL = 'Live-test stand-in refusal: Codex app-server runtime is not ready';
 
 /** Returns false when the limit is reached; the caller must not create the session. */
-export function claimLiveTestCodexStandInFolder(folder: string, port: number, options?: { refuseFirstSend?: boolean }): boolean {
+export function claimLiveTestCodexStandInFolder(
+  folder: string,
+  port: number,
+  options?: { refuseFirstSend?: boolean; todoList?: boolean },
+): boolean {
   const key = resolve(folder);
   if (claimed.has(key)) return true;
   if (claimed.size >= MAX_LIVE_TEST_CODEX_STAND_INS) return false;
-  claimed.set(key, { port, refusalArmed: options?.refuseFirstSend === true, sendAttempts: 0, refused: 0 });
+  claimed.set(key, {
+    port,
+    todoList: options?.todoList === true,
+    refusalArmed: options?.refuseFirstSend === true,
+    sendAttempts: 0,
+    refused: 0,
+  });
   return true;
 }
 
@@ -206,13 +233,18 @@ export function assertLiveTestCodexStandInPlacement(
  */
 export function liveTestCodexStandInSpawn(folder: string | undefined): LiveTestCodexStandInSpawn | null {
   if (!isLiveTestCodexStandInFolder(folder)) return null;
-  const port = claimed.get(resolve(folder as string))!.port;
+  const { port, todoList } = claimed.get(resolve(folder as string))!;
   const provider = `{name="Live-test stand-in",base_url="http://127.0.0.1:${port}/v1",wire_api="responses",`
     + `requires_openai_auth=false,request_max_retries=0,stream_max_retries=${STREAM_MAX_RETRIES},stream_idle_timeout_ms=${STREAM_IDLE_TIMEOUT_MS}}`;
   return {
     authSourceDir: join(resolve(folder as string), NO_SIGN_IN_DIR),
     envRemove: CODEX_STRIPPED_AUTH_ENV_VARS,
-    configOverrides: [`model_provider="${PROVIDER_ID}"`, `model_providers.${PROVIDER_ID}=${provider}`, 'model="live-test-stand-in"'],
+    configOverrides: [
+      `model_provider="${PROVIDER_ID}"`,
+      `model_providers.${PROVIDER_ID}=${provider}`,
+      'model="live-test-stand-in"',
+      ...(todoList ? ['tools.update_plan={enabled=true}'] : []),
+    ],
   };
 }
 

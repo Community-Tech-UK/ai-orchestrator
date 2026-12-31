@@ -5,13 +5,16 @@ import { PendingRequestStore } from '../../core/state/pending-request.store';
 import { SessionHoverDetailsComponent } from './session-hover-details.component';
 import { SessionTodoPeekService } from './session-todo-peek.service';
 
-describe('SessionHoverDetailsComponent status', () => {
+describe('SessionHoverDetailsComponent', () => {
+  const peeked: string[] = [];
+
   beforeEach(() => {
+    peeked.length = 0;
     TestBed.configureTestingModule({
       imports: [SessionHoverDetailsComponent],
       providers: [
         { provide: PendingRequestStore, useValue: { forInstance: () => [] } },
-        { provide: SessionTodoPeekService, useValue: { peek: () => Promise.resolve(null) } },
+        { provide: SessionTodoPeekService, useValue: { peek: (id: string) => { peeked.push(id); return Promise.resolve(null); } } },
       ],
     });
   });
@@ -30,5 +33,16 @@ describe('SessionHoverDetailsComponent status', () => {
   it('shows only the label when nothing holds the session', () => {
     expect(statusOf({})).toBe('Ready');
     expect(statusOf({ status: 'busy', pendingApprovalCount: 1 })).toBe('Needs your OK');
+  });
+
+  // A provider that assigns its own conversation id (Codex) files the to-do list under it, and only
+  // `providerSessionId` follows that change on screen.
+  it('asks for the to-do list under the id the provider assigned', () => {
+    const fixture = TestBed.createComponent(SessionHoverDetailsComponent);
+    fixture.componentRef.setInput('instance', {
+      id: 'i1', sessionId: 'from-start', providerSessionId: 'codex-thread', displayName: 'Session', status: 'idle',
+    });
+    fixture.detectChanges();
+    expect(peeked).toEqual(['codex-thread']);
   });
 });

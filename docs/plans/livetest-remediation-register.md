@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### A Codex session's hover card never shows its to-do step, 31 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1593 | **FIXED IN SOURCE 31 December 2026 (queue branch `queue/capability-68477924-0615-497c-8341e8`), unit-tested and seen on a rebuilt copy on the test Mac; pending independent verification. Priority P3.** Hovering a Codex session's name shows no "Step N of M" line although its to-do list is stored: the card asks for the list under the id the screen kept from session start. [Detail](#lt-1593). |
+
 ### Second-opinion reviewers switched off by their own success, 29 December 2026
 
 | ID | Current status |
@@ -22763,3 +22769,19 @@ read, not on the noted paths.
 **Fix (30 December 2026):** `buildInputContexts` treats a message equal to `SAFE_CONTINUATION` as machine-written. A note already queued from an earlier typed message is still delivered with it, as before.
 
 **Verification (30 December 2026):** the new test failed on the old code and passes; on a dev app (Windows PC, scripted local model) a session whose memory store shared four words with the Continue wording got no note for that wording, a typed message about the same stored text got the note, and the same Continue wording got the note when "memory notes on every message" was switched on (the control showing the lookup would otherwise match).
+
+<a id="lt-1593"></a>
+
+## LT-1593 — A Codex session's hover card asks for the to-do list under the wrong id
+
+**Observed:** 31 December 2026, disposable dev app on the test Mac (Codex CLI 0.178.0), built from the capability repair branch `queue/capability-68477924-0615-497c-8341e8`. A session from `liveTestCodexStandIn({action: 'start', dropStreams: 0, todoList: true})` sent one message. The list arrived through the app-server: three items under the session's `providerSessionId`, none under the screen's `sessionId`. The Progress panel read "Tasks | 1 of 3 done"; the hover card read only the name and "Ready".
+
+**Root cause:** the one LT-1241 describes. `session-hover-details.component.ts` passes `instance().sessionId` to `SessionTodoPeekService.peek`; the main process files a Codex session's list under the thread id Codex assigns, which reaches the screen only as `providerSessionId`. LT-1241 changed the Progress panel and not the hover card.
+
+**Required behaviour:** the card reads the list under `providerSessionId`, and reads "Step 2 of 3" for this list.
+
+**Acceptance:** a unit test with `sessionId` and `providerSessionId` different fails on the old code and passes; then, in a rebuilt disposable copy, the session above hovered at its name shows `Step 2 of 3: Stand-in step two`.
+
+**Fix (31 December 2026):** the card passes `instance().providerSessionId` to the peek. `session-hover-details.component.spec.ts` ("asks for the to-do list under the id the provider assigned") failed on the old code and passes.
+
+**Seen on a rebuilt copy (31 December 2026):** disposable copy on the test Mac (port 9468), the session above hovered at its name read `Make a short to-do list / Ready / Step 2 of 3: Stand-in step two`; `remove` left no session and the copy was stopped.

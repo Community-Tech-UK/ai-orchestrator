@@ -19,9 +19,13 @@ export function createLiveTestCodexStandInDomain(
      * `status` to `{port, requests, dropped, completed, refusalArmed, sendAttempts, refused, sessionPresent}`.
      * `refuseFirstSend: true` also makes the session turn its first typed send away once, before Codex accepts it, with a
      * refusal Harness knows is safe to replay; the renderer's retry of that same message is then accepted natively.
+     * `todoList: true` makes Codex record a fixed three-step to-do list (step 2 active) in the first answered turn.
      */
     liveTestCodexStandIn: (
-      payload: { action: 'start'; dropStreams?: number; refuseFirstSend?: boolean } | { action: 'status'; instanceId: string } | { action: 'remove'; instanceId: string },
+      payload:
+        | { action: 'start'; dropStreams?: number; refuseFirstSend?: boolean; todoList?: boolean }
+        | { action: 'status'; instanceId: string }
+        | { action: 'remove'; instanceId: string },
     ): Promise<IpcResponse> => ipc.invoke(ch.LIVE_TEST_CODEX_STAND_IN, withAuth({ ...payload })),
   };
 }

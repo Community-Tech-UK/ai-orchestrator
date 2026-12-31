@@ -22,6 +22,7 @@ import {
   _resetLiveTestCodexStandInFoldersForTesting,
   isLiveTestCodexStandInFolder,
   LIVE_TEST_CODEX_STAND_IN_REFUSAL,
+  liveTestCodexStandInSpawn,
   MAX_LIVE_TEST_CODEX_STAND_INS,
   noteLiveTestCodexStandInSend,
 } from '../../cli/adapters/live-test-codex-stand-in';
@@ -120,6 +121,31 @@ describe('live-test Codex stand-in handler', () => {
     // Removing the session removes the fixture: nothing is left to refuse a later send in that folder.
     await call({ action: 'remove', instanceId: 'instance-1' });
     expect(() => noteLiveTestCodexStandInSend(folders[0], undefined)).not.toThrow();
+  });
+
+  it('records a to-do list only when asked: the tool is switched on and the server asks for it', async () => {
+    registerLiveTestCodexStandInHandler({ instanceManager });
+    const listed = await start({ dropStreams: 0, todoList: true });
+    const plain = await start({ dropStreams: 0 });
+    const folders = createInstance.mock.calls.map((callArgs) => (callArgs[0] as unknown as { workingDirectory: string }).workingDirectory);
+    const reply = async (port: unknown) =>
+      (await fetch(`http://127.0.0.1:${port as number}/v1/responses`, { method: 'POST', body: '{}' })).text();
+
+    expect(liveTestCodexStandInSpawn(folders[0])!.configOverrides).toContain('tools.update_plan={enabled=true}');
+    expect(liveTestCodexStandInSpawn(folders[1])!.configOverrides.join('\n')).not.toContain('update_plan');
+    expect(await reply(listed.data!['port'])).toContain('"name":"update_plan"');
+    expect(await reply(plain.data!['port'])).not.toContain('update_plan');
+
+    await call({ action: 'remove', instanceId: 'instance-1' });
+    expect(liveTestCodexStandInSpawn(folders[0])).toBeNull();
+  });
+
+  it('refuses a non-boolean todoList or caller-supplied list', async () => {
+    registerLiveTestCodexStandInHandler({ instanceManager });
+    for (const bad of [{ todoList: 'yes' }, { todoList: 1 }, { todoList: null }, { todoList: true, plan: [] }]) {
+      expect((await start(bad)).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(createInstance).not.toHaveBeenCalled();
   });
 
   it('refuses a non-boolean refuseFirstSend', async () => {

@@ -30,7 +30,7 @@ export class SessionHoverDetailsComponent {
   readonly step = signal<string | null>(null);
   constructor() {
     effect((cleanup) => {
-      const sessionId = this.instance().sessionId;
+      const sessionId = this.instance().providerSessionId;
       let active = true;
       this.step.set(null);
       void this.todos.peek(sessionId).then((line) => { if (active) this.step.set(line); });

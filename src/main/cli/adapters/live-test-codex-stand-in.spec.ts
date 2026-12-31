@@ -40,8 +40,8 @@ function post(port: number, path = '/v1/responses', method = 'POST'): Promise<Ou
 
 describe('LiveTestCodexStandInServer', () => {
   const servers: LiveTestCodexStandInServer[] = [];
-  const start = async (drops: number) => {
-    const server = await LiveTestCodexStandInServer.start(drops);
+  const start = async (drops: number, todoList?: boolean) => {
+    const server = await LiveTestCodexStandInServer.start(drops, todoList);
     servers.push(server);
     return server;
   };
@@ -70,6 +70,23 @@ describe('LiveTestCodexStandInServer', () => {
     const server = await start(0);
     expect((await post(server.port)).body).toContain('response.completed');
     expect(server.status()).toMatchObject({ requests: 1, dropped: 0, completed: 1 });
+  });
+
+  it('asks for the fixed to-do list once, after any cut stream, then replies as usual', async () => {
+    const server = await start(1, true);
+    const cut = await post(server.port);
+    const call = await post(server.port);
+    const reply = await post(server.port);
+
+    expect(cut.body).not.toContain('update_plan');
+    const done = call.body.split('\n').find((line) => line.startsWith('data: ') && line.includes('response.output_item.done'))!;
+    const { item } = JSON.parse(done.slice('data: '.length)) as { item: { type: string; name: string; arguments: string } };
+    expect(item).toMatchObject({ type: 'function_call', name: 'update_plan' });
+    expect((JSON.parse(item.arguments) as { plan: { status: string }[] }).plan.map((step) => step.status))
+      .toEqual(['completed', 'in_progress', 'pending']);
+    expect(reply.body).not.toContain('update_plan');
+    expect(reply.body).toContain('Stand-in reply');
+    expect(server.status()).toEqual({ port: server.port, requests: 3, dropped: 1, completed: 2 });
   });
 
   it('serves only POST /v1/responses and keeps nothing from the request', async () => {
@@ -127,6 +144,16 @@ describe('Codex stand-in folders and spawn settings', () => {
     expect(text).toContain('requires_openai_auth=false');
     expect(text).toContain('request_max_retries=0');
     expect(text).not.toMatch(/env_key|api_key|token/i);
+  });
+
+  it('switches Codex\'s to-do tool on only for a session that asked for a list', () => {
+    claimLiveTestCodexStandInFolder('/tmp/aio-lt-x/listed', 1, { todoList: true });
+    claimLiveTestCodexStandInFolder('/tmp/aio-lt-x/plain', 2);
+
+    expect(liveTestCodexStandInSpawn('/tmp/aio-lt-x/listed')!.configOverrides).toContain('tools.update_plan={enabled=true}');
+    expect(liveTestCodexStandInSpawn('/tmp/aio-lt-x/plain')!.configOverrides.join('\n')).not.toContain('update_plan');
+    releaseLiveTestCodexStandInFolder('/tmp/aio-lt-x/listed');
+    expect(liveTestCodexStandInSpawn('/tmp/aio-lt-x/listed')).toBeNull();
   });
 
   it('is null for an unclaimed or released folder', () => {
