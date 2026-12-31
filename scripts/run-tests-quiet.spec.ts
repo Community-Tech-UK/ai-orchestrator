@@ -475,7 +475,8 @@ describe('run-tests-quiet naming the test computer', () => {
 describe('run-tests-quiet saving what failed outside the tests', () => {
   // The real Vitest: what it reports of a group, a file and a stray error is what is being tested.
   const hooks = `
-    import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+    import { afterAll, beforeAll, chai, describe, expect, it } from 'vitest';
+    import { AssertionError } from 'node:assert';
     const quoted = title => ['got', ' RUN  v5.1.0 /quoted', '', '⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯', '',
       ' FAIL  src/hooks.spec.ts > ' + title, 'Error: quoted', '', '⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯', ''].join('\\n');
     if (process.env.WITH_FAILED_TEST) it('plain failure\\nin two lines', () => { throw new Error(quoted('archived by a test'), { cause: new Error('why the test failed') }); });
@@ -520,6 +521,8 @@ describe('run-tests-quiet saving what failed outside the tests', () => {
       { message: { detail: 'not text' }, status: 500 },
       Object.assign(new Error('before'), { name: 'RenamedError', message: 'changed later' }),
       new DOMException('stopped', 'AbortError'),
+      Object.assign(new AssertionError({ actual: 'left side', expected: 'right side', operator: 'strictEqual' }), { attempt: 7171 }),
+      Object.assign(new chai.AssertionError('from chai'), { attempt: 7272, code: 'E_MINE' }),
       Object.assign(new Error('refused'), { response: { status: 418, request: { headers: { authorization: 'Bearer placeholder', cookie: ['placeholder'] } } } }),
     ])('thrown', (thrown) => {
       beforeAll(() => { throw thrown; });
@@ -528,7 +531,7 @@ describe('run-tests-quiet saving what failed outside the tests', () => {
   `;
 
   it.each([
-    ['beside a failed test', '1', '✗ 5 of 20 tests failed'],
+    ['beside a failed test', '1', '✗ 5 of 22 tests failed'],
     ['with no failed test', '', '✗ test run failed (exit 1): it failed outside its tests.'],
   ])('names the groups and files, and prints all of their errors, %s', async (_when, withFailedTest, heading) => {
     const project = mkdtempSync(join(tmpdir(), 'quiet-outside-'));
@@ -574,7 +577,7 @@ describe('run-tests-quiet saving what failed outside the tests', () => {
         'No test found in suite empty group', "Cannot find module './gone'", 'Unhandled Rejection in ', 'Error: nobody caught this',
         'Caused by: AggregateError', 'One of its errors: Error: connect refused', 'port: 59999',
         "type: 'about:blank'", 'HttpError', 'status: 503', 'ok: false', 'NamedError: has a name', "code: 'E_NAMED'", "type: 'cause-type'", "email: 'required'",
-        'One of its errors: bad syntax', 'line: 4242', "detail: 'not text'", 'RenamedError: changed later', 'AbortError: stopped', "plugin: 'builtin:vite-json'",
+        'One of its errors: bad syntax', 'line: 4242', "detail: 'not text'", 'RenamedError: changed later', 'AbortError: stopped', '{ attempt: 7171 }', "{ attempt: 7272, code: 'E_MINE' }", "plugin: 'builtin:vite-json'",
         ...(withFailedTest ? ['Caused by: Error: why the test failed', 'wanted this', 'got this'] : [])]) expect(list).toContain(error);
       // Neither the list nor the test log above it has the credentials of a request, or those in a test's name.
       for (const kept of ['status: 418', "authorization: '[hidden]'", "cookie: [ '[hidden]' ]"]) expect(list).toContain(kept);
@@ -584,7 +587,7 @@ describe('run-tests-quiet saving what failed outside the tests', () => {
       expect(left).toHaveLength(2);
       for (const name of left) expect(readFileSync(join(project, '_scratch', name), 'utf8')).not.toContain('placeholder');
       // What Vitest puts on every error is not part of any.
-      for (const noise of ['too long to keep', 'Function<', 'INDEX_SIZE_ERR', 'Caused by: Caused by', 'VITEST_']) expect(list).not.toContain(noise);
+      for (const noise of ['too long to keep', 'Function<', 'INDEX_SIZE_ERR', 'Caused by: Caused by', 'VITEST_', 'generatedMessage', 'ERR_ASSERTION\'', 'operator:', '{ ok: false }']) expect(list).not.toContain(noise);
     } finally {
       rmSync(project, { recursive: true, force: true });
     }

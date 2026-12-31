@@ -35,11 +35,13 @@ const NOT_ITS_OWN = new Set([
   ...Object.getOwnPropertyNames(Object.prototype), 'toString', ...Object.keys(DOMException),
 ]);
 
+/** What Vitest's and Node's assertions put on every error of theirs, which only repeats its message and diff. A test can add more. */
+const OF_EVERY_ASSERTION = ['actual', 'expected', 'operator', 'generatedMessage', 'ok'];
+
 /** Everything on the error that is not printed yet. Limited in depth and in items: one can hold a whole request. */
 function detailsOf(error, shown) {
-  // As Vitest does: an assertion's fields only repeat its message and diff.
-  if (error.name === 'AssertionError') return '';
-  const own = Object.getOwnPropertyNames(error).filter(key => !shown.has(key) && !NOT_ITS_OWN.has(key) && error[key] !== undefined);
+  const isRepeated = key => error.name === 'AssertionError' && (OF_EVERY_ASSERTION.includes(key) || (key === 'code' && error.code === 'ERR_ASSERTION'));
+  const own = Object.getOwnPropertyNames(error).filter(key => !shown.has(key) && !NOT_ITS_OWN.has(key) && !isRepeated(key) && error[key] !== undefined);
   if (!own.length) return '';
   return inspect(Object.fromEntries(own.map(key => [key, error[key]])), { depth: 4, maxArrayLength: 1000, maxStringLength: ERROR_CHARS });
 }
