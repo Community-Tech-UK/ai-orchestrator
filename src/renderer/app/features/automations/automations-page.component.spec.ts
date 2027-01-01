@@ -10,6 +10,8 @@ import { CommonModule } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +23,8 @@ import type { PendingSelection } from '../models/compact-model-picker.types';
 import { AutomationStore } from '../../core/state/automation.store';
 import { InstanceStore } from '../../core/state/instance/instance.store';
 import { AutomationsPageComponent } from './automations-page.component';
+import { projectWorkboard } from '../workboard/workboard-projection';
+import { WorkboardSourceSummaryComponent } from '../workboard/workboard-source-summary.component';
 import { FileIpcService } from '../../core/services/ipc/file-ipc.service';
 import { estimateDailyRuns } from '../../../../shared/automations/automation-cadence';
 
@@ -195,6 +199,7 @@ describe('AutomationsPageComponent row actions', () => {
     await TestBed.configureTestingModule({
       imports: [AutomationsPageComponent],
       providers: [
+        provideRouter([{ path: 'automations', component: AutomationsPageComponent }]),
         { provide: AutomationStore, useValue: store },
         { provide: InstanceStore, useValue: { selectedInstance: signal(null) } },
       ],
@@ -206,6 +211,95 @@ describe('AutomationsPageComponent row actions', () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  function routedPage() {
+    // The router creates its own page. Only that page should receive the navigation.
+    fixture.destroy();
+    return RouterTestingHarness.create();
+  }
+
+  function failedWorkSummary(automationId: string) {
+    const now = Date.now();
+    const run: AutomationRun = {
+      id: 'failed-run', automationId, status: 'failed', trigger: 'scheduled',
+      scheduledAt: now, startedAt: now, finishedAt: now, instanceId: null, loopRunId: null,
+      error: 'Stopped after 10 minutes', outputSummary: null, outputFullRef: null,
+      idempotencyKey: null, triggerSource: null, deliveryMode: 'notify', seenAt: null,
+      createdAt: now, updatedAt: now, configSnapshot: null, attempt: 1, maxAttempts: 1,
+    };
+    const [item] = projectWorkboard({
+      automationRuns: [run], automations: automations(), now,
+      instances: [], loopRuns: [], repoJobs: [], memoryReviews: [],
+    });
+    const summary = TestBed.createComponent(WorkboardSourceSummaryComponent);
+    summary.componentRef.setInput('item', item);
+    summary.detectChanges();
+    return summary;
+  }
+
+  it('keeps the failure but offers no link for a resume timer or a deleted job', () => {
+    const timer = makeAutomation({ action: {
+      prompt: 'Continue.', workingDirectory: '/repo',
+      systemAction: { type: 'instanceProviderLimitResume', instanceId: 'i1' },
+    } });
+    automations.set([timer]);
+    for (const id of [timer.id, 'deleted']) {
+      const summary = failedWorkSummary(id);
+      expect(summary.nativeElement.textContent).toContain('Stopped after 10 minutes');
+      expect(summary.nativeElement.querySelector('.wb-summary-open')).toBeNull();
+    }
+  });
+
+  it('opens the automation behind a failed Work run and keeps it closed after refresh', async () => {
+    const target = makeAutomation({ id: 'job&2', name: 'Agent on the PC', unreadRunCount: 1 });
+    automations.set([makeAutomation({ name: target.name }), target]);
+    const summary = failedWorkSummary(target.id);
+    const navigate = vi.fn<(route: string) => void>();
+    summary.componentInstance.openSpecialist.subscribe(navigate);
+    summary.nativeElement.querySelector('.wb-summary-open').click();
+    expect(navigate).toHaveBeenCalledOnce();
+
+    const harness = await routedPage();
+    const page = await harness.navigateByUrl(navigate.mock.calls[0][0], AutomationsPageComponent);
+    expect(harness.routeNativeElement?.querySelector('[role="dialog"] h2')?.textContent).toBe(target.name);
+    expect(page.selectedId()).toBe(target.id);
+    expect(store.markSeen).toHaveBeenCalledExactlyOnceWith(target.id);
+    page.closeOverlay();
+    automations.set([...automations()]);
+    harness.detectChanges();
+    expect(harness.routeNativeElement?.querySelector('[role="dialog"]')).toBeNull();
+    expect(store.markSeen).toHaveBeenCalledOnce();
+  });
+
+  it('waits for the list and ignores links to missing automations', async () => {
+    store.loading.set(true);
+    const harness = await routedPage();
+    const page = await harness.navigateByUrl('/automations?automationId=later', AutomationsPageComponent);
+    expect(page.overlay()).toBeNull();
+    automations.set([makeAutomation({ id: 'later' })]);
+    store.loading.set(false);
+    harness.detectChanges();
+    expect(page.selectedId()).toBe('later');
+    expect(page.overlay()).toBe('detail');
+
+    page.closeOverlay();
+    await harness.navigateByUrl('/automations?automationId=gone');
+    expect(page.overlay()).toBeNull();
+    expect(store.markSeen).not.toHaveBeenCalled();
+  });
+
+  it('keeps a form opened while the linked automation was loading', async () => {
+    store.loading.set(true);
+    const harness = await routedPage();
+    const page = await harness.navigateByUrl('/automations?automationId=automation-1', AutomationsPageComponent);
+    page.startChat();
+    store.loading.set(false);
+    harness.detectChanges();
+    expect(page.overlay()).toBe('chat');
+    page.closeOverlay();
+    harness.detectChanges();
+    expect(page.overlay()).toBeNull();
+  });
 
   it('shows the Hidden explanation over its label and on checkbox focus', () => {
     const component = fixture.componentInstance;

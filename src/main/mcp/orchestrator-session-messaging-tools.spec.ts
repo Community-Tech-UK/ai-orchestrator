@@ -164,7 +164,7 @@ describe('orchestrator session messaging MCP tools', () => {
         instanceId: 'other-instance',
         displayName: 'Other Session',
         reachable: false,
-        reason: 'consent-disabled',
+        reason: 'cross-project-not-allowed',
       },
     ];
     const listMessageableSessions = vi.fn(() => sessions);

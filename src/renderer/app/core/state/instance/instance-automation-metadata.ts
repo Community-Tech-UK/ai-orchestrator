@@ -1,15 +1,16 @@
-/**
- * Fold the main process's sticky `automationRevealed` stamp into renderer
- * metadata. Metadata otherwise arrives only when an instance is created, and
- * the project rail reads the stamp from metadata to keep a hidden automation's
- * session visible once it failed, lost its automation, or was taken over.
- */
-export function withAutomationRevealed(
+import type { StateUpdate } from '../../services/update-batcher.service';
+
+/** A review can be marked hidden after creation. A takeover always keeps it visible. */
+export function withAutomationVisibility(
   metadata: Record<string, unknown> | undefined,
-  automationRevealed: boolean | undefined,
+  update: Pick<StateUpdate, 'automationHidden' | 'automationRevealed'>,
 ): Record<string, unknown> | undefined {
-  if (automationRevealed !== true || metadata?.['automationRevealed'] === true) {
-    return metadata;
-  }
-  return { ...metadata, automationRevealed: true };
+  const hide = update.automationHidden === true && metadata?.['automationHidden'] !== true;
+  const reveal = update.automationRevealed === true && metadata?.['automationRevealed'] !== true;
+  if (!hide && !reveal) return metadata;
+  return {
+    ...metadata,
+    ...(hide ? { automationHidden: true } : {}),
+    ...(reveal ? { automationRevealed: true } : {}),
+  };
 }

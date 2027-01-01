@@ -23,11 +23,13 @@ const sideChats = vi.hoisted(() => ({
   discard: vi.fn(),
   permissions: vi.fn(),
 }));
+const sendMessage = vi.hoisted(() => vi.fn());
 vi.mock('../../../chats', () => ({
   getChatService: () => ({
     initialize: vi.fn(),
     events: { on: vi.fn() },
     sideChats,
+    sendMessage,
   }),
 }));
 vi.mock('../../../event-bus/main-event-bus', () => ({
@@ -94,6 +96,17 @@ describe('sidechat IPC handlers', () => {
     const response = await invoke(IPC_CHANNELS.SIDE_CHAT_LIST, { parent });
 
     expect(response).toEqual({ success: true, data: { active: [{ chat: { id: 'a' } }] } });
+  });
+
+  it('marks what comes from the two on-screen chat boxes as sent by the person', async () => {
+    sideChats.send.mockResolvedValue({ ok: true });
+
+    await invoke(IPC_CHANNELS.SIDE_CHAT_SEND, { chatId: 'side-1', text: 'Hi' });
+    await invoke(IPC_CHANNELS.CHAT_SEND_MESSAGE, { chatId: 'chat-1', text: 'Hi' });
+
+    expect(sideChats.send).toHaveBeenCalledWith(
+      { chatId: 'side-1', text: 'Hi', fromPerson: true }, { allowStaleContext: undefined });
+    expect(sendMessage).toHaveBeenCalledWith({ chatId: 'chat-1', text: 'Hi', fromPerson: true });
   });
 
   it('surfaces a refused send with its stable code and the snapshot hint', async () => {

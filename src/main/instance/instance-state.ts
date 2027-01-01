@@ -28,6 +28,7 @@ import type { ActivityState } from '../../shared/types/activity.types';
 import { SET_ASIDE_FOLDER_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
 import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
+import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
 import { LIMITS } from '../../shared/constants/limits';
 import {
   getRecoverySensitiveValues,
@@ -497,8 +498,8 @@ export class InstanceStateManager extends EventEmitter {
       // stamp reaches the renderer on the next status update.
       accountProfileId: runtimeInstance?.accountProfileId ?? existing?.accountProfileId,
       accountRoutingSource: runtimeInstance?.accountRoutingSource ?? existing?.accountRoutingSource,
-      // Same live-stamp rule: revealHiddenAutomationSession writes this onto
-      // metadata, and the renderer only receives metadata at creation.
+      // A review can be hidden or taken over after the renderer received its initial metadata.
+      automationHidden: isThrowawayChat(runtimeInstance?.metadata) || existing?.automationHidden,
       automationRevealed:
         runtimeInstance?.metadata?.['automationRevealed'] === true || existing?.automationRevealed
           ? true
@@ -615,6 +616,7 @@ export class InstanceStateManager extends EventEmitter {
                   // A flag, not an identity: a revived Linear ticket session must still get no Linear tools.
                   ...linearRunSessionMark(isLinearRunSession(metadata)),
                   ...mailTriageMark(isMailTriageSession(metadata)),
+                  ...(isThrowawayChat(metadata) ? { automationHidden: true } : {}),
                 }
               : metadata,
           }

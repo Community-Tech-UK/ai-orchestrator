@@ -10,6 +10,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
+import { provideRouter } from '@angular/router';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -137,6 +138,7 @@ describe('AutomationsPageComponent saves the check in the action (R6N4)', () => 
     await TestBed.configureTestingModule({
       imports: [AutomationsPageComponent],
       providers: [
+        provideRouter([]),
         { provide: AutomationStore, useValue: store },
         { provide: InstanceStore, useValue: { selectedInstance: signal(null) } },
       ],

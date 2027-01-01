@@ -134,6 +134,7 @@ export class SessionRevivalService {
         historyEntryId,
         {
           workingDirectory: request.workingDirectory,
+          ...(entry?.archivedAt && request.reason !== 'history-restore' ? { preserveHiddenChat: true } : {}),
           ...(request.accountProfileId ? { accountProfileId: request.accountProfileId } : {}),
           ...(request.yoloMode === undefined ? {} : { yoloMode: request.yoloMode }),
         },

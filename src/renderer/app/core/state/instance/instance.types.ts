@@ -229,8 +229,6 @@ export interface Instance {
   selfManagesAutoCompaction?: boolean;
   /** Whether the resident Claude control channel is available for an in-place model switch. */
   residentClaude?: boolean;
-  /** Whether this session currently accepts incoming cross-session messages. Off by default. */
-  allowIncomingSessionMessages?: boolean;
   /** The user switched "Keep this session going without me" off for this session. */
   watcherMuted?: boolean;
 }

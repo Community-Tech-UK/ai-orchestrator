@@ -47,6 +47,7 @@ import { getContextEvidenceCoordinator } from '../context-evidence/context-evide
 import type { ChatEvidenceDeletion } from './chat-service.types';
 import { SideChatService, createHistoryArchiveLookup } from './side-chat-service';
 import { stopLoopsForSessions } from '../orchestration/loop-stop-for-sessions';
+import { noteCrossSessionPersonInput } from '../instance/cross-session-messaging';
 import { getInitializedChatService, setInitializedChatService } from './chat-service-instance';
 
 const logger = getLogger('ChatService');
@@ -551,6 +552,7 @@ export class ChatService {
       isFresh,
       skipReplay: cwdReplayApplied,
     });
+    if (input.fromPerson) noteCrossSessionPersonInput(instance.id);
     await this.instanceManager.sendInput(instance.id, replayed, input.attachments);
     // The turn went out through `instance`'s session; rebind so the NEXT turn
     // can take the native-resume fast path instead of rebuilding (§5.1). Records

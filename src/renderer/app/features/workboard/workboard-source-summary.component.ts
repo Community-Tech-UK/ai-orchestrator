@@ -15,12 +15,16 @@ export interface WorkboardSpecialistTarget {
  * loop/instance work opens the main dashboard session view. Controls stay
  * source-specific — the Workboard only navigates, it never mutates status.
  */
-export function workboardSpecialistTarget(kind: WorkboardSourceKind): WorkboardSpecialistTarget {
-  switch (kind) {
+export function workboardSpecialistTarget(item: WorkboardItem): WorkboardSpecialistTarget | null {
+  switch (item.primary.kind) {
     case 'repo-job':
       return { label: 'Open in Background Jobs', route: '/tasks' };
     case 'automation-run':
-      return { label: 'Open in Automations', route: '/automations' };
+      if (!item.automationId) return null;
+      return {
+        label: 'Open in Automations',
+        route: `/automations?automationId=${encodeURIComponent(item.automationId)}`,
+      };
     case 'loop-run':
     case 'instance':
       return { label: 'Open full session', route: '/' };
@@ -32,7 +36,7 @@ export function workboardSpecialistTarget(kind: WorkboardSourceKind): WorkboardS
 /**
  * Detail pane for a Workboard item that has no live linked instance. Shows the
  * primary/related statuses, timestamps, workspace, progress, and any error/output
- * summary, plus a single safe navigation button to the owning specialist surface.
+ * summary, plus a navigation button when the source can be opened.
  * It deliberately does NOT duplicate repo-job cancel/rerun or loop/automation
  * commands — those stay on their specialist pages.
  */
@@ -94,9 +98,11 @@ export function workboardSpecialistTarget(kind: WorkboardSourceKind): WorkboardS
         </section>
       }
 
-      <button type="button" class="wb-summary-open" (click)="openSpecialist.emit(specialist().route)">
-        {{ specialist().label }}
-      </button>
+      @if (specialist(); as target) {
+        <button type="button" class="wb-summary-open" (click)="openSpecialist.emit(target.route)">
+          {{ target.label }}
+        </button>
+      }
     </div>
   `,
   styleUrl: './workboard-source-summary.component.scss',
@@ -108,7 +114,7 @@ export class WorkboardSourceSummaryComponent {
   readonly openSpecialist = output<string>();
 
   protected readonly sourceText = computed(() => sourceLabel(this.item().primary.kind));
-  protected readonly specialist = computed(() => workboardSpecialistTarget(this.item().primary.kind));
+  protected readonly specialist = computed(() => workboardSpecialistTarget(this.item()));
   protected readonly hasProgress = computed(() => typeof this.item().progress === 'number');
   protected readonly workspaceLabel = computed(() => basename(this.item().workingDirectory) || 'No workspace');
   protected readonly relTime = computed(() => relativeTime(this.item().updatedAt, this.now() || Date.now()));

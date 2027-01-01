@@ -166,6 +166,8 @@ export interface InstanceStateUpdatePayload {
   accountProfileId?: string;
   /** How that account was chosen (default, failover, …). */
   accountRoutingSource?: AccountRouteSource;
+  /** True when a live throwaway chat has had its hidden flag restored. */
+  automationHidden?: boolean;
   /**
    * True once a hidden automation's session must stay in the project rail
    * whatever its status: its run ended without a clean success, its

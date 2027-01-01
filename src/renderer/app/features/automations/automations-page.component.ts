@@ -3,7 +3,9 @@ import type { AutomationUpdatePayload } from '@contracts/schemas/automation';
 import { AUTOMATIONS_CHOOSE_FOLDER, AUTOMATIONS_ENTER_PROMPT, AUTOMATIONS_FIXED_BY_EMAIL, AUTOMATIONS_NEWER_VERSION, AUTOMATIONS_PAUSE_JOB, AUTOMATIONS_PAUSE_SCHEDULE, AUTOMATIONS_RESUME_JOB, AUTOMATIONS_RESUME_SCHEDULE } from './tooltip-copy-automations';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import type {
   Automation,
@@ -230,6 +232,17 @@ export class AutomationsPageComponent {
 
   constructor() {
     void this.store.loadTemplates();
+
+    // Consume a Work link once. A refresh must not reopen a dismissed detail or replace a form.
+    const params = toSignal(inject(ActivatedRoute).queryParamMap);
+    const pendingId = linkedSignal(() => params()?.get('automationId'));
+    effect(() => {
+      const id = pendingId();
+      if (!id || (!this.overlay() && this.store.loading())) return;
+      pendingId.set(null);
+      const automation = this.ownAutomations().find(item => item.id === id);
+      if (automation && !this.overlay()) this.select(automation);
+    });
   }
 
   closeOverlay(): void {

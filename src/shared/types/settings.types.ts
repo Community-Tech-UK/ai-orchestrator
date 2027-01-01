@@ -698,7 +698,7 @@ export interface AppSettings
    * Cross-session messaging: lets one live instance deliver a provenance-wrapped
    * text message into another independent instance's conversation, addressed by
    * name (see `CrossSessionMessagingService`). Default fully off — `enabled`
-   * gates the whole feature before any per-instance consent check runs, so a
+   * is the only consent: once on, every live instance can receive, and a
    * disabled install has zero cross-agent injection surface.
    */
   interSessionMessaging: {

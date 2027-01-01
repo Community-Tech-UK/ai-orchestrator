@@ -44,7 +44,7 @@ import {
   isTerminalStatus,
 } from './instance-messaging-queue-utils';
 import { withStatusTimeline } from './instance-status-timeline';
-import { withAutomationRevealed } from './instance-automation-metadata';
+import { withAutomationVisibility } from './instance-automation-metadata';
 import { RespawnWatchdog } from './instance-respawn-watchdog';
 import { InstanceTranscriptResync } from './instance-transcript-resync';
 import { projectActiveTurnId } from './turn-settlement';
@@ -352,11 +352,11 @@ export class InstanceStore implements OnDestroy {
             activityState: update.activityState ?? inst.activityState,
             contextUsage: update.contextUsage || inst.contextUsage,
             lastActivity: Date.now(),
-            metadata: withAutomationRevealed(
+            metadata: withAutomationVisibility(
               newStatus
                 ? withStatusTimeline(inst.metadata, newStatus, Date.now())
                 : inst.metadata,
-              update.automationRevealed,
+              update,
             ),
           diffStats:
             update.diffStats !== undefined ? update.diffStats ?? undefined : inst.diffStats,
@@ -479,11 +479,11 @@ export class InstanceStore implements OnDestroy {
             activityState: update.activityState ?? instance.activityState,
             contextUsage: update.contextUsage || instance.contextUsage,
             lastActivity: timestamp,
-            metadata: withAutomationRevealed(
+            metadata: withAutomationVisibility(
               update.status
                 ? withStatusTimeline(instance.metadata, status, timestamp)
                 : instance.metadata,
-              update.automationRevealed,
+              update,
             ),
             diffStats:
               update.diffStats !== undefined ? update.diffStats ?? undefined : instance.diffStats,

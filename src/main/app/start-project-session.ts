@@ -3,11 +3,14 @@ import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, parse, sep } from 'node:path';
 import type { Instance, InstanceCreateConfig } from '../../shared/types/instance.types';
+import { isAutomationAttentionStatus } from '../../shared/types/instance-status-policy';
+import { machineSessionReasonOf } from '../../shared/utils/machine-session';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { isInTemporaryFolder } from '../../shared/utils/throwaway-chat';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { resolveSpendPurpose } from '../core/system/spend-purpose';
+import { getCompleteInstanceMessages } from '../history/complete-instance-messages';
 import { describePersonTurnRefusal, getInputTurnRegistry } from '../instance/input-turn-registry';
 import type { InstanceManager } from '../instance/instance-manager';
 import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
@@ -19,6 +22,7 @@ import { getPauseCoordinator } from '../pause/pause-coordinator';
 import { getPlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
 import { validatePath } from '../security/path-validator';
 import { getPermissionManager } from '../security/permission-manager';
+import { getSessionContinuityManagerIfInitialized } from '../session/session-continuity';
 import { ToolListFilter } from '../tools/tool-list-filter';
 import { getWorkAdmission } from '../work-admission/work-admission';
 
@@ -36,7 +40,7 @@ interface Result {
 
 const TOOL = 'start_project_session';
 
-function authorisedCaller(manager: Manager, id: string): Instance {
+function authorisedCaller(manager: Pick<Manager, 'getInstance'>, id: string) {
   const caller = manager.getInstance(id);
   const filter = caller?.metadata?.['toolFilter'];
   if (!caller || caller.executionLocation.type !== 'local' || caller.parentId || caller.depth !== 0
@@ -49,11 +53,48 @@ function authorisedCaller(manager: Manager, id: string): Instance {
     || isUnattendedSession(id, caller.metadata ?? {}, { getInstance: key => manager.getInstance(key), isMachineSession: isActiveLoopChat })
     || (filter instanceof ToolListFilter && [TOOL, 'Task'].some(tool => filter.isBlanketDenied(tool) || filter.isRuntimeDenied(tool)))
     || getPermissionManager().getSessionDenyRules(id).length) {
-    throw new Error('Only an unrestricted local Build session can start another project session.');
+    throw new Error('Only an unrestricted local Build session can manage another project session.');
   }
   const turn = getInputTurnRegistry().checkPersonTurn(id);
   if (!turn.ok) throw new Error(describePersonTurnRefusal(turn.reason, 'James can open the project himself.'));
-  return caller;
+  return { caller, messageId: turn.messageId };
+}
+
+/** Restore only the mark start_project_session puts on its own temporary checks. */
+export async function rehideProjectSession(
+  manager: Pick<InstanceManager, 'getInstance' | 'queueInstanceUpdate'>, callerId: string, sessionId: string,
+) {
+  const { caller, messageId } = authorisedCaller(manager, callerId);
+  const target = manager.getInstance(sessionId);
+  const eligible = (session: Instance) => session !== caller && session.executionLocation.type === 'local'
+    && !machineSessionReasonOf(session) && !memberProfileIdOf(session.metadata) && !isLinearRunSession(session.metadata)
+    && !session.metadata?.['automationRevealed'] && !session.metadata?.['sideChatId']
+    && !isAutomationAttentionStatus(session.status) && session.waitReason?.kind !== 'terminating'
+    && isInTemporaryFolder(session.workingDirectory, tmpdir());
+  if (!target || !eligible(target)) throw new Error('Only a temporary agent check that needs no attention can be hidden.');
+
+  // Earlier messages may have left the live buffer. Never infer origin from the title or folder alone.
+  const messages = await getCompleteInstanceMessages(target);
+  const current = authorisedCaller(manager, callerId);
+  if (current.caller !== caller || current.messageId !== messageId || manager.getInstance(sessionId) !== target || !eligible(target)) {
+    throw new Error('The session changed during the check. Its visibility has not been changed.');
+  }
+  if (!messages.some(m => m.type === 'system' && m.metadata?.internalInput?.source === 'project-session-agent')
+    || messages.some(m => m.type === 'user') || target.outputBuffer.some(m => m.type === 'user') || target.retainedPrompts?.length) {
+    throw new Error('Only a check started by an agent that you have not taken over can be hidden.');
+  }
+  const continuity = getSessionContinuityManagerIfInitialized();
+  const state = continuity?.getSessionState(sessionId);
+  if (!continuity || !state || (state.automation && (!('throwaway' in state.automation) || state.automation.revealed))) {
+    throw new Error('Harness could not confirm that this check can be hidden in the saved conversation.');
+  }
+  const changed = target.metadata?.['automationHidden'] !== true;
+  if (changed) {
+    target.metadata = { ...target.metadata, automationHidden: true };
+    manager.queueInstanceUpdate(sessionId, {});
+  }
+  await continuity.updateState(sessionId, { automation: { throwaway: true } });
+  return { sessionId, changed };
 }
 
 function projectFolder(path: string) {
@@ -121,7 +162,7 @@ export function createProjectSessionStarter(manager: Manager) {
   let creating = 0;
 
   return async (id: string, input: Request): Promise<Result> => {
-    const caller = authorisedCaller(manager, id);
+    const { caller } = authorisedCaller(manager, id);
     const { title, prompt, requestId, workingDirectory } = input;
     if (!prompt.trim()) throw new Error('The opening prompt is blank.');
     const byId = requests.get(caller) ?? new Map<string, Attempt>();

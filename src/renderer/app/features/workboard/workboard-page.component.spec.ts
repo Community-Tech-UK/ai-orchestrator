@@ -346,10 +346,16 @@ describe('WorkboardPageComponent', () => {
 });
 
 describe('workboardSpecialistTarget', () => {
-  it('routes each source kind to its specialist surface', async () => {
-    expect(workboardSpecialistTarget('repo-job').route).toBe('/tasks');
-    expect(workboardSpecialistTarget('automation-run').route).toBe('/automations');
-    expect(workboardSpecialistTarget('loop-run').route).toBe('/');
-    expect(workboardSpecialistTarget('instance').route).toBe('/');
+  it.each([
+    ['repo-job', '/tasks'],
+    ['automation-run', '/automations?automationId=job-1'],
+    ['loop-run', '/'],
+    ['instance', '/'],
+    ['memory-review', '/memory-review'],
+  ] as const)('routes %s to its specialist page', (kind, route) => {
+    const source = item();
+    source.primary.kind = kind;
+    if (kind === 'automation-run') source.automationId = 'job-1';
+    expect(workboardSpecialistTarget(source)?.route).toBe(route);
   });
 });

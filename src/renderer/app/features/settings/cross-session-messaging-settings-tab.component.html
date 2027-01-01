@@ -6,7 +6,7 @@
   <div class="setting-row">
     <div class="setting-info">
       <span class="setting-name" id="cross-session-messaging-enabled-label">Enable cross-session messaging</span>
-      <span class="setting-hint">Off by default. When off, no session can send or receive relayed messages, and an agent can read only its own earlier conversation or a session you point at with @session.</span>
+      <span class="setting-hint">Off by default. When on, sessions in the same project folder can message each other. When off, no session can send or receive relayed messages, and an agent can read only its own earlier conversation or a session you point at with @session.</span>
     </div>
     <label class="toggle-label">
       <input
@@ -72,33 +72,6 @@
         [value]="settings().rateLimitPerMinute"
         (change)="setRateLimitPerMinute($any($event.target).value)"
       />
-    </div>
-
-    <div class="consent-list">
-      <h4 class="consent-heading">Per-session consent</h4>
-      <p class="setting-hint">
-        Each live session must individually opt in to receive incoming cross-session messages.
-      </p>
-      @for (instance of liveInstances(); track instance.id) {
-        <div class="consent-row">
-          <span class="consent-name" [id]="'message-consent-name-' + instance.id">{{ instance.displayName || instance.id }}</span>
-          <label class="toggle-label" [class.pending]="isTogglePending(instance.id)">
-            <input
-              type="checkbox"
-              class="toggle-input"
-              [attr.aria-labelledby]="'message-consent-name-' + instance.id"
-              [checked]="instance.allowIncomingSessionMessages ?? false"
-              [disabled]="isTogglePending(instance.id)"
-              (change)="toggleInstanceConsent(instance.id, !(instance.allowIncomingSessionMessages ?? false))"
-            />
-            <span class="toggle-track">
-              <span class="toggle-thumb"></span>
-            </span>
-          </label>
-        </div>
-      } @empty {
-        <p class="setting-hint">No live sessions yet.</p>
-      }
     </div>
   }
 

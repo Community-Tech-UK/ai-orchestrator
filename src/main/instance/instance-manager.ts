@@ -1292,10 +1292,6 @@ export class InstanceManager extends EventEmitter {
     return this.lifecycle.renameInstance(instanceId, displayName);
   }
 
-  setAllowIncomingSessionMessages(instanceId: string, allow: boolean): void {
-    return this.lifecycle.setAllowIncomingSessionMessages(instanceId, allow);
-  }
-
   async changeAgentMode(instanceId: string, newAgentId: string): Promise<Instance> {
     return this.runSessionOperation(() => this.lifecycle.changeAgentMode(instanceId, newAgentId));
   }

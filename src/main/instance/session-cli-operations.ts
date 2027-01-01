@@ -121,7 +121,7 @@ function chooseAccount(
 
 export function createSessionCliOperations(
   instances: SessionCliInstances, accountDeps: SessionCliAccountDeps = defaultAccountDeps,
-): SessionCliOperations {
+): Pick<SessionCliOperations, 'setProvider' | 'setAccount'> {
   return {
     async setProvider(callerInstanceId, { sessionId, provider, model }) {
       const target = instances.getInstance(sessionId);

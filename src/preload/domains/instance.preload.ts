@@ -244,14 +244,6 @@ export function createInstanceDomain(
       return ipcRenderer.invoke(ch.INSTANCE_LIST_MESSAGEABLE_SESSIONS, payload);
     },
 
-    /** Toggle whether this instance accepts incoming cross-session messages. */
-    toggleAllowIncomingSessionMessages: (payload: {
-      instanceId: string;
-      allow: boolean;
-    }): Promise<IpcResponse> => {
-      return ipcRenderer.invoke(ch.INSTANCE_TOGGLE_ALLOW_INCOMING_SESSION_MESSAGES, payload);
-    },
-
     /**
      * Rename an instance
      */

@@ -8,8 +8,15 @@ import { buildInstanceRecord } from '../instance/lifecycle/instance-create-build
 import { getInputTurnRegistry, InputTurnRegistry } from '../instance/input-turn-registry';
 import { addAllowedRoot } from '../security/path-validator';
 import { getWorkAdmission, WorkAdmission } from '../work-admission/work-admission';
-import { createProjectSessionStarter } from './start-project-session';
+import { createProjectSessionStarter, rehideProjectSession } from './start-project-session';
+import { createInitialUserMessage } from '../instance/lifecycle/initial-user-message';
+import { getHiddenAutomationSessionIds } from '../../shared/utils/hidden-automation-sessions';
+import { revealHiddenAutomationSession } from '../automations/automation-hidden-outcome';
 
+const continuity = vi.hoisted(() => ({ updateState: vi.fn(async () => undefined), getSessionState: vi.fn(() => ({})) }));
+vi.mock('../session/session-continuity', () => ({ getSessionContinuityManagerIfInitialized: () => continuity }));
+const complete = vi.hoisted(() => vi.fn(async (instance: Instance) => [...instance.outputBuffer]));
+vi.mock('../history/complete-instance-messages', () => ({ getCompleteInstanceMessages: complete }));
 const policy = vi.hoisted(() => ({ paused: false, limit: 0, deny: false, sessionDeny: false, temporary: false }));
 // These folders are all made in the computer's temporary folder, so each test says which kind it means.
 vi.mock('../../shared/utils/throwaway-chat', () => ({ isInTemporaryFolder: () => policy.temporary }));
@@ -57,12 +64,82 @@ function fixture() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   root = realpathSync(mkdtempSync(join(tmpdir(), 'project-session-')));
   folder = join(root, 'allowed', 'site');
   mkdirSync(folder, { recursive: true });
   addAllowedRoot(join(root, 'allowed'));
   Object.assign(policy, { paused: false, limit: 0, deny: false, sessionDeny: false, temporary: false });
   getWorkAdmission().setWorkloadLevel(5);
+});
+
+describe('session rehide', () => {
+  async function review() {
+    const { caller, turns, instances, start, createInstance } = fixture();
+    policy.temporary = true;
+    await start('caller', request());
+    const check = instances.get('project-1')!;
+    check.status = 'busy';
+    check.metadata = { keep: true }; // A resume lost the temporary session mark.
+    check.outputBuffer = [createInitialUserMessage(createInstance.mock.calls[0]![0])!];
+    const manager = { getInstance: (id: string) => instances.get(id), queueInstanceUpdate: vi.fn() };
+    const rehide = () => rehideProjectSession(manager, caller.id, check.id);
+    return { caller, check, instances, turns, manager, rehide };
+  }
+
+  it('updates the running check and autosave without changing its work, and still allows takeover', async () => {
+    const { check, manager, rehide } = await review();
+    const before = { ...check };
+    const hidden = () => getHiddenAutomationSessionIds([check], false, null).has(check.id);
+    expect(hidden()).toBe(false);
+    await expect(rehide()).resolves.toEqual({ sessionId: check.id, changed: true });
+    expect(check).toEqual({ ...before, metadata: { keep: true, automationHidden: true } });
+    expect(manager.queueInstanceUpdate).toHaveBeenCalledExactlyOnceWith(check.id, {});
+    expect(continuity.updateState).toHaveBeenCalledWith(check.id, { automation: { throwaway: true } });
+    expect(hidden()).toBe(true);
+    await expect(rehide()).resolves.toMatchObject({ changed: false });
+    expect(manager.queueInstanceUpdate).toHaveBeenCalledOnce();
+    revealHiddenAutomationSession(manager, check.id);
+    expect(hidden()).toBe(false);
+    await expect(rehide()).rejects.toThrow();
+    expect(hidden()).toBe(false);
+  });
+
+  it.each([
+    { status: 'waiting_for_input' }, { status: 'waiting_for_permission' }, { status: 'error' },
+    { metadata: { planQueueRole: 'worker' } }, { metadata: { automationId: 'job' } },
+    { metadata: { mobileProfileId: 'member' } }, { parentId: 'other' }, { outputBuffer: [] },
+  ])('leaves an ineligible session alone (%j)', async patch => {
+    const { check, manager, rehide } = await review();
+    Object.assign(check, patch);
+    await expect(rehide()).rejects.toThrow();
+    expect(manager.queueInstanceUpdate).not.toHaveBeenCalled();
+    expect(continuity.updateState).not.toHaveBeenCalled();
+  });
+
+  it('refuses ordinary folders and calls outside a person’s turn', async () => {
+    const { turns, rehide, manager } = await review();
+    policy.temporary = false;
+    await expect(rehide()).rejects.toThrow();
+    policy.temporary = true;
+    turns.noteInput('caller', { messageId: 'notice', personTypedAt: null });
+    await expect(rehide()).rejects.toThrow();
+    expect(manager.queueInstanceUpdate).not.toHaveBeenCalled();
+  });
+
+  it('checks archived input and a takeover during the transcript read', async () => {
+    const { check, rehide, manager } = await review();
+    const user = { id: 'person', type: 'user' as const, timestamp: 2, content: 'Continue' };
+    complete.mockResolvedValueOnce([...check.outputBuffer, user]);
+    await expect(rehide()).rejects.toThrow();
+    complete.mockImplementationOnce(async () => {
+      const old = [...check.outputBuffer];
+      check.outputBuffer.push(user);
+      return old;
+    });
+    await expect(rehide()).rejects.toThrow();
+    expect(manager.queueInstanceUpdate).not.toHaveBeenCalled();
+  });
 });
 afterEach(() => {
   vi.useRealTimers();

@@ -837,7 +837,6 @@ export * from './instance-renderer-events.schemas';
 /** Why a cross-session delivery attempt was rejected before reaching the target. */
 export const CrossSessionMessageRejectionReasonSchema = z.enum([
   'feature-disabled',
-  'consent-disabled',
   'cross-project-not-allowed',
   /** A session working on a Linear ticket may message only another one: every other session has Linear's tools. */
   'linear-run-session',
@@ -897,7 +896,6 @@ export type InstanceListMessageableSessionsPayload = z.infer<
 export const MessageableSessionReasonSchema = z.enum([
   'reachable',
   'feature-disabled',
-  'consent-disabled',
   'cross-project-not-allowed',
   'linear-run-session',
   'self',
@@ -911,11 +909,3 @@ export const MessageableSessionSchema = z.object({
   reason: MessageableSessionReasonSchema,
 }).strict();
 export type MessageableSession = z.infer<typeof MessageableSessionSchema>;
-
-export const InstanceToggleAllowIncomingSessionMessagesPayloadSchema = z.object({
-  instanceId: InstanceIdSchema,
-  allow: z.boolean(),
-}).strict();
-export type InstanceToggleAllowIncomingSessionMessagesPayload = z.infer<
-  typeof InstanceToggleAllowIncomingSessionMessagesPayloadSchema
->;

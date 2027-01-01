@@ -130,9 +130,9 @@ export const NAV_ITEMS: SettingsNavItem[] = [
   {
     id: 'cross-session-messaging',
     label: 'Cross-Session Messaging',
-    summary: 'Let one live session send a consented message into another live session.',
+    summary: 'Let one live session send a message into another live session.',
     group: 'Agent behavior',
-    keywords: 'cross session messaging relay inter-session send message consent hops rate limit',
+    keywords: 'cross session messaging relay inter-session send message hops rate limit',
   },
   {
     id: 'auxiliary-models',

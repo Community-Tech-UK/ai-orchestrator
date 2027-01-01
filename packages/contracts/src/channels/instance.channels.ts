@@ -97,6 +97,4 @@ export const INSTANCE_CHANNELS = {
   INSTANCE_SEND_CROSS_SESSION_MESSAGE: 'instance:send-cross-session-message',
   /** List instances currently addressable for cross-session messaging, with rejection reasons. */
   INSTANCE_LIST_MESSAGEABLE_SESSIONS: 'instance:list-messageable-sessions',
-  /** Toggle whether this instance accepts incoming cross-session messages. */
-  INSTANCE_TOGGLE_ALLOW_INCOMING_SESSION_MESSAGES: 'instance:toggle-allow-incoming-session-messages',
 } as const;

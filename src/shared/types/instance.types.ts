@@ -673,15 +673,6 @@ export interface Instance extends AutomationAuthorityScope {
   reactionsArmed?: boolean;
 
   /**
-   * Explicit per-instance opt-in to receiving cross-session messages from other
-   * independent instances (`CrossSessionMessagingService`). Default false: a
-   * running agent cannot inject text into another agent's context unless this
-   * instance has deliberately turned it on, in addition to the global
-   * `AppSettings.interSessionMessaging.enabled` master switch.
-   */
-  allowIncomingSessionMessages?: boolean;
-
-  /**
    * The user switched "Keep sessions going without me" off for this one session:
    * the session watcher neither replies to it nor flags it. A field of its own,
    * not `metadata`, so it is carried through sleep and wake.

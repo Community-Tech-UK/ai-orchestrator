@@ -168,7 +168,7 @@ export function registerChatHandlers(deps: { instanceManager: InstanceManager })
   ipcMain.handle(IPC_CHANNELS.CHAT_SEND_MESSAGE, async (_event, payload: unknown): Promise<IpcResponse> => {
     try {
       const validated = validateIpcPayload(ChatSendMessagePayloadSchema, payload, 'CHAT_SEND_MESSAGE');
-      return { success: true, data: await service.sendMessage(validated) };
+      return { success: true, data: await service.sendMessage({ ...validated, fromPerson: true }) };
     } catch (error) {
       return chatError(error, 'CHAT_SEND_MESSAGE_FAILED');
     }
@@ -230,7 +230,7 @@ export function registerChatHandlers(deps: { instanceManager: InstanceManager })
     try {
       const validated = validateIpcPayload(SideChatSendPayloadSchema, payload, 'SIDE_CHAT_SEND');
       const result = await sideChats.send(
-        { chatId: validated.chatId, text: validated.text },
+        { chatId: validated.chatId, text: validated.text, fromPerson: true },
         { allowStaleContext: validated.allowStaleContext },
       );
       if (result.ok) {

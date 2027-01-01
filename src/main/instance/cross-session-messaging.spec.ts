@@ -23,7 +23,7 @@ function makeInstance(overrides: Partial<Instance> = {}): Instance {
     provider: 'claude',
     status: 'idle',
     workingDirectory: '/repo',
-    allowIncomingSessionMessages: false,
+    outputBuffer: [],
     ...overrides,
   } as unknown as Instance;
 }
@@ -101,7 +101,7 @@ describe('CrossSessionMessagingService', () => {
 
   it('rejects when the feature is disabled and still writes an audit row', async () => {
     const source = makeInstance({ id: 'src' });
-    const target = makeInstance({ id: 'tgt', allowIncomingSessionMessages: true });
+    const target = makeInstance({ id: 'tgt' });
     const settings = makeSettings({ enabled: false });
     const service = new CrossSessionMessagingService(makeDeps([source, target], settings));
 
@@ -114,7 +114,7 @@ describe('CrossSessionMessagingService', () => {
   });
 
   it('rejects self-send', async () => {
-    const source = makeInstance({ id: 'src', allowIncomingSessionMessages: true });
+    const source = makeInstance({ id: 'src' });
     const settings = makeSettings();
     const service = new CrossSessionMessagingService(makeDeps([source], settings));
 
@@ -129,7 +129,7 @@ describe('CrossSessionMessagingService', () => {
 
   it('rejects a terminated target', async () => {
     const source = makeInstance({ id: 'src' });
-    const target = makeInstance({ id: 'tgt', status: 'terminated', allowIncomingSessionMessages: true });
+    const target = makeInstance({ id: 'tgt', status: 'terminated' });
     const settings = makeSettings();
     const service = new CrossSessionMessagingService(makeDeps([source, target], settings));
 
@@ -137,19 +137,9 @@ describe('CrossSessionMessagingService', () => {
     expect(result).toMatchObject({ outcome: 'rejected', reason: 'target-terminated' });
   });
 
-  it('rejects when the target has not consented', async () => {
-    const source = makeInstance({ id: 'src' });
-    const target = makeInstance({ id: 'tgt', allowIncomingSessionMessages: false });
-    const settings = makeSettings();
-    const service = new CrossSessionMessagingService(makeDeps([source, target], settings));
-
-    const result = await service.sendMessage({ sourceInstanceId: 'src', targetNameOrId: 'tgt', message: 'hi' });
-    expect(result).toMatchObject({ outcome: 'rejected', reason: 'consent-disabled' });
-  });
-
   it('rejects cross-project delivery when not allowed', async () => {
     const source = makeInstance({ id: 'src', workingDirectory: '/repo-a' });
-    const target = makeInstance({ id: 'tgt', workingDirectory: '/repo-b', allowIncomingSessionMessages: true });
+    const target = makeInstance({ id: 'tgt', workingDirectory: '/repo-b' });
     const settings = makeSettings({ allowCrossProject: false });
     const service = new CrossSessionMessagingService(makeDeps([source, target], settings));
 
@@ -159,8 +149,8 @@ describe('CrossSessionMessagingService', () => {
 
   it('lets a session working on a Linear ticket message only another one', async () => {
     const source = makeInstance({ id: 'src', metadata: { linearRunSession: true } });
-    const plain = makeInstance({ id: 'plain', allowIncomingSessionMessages: true });
-    const marked = makeInstance({ id: 'marked', allowIncomingSessionMessages: true, metadata: { linearRunSession: true } });
+    const plain = makeInstance({ id: 'plain' });
+    const marked = makeInstance({ id: 'marked', metadata: { linearRunSession: true } });
     const sendInput = vi.fn().mockResolvedValue(undefined);
     const service = new CrossSessionMessagingService(makeDeps([source, plain, marked], makeSettings(), sendInput));
 
@@ -176,7 +166,7 @@ describe('CrossSessionMessagingService', () => {
 
   it('allows cross-project delivery when explicitly enabled', async () => {
     const source = makeInstance({ id: 'src', workingDirectory: '/repo-a' });
-    const target = makeInstance({ id: 'tgt', workingDirectory: '/repo-b', allowIncomingSessionMessages: true });
+    const target = makeInstance({ id: 'tgt', workingDirectory: '/repo-b' });
     const settings = makeSettings({ allowCrossProject: true });
     const sendInput = vi.fn().mockResolvedValue(undefined);
     const service = new CrossSessionMessagingService(makeDeps([source, target], settings, sendInput));
@@ -188,7 +178,7 @@ describe('CrossSessionMessagingService', () => {
 
   it('allows same-project delivery and delivers via sendInput with provenance metadata', async () => {
     const source = makeInstance({ id: 'src', displayName: 'Source' });
-    const target = makeInstance({ id: 'tgt', allowIncomingSessionMessages: true });
+    const target = makeInstance({ id: 'tgt' });
     const settings = makeSettings();
     const sendInput = vi.fn().mockResolvedValue(undefined);
     const service = new CrossSessionMessagingService(makeDeps([source, target], settings, sendInput));
@@ -218,8 +208,8 @@ describe('CrossSessionMessagingService', () => {
 
   it('reports ambiguous and not-found outcomes without delivering', async () => {
     const source = makeInstance({ id: 'src' });
-    const dup1 = makeInstance({ id: 'd1', displayName: 'Dup', allowIncomingSessionMessages: true });
-    const dup2 = makeInstance({ id: 'd2', displayName: 'Dup', allowIncomingSessionMessages: true });
+    const dup1 = makeInstance({ id: 'd1', displayName: 'Dup' });
+    const dup2 = makeInstance({ id: 'd2', displayName: 'Dup' });
     const settings = makeSettings();
     const sendInput = vi.fn();
     const service = new CrossSessionMessagingService(makeDeps([source, dup1, dup2], settings, sendInput));
@@ -235,7 +225,7 @@ describe('CrossSessionMessagingService', () => {
 
   it('rejects when the rate limit is exceeded', async () => {
     const source = makeInstance({ id: 'src' });
-    const target = makeInstance({ id: 'tgt', allowIncomingSessionMessages: true });
+    const target = makeInstance({ id: 'tgt' });
     const settings = makeSettings({ rateLimitPerMinute: 1 });
     const sendInput = vi.fn().mockResolvedValue(undefined);
     const service = new CrossSessionMessagingService(makeDeps([source, target], settings, sendInput));
@@ -248,9 +238,9 @@ describe('CrossSessionMessagingService', () => {
   });
 
   it('rejects a relay once the hop cap is exceeded', async () => {
-    const a = makeInstance({ id: 'a', allowIncomingSessionMessages: true });
-    const b = makeInstance({ id: 'b', allowIncomingSessionMessages: true });
-    const c = makeInstance({ id: 'c', allowIncomingSessionMessages: true });
+    const a = makeInstance({ id: 'a' });
+    const b = makeInstance({ id: 'b' });
+    const c = makeInstance({ id: 'c' });
     const settings = makeSettings({ maxHops: 1, rateLimitPerMinute: 10 });
     const sendInput = vi.fn().mockResolvedValue(undefined);
     const service = new CrossSessionMessagingService(makeDeps([a, b, c], settings, sendInput));
@@ -268,6 +258,130 @@ describe('CrossSessionMessagingService', () => {
     expect(third).toMatchObject({ outcome: 'rejected', reason: 'hop-cap-exceeded' });
   });
 
+  it('lets a session send again after a reply once the person has typed there', async () => {
+    const a = makeInstance({ id: 'a' });
+    const b = makeInstance({ id: 'b' });
+    const service = new CrossSessionMessagingService(makeDeps([a, b], makeSettings({ rateLimitPerMinute: 10 })));
+    const send = (sourceInstanceId: string, targetNameOrId: string) =>
+      service.sendMessage({ sourceInstanceId, targetNameOrId, message: 'hi' });
+
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'delivered', hopCount: 0 });
+    expect(await send('b', 'a')).toMatchObject({ outcome: 'delivered', hopCount: 1 });
+    // With nobody typing, the exchange stops here.
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'rejected', reason: 'hop-cap-exceeded' });
+
+    a.outputBuffer.push({
+      id: 'typed', type: 'user', content: 'send it again', timestamp: Date.now(),
+      metadata: { inputOrigin: { kind: 'person', typedAt: Date.now() } },
+    });
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'delivered', hopCount: 0 });
+  });
+
+  const relayPair = (sendInput = vi.fn().mockResolvedValue(undefined)) => {
+    const a = makeInstance({ id: 'a' });
+    const b = makeInstance({ id: 'b' });
+    const c = makeInstance({ id: 'c' });
+    const service = new CrossSessionMessagingService(
+      makeDeps([a, b, c], makeSettings({ rateLimitPerMinute: 10 }), sendInput));
+    const send = (sourceInstanceId: string, targetNameOrId: string) =>
+      service.sendMessage({ sourceInstanceId, targetNameOrId, message: 'hi' });
+    return { a, b, service, send };
+  };
+
+  it('counts a hop while the delivery that carries it is still under way', async () => {
+    // Codex and ACP sends resolve only when the target's whole turn ends.
+    const { send } = relayPair(vi.fn().mockReturnValue(new Promise<void>(() => { /* never settles */ })));
+
+    void send('a', 'b');
+    void send('b', 'a');
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'rejected', reason: 'hop-cap-exceeded' });
+  });
+
+  it('still counts a hop for a delivery that failed, since the target may have had it', async () => {
+    // A Codex or ACP turn can fail after the target has read the message and replied.
+    const sendInput = vi.fn().mockRejectedValueOnce(new Error('turn failed')).mockResolvedValue(undefined);
+    const { send } = relayPair(sendInput);
+
+    await expect(send('a', 'b')).rejects.toThrow('turn failed');
+    expect(await send('b', 'a')).toMatchObject({ outcome: 'delivered', hopCount: 1 });
+  });
+
+  it('frees the chain when a chat box reports that the person typed', async () => {
+    const { service, send } = relayPair();
+    await send('a', 'b');
+    await send('b', 'a');
+
+    service.notePersonInput('a');
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'delivered', hopCount: 0 });
+  });
+
+  it('holds a helper to the cap of the session that spawned it until the person types there', async () => {
+    const a = makeInstance({ id: 'a' });
+    const b = makeInstance({ id: 'b' });
+    const helper = makeInstance({ id: 'helper', parentId: 'a' });
+    const grandchild = makeInstance({ id: 'grandchild', parentId: 'helper' });
+    const service = new CrossSessionMessagingService(
+      makeDeps([a, b, helper, grandchild], makeSettings({ rateLimitPerMinute: 10 })));
+    const send = (sourceInstanceId: string, targetNameOrId: string) =>
+      service.sendMessage({ sourceInstanceId, targetNameOrId, message: 'hi' });
+    await send('a', 'b');
+    await send('b', 'a');
+
+    expect(await send('helper', 'b')).toMatchObject({ outcome: 'rejected', reason: 'hop-cap-exceeded' });
+    expect(await send('grandchild', 'b')).toMatchObject({ outcome: 'rejected', reason: 'hop-cap-exceeded' });
+
+    a.outputBuffer.push({
+      id: 'typed', type: 'user', content: 'ask again', timestamp: Date.now(),
+      metadata: { inputOrigin: { kind: 'person', typedAt: Date.now() } },
+    });
+    expect(await send('grandchild', 'b')).toMatchObject({ outcome: 'delivered', hopCount: 0 });
+  });
+
+  it.each([
+    ['input no person typed', {}],
+    ['a message the person typed before the reply arrived', { inputOrigin: { kind: 'person' as const, typedAt: 1 } }],
+  ])('keeps the chain after %s', async (_label, metadata) => {
+    const { a, send } = relayPair();
+    await send('a', 'b');
+    await send('b', 'a');
+
+    a.outputBuffer.push({ id: 'later', type: 'user', content: 'x', timestamp: Date.now(), metadata });
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'rejected', reason: 'hop-cap-exceeded' });
+  });
+
+  it('lets a chain the person starts later reach a session that was in an earlier one', async () => {
+    const { a, b, send } = relayPair();
+    const personTypes = (instance: Instance) => instance.outputBuffer.push({
+      id: `typed-${instance.id}`, type: 'user', content: 'go', timestamp: Date.now(),
+      metadata: { inputOrigin: { kind: 'person', typedAt: Date.now() } },
+    });
+    vi.useFakeTimers({ now: 1_000 });
+    try {
+      personTypes(b);
+      await send('b', 'a');
+      vi.setSystemTime(2_000);
+      await send('a', 'b');
+      vi.setSystemTime(3_000);
+      personTypes(a);
+      expect(await send('a', 'b')).toMatchObject({ outcome: 'delivered', hopCount: 0 });
+      expect(await send('b', 'a')).toMatchObject({ outcome: 'delivered', hopCount: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still sees what the person typed once it has been trimmed from the buffer', async () => {
+    const { a, send } = relayPair();
+    await send('a', 'b');
+    await send('b', 'a');
+
+    a.retainedPrompts = [{
+      id: 'trimmed', type: 'user', content: 'send it again', timestamp: Date.now(),
+      metadata: { inputOrigin: { kind: 'person', typedAt: Date.now() } },
+    }];
+    expect(await send('a', 'b')).toMatchObject({ outcome: 'delivered', hopCount: 0 });
+  });
+
   it('throws when the source instance cannot be found (does not write an audit row)', async () => {
     const settings = makeSettings();
     const service = new CrossSessionMessagingService(makeDeps([], settings));
@@ -281,27 +395,25 @@ describe('CrossSessionMessagingService', () => {
   describe('listMessageableSessions', () => {
     it('reports a reason for every non-terminated instance other than the source', () => {
       const source = makeInstance({ id: 'src', workingDirectory: '/repo-a' });
-      const consented = makeInstance({ id: 'consented', allowIncomingSessionMessages: true, workingDirectory: '/repo-a' });
-      const notConsented = makeInstance({ id: 'not-consented', allowIncomingSessionMessages: false });
-      const crossProject = makeInstance({ id: 'cross-project', allowIncomingSessionMessages: true, workingDirectory: '/repo-b' });
+      const sameProject = makeInstance({ id: 'same-project', workingDirectory: '/repo-a' });
+      const crossProject = makeInstance({ id: 'cross-project', workingDirectory: '/repo-b' });
       const terminated = makeInstance({ id: 'gone', status: 'terminated' });
       const settings = makeSettings();
       const service = new CrossSessionMessagingService(
-        makeDeps([source, consented, notConsented, crossProject, terminated], settings),
+        makeDeps([source, sameProject, crossProject, terminated], settings),
       );
 
       const sessions = service.listMessageableSessions('src');
       const byId = new Map(sessions.map((s) => [s.instanceId, s]));
 
       expect(byId.get('gone')).toBeUndefined();
-      expect(byId.get('consented')).toMatchObject({ reachable: true, reason: 'reachable' });
-      expect(byId.get('not-consented')).toMatchObject({ reachable: false, reason: 'consent-disabled' });
+      expect(byId.get('same-project')).toMatchObject({ reachable: true, reason: 'reachable' });
       expect(byId.get('cross-project')).toMatchObject({ reachable: false, reason: 'cross-project-not-allowed' });
     });
 
     it('reports feature-disabled for every candidate when the feature is off', () => {
       const source = makeInstance({ id: 'src' });
-      const target = makeInstance({ id: 'tgt', allowIncomingSessionMessages: true });
+      const target = makeInstance({ id: 'tgt' });
       const settings = makeSettings({ enabled: false });
       const service = new CrossSessionMessagingService(makeDeps([source, target], settings));
 

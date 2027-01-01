@@ -19,7 +19,13 @@ import { OrchestratorToolsRpcClient, type OrchestratorToolsRpcClientLike } from 
 export const SESSION_CLI_METHODS = {
   setProvider: 'orchestrator_tools.session.set_provider',
   setAccount: 'orchestrator_tools.session.set_account',
+  rehide: 'orchestrator_tools.session.rehide',
 } as const;
+
+export const SessionCliRehidePayloadSchema = z.object({
+  sessionId: z.string().trim().min(1).max(200),
+}).strict();
+export const SessionCliRehideResultSchema = SessionCliRehidePayloadSchema.extend({ changed: z.boolean() });
 
 export const SessionCliSetProviderPayloadSchema = z.object({
   sessionId: z.string().min(1).max(200),
@@ -55,6 +61,7 @@ export type SessionCliSetAccountResult = z.infer<typeof SessionCliSetAccountResu
 
 /** Parent-process side, injected into the RPC server so the CLI bundle never imports the instance manager. */
 export interface SessionCliOperations {
+  rehide(callerInstanceId: string, payload: z.infer<typeof SessionCliRehidePayloadSchema>): Promise<z.infer<typeof SessionCliRehideResultSchema>>;
   setProvider(callerInstanceId: string, payload: SessionCliSetProviderPayload): Promise<SessionCliSetProviderResult>;
   setAccount(callerInstanceId: string, payload: SessionCliSetAccountPayload): Promise<SessionCliSetAccountResult>;
 }
@@ -64,6 +71,9 @@ const MOVE_TIMEOUT_MS = 300_000;
 
 const USAGE = 'Usage: aio-mcp session set-provider <session-id> <provider> [--model <model>] [--json]\n'
   + '       aio-mcp session set-account <session-id> <account> [--json]\n'
+  + '       aio-mcp session rehide <session-id> [--json]\n'
+  + 'rehide restores the hidden setting on a running temporary check started by an agent. Use only when asked.\n'
+  + 'A check stays visible while open or waiting for you. Sessions you took over stay visible.\n'
   + 'set-provider moves a session this session started to another provider, as the provider picker in its message box does.\n'
   + 'set-account moves a session to another account of the same provider, as the account picker does. It works on a session\n'
   + 'this session started, or one the user named by its id in a message here. <account> is its name in Settings > Accounts.\n'
@@ -79,12 +89,21 @@ export async function runSessionCli(argv: readonly string[], deps: {
     stdout(USAGE);
     return;
   }
-  if (command !== 'set-provider' && command !== 'set-account') throw new Error(`Unknown session command: ${command}. ${USAGE}`);
+  if (command !== 'set-provider' && command !== 'set-account' && command !== 'rehide') throw new Error(`Unknown session command: ${command}. ${USAGE}`);
   if (argv.includes('--help') || argv.includes('-h')) {
     stdout(USAGE);
     return;
   }
   const connect = (): OrchestratorToolsRpcClientLike => deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: MOVE_TIMEOUT_MS });
+  if (command === 'rehide') {
+    const ids = argv.slice(1).filter(arg => arg !== '--json');
+    if (ids.length !== 1 || ids[0]!.startsWith('-')) throw new Error(USAGE);
+    const payload = SessionCliRehidePayloadSchema.parse({ sessionId: ids[0] });
+    const result = SessionCliRehideResultSchema.parse(await connect().call(SESSION_CLI_METHODS.rehide, payload));
+    stdout(argv.includes('--json') ? `${JSON.stringify(result, null, 2)}\n`
+      : `Session ${result.sessionId} ${result.changed ? 'is now' : 'was already'} marked hidden.\n`);
+    return;
+  }
   if (command === 'set-account') {
     const { json, payload } = parseSetAccountArgs(argv.slice(1));
     const result = SessionCliSetAccountResultSchema.parse(await connect().call(SESSION_CLI_METHODS.setAccount, payload));

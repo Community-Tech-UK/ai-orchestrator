@@ -84,6 +84,7 @@ export interface WorkboardItem {
   /** Linkage carried for transcript selection and specialist navigation. */
   instanceId?: string;
   loopRunId?: string;
+  automationId?: string;
   automationRunId?: string;
   repoJobId?: string;
   memoryReviewId?: string;

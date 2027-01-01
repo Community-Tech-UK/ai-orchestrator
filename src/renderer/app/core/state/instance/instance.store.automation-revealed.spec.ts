@@ -81,6 +81,25 @@ describe('InstanceStore automationRevealed wiring', () => {
     return getHiddenAutomationSessionIds([stateService.getInstance('hidden-1')!], false, null).has('hidden-1');
   }
 
+  it('hides a running review after repair even when a later update omits the flag', () => {
+    stateService.updateInstance('hidden-1', { metadata: {} });
+    expect(railHides()).toBe(false);
+    eventBus.batchUpdate$.next({ updates: [
+      { instanceId: 'hidden-1', status: 'busy', automationHidden: true },
+      { instanceId: 'hidden-1', status: 'busy', automationHidden: undefined },
+    ] });
+    batcher.forceFlush();
+    expect(railHides()).toBe(true);
+    expect(stateService.getInstance('hidden-1')?.status).toBe('busy');
+  });
+
+  it('retains the hidden flag from a direct update while an error keeps the session visible', () => {
+    stateService.updateInstance('hidden-1', { metadata: {} });
+    eventBus.instanceStateUpdate$.next({ instanceId: 'hidden-1', status: 'error', automationHidden: true });
+    expect(stateService.getInstance('hidden-1')?.metadata?.['automationHidden']).toBe(true);
+    expect(railHides()).toBe(false);
+  });
+
   it('keeps a failed hidden run visible after the operator restarts it', () => {
     expect(railHides()).toBe(true);
 

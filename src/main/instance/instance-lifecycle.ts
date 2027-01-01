@@ -3508,22 +3508,6 @@ export class InstanceLifecycleManager extends EventEmitter {
       .catch(() => { /* non-critical: the in-memory rename still stands */ });
   }
 
-  /**
-   * Toggle whether this instance accepts incoming cross-session messages.
-   * Default false — see `CrossSessionMessagingService`. A simple in-place
-   * mutation, like `renameInstance`, since this flag never respawns the
-   * session.
-   */
-  setAllowIncomingSessionMessages(instanceId: string, allow: boolean): void {
-    const instance = this.deps.getInstance(instanceId);
-    if (!instance) {
-      throw new Error(`Instance ${instanceId} not found`);
-    }
-
-    instance.allowIncomingSessionMessages = allow;
-    this.deps.queueUpdate(instanceId, instance.status, instance.contextUsage);
-  }
-
 
   // ============================================
   // Idle Instance Management

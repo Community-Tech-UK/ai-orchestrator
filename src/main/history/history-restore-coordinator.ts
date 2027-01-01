@@ -1,12 +1,15 @@
+import { tmpdir } from 'node:os';
 import {
   getConversationHistoryTitle,
   inferConversationHistoryProvider,
+  type ConversationData,
   type HistoryRestoreMode,
 } from '../../shared/types/history.types';
 import type { Instance, InstanceCreateConfig, OutputMessage } from '../../shared/types/instance.types';
 import type { MemberSessionPolicy } from '../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { isInTemporaryFolder } from '../../shared/utils/throwaway-chat';
 import { mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { resolveMemberRestore } from './history-restore-member';
 import { isToolOutcomeMessage } from '../../shared/types/tool-outcome';
@@ -47,6 +50,8 @@ export interface HistoryRestoreForkIds {
 
 export interface HistoryRestoreCoordinatorOptions {
   workingDirectory?: string;
+  /** Automatic continuations keep a throwaway chat hidden. Opening History by hand takes it over. */
+  preserveHiddenChat?: boolean;
   forkAs?: HistoryRestoreForkIds;
   forceFallback?: boolean;
   /** Account to continue on. A different account replays instead of native-resuming. */
@@ -103,6 +108,17 @@ function providerTurnRan(messages: readonly OutputMessage[]): boolean {
     else if (message.type === 'user' || message.metadata?.internalInput) inputSinceStartFailure = true;
   }
   return inputSinceStartFailure;
+}
+
+function wasHiddenChat({ entry, messages }: ConversationData): boolean {
+  if (!entry.archivedAt || entry.status === 'error' || entry.isAutomation) return false;
+  if (entry.throwawayChat !== undefined) return entry.throwawayChat === true;
+  // Older versions read the clock twice at close. Allow a millisecond tick between the
+  // two reads, but don't infer a hidden chat from a later manual archive.
+  const delay = entry.archivedAt - entry.endedAt;
+  return delay >= 0 && delay <= 1 && isInTemporaryFolder(entry.workingDirectory, tmpdir())
+    && messages.some(m => m.type === 'system' && m.metadata?.internalInput?.source === 'project-session-agent')
+    && !messages.some(m => m.type === 'user');
 }
 
 /**
@@ -309,6 +325,7 @@ export class HistoryRestoreCoordinator {
     const setAsideFolder = opts.forkAs ? undefined : data.entry.planQueueSetAsideFolder;
     // A conversation that worked on a Linear ticket stays without Linear's tools, a fork too: it holds the same text.
     const restoredMarks = {
+      ...(opts.preserveHiddenChat && !opts.forkAs && wasHiddenChat(data) ? { automationHidden: true } : {}),
       ...(setAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: setAsideFolder } : {}),
       ...linearRunSessionMark(data.entry.linearRunSession === true),
       // One an email started stays held to reading, for the same reason.

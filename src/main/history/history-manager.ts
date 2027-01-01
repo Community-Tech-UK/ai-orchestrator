@@ -53,6 +53,7 @@ import { getArchiveSerializationKey, KeyedSerialTaskQueue } from './history-arch
 import { isSameHistoryEntryForIdentityBackfill } from './history-identity-backfill';
 import { isRecoverySuppressedByHistory, tombstoneDeletedHistoryEntry } from './history-recovery-suppression';
 import { isProjectRailHiddenSession } from '../../shared/utils/project-rail-hidden-session';
+import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
 import { getInitializedChatService } from '../chats/chat-service-instance';
 
 const gzip = promisify(zlib.gzip);
@@ -232,6 +233,7 @@ export class HistoryManager {
         unresolvedNativeResumeFailedAt
       );
       const snippets = getTranscriptSnippetService().extractAtArchiveTime({ messages: archived });
+      const archivedAt = archivedAtOnClose(workingDirectory, this.storageDir, instance);
       const entry: ConversationHistoryEntry = {
         id: entryId,
         displayName: instance.displayName,
@@ -241,7 +243,10 @@ export class HistoryManager {
         // whose live instance never re-ran auto-titling.
         aiTitle: instance.aiTitle ?? previousEntries.find((e) => e.aiTitle)?.aiTitle,
         createdAt,
-        endedAt: Date.now(), archivedAt: archivedAtOnClose(workingDirectory, this.storageDir, instance),
+        endedAt: archivedAt ?? Date.now(),
+        archivedAt,
+        // A later manual archive must not hide a check that needed attention at close.
+        throwawayChat: archivedAt !== undefined && isThrowawayChat(instance.metadata),
         historyThreadId: instance.historyThreadId,
         workingDirectory,
         additionalDirectories: (isLocalFallbackOverRemote ? previousRemoteEntry.additionalDirectories : instance.additionalDirectories)?.slice(),

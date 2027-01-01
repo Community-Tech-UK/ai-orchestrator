@@ -16,7 +16,7 @@ export const SETTINGS_SECTION_TARGETS: readonly SettingsSectionTarget[] = [
   { tab: 'keyboard', anchor: 'shortcuts', label: 'Shortcuts', keywords: 'shortcut keybinding hotkey keyboard' },
   { tab: 'permissions', anchor: 'approvals', label: 'Approval rules', keywords: 'allow deny permissions filesystem network browser' },
   { tab: 'computer-use', anchor: 'desktop', label: 'Desktop access', keywords: 'computer use apps accessibility' },
-  { tab: 'cross-session-messaging', anchor: 'messaging', label: 'Session messaging', keywords: 'relay consent live session message' },
+  { tab: 'cross-session-messaging', anchor: 'messaging', label: 'Session messaging', keywords: 'relay live session message' },
   { tab: 'auxiliary-models', anchor: 'helpers', label: 'Helper models', keywords: 'local ollama auxiliary routing cheap' },
   { tab: 'voice', anchor: 'speech', label: 'Voice', keywords: 'speech microphone stt whisper transcription' },
   { tab: 'provider-accounts', anchor: 'accounts', label: 'Provider accounts', keywords: 'claude codex mimo subscription login pool' },

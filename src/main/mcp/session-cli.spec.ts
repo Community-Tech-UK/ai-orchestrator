@@ -6,6 +6,20 @@ const METHOD = 'orchestrator_tools.session.set_provider';
 const ACCOUNT_METHOD = 'orchestrator_tools.session.set_account';
 
 describe('aio-mcp session', () => {
+  it('restores the hidden setting through the authenticated session command', async () => {
+    const rehide = vi.fn(async () => ({ sessionId: 'check', changed: true }));
+    const operations = { rehide, setAccount: vi.fn(), setProvider: vi.fn() };
+    const call = vi.fn((method: string, args: Record<string, unknown>) =>
+      dispatchSessionCliRpc(method, 'caller', args, operations));
+    const stdout = vi.fn();
+    await runSessionCli(['rehide', 'check', '--json'], { client: { call }, stdout });
+    expect(call).toHaveBeenCalledWith('orchestrator_tools.session.rehide', { sessionId: 'check' });
+    expect(rehide).toHaveBeenCalledWith('caller', { sessionId: 'check' });
+    expect(JSON.parse(stdout.mock.calls[0]![0] as string)).toEqual({ sessionId: 'check', changed: true });
+    await expect(call('orchestrator_tools.session.rehide', { sessionId: 'check', caller: 'other' })).rejects.toThrow();
+    expect(rehide).toHaveBeenCalledOnce();
+  });
+
   it('sends set-provider to Harness and prints the plain answer', async () => {
     const call = vi.fn(async () => ({ sessionId: 'child', provider: 'codex', waitsForTurn: false }));
     const stdout = vi.fn();
@@ -46,6 +60,9 @@ describe('aio-mcp session', () => {
 
   it.each([
     [['unknown']],
+    [['rehide']],
+    [['rehide', '--all']],
+    [['rehide', 'check', 'other']],
     [['set-provider', 'child']],
     [['set-provider', 'child', 'not-a-provider']],
     [['set-provider', 'child', 'codex', '--model']],
@@ -74,7 +91,7 @@ describe('the session RPC method', () => {
   it('runs as the authenticated caller with a checked payload', async () => {
     expect(isSessionCliRpcMethod(METHOD)).toBe(true);
     const setProvider = vi.fn(async () => ({ sessionId: 'child', provider: 'codex', waitsForTurn: false }));
-    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex' }, { setProvider, setAccount: vi.fn() }))
+    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex' }, { setProvider, setAccount: vi.fn(), rehide: vi.fn() }))
       .resolves.toEqual({ sessionId: 'child', provider: 'codex', waitsForTurn: false });
     expect(setProvider).toHaveBeenCalledWith('caller', { sessionId: 'child', provider: 'codex' });
   });
@@ -82,7 +99,7 @@ describe('the session RPC method', () => {
   it('runs set-account as the authenticated caller with a checked payload', async () => {
     expect(isSessionCliRpcMethod(ACCOUNT_METHOD)).toBe(true);
     const setAccount = vi.fn(async () => ({ sessionId: 'chat', account: 'CodexSUAS', waits: false }));
-    const operations = { setProvider: vi.fn(), setAccount };
+    const operations = { setProvider: vi.fn(), setAccount, rehide: vi.fn() };
     await expect(dispatchSessionCliRpc(ACCOUNT_METHOD, 'caller', { sessionId: 'chat', account: 'CodexSUAS' }, operations))
       .resolves.toEqual({ sessionId: 'chat', account: 'CodexSUAS', waits: false });
     expect(setAccount).toHaveBeenCalledWith('caller', { sessionId: 'chat', account: 'CodexSUAS' });
@@ -93,8 +110,8 @@ describe('the session RPC method', () => {
 
   it('refuses extra fields, an unknown provider and a missing app side', async () => {
     const setProvider = vi.fn();
-    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex', parentId: 'x' }, { setProvider, setAccount: vi.fn() })).rejects.toThrow();
-    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'nope' }, { setProvider, setAccount: vi.fn() })).rejects.toThrow();
+    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex', parentId: 'x' }, { setProvider, setAccount: vi.fn(), rehide: vi.fn() })).rejects.toThrow();
+    await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'nope' }, { setProvider, setAccount: vi.fn(), rehide: vi.fn() })).rejects.toThrow();
     await expect(dispatchSessionCliRpc(METHOD, 'caller', { sessionId: 'child', provider: 'codex' }, null)).rejects.toThrow('Session commands are unavailable');
     expect(setProvider).not.toHaveBeenCalled();
   });

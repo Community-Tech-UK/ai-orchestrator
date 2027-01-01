@@ -101,6 +101,8 @@ export interface ConversationHistoryEntry {
 
   /** When the thread was archived from the primary workspace index */
   archivedAt?: number | null;
+  /** Preserve a hidden agent check on automatic resume. Older archives lack this flag. */
+  throwawayChat?: boolean;
 
   /** Working directory the instance was running in */
   workingDirectory: string;
@@ -204,10 +206,7 @@ export interface ConversationHistoryEntry {
   /** An email started this conversation, so reopening or forking it keeps it to reading. Absent on every other one. */
   mailTriage?: boolean;
 
-  /**
-   * The user switched "Keep sessions going without me" off for this conversation. Reopening or forking it from
-   * History keeps it off. Absent when the watcher may act on it.
-   */
+  /** "Keep sessions going without me" stays off when reopened or forked. Absent when the watcher may act. */
   watcherMuted?: boolean;
 
   /** Precomputed transcript snippets for advanced search. Capped at 5 per entry. */

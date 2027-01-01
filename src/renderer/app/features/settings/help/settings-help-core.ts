@@ -177,9 +177,9 @@ export const CROSS_SESSION_MESSAGING_TAB_HELP: HelpEntry = {
       heading: 'How it works',
       items: [
         'Turn on cross-session messaging below.',
-        'Each session that should receive messages must individually opt in via its consent toggle.',
+        'Sessions in the same project folder can then message each other. Typing in a session lets it send again after an exchange.',
         'Use "Message this session…" from a session\'s context menu to send free text without going through an agent or MCP tool call.',
-        'Agents can also relay messages via MCP tools, gated by the same settings and consent.',
+        'Agents can also relay messages via MCP tools, gated by the same settings.',
       ],
     },
     {

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IpcResponse } from '../../../../shared/types/ipc.types';
-import type { InstanceManager } from '../../../instance/instance-manager';
 
 type IpcHandler = (event: unknown, payload?: unknown) => Promise<IpcResponse>;
 
@@ -29,28 +28,16 @@ import { IPC_CHANNELS } from '@contracts/channels';
 import { registerInstanceCrossSessionMessagingHandlers } from '../instance-cross-session-messaging-handlers';
 
 describe('registerInstanceCrossSessionMessagingHandlers', () => {
-  const setAllowIncomingSessionMessages = vi.fn();
-  const getInstance = vi.fn();
-  const serializeForIpc = vi.fn((instance: unknown) => instance);
-  const instanceManager = {
-    setAllowIncomingSessionMessages,
-    getInstance,
-    serializeForIpc,
-  } as unknown as InstanceManager;
-
   beforeEach(() => {
     mocks.handlers.clear();
     mocks.sendMessage.mockReset();
     mocks.listMessageableSessions.mockReset();
-    setAllowIncomingSessionMessages.mockReset();
-    getInstance.mockReset();
-    serializeForIpc.mockClear();
-    registerInstanceCrossSessionMessagingHandlers(instanceManager);
+    registerInstanceCrossSessionMessagingHandlers();
   });
 
   describe(IPC_CHANNELS.INSTANCE_SEND_CROSS_SESSION_MESSAGE, () => {
     it('validates the payload and returns the discriminated result as data, even for a rejection', async () => {
-      mocks.sendMessage.mockResolvedValue({ outcome: 'rejected', reason: 'consent-disabled' });
+      mocks.sendMessage.mockResolvedValue({ outcome: 'rejected', reason: 'cross-project-not-allowed' });
       const handler = mocks.handlers.get(IPC_CHANNELS.INSTANCE_SEND_CROSS_SESSION_MESSAGE)!;
 
       const response = await handler({}, {
@@ -64,7 +51,7 @@ describe('registerInstanceCrossSessionMessagingHandlers', () => {
         targetNameOrId: 'tgt',
         message: 'hello',
       });
-      expect(response).toEqual({ success: true, data: { outcome: 'rejected', reason: 'consent-disabled' } });
+      expect(response).toEqual({ success: true, data: { outcome: 'rejected', reason: 'cross-project-not-allowed' } });
     });
 
     it('rejects a missing message before calling the service', async () => {
@@ -120,35 +107,6 @@ describe('registerInstanceCrossSessionMessagingHandlers', () => {
       const response = await handler({}, {});
       expect(response.success).toBe(false);
       expect(mocks.listMessageableSessions).not.toHaveBeenCalled();
-    });
-  });
-
-  describe(IPC_CHANNELS.INSTANCE_TOGGLE_ALLOW_INCOMING_SESSION_MESSAGES, () => {
-    it('toggles consent and returns the updated serialized instance', async () => {
-      getInstance.mockReturnValue({ id: 'inst-1', allowIncomingSessionMessages: true });
-      const handler = mocks.handlers.get(IPC_CHANNELS.INSTANCE_TOGGLE_ALLOW_INCOMING_SESSION_MESSAGES)!;
-
-      const response = await handler({}, { instanceId: 'inst-1', allow: true });
-
-      expect(setAllowIncomingSessionMessages).toHaveBeenCalledWith('inst-1', true);
-      expect(response.success).toBe(true);
-      expect(serializeForIpc).toHaveBeenCalledWith({ id: 'inst-1', allowIncomingSessionMessages: true });
-    });
-
-    it('returns undefined data when the instance no longer exists', async () => {
-      getInstance.mockReturnValue(undefined);
-      const handler = mocks.handlers.get(IPC_CHANNELS.INSTANCE_TOGGLE_ALLOW_INCOMING_SESSION_MESSAGES)!;
-
-      const response = await handler({}, { instanceId: 'gone', allow: false });
-
-      expect(response).toEqual({ success: true, data: undefined });
-    });
-
-    it('rejects a missing instanceId', async () => {
-      const handler = mocks.handlers.get(IPC_CHANNELS.INSTANCE_TOGGLE_ALLOW_INCOMING_SESSION_MESSAGES)!;
-      const response = await handler({}, { allow: true });
-      expect(response.success).toBe(false);
-      expect(setAllowIncomingSessionMessages).not.toHaveBeenCalled();
     });
   });
 });

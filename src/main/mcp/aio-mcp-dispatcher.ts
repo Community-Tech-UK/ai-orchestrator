@@ -117,7 +117,7 @@ function formatHelp(): string {
     '  pause               Check, hold or release new work; outside a session, pause, restart or resume Harness',
     '  about               Print the running build and database migration levels (Settings > Health > About)',
     '  cost-history        Check, run or undo the Claude cost history restoration (the Costs page card)',
-    '  session             Move a session to another provider (set-provider) or account (set-account)',
+    '  session             Change provider or account, or hide a temporary check again (rehide)',
     '  connector           Connect a session to an assigned connector',
     '  microsoft365        Ask James to approve adding a Microsoft 365 account connector, or renaming one',
     '  admin-action        Ask James to approve one allow-listed administrator action on his test Mac or Windows PC',

@@ -70,6 +70,8 @@ export interface ChatSendMessageInput {
   chatId: string;
   text: string;
   attachments?: FileAttachment[];
+  /** Set only by the handlers behind the on-screen chat boxes; the payload schema cannot carry it. */
+  fromPerson?: boolean;
 }
 
 export interface ChatSetCwdInput {

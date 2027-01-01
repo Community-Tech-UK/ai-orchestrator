@@ -597,14 +597,6 @@ export class InstanceIpcService {
     >;
   }
 
-  /** Toggle whether this instance accepts incoming cross-session messages. */
-  async toggleAllowIncomingSessionMessages(instanceId: string, allow: boolean): Promise<IpcResponse> {
-    if (!this.api?.toggleAllowIncomingSessionMessages) {
-      return { success: false, error: { message: 'Not in Electron' } };
-    }
-    return this.api.toggleAllowIncomingSessionMessages({ instanceId, allow });
-  }
-
   /**
    * Subscribe to context warning events
    */

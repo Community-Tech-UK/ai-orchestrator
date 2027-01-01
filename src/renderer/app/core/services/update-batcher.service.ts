@@ -94,6 +94,7 @@ export interface StateUpdate {
   /** Claude/Codex account-pool profile and how it was chosen; undefined preserves. */
   accountProfileId?: string;
   accountRoutingSource?: AccountRouteSource;
+  automationHidden?: boolean;
   /** Sticky: keep this hidden automation's session in the rail. undefined preserves. */
   automationRevealed?: boolean;
   /** Live parent link; set when a parentless session is adopted. undefined preserves. */
@@ -163,6 +164,7 @@ export class UpdateBatcherService {
       computerUseMode: update.computerUseMode !== undefined
         ? update.computerUseMode
         : existing?.computerUseMode,
+      automationHidden: update.automationHidden ?? existing?.automationHidden,
       automationRevealed: update.automationRevealed ?? existing?.automationRevealed,
       residentClaude: update.residentClaude ?? existing?.residentClaude,
       parentId: update.parentId !== undefined ? update.parentId : existing?.parentId,

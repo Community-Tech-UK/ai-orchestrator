@@ -784,7 +784,7 @@ export function registerInstanceHandlers(deps: {
   );
 
   registerInstanceCompactionHandlers(instanceManager);
-  registerInstanceCrossSessionMessagingHandlers(instanceManager);
+  registerInstanceCrossSessionMessagingHandlers();
 
   // ============================================
   // Output History

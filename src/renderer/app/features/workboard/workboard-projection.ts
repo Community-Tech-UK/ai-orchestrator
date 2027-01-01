@@ -481,9 +481,12 @@ export function correlateWorkboard(input: Omit<WorkboardProjectionInput, 'now'>)
 
   // Tier 2 — automation runs. Consume linked loop + instance.
   const automationCandidates = input.automationRuns
-    .map((run) => ({ run, candidate: automationRunToCandidate(run, automationsById.get(run.automationId)) }))
+    .map((run) => {
+      const automation = automationsById.get(run.automationId);
+      return { run, automation, candidate: automationRunToCandidate(run, automation) };
+    })
     .sort((a, b) => byIdAsc(a.candidate, b.candidate));
-  for (const { run, candidate } of automationCandidates) {
+  for (const { run, automation, candidate } of automationCandidates) {
     const related: WorkboardRelation[] = [];
     const loopCandidate = takeLoop(run.loopRunId);
     if (loopCandidate) related.push(loopCandidate.relation);
@@ -494,7 +497,10 @@ export function correlateWorkboard(input: Omit<WorkboardProjectionInput, 'now'>)
     if (!candidate.backingInstanceId && loopCandidate?.backingInstanceId) {
       candidate.backingInstanceId = loopCandidate.backingInstanceId;
     }
-    items.push(buildItem(candidate, related, knownInstanceIds));
+    const item = buildItem(candidate, related, knownInstanceIds);
+    // Only link to jobs listed in Automations. Harness's resume timers belong to their sessions.
+    if (automation && !automation.action.systemAction) item.automationId = automation.id;
+    items.push(item);
   }
 
   // Tier 3 — loop runs not already consumed. Newest consumes the shared instance.

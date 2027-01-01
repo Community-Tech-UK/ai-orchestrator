@@ -36,45 +36,11 @@
   color: var(--text-primary);
 }
 
-.consent-list {
-  margin-top: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--border-color);
-}
-
-.consent-heading {
-  margin: 0 0 0.25rem;
-  font-size: 0.9rem;
-}
-
-.consent-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.4rem 0;
-  border-top: 1px solid var(--border-color);
-
-  &:first-of-type {
-    border-top: none;
-  }
-}
-
-.consent-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .toggle-label {
   position: relative;
   display: inline-flex;
   align-items: center;
   cursor: pointer;
-
-  &.pending {
-    opacity: 0.6;
-    cursor: wait;
-  }
 }
 
 .toggle-input {

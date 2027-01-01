@@ -21,6 +21,9 @@ vi.mock('../orchestration/loop-coordinator', () => ({ getLoopCoordinator: () => 
   getActiveLoops: () => closeLoops.states, cancelLoop: closeLoops.cancelLoop,
 }) }));
 
+const personInput = vi.hoisted(() => vi.fn<(instanceId: string) => void>());
+vi.mock('../instance/cross-session-messaging', () => ({ noteCrossSessionPersonInput: personInput }));
+
 const modelDefaults = vi.hoisted(() => ({ defaultModelByProvider: {} as Record<string, string> }));
 vi.mock('../core/config/settings-manager', () => ({
   getSettingsManager: () => ({ getAll: () => modelDefaults }),
@@ -36,6 +39,18 @@ describe('ChatService', () => {
   beforeEach(() => {
     closeLoops.states = [];
     closeLoops.cancelLoop.mockReset().mockResolvedValue(true);
+  });
+
+  it('lets the chat send to other sessions again only when the person sent the message', async () => {
+    const { service } = createHarness();
+    const { chat } = await service.createChat({ provider: 'claude', currentCwd: '/work/project' });
+    personInput.mockClear();
+
+    await service.sendMessage({ chatId: chat.id, text: 'From a remote client' });
+    expect(personInput).not.toHaveBeenCalled();
+
+    const sent = await service.sendMessage({ chatId: chat.id, text: 'From the chat box', fromPerson: true });
+    expect(personInput).toHaveBeenCalledExactlyOnceWith(sent.chat.currentInstanceId);
   });
 
   it.each(['archive', 'delete'] as const)('%s stops chat and runtime loops before closing its session', async (action) => {

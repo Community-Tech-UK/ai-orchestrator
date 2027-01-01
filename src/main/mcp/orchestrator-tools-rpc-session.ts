@@ -1,5 +1,7 @@
 import {
   SESSION_CLI_METHODS,
+  SessionCliRehidePayloadSchema,
+  SessionCliRehideResultSchema,
   SessionCliSetAccountPayloadSchema,
   SessionCliSetAccountResultSchema,
   SessionCliSetProviderPayloadSchema,
@@ -22,6 +24,10 @@ export async function dispatchSessionCliRpc(
 ): Promise<unknown> {
   if (!isSessionCliRpcMethod(method)) throw new Error('Unknown session command');
   if (!operations) throw new Error('Session commands are unavailable');
+  if (method === SESSION_CLI_METHODS.rehide) {
+    const parsed = SessionCliRehidePayloadSchema.parse(payload);
+    return SessionCliRehideResultSchema.parse(await operations.rehide(callerInstanceId, parsed));
+  }
   if (method === SESSION_CLI_METHODS.setAccount) {
     const parsed = SessionCliSetAccountPayloadSchema.parse(payload);
     return SessionCliSetAccountResultSchema.parse(await operations.setAccount(callerInstanceId, parsed));

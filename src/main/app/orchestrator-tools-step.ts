@@ -83,7 +83,7 @@ import { endStartingHelper } from '../work-admission/helper-startup';
 import { reserveHelperAdmission } from '../work-admission/helper-admission';
 import { waitForRunOnNodeReadiness } from './run-on-node-readiness';
 import { createSendNodeInput } from './send-node-input';
-import { createProjectSessionStarter } from './start-project-session';
+import { createProjectSessionStarter, rehideProjectSession } from './start-project-session';
 import { configureAutomationInvocationMcp } from '../automations/automation-invocation-mcp';
 import { approvedToolsOf } from '../mcp/livetest-child-tool-approval';
 import { createMailToolOperations } from '../mail-watch/mail-tool-operations';
@@ -221,7 +221,10 @@ export function createOrchestratorToolsStep(
         localAiGuardOperations: createDefaultLocalAiPublicOperations(),
         copilotAccountOperations: createDefaultCopilotAccountCliOperations(),
         loopOperations: createDefaultLoopCliOperations(),
-        sessionOperations: createSessionCliOperations(instanceManager),
+        sessionOperations: {
+          ...createSessionCliOperations(instanceManager),
+          rehide: (caller, { sessionId }) => rehideProjectSession(instanceManager, caller, sessionId),
+        },
         startProjectSession: createProjectSessionStarter(instanceManager),
         mail: createMailToolOperations({ host: requireMailWatch, callerOf: mailCallerOf(instanceManager) }),
         prepareEvidenceSource: flushChatTranscriptSource,

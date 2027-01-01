@@ -311,6 +311,39 @@ describe('InstanceStateManager', () => {
     vi.useRealTimers();
   });
 
+  it('broadcasts a restored hidden flag without a status change and keeps it on a desktop refresh', () => {
+    const state = new InstanceStateManager();
+    const instance = makeInstance({ metadata: { reason: 'crash-recovery' }, communicationTokens: new Map() });
+    state.setInstance(instance);
+    const batches: BatchUpdatePayload[] = [];
+    state.on('batch-update', batch => batches.push(batch));
+    state.queueUpdate(instance.id, instance.status);
+    instance.metadata = { ...instance.metadata, automationHidden: true };
+    state.queueUpdate(instance.id, instance.status);
+    const snapshot = state.serializeForIpc(instance);
+    state.destroy(); // Flush the queued batch.
+
+    expect(batches[0].updates[0]).toMatchObject({ automationHidden: true, status: 'idle' });
+    expect(snapshot['metadata']).toEqual({ reason: 'crash-recovery', automationHidden: true });
+  });
+
+  it('does not turn a redacted automation into a throwaway chat', () => {
+    const state = new InstanceStateManager();
+    const instance = makeInstance({
+      metadata: { reason: 'crash-recovery', automationHidden: true, automationId: 'automation-1' },
+      communicationTokens: new Map(),
+    });
+    state.setInstance(instance);
+    const batches: BatchUpdatePayload[] = [];
+    state.on('batch-update', batch => batches.push(batch));
+    state.queueUpdate(instance.id, instance.status);
+    const snapshot = state.serializeForIpc(instance);
+    state.destroy();
+
+    expect(batches[0].updates[0].automationHidden).toBeUndefined();
+    expect(snapshot['metadata']).toEqual({ reason: 'crash-recovery' });
+  });
+
   it('carries the live automationRevealed stamp on every broadcast once set', () => {
     vi.useFakeTimers();
     const state = new InstanceStateManager();

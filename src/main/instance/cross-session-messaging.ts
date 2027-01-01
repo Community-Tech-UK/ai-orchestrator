@@ -4,7 +4,7 @@
  * Sits above `InstanceManager`, reusing its `sendInput()` for actual delivery
  * so busy-queuing, interrupt recovery, and compaction retry are never
  * duplicated (see the plan's Architecture section). This service owns:
- * name resolution, the consent + project-scope gate, the rate-limit/hop-cap
+ * name resolution, the switch + project-scope gate, the rate-limit/hop-cap
  * loop guard, provenance wrapping, and the audit write — nothing else may
  * deliver a cross-session message.
  */
@@ -44,6 +44,16 @@ type TargetResolution =
   | { kind: 'not-found' }
   | { kind: 'ambiguous'; candidates: Instance[] };
 
+/** When the person last typed into this session, else 0. Only their input carries a `person` origin. */
+function lastPersonInputAt(instance: Instance): number {
+  // A busy session can trim that input into `retainedPrompts`.
+  return [...(instance.retainedPrompts ?? []), ...instance.outputBuffer].reduce((latest, message) => {
+    const origin = message.type === 'user' ? message.metadata?.inputOrigin : undefined;
+    // `typedAt`, not the send time: a queued message may predate a relay.
+    return origin?.kind === 'person' ? Math.max(latest, origin.typedAt) : latest;
+  }, 0);
+}
+
 /** Resolves `targetNameOrId`: exact id first, then unique case-insensitive displayName/aiTitle. */
 export function resolveTargetInstance(
   instances: Instance[],
@@ -66,13 +76,12 @@ export function resolveTargetInstance(
 export class CrossSessionMessagingService {
   private readonly rateLimiter: CrossSessionRateLimiter;
   /**
-   * Last hop count a given instance received as a cross-session message
-   * target. Used to detect an immediate relay: an instance forwarding a
-   * message it just received bumps the new send's hop count past what it
-   * received, so `maxHops` caps the relay chain rather than only the first
-   * hop. In-memory and per-process only — see the rate limiter's doc comment.
+   * The latest relayed message each instance received. A send made off the back
+   * of it counts one hop further, which caps a relay chain at `maxHops`; a
+   * person typing in that instance afterwards starts a new chain. In-memory and
+   * per-process only, like the rate limiter.
    */
-  private readonly lastReceivedHopCount = new Map<string, number>();
+  private readonly lastReceived = new Map<string, { hopCount: number; at: number }>();
 
   constructor(private readonly deps: CrossSessionMessagingDeps) {
     const settings = deps.getSettings().interSessionMessaging;
@@ -80,6 +89,11 @@ export class CrossSessionMessagingService {
       ratePerMinute: settings.rateLimitPerMinute,
       maxHops: settings.maxHops,
     });
+  }
+
+  /** For chat boxes whose input carries no `person` origin: a person's message there starts a new chain. */
+  notePersonInput(instanceId: string): void {
+    this.lastReceived.delete(instanceId);
   }
 
   /** Rebuilds the rate limiter's configured limits from current settings (cheap; no bucket loss beyond the swap). */
@@ -101,7 +115,11 @@ export class CrossSessionMessagingService {
       return result;
     }
 
-    const hopCount = result.hopCount;
+    const { targetInstanceId, hopCount } = result;
+    // Recorded before delivery: a Codex or ACP send resolves only when the
+    // target's turn ends, and the target can reply during that turn.
+    // A failed send keeps its hop: the target may have had the message and replied before its turn failed.
+    this.lastReceived.set(targetInstanceId, { hopCount, at: Date.now() });
     const wrapped = buildCrossSessionMessageText({
       sourceDisplayName: source.displayName,
       message: payload.message,
@@ -119,7 +137,6 @@ export class CrossSessionMessagingService {
       });
       throw error;
     }
-    this.lastReceivedHopCount.set(result.targetInstanceId, hopCount);
     return result;
   }
 
@@ -152,9 +169,6 @@ export class CrossSessionMessagingService {
     if (target.status === 'terminated') {
       return { outcome: 'rejected', reason: 'target-terminated', targetInstanceId: target.id, targetDisplayName: target.displayName };
     }
-    if (target.allowIncomingSessionMessages !== true) {
-      return { outcome: 'rejected', reason: 'consent-disabled', targetInstanceId: target.id, targetDisplayName: target.displayName };
-    }
     if (source.workingDirectory !== target.workingDirectory && !settings.allowCrossProject) {
       return { outcome: 'rejected', reason: 'cross-project-not-allowed', targetInstanceId: target.id, targetDisplayName: target.displayName };
     }
@@ -162,7 +176,7 @@ export class CrossSessionMessagingService {
       return { outcome: 'rejected', reason: 'linear-run-session', targetInstanceId: target.id, targetDisplayName: target.displayName };
     }
 
-    const hopCount = (this.lastReceivedHopCount.get(source.id) ?? -1) + 1;
+    const hopCount = this.openChainHop(source) + 1;
     if (this.rateLimiter.exceedsHopCap(hopCount)) {
       return { outcome: 'rejected', reason: 'hop-cap-exceeded', targetInstanceId: target.id, targetDisplayName: target.displayName };
     }
@@ -176,6 +190,23 @@ export class CrossSessionMessagingService {
       targetDisplayName: target.displayName,
       hopCount,
     };
+  }
+
+  /**
+   * Hop count of the latest relay that this instance, or a session that spawned
+   * it, received and no person has followed up, else -1. Helpers inherit it so a
+   * session at the cap cannot relay through one.
+   */
+  private openChainHop(instance: Instance): number {
+    let hop = -1;
+    let typedAt = 0;
+    for (let member: Instance | undefined = instance; member;
+      member = member.parentId ? this.deps.getInstance(member.parentId) : undefined) {
+      typedAt = Math.max(typedAt, lastPersonInputAt(member));
+      const received = this.lastReceived.get(member.id);
+      if (received && typedAt < received.at) hop = Math.max(hop, received.hopCount);
+    }
+    return hop;
   }
 
   /**
@@ -208,7 +239,6 @@ export class CrossSessionMessagingService {
   ): MessageableSessionReason {
     if (source && target.id === source.id) return 'self';
     if (!settings.enabled) return 'feature-disabled';
-    if (target.allowIncomingSessionMessages !== true) return 'consent-disabled';
     if (source && source.workingDirectory !== target.workingDirectory && !settings.allowCrossProject) {
       return 'cross-project-not-allowed';
     }
@@ -268,6 +298,11 @@ export function getCrossSessionMessagingService(
     instance = new CrossSessionMessagingService(deps);
   }
   return instance;
+}
+
+/** No service yet means no chain to clear. */
+export function noteCrossSessionPersonInput(instanceId: string): void {
+  instance?.notePersonInput(instanceId);
 }
 
 export function _resetCrossSessionMessagingServiceForTesting(): void {
