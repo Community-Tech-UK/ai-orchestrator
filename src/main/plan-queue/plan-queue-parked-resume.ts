@@ -1,5 +1,6 @@
 import { capabilityLinks } from './plan-queue-capability-links';
 import type { PlanQueueFlowHost } from './plan-queue-host';
+import { waitsForJames } from './plan-queue-james-answer';
 import { isHeldForJames } from './plan-queue-state';
 import type { PlanQueueItem } from './plan-queue.types';
 
@@ -26,9 +27,10 @@ export function guardParkedResume(host: PlanQueueFlowHost, job: PlanQueueItem, c
     }
     if (caller !== undefined && caller !== host.getRun(item.runId).parentInstanceId) {
       if (isHeldForJames(item) || item.question) throw new Error('This job needs an answer before it can resume.');
+      const resumedAt = host.history.lastResumed([item.id]).get(item.id) ?? 0;
       for (const link of capabilityLinks(store, [item.id]).get(item.id) ?? []) {
         if (!link.open) continue;
-        if (link.human && !link.answered) throw new Error('This job needs a decision or information from James before it can resume.');
+        if (waitsForJames(link, resumedAt)) throw new Error('This job needs a decision or information from James before it can resume.');
         if (link.corrective && !link.corrective.done) throw new Error('The work this repair needs must finish and pass its checks first.');
         // A technical repair holds the original check even before its job exists.
         if (link.role === 'origin' && !link.human && link.job?.activity !== 'landed') {

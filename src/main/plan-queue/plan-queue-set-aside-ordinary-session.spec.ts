@@ -286,6 +286,31 @@ describe('James\'s answer to what a repair is waiting for', () => {
     expect(item('a').state).toBe('queued');
   });
 
+  it('lets a job resumed since it asked be resumed again without an answer, until it asks again', async () => {
+    asksJames();
+    typed('mine');
+    const resume = () => tools.control('mine', { action: 'resume-item', item_id: 'a' });
+    await expect(resume()).rejects.toThrow('needs a decision or information from James');
+    w.move('a', 'queued', { detail: 'Resumed by Harness.' }); w.move('a', 'parked', { parkReason: 'round-limit' });
+    await expect(resume()).rejects.toThrow('needs a decision or information from James');
+    w.move('a', 'queued', { detail: 'Resumed by James.' }); w.move('a', 'parked', { parkReason: 'round-limit' });
+    await expect(answer('Sort out')).rejects.toThrow('not waiting for an answer from James');
+    await resume();
+    expect(item('a').state).toBe('queued');
+    w.move('a', 'parked', { parkReason: 'needs-setup' });
+    w.now += 1; asksJames();
+    await expect(resume()).rejects.toThrow('needs a decision or information from James');
+  });
+
+  it('still waits for what the repair itself needs from him, however often the job is resumed', async () => {
+    const job = w.job('fix-tablet', 'run', { parkReason: 'needs-setup' });
+    const saved = w.store.capabilities.get(w.repair('tablet', ['a'], { job }))!, { gap } = saved;
+    w.store.capabilities.save({ ...saved, state: 'waiting', prerequisite: { itemId: job, gap: { ...gap, classification: 'human-authority', requiredAction: NEEDS }, reportedAt: w.now } });
+    w.move('a', 'queued', { detail: 'Resumed by James.' }); w.move('a', 'parked', { parkReason: 'round-limit' });
+    typed('mine');
+    await expect(tools.control('mine', { action: 'resume-item', item_id: 'a' })).rejects.toThrow('needs a decision or information from James');
+  });
+
   it('takes a plain fact about a page that happens to be for signing in or paying', async () => {
     const question = 'Say which heading the payment page should use';
     asksJames(['a'], question);

@@ -43,12 +43,18 @@ export interface JamesAnswerDeps {
 /** Something a job waits for James to say. `resume` is the job that carries on with his answer. */
 interface Ask { ask: string; question: string; askedAt: number; itemIds: string[]; resume: string; hisToDo: boolean }
 
-/** `resumedAt`: resuming the job since it asked is already how Harness learns that its own need was met. */
+/**
+ * What this link needs still waits for James to say. Resuming the job since it asked (`resumedAt`) is already how Harness
+ * learns that the job's own need was met, and its next check reports it again if not. What the repair needs waits for his answer.
+ */
+export function waitsForJames({ open, need, answered, repair }: CapabilityLink, resumedAt: number): boolean {
+  return open && need !== null && !answered && (need.gap === repair.prerequisite?.gap || resumedAt <= need.askedAt);
+}
+
 function repairAskOf(link: CapabilityLink, itemId: string, resumedAt: number): Ask | null {
-  const { need } = link;
-  if (!link.open || !need || link.answered) return null;
-  const { repair } = link, forRepair = need.gap === repair.prerequisite?.gap;
-  if (!forRepair && resumedAt > need.askedAt) return null;
+  const { need, repair } = link;
+  if (!need || !waitsForJames(link, resumedAt)) return null;
+  const forRepair = need.gap === repair.prerequisite?.gap;
   const asked = (id: string): string => [...new Set(link.allOrigins.filter((origin) => origin.itemId === id).map((origin) => origin.gap.requiredAction))].join(' ');
   const question = forRepair ? need.gap.requiredAction : asked(itemId), all = link.allOrigins.filter(openOrigin).map((origin) => origin.itemId);
   return {
