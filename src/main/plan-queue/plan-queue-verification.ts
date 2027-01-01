@@ -225,6 +225,8 @@ export class PlanQueueVerification {
       this.checkedBases.set(item.id, baseSha);
       const red = blockingGateReceipts(receipts).filter(receipt => !receipt.timedOut);
       if (!red.length) return { kind: 'ready' };
+      // A worker may find the failure was not its own and change no code, so its next check must run, not repeat this one.
+      this.gates.forgetCommit(head);
       const round = item.round + 1;
       const verdict: PlanQueueVerdict = { verdict: 'FAIL', findings: red.map(receipt => ({ severity: 'high', kind: 'code', confidence: 100,
         summary: `Harness's own gate run failed: ${receipt.command}`, evidence: receipt.tail })),

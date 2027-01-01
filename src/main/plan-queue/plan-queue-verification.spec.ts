@@ -363,6 +363,41 @@ describe('queue verification policy', () => {
     expect(prompt).not.toContain('every gate exited 0');
   });
 
+  it('runs the checks again after a worker finds the failure was not its own and changes no code', async () => {
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ exitCode: 1, output: 'FAIL a.spec.ts > hangs' })
+      .mockResolvedValue({ exitCode: 0, output: '' });
+    const policy = createPolicy(createGates(execute));
+    await policy.pin(host.getItem('item'));
+    expect((await policy.prepare(host.getItem('item'))).kind).toBe('fix');
+    // The worker only wrote down what it found, so the commit is the one that failed.
+    writeFileSync(host.getItem('item').sourceRef, '# Work\n- [ ] Keep this criterion\nThe failed test hung once and passes now.\n');
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(host.getItem('item').round).toBe(1);
+  });
+
+  it('runs split checks again once a stronger worker has been handed the job and changed nothing', async () => {
+    const lint = 'npm run lint', custom = 'check-project';
+    const run = host.getRun('run');
+    store.upsertRun({ ...run, config: { ...run.config, verifierGates: [lint, custom] } });
+    Object.assign(host, { remote: { strictPlacement: () => true, checking: new Map<string, string>(),
+      checkPlacement: (_item: PlanQueueItem, _run: typeof run, parts = [lint, custom]) => parts.length === 1
+        ? { kind: 'here' } : { kind: 'wait', reason: 'No one computer can run them all.' } } });
+    let hangs = true;
+    const ran: string[] = [];
+    const policy = createPolicy(createGates(async (command, cwd) => {
+      if (cwd !== '/baseline') ran.push(command);
+      return { exitCode: hangs && command === custom && cwd !== '/baseline' ? 1 : 0, output: hangs ? 'FAIL a.spec.ts > hangs' : 'ok' };
+    }));
+    await policy.pin(host.getItem('item'));
+    expect((await policy.prepare(host.getItem('item'))).kind).toBe('fix');
+    hangs = false;
+    // The hand-over starts the rounds again, so this check looks the same as the first.
+    store.upsertItem({ ...host.getItem('item'), round: 0 });
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(ran).toEqual([lint, custom, lint, custom]);
+  });
+
   it('warns once for an unchanged fix, then parks even after a new policy instance', async () => {
     const gates = createGates(async (_command, cwd) => ({ exitCode: cwd === '/baseline' ? 0 : 1, output: 'src/work.ts(1,1): error TS2322: Failure' }));
     const policy = createPolicy(gates);
