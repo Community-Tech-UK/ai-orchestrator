@@ -1,12 +1,9 @@
 /**
  * N12 — the card→recap summariser, shared between main and the renderer.
  *
- * Main builds a recap from the loop store; the renderer needs to build one too,
- * because a banner that is still on screen must absorb a later run rather than
- * be replaced by it (see `away-recap-banner.component.ts`). Both need identical
- * ordering, counts and headline wording, so the summarising lives here once
- * instead of being written a second time in the renderer and drifting the first
- * time either sentence is edited.
+ * The ended loop runs of the away summary: their cards, order, counts and
+ * wording. Main builds them from the loop store and the renderer words the rows
+ * it shows, so both live here once.
  *
  * Pure and dependency-free: no Electron, no loop store, no IPC. That is what
  * makes it importable from the renderer at all.

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, afterRenderEffect, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { planQueueDocumentLabel, planQueueStepLabel, stripAbsolutePaths } from '../../../../shared/utils/plan-queue-item-display';
 import { sinceLastLookedLoopText } from '../../../../shared/types/away-recap-summary';
@@ -39,10 +39,7 @@ export class SinceLastLookedPageComponent {
   protected readonly navigator = inject(SessionNavigator);
   private readonly router = inject(Router);
 
-  /**
-   * What this visit itself read, kept here because the store's copy is shared: an earlier visit's read can still
-   * replace or clear that one.
-   */
+  /** What this visit itself read. It stays out of the store's copy, which is what the notice row shows. */
   private readonly summary = signal<SinceLastLookedSummary | null>(null);
   private readonly readFailed = signal(false);
   protected readonly loadFailed = computed(() => this.readFailed() && !this.summary());
@@ -85,15 +82,21 @@ export class SinceLastLookedPageComponent {
 
   constructor() {
     void this.read();
-    // Only what this visit showed counts as looked at.
+    // What is on screen, which a read answering as the page is left never is.
+    let shown: SinceLastLookedSummary | null = null;
+    afterRenderEffect(() => { shown = this.summary(); });
     inject(DestroyRef).onDestroy(() => {
-      const shown = this.summary();
+      // The row may have read while this page hid it. Leaving must not bring it up: it waits for its next read.
+      this.store.clear();
+      // Only what this visit showed counts as looked at.
       if (shown) void this.store.markLooked(shown);
     });
   }
 
+  /** Also when Harness comes back to the front: the page may have been left open while things finished. */
+  @HostListener('window:focus')
   protected async read(): Promise<void> {
-    const summary = await this.store.refresh();
+    const summary = await this.store.read();
     if (summary) this.summary.set(summary);
     this.readFailed.set(!summary);
   }

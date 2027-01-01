@@ -16,6 +16,7 @@ import { SessionNavigator } from '../../core/services/session-navigator.service'
 import { PermissionApprovalsStore } from '../../core/state/permission-approvals.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
+import { SinceLastLookedStore } from '../../core/state/since-last-looked.store';
 import { dayAndTime } from '../settings/spare-usage-status-line';
 import { NeedsYouStore } from '../workboard/needs-you.store';
 import { SinceLastLookedPageComponent } from './since-last-looked-page.component';
@@ -110,7 +111,7 @@ describe('SinceLastLookedPageComponent', () => {
     return show();
   }
 
-  /** Leaves the page and lets the save and the read after it finish. */
+  /** Leaves the page and lets the save finish. */
   async function leave(): Promise<void> {
     fixture.destroy();
     await flush();
@@ -201,6 +202,18 @@ describe('SinceLastLookedPageComponent', () => {
     expect(mark).toHaveBeenCalledExactlyOnceWith(NOW);
   });
 
+  it('keeps its read from the notice row, even one that answers after the page is left', async () => {
+    let answer: (response: unknown) => void = () => undefined;
+    get.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await show();
+
+    await leave();
+    answer({ success: true, data: summaryOf([job('one')]) });
+    await flush();
+
+    expect(TestBed.inject(SinceLastLookedStore).counts()).toEqual({ finished: 0, other: 0 });
+  });
+
   it('marks nothing when it is left before anything could be read', () => {
     get.mockReturnValue(new Promise(() => undefined));
     fixture = TestBed.createComponent(SinceLastLookedPageComponent);
@@ -229,7 +242,7 @@ describe('SinceLastLookedPageComponent', () => {
     expect(text(page.querySelector('h2'))).toBe('Finished (1)');
   });
 
-  it('does not show jobs already looked at when the reads after leaving fail', async () => {
+  it('does not show jobs already looked at when the read on reopening fails', async () => {
     await open(summaryOf([job('reviewed')]));
     get.mockResolvedValue({ success: false, error: { message: 'boom' } });
     await leave();
@@ -245,8 +258,7 @@ describe('SinceLastLookedPageComponent', () => {
 
   it.each([
     ['the save is still on its way', () => mark.mockReturnValue(new Promise(() => undefined))],
-    ['the read after the save is still on its way', () => get.mockReturnValue(new Promise(() => undefined))],
-    ['the read after the save has answered', () => undefined],
+    ['the save has answered', () => undefined],
   ])('shows nothing from before until its own read answers, reopened while %s', async (_when, hold) => {
     await open(summaryOf([job('reviewed')]));
     hold();
@@ -273,28 +285,54 @@ describe('SinceLastLookedPageComponent', () => {
     expect(mark).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['fails', { success: false, error: { message: 'boom' } }],
-    ['answers', { success: true, data: { ...summaryOf([]), since: NOW, now: NOW + 5 } }],
-  ])('keeps and marks its own read when the read after an earlier visit\'s save %s later', async (_how, late) => {
-    await open(summaryOf([job('reviewed')]));
-    let answerSave: (response: { success: boolean }) => void = () => undefined;
-    mark.mockReturnValueOnce(new Promise((resolve) => { answerSave = resolve; }));
-    await leave();
-    const own = { ...summaryOf([job('new')]), now: NOW + 1 };
-    const page = await open(own);
-    expect(text(page.querySelector('h3'))).toBe('new');
+  it('keeps and marks its own read when the notice row reads something else meanwhile', async () => {
+    const page = await open(summaryOf([job('shown')]));
+    get.mockResolvedValue({ success: true, data: { ...summaryOf([job('later')]), now: NOW + 1 } });
 
-    get.mockResolvedValue(late);
-    answerSave({ success: true });
+    await TestBed.inject(SinceLastLookedStore).refresh();
+    fixture.detectChanges();
+
+    expect(Array.from(page.querySelectorAll('h3')).map(text)).toEqual(['shown']);
+    await leave();
+    expect(mark).toHaveBeenCalledExactlyOnceWith(NOW);
+  });
+
+  it('reads again when Harness comes to the front, and marks what it then showed', async () => {
+    const page = await open(summaryOf([]));
+    get.mockResolvedValue({ success: true, data: { ...summaryOf([job('overnight')]), now: NOW + 1 } });
+
+    window.dispatchEvent(new Event('focus'));
     await settle();
 
-    expect(get).toHaveBeenCalledTimes(3);
-    expect(alerts(page)).toEqual([]);
-    expect(text(page.querySelector('.slq-since'))).toBe(`Since ${dayAndTime(SINCE)}.`);
-    expect(Array.from(page.querySelectorAll('h3')).map(text)).toEqual(['new']);
+    expect(headings(page)).toEqual(['Finished (1)', 'Needs you (0)']);
+    expect(Array.from(page.querySelectorAll('h3')).map(text)).toEqual(['overnight']);
     await leave();
-    expect(mark.mock.calls).toEqual([[NOW], [own.now]]);
+    expect(mark).toHaveBeenCalledExactlyOnceWith(NOW + 1);
+  });
+
+  it('does not mark a read that answers as the page is left, before it could be drawn', async () => {
+    await open(summaryOf([]));
+    get.mockResolvedValue({ success: true, data: { ...summaryOf([job('overnight')]), now: NOW + 1 } });
+    // A notification does this: it brings Harness to the front and opens a session at once.
+    window.dispatchEvent(new Event('focus'));
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+
+    await leave();
+
+    expect(mark).toHaveBeenCalledExactlyOnceWith(NOW);
+  });
+
+  it('keeps what it showed when the read on coming to the front fails', async () => {
+    const page = await open(summaryOf([job('one')]));
+    get.mockResolvedValue({ success: false, error: { message: 'boom' } });
+
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+
+    expect(alerts(page)).toEqual([]);
+    expect(Array.from(page.querySelectorAll('h3')).map(text)).toEqual(['one']);
+    await leave();
+    expect(mark).toHaveBeenCalledExactlyOnceWith(NOW);
   });
 
   it('keeps what it read when a second "Try again" fails after the first worked', async () => {

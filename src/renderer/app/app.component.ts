@@ -23,7 +23,7 @@ import { PromptHistoryStore } from './core/state/prompt-history.store';
 import { ModelFavoritesService } from './features/models/model-favorites.service';
 import { RunFailureStateService } from './features/instance-detail/run-failure-state.service';
 import { PageVisitsService } from './shared/control-surface/page-visits.service';
-import { AwayRecapBannerComponent } from './shared/away-recap/away-recap-banner.component';
+import { SinceLastLookedRowComponent } from './shared/since-last-looked/since-last-looked-row.component';
 import { TerminateConfirmDialogComponent } from './shared/terminate-confirm/terminate-confirm-dialog.component';
 import { NeedsYouStripComponent } from './features/workboard/needs-you-strip.component';
 import { NeedsYouStore } from './features/workboard/needs-you.store';
@@ -115,7 +115,7 @@ const WINDOW_CONTROLS_FALLBACK_INSET = 150;
   imports: [
     NoticeOverflowComponent,
     AioTooltipDirective,
-    AwayRecapBannerComponent,
+    SinceLastLookedRowComponent,
     TerminateConfirmDialogComponent,
     ConfirmDialogComponent,
     NeedsYouStripComponent,

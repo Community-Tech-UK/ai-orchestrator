@@ -152,6 +152,16 @@ Located in `src/main/spare-usage/`. Near an account's weekly reset it works on t
 - **Page** (`spare-time-view.ts`, `spare-time-handlers.ts`, `spare-time:*` channels; `spare-time-changes.ts` announces changes): the list and Stop are reachable only from the app's own window over IPC, never from an MCP tool or a session.
 - **Surfaces:** the "Spare time" section of the Plan Queue page and the switch with its status line on Settings, Accounts, backed by `SpareTimeStore` in the renderer.
 
+## Since you last looked (the away summary)
+
+What happened while James was not looking: one notice row that opens a page. No model is called.
+
+- **Built in main** (`src/main/since-last-looked/since-last-looked-summary.ts`) from records Harness already keeps, so every screen that shows it agrees: Plan Queue landings (`plan_queue_item_events`), ended loop runs (`orchestration/away-recap.ts`) and lines other features add with `addSinceLastLookedLine` (`since-last-looked/index.ts`).
+- **One time** says when he last looked (`since_last_looked_state` in `loop-mode.db`; the first read stores a day ago). It moves forward only, when the page is left or the row is dismissed.
+- **Row** (`shared/since-last-looked/since-last-looked-row.component.ts`, notice `since-last-looked`): counts what finished and the other things, not Needs you. It reads when the window starts and when it gets focus, never on a timer, and is hidden on the page itself. Nothing else fills it (the page's read is its own, and saving the looked time reads nothing), and leaving the page empties it whether or not the page could load, so it never appears while the window keeps focus.
+- **Page** (`/since-last-looked`, `features/since-last-looked/`): what finished, the window's own Needs you list and the other things. It reads when it opens and when the window gets focus, so a page left open is not out of date. The row and the page share `SinceLastLookedStore` and the `since-last-looked:*` channels.
+- **Needs you in main** is only a copy the window sends when its list changes (`needs-you-mirror.ts`); main never builds that list.
+
 ## Session-Linked Sidechats
 
 Located in `src/main/chats/side-chat-*.ts`; `SideChatService` (`side-chat-service.ts`) layers sidechats over ordinary durable Chats.

@@ -11,7 +11,7 @@ const NOTICES = {
   'computer-use-permission': 'Computer Use permissions',
   'session-recovery': 'Session recovery',
   'app-update': 'App update',
-  'away-recap': 'While you were away',
+  'since-last-looked': 'Since you last looked',
   'getting-started': 'Getting started',
 } as const;
 export type NoticeId = keyof typeof NOTICES;

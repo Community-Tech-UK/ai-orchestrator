@@ -134,7 +134,8 @@ shrunk to a dot (tooltips and colour never carry state alone).
 - **Work is waiting:** the Needs-you strip.
 - **Warnings:** startup, Windows PC (browser computer) offline, Computer Use
   permission.
-- **Lowest:** app update, session recovery, away recap, getting started.
+- **Lowest:** app update, session recovery, since you last looked,
+  getting started.
 - **Session screen** (owned by the session-screen work, so advice only): quota
   park, compaction in progress, run readiness and "couldn't resume" change Send,
   so they are banners. The user-action card, the browser-approval card, the

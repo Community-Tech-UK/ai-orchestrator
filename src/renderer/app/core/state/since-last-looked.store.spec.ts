@@ -44,15 +44,32 @@ describe('SinceLastLookedStore', () => {
     ['rejected', () => Promise.reject(new Error('no'))],
   ] as const;
 
-  it.each(FAILURES)('drops the summary when a read is %s, until one succeeds', async (_how, fail) => {
+  it.each(FAILURES)('drops the summary when a refresh is %s, until one succeeds', async (_how, fail) => {
     await store.refresh();
     api.sinceLastLookedGet.mockImplementation(fail);
-    expect(await store.refresh()).toBeNull();
+    await store.refresh();
     expect(store.summary()).toBeNull();
     expect(store.counts()).toEqual({ finished: 0, other: 0 });
     api.sinceLastLookedGet.mockResolvedValue({ success: true, data: LATER });
-    expect(await store.refresh()).toEqual(LATER);
+    await store.refresh();
     expect(store.summary()).toEqual(LATER);
+  });
+
+  it('reads for one caller without sharing what it got, or dropping what is shared', async () => {
+    expect(await store.read()).toEqual(SUMMARY);
+    expect(store.summary()).toBeNull();
+
+    await store.refresh();
+    api.sinceLastLookedGet.mockResolvedValue({ success: true, data: LATER });
+    expect(await store.read()).toEqual(LATER);
+    expect(store.summary()).toEqual(SUMMARY);
+  });
+
+  it.each(FAILURES)('returns null when a read is %s, keeping what is shared', async (_how, fail) => {
+    await store.refresh();
+    api.sinceLastLookedGet.mockImplementation(fail);
+    expect(await store.read()).toBeNull();
+    expect(store.summary()).toEqual(SUMMARY);
   });
 
   it.each(FAILURES)('says the looked time was not saved when the save is %s, until one is', async (_how, fail) => {
@@ -60,8 +77,8 @@ describe('SinceLastLookedStore', () => {
     api.sinceLastLookedMark.mockImplementation(fail);
     await store.markLooked();
     expect(store.markFailed()).toBe(true);
-    // It still reads again, and a good read does not mean the time was saved.
-    expect(api.sinceLastLookedGet).toHaveBeenCalledTimes(2);
+    // A good read does not mean the time was saved.
+    await store.refresh();
     expect(store.markFailed()).toBe(true);
 
     api.sinceLastLookedMark.mockResolvedValue({ success: true });
@@ -69,32 +86,33 @@ describe('SinceLastLookedStore', () => {
     expect(store.markFailed()).toBe(false);
   });
 
-  it('marks the summary\'s own time, then reads again', async () => {
+  it('marks the summary\'s own time, drops it and reads nothing until the next refresh', async () => {
     await store.refresh();
     api.sinceLastLookedGet.mockResolvedValue({ success: true, data: LATER });
     await store.markLooked();
     expect(api.sinceLastLookedMark).toHaveBeenCalledExactlyOnceWith(SUMMARY.now);
-    expect(api.sinceLastLookedMark.mock.invocationCallOrder[0])
-      .toBeLessThan(api.sinceLastLookedGet.mock.invocationCallOrder[1]);
+    expect(api.sinceLastLookedGet).toHaveBeenCalledTimes(1);
+    expect(store.summary()).toBeNull();
+    expect(store.counts()).toEqual({ finished: 0, other: 0 });
+
+    await store.refresh();
     expect(store.summary()).toEqual(LATER);
   });
 
-  it('keeps the latest read when an earlier one answers after it, and tells each caller what its own got', async () => {
+  it('keeps the latest refresh when an earlier one answers after it', async () => {
     let answerEarlier: (response: { success: boolean; data: SinceLastLookedSummary }) => void = () => undefined;
     api.sinceLastLookedGet.mockReturnValueOnce(new Promise((resolve) => { answerEarlier = resolve; }));
     const earlier = store.refresh();
     api.sinceLastLookedGet.mockResolvedValue({ success: true, data: LATER });
     await store.refresh();
     answerEarlier({ success: true, data: SUMMARY });
-    expect(await earlier).toEqual(SUMMARY);
+    await earlier;
     expect(store.summary()).toEqual(LATER);
   });
 
-  it('marks the summary it is given, whatever was read since', async () => {
-    const shown = await store.refresh();
+  it('marks the summary it is given, whatever is shared', async () => {
+    const shown = await store.read();
     expect(shown).toEqual(SUMMARY);
-    api.sinceLastLookedGet.mockResolvedValue({ success: false, error: { message: 'no' } });
-    expect(await store.refresh()).toBeNull();
     await store.markLooked(shown);
     expect(api.sinceLastLookedMark).toHaveBeenCalledExactlyOnceWith(SUMMARY.now);
   });
@@ -103,23 +121,54 @@ describe('SinceLastLookedStore', () => {
     ['good', { success: true }, { success: false }, true],
     ['failed', { success: false }, { success: true }, false],
   ])('goes by the latest save when an earlier %s one answers after it', async (_how, earlier, latest, failed) => {
-    await store.refresh();
     let answerEarlier: (response: { success: boolean }) => void = () => undefined;
     api.sinceLastLookedMark.mockReturnValueOnce(new Promise((resolve) => { answerEarlier = resolve; }));
-    const first = store.markLooked();
+    const first = store.markLooked(SUMMARY);
     api.sinceLastLookedMark.mockResolvedValue(latest);
-    await store.markLooked();
+    await store.markLooked(LATER);
     answerEarlier(earlier);
     await first;
     expect(store.markFailed()).toBe(failed);
   });
 
-  it('marks nothing after a failed read, which showed nothing', async () => {
+  it('marks nothing after a failed refresh, which showed nothing', async () => {
     await store.refresh();
     api.sinceLastLookedGet.mockResolvedValue({ success: false, error: { message: 'no' } });
     await store.refresh();
     await store.markLooked();
     expect(api.sinceLastLookedMark).not.toHaveBeenCalled();
+  });
+
+  it('does not share a refresh that was already on its way when a save started', async () => {
+    await store.refresh();
+    let answerEarlier: (response: unknown) => void = () => undefined;
+    api.sinceLastLookedGet.mockReturnValueOnce(new Promise((resolve) => { answerEarlier = resolve; }));
+    const earlier = store.refresh();
+    let answerSave: (response: { success: boolean }) => void = () => undefined;
+    api.sinceLastLookedMark.mockReturnValue(new Promise((resolve) => { answerSave = resolve; }));
+
+    const marking = store.markLooked();
+    expect(store.counts()).toEqual({ finished: 0, other: 0 });
+    answerEarlier({ success: true, data: SUMMARY });
+    await earlier;
+    expect(store.counts()).toEqual({ finished: 0, other: 0 });
+
+    answerSave({ success: true });
+    await marking;
+    await store.refresh();
+    expect(store.counts()).toEqual({ finished: 31, other: 3 });
+  });
+
+  it('shares nothing once cleared, not even a refresh already on its way, until the next refresh', async () => {
+    await store.refresh();
+    const earlier = store.refresh();
+    store.clear();
+    await earlier;
+    expect(store.summary()).toBeNull();
+    expect(api.sinceLastLookedMark).not.toHaveBeenCalled();
+
+    await store.refresh();
+    expect(store.summary()).toEqual(SUMMARY);
   });
 
   it('marks nothing before there is a summary', async () => {

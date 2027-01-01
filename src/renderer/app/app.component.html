@@ -86,11 +86,10 @@
 
   <app-local-ai-fallback-banner />
 
-  <!-- N12: recap of loop runs that ended while the window was unfocused. -->
   <!-- UX5: unmounts itself once setup is done; no dismissal needed. -->
   <app-getting-started-bar [report]="startupCapabilities()" />
   <app-needs-you-strip />
-  <app-away-recap-banner />
+  <app-since-last-looked-row />
   <app-notice-overflow />
   <!-- Decision 16(b): mounted app-wide, not in the collapsible sidebar, so the
        Cmd+W close-instance action can always reach it. -->
