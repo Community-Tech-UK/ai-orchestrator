@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-25-browser-popup-freeze-and-worker-restart_livetest.md",
+      "sha256": "590ffa84877eb09802c4b3e534e6d091189671d4c2cc8a6b6bf6182b912a85b8",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-25-browser-popup-freeze-and-worker-restart_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-25-browser-popup-freeze-and-worker-restart_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-25-browser-popup-freeze-and-worker-restart_livetest_completed.md",
+      "sha256": "faf08954a0e9c6ba8f313852dea9678daf9d47e4e5d32cf63d95b53b36d5bb3c"
+    }
+  ],
+  "closedOn": "1 January 2027"
+}
