@@ -622,3 +622,27 @@ Applied retirement batches are listed below.
 | docs/plans/capability-7eb07634-ef65-414b-9ad6-fe6a8e38a831_plan_history_27949c84fa3729cd5b5ddabea8b0b50a41576fb395ffe72a14d6c1bc2ab3352c_completed.md | 2026-11-26 | Snapshot of capability-7eb07634-ef65-414b-9ad6-fe6a8e38a831_history.md |
 | docs/plans/capability-cd33bb0f-a777-4078-9e83-728e0fd3ee60_plan_completed.md | 2026-11-27 | Capability repair cd33bb0f-a777-4078-9e83-728e0fd3ee60 |
 | docs/plans/capability-cd33bb0f-a777-4078-9e83-728e0fd3ee60_plan_history_99da9d1fb3cd3d57e4a9c21c9238f3fbca54e8af5624e8fd9f03a95d02e9c4e0_completed.md | 2026-11-27 | Snapshot of capability-cd33bb0f-a777-4078-9e83-728e0fd3ee60_history.md |
+
+## Batch 2027-01-01
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-25-browser-popup-freeze-and-worker-restart_plan_completed.md | 2026-11-07 | A page pop-up must not freeze the browser link; a force-killed worker child must |
+| docs/plans/2026-11-29-account-trial-send-message_plan_completed.md | 2026-11-29 | Status |
+| docs/plans/2026-11-29-bulk-start-skips-repair-plans_plan_completed.md | 2026-11-29 | Status |
+| docs/plans/2026-11-29-bulk-start-skips-repair-plans_plan_history_73ed81b4902e5d0cf92f7ada7a3733c635ed8cfd1c8bbb1f942da70e614f8618_completed.md | 2026-11-29 | Snapshot of 2026-11-29-bulk-start-skips-repair-plans_history.md |
+| docs/plans/2026-12-01-agent-operated-setup_plan_history_c873cf794bfe7956ba383e66893b4e7ae8677ad4fa0f4cc75b67f801f81bf7a2_completed.md | 2026-12-02 | Snapshot of 2026-12-01-agent-operated-setup_history.md |
+| docs/plans/2026-12-02-agent-power-switches-cli_plan_completed.md | 2026-12-02 | Status |
+| docs/plans/2026-12-02-agent-power-switches-cli_plan_history_825876777f6b0f7784d8d2f482c943f7a83b75805e4b6d50f4c6e2f6df624f99_completed.md | 2026-12-02 | Snapshot of 2026-12-02-agent-power-switches-cli_history.md |
+| docs/plans/2026-12-02-windows-update-connection-fix_plan_completed.md | 2026-12-02 | Status |
+| docs/plans/2026-12-02-windows-update-connection-fix_plan_history_935dbea1a5aa2908d00d3e519e80c6b5f9b047f9548be9c1b8be05ea11a7b844_completed.md | 2026-12-02 | Snapshot of 2026-12-02-windows-update-connection-fix_history.md |
+| docs/plans/capability-9a409379-a149-4a58-8f62-5d1095a17c52_plan_completed.md | 2026-12-01 | Capability repair 9a409379-a149-4a58-8f62-5d1095a17c52 |
+| docs/plans/capability-9a409379-a149-4a58-8f62-5d1095a17c52_plan_history_51be72f7c2245a4116b27e528c56e858733203310dacb2aa56ca38e05d91de9f_completed.md | 2026-12-01 | Snapshot of capability-9a409379-a149-4a58-8f62-5d1095a17c52_history.md |
+| docs/plans/capability-9f77bcbf-550b-4a3b-8f92-b7553bbbbb52_plan_completed.md | 2026-12-01 | Capability repair 9f77bcbf-550b-4a3b-8f92-b7553bbbbb52 |
+| docs/plans/capability-9f77bcbf-550b-4a3b-8f92-b7553bbbbb52_plan_history_d4ff5998a92aabd19cdc76f97a7653d7cdc5338f0fc6b25704893e14f53d3121_completed.md | 2026-12-01 | Snapshot of capability-9f77bcbf-550b-4a3b-8f92-b7553bbbbb52_history.md |
+| docs/plans/capability-a22881eb-3a31-453c-8b2b-d28a9fd47f4d_plan_history_ddd54eb896eb5af0ecc0fc6475fe5ac58add6644bb4cb68c25240599ff2a54df_completed.md | 2026-12-02 | Snapshot of capability-a22881eb-3a31-453c-8b2b-d28a9fd47f4d_history.md |
+| docs/plans/capability-c1c9b893-3916-4e9a-afe1-4d10fc5b4f2c_plan_history_a2ce769224b8c7e4677cc0bb1dfbf4186d9c9b533eb9179877f121feeb5d19c7_completed.md | 2026-12-01 | Snapshot of capability-c1c9b893-3916-4e9a-afe1-4d10fc5b4f2c_history.md |
+| docs/plans/capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_plan_completed.md | 2026-11-29 | Capability repair daac41c2-9838-4ae7-b24a-b8fac0bd611d |
+| docs/plans/capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_plan_history_87f0c3acad964bc8a6ac53bddaacd1181b20565d1a9fd5e11d3f740bf7d43ff9_completed.md | 2026-11-29 | Snapshot of capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_history.md |
+| docs/plans/capability-ee6ddcfc-ff96-4eb9-92ac-76823bb09b94_plan_completed.md | 2026-11-28 | Capability repair ee6ddcfc-ff96-4eb9-92ac-76823bb09b94 |
+| docs/plans/capability-ee6ddcfc-ff96-4eb9-92ac-76823bb09b94_plan_history_e45d195060f0101a9acf0a612e9c744d020d0d1d04736023de89870dbd245bda_completed.md | 2026-11-28 | Snapshot of capability-ee6ddcfc-ff96-4eb9-92ac-76823bb09b94_history.md |
