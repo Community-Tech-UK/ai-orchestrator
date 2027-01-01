@@ -81,10 +81,6 @@ vi.mock('../../../core/config/settings-manager', () => ({
   }),
 }));
 
-vi.mock('../../../core/system/cost-attribution', () => ({
-  getCostAttributionFilePath: () => null,
-}));
-
 vi.mock('../../../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
@@ -122,7 +118,6 @@ describe('rtk-handlers', () => {
         trackingDbPath: '/tmp/tracking.db',
         trackingDbAvailable: true,
         coverage: expect.any(Array),
-        trial: null,
       },
     });
     // Settings → runtime should pass `bundledOnly` through.

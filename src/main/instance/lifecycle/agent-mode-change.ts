@@ -5,7 +5,6 @@ import type { CliAdapter, UnifiedSpawnOptions } from '../../cli/adapters/adapter
 import type { CliType } from '../../cli/cli-detection';
 import type { ExecutionLocation } from '../../../shared/types/worker-node.types';
 import { markAdapterStopping } from '../../providers/adapter-stop-state';
-import { stampRtkArm } from '../../cli/rtk/rtk-rollout';
 import { getAgentRegistry } from '../../agents/agent-registry';
 import { getSessionMutex } from '../../session/session-mutex';
 import { getSessionContinuityManager } from '../../session/session-continuity';
@@ -161,7 +160,7 @@ export async function changeAgentModeImpl(deps: AgentModeChangeDeps, instanceId:
         ) ?? undefined,
         nodePlacement: instance.nodePlacement,
         permissionHookPath: deps.spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-        rtk: stampRtkArm(instance, deps.spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
+        rtk: deps.spawnConfigBuilder.getRtkSpawnConfig(),
       };
 
       try {

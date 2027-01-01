@@ -167,21 +167,6 @@ describe('cost-attribution', () => {
     expect(child['parentId']).toBe('inst-1');
   });
 
-  it('writes explicit raw RTK trial identity alongside the legacy arm', () => {
-    recordInstanceTurnAttribution({
-      instanceId: 'instance-trial', sessionId: 'native-trial',
-      provider: 'claude', model: 'claude-sonnet-4-6',
-      usage: { inputTokens: 12 }, costKnown: false,
-      rtkArm: 'on', rtkTrialEligible: true,
-      rtkTrialKey: 'queue-item-1', rtkTrialSurface: 'interactive',
-    });
-    const [line] = readFileSync(getCostAttributionFilePath()!, 'utf8').trim().split('\n');
-    expect(JSON.parse(line)).toMatchObject({
-      source: 'instance-turn', sessionId: 'native-trial', rtkArm: 'on',
-      rtkTrialEligible: true, rtkTrialKey: 'queue-item-1', rtkTrialSurface: 'interactive',
-    });
-  });
-
   // LT-100: an ACP-transport turn with no provider usage now records a
   // heuristic estimate rather than nothing. The offline audit trail must be
   // able to tell it apart from a measured turn.

@@ -458,7 +458,7 @@ export const SETTINGS_TOOL_POLICY = {
   computerUseAutonomyLevel: readOnly(false, z.enum(COMPUTER_USE_AUTONOMY_LEVELS)),
   rtkEnabled: open(z.boolean()),
   rtkBundledOnly: open(z.boolean()),
-  rtkAutoApproveScope: open(z.enum(['off', 'trial', 'on', 'sessions-only'])),
+  rtkAutoApproveScope: open(z.enum(['off', 'on', 'sessions-only'])),
   notifyOnAgentCompletion: open(z.boolean()),
   notifyOnLoopTerminal: open(z.boolean()),
   notifyOnNodeDisconnect: open(z.boolean()),

@@ -33,7 +33,7 @@ describe('RtkSavingsTabComponent', () => {
     getStatus.mockReset().mockResolvedValue({ success: true, data: {
       enabled: true, available: true, binarySource: 'bundled', version: '0.51.0',
       trackingDbPath: '/tmp/tracking.db', trackingDbAvailable: true,
-      coverage: [{ surface: 'Claude auto-approve', mode: 'Harm check', note: 'Half get a hook.' }],
+      coverage: [{ surface: 'Claude auto-approve', mode: 'Hook', note: 'The hook shortens output.' }],
     } });
     TestBed.configureTestingModule({ providers: [
       { provide: RtkIpcService, useValue: { getSummary, getStatus, lastSummary: { value: null } } },
@@ -57,8 +57,8 @@ describe('RtkSavingsTabComponent', () => {
     expect(root.textContent).not.toContain('26,154,000,000');
     expect(root.textContent).toContain('Commands made shorter');
     expect(root.textContent).toContain('Ran in full (not shortened)');
-    expect(root.textContent).toContain('Claude auto-approve');
-    expect(root.textContent).toContain('Harm check');
+    const coverageRow = Array.from(root.querySelectorAll('table.rtk-table tbody tr td'), (td) => td.textContent?.trim());
+    expect(coverageRow.slice(0, 3)).toEqual(['Claude auto-approve', 'Hook', 'The hook shortens output.']);
     expect(root.textContent).toContain('Rust Token Killer');
     expect(root.querySelectorAll('[title]')).toHaveLength(0);
   });

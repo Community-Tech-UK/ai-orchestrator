@@ -105,15 +105,7 @@ export function recordCompletionCost(
     const machineReason = machineSessionReasonOf(billingInstance);
     const origin = machineReason ? 'machine' : 'user';
     const spend = resolveSpendPurpose(billingInstance);
-    const rtkArm = billingInstance.metadata?.['rtkArm'];
-    const rtkTrialKey = billingInstance.metadata?.['rtkTrialKey'];
-    const knownRtkArm: 'on' | 'off' | 'n/a' | undefined = rtkArm === 'on' || rtkArm === 'off' || rtkArm === 'n/a' ? rtkArm : undefined;
-    const trialEligible = billingInstance.provider === 'claude'
-      && typeof billingInstance.sessionId === 'string' && billingInstance.sessionId.length > 0
-      && billingInstance.metadata?.['rtkTrialEligible'] === true
-      && (rtkArm === 'on' || rtkArm === 'off')
-      && rtkTrialKey === instanceId;
-    // Purpose, session and RTK trial membership are the same for the usage-less and the measured row.
+    // Purpose and session are the same for the usage-less and the measured row.
     const attribution = {
       planQueue: queueCostContext(billingInstance.metadata),
       purpose: billingInstance.turnCostTag?.purpose ?? spend.purpose,
@@ -122,9 +114,6 @@ export function recordCompletionCost(
       ...(billingInstance.turnStart ? { turnStart: billingInstance.turnStart } : {}),
       origin,
       sessionId: billingInstance.sessionId,
-      rtkArm: knownRtkArm,
-      ...(trialEligible ? { rtkTrialEligible: true, rtkTrialKey: rtkTrialKey as string,
-        rtkTrialSurface: 'interactive' as const } : {}),
       reasoningEffort: billingInstance.reasoningEffort ?? undefined,
     };
     if (!positiveProviderCost && input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && reasoning === 0) {

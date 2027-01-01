@@ -1,7 +1,7 @@
 /**
  * Persistent loop adapter spawn options: the loop run id rides along as the
  * trial key (so every Codex thread of one run lands in one trial group), and
- * the Claude RTK config is resolved from that same key.
+ * a Claude loop carries the automation RTK config.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,8 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const hoisted = vi.hoisted(() => ({
   cliType: 'claude' as string,
   createAdapter: vi.fn((_input: { cliType: string; options: Record<string, unknown> }) => ({ adapter: true })),
-  getAutomationRtk: vi.fn((_key?: string) => undefined as unknown),
-  rememberRtkAdapterConfig: vi.fn(),
+  getAutomationRtk: vi.fn(() => undefined as unknown),
 }));
 
 vi.mock('../logging/logger', () => ({
@@ -33,7 +32,6 @@ vi.mock('./loop-adapter-account-scope', () => ({
 }));
 vi.mock('../cli/rtk/rtk-rollout', () => ({
   getAutomationRtk: hoisted.getAutomationRtk,
-  rememberRtkAdapterConfig: hoisted.rememberRtkAdapterConfig,
 }));
 
 import { createPersistentLoopAdapter } from './default-loop-invoker-helpers';
@@ -48,7 +46,6 @@ describe('createPersistentLoopAdapter trial grouping', () => {
     hoisted.createAdapter.mockClear();
     hoisted.getAutomationRtk.mockReset();
     hoisted.getAutomationRtk.mockReturnValue(undefined);
-    hoisted.rememberRtkAdapterConfig.mockClear();
   });
 
   it('passes the loop run id as the trial key and labels its source as a loop run', async () => {
@@ -63,15 +60,13 @@ describe('createPersistentLoopAdapter trial grouping', () => {
     expect(options).not.toHaveProperty('trialKeySource');
   });
 
-  it('resolves the Claude RTK config from the same trial key and remembers it on the adapter', async () => {
-    const rtk = { enabled: true, rtkArm: 'on' };
+  it('gives a Claude loop the automation RTK config', async () => {
+    const rtk = { enabled: true, binaryPath: '/bin/rtk' };
     hoisted.getAutomationRtk.mockReturnValue(rtk);
-    const adapter = await createPersistentLoopAdapter({
+    await createPersistentLoopAdapter({
       provider: 'claude', workingDirectory: '/tmp/w', trialKey: 'loop-run-8',
     });
-    expect(hoisted.getAutomationRtk).toHaveBeenCalledWith('loop-run-8');
     expect(spawnOptions()['rtk']).toBe(rtk);
-    expect(hoisted.rememberRtkAdapterConfig).toHaveBeenCalledWith(adapter, rtk);
   });
 
   it('leaves RTK off for non-Claude loops', async () => {

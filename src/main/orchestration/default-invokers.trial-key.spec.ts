@@ -18,7 +18,6 @@ import type { BranchSelectInput } from './loop-branch-select';
 // loop coordinator is constructed inside beforeEach instead.
 const hoisted = vi.hoisted(() => ({
   loopModel: undefined as string | undefined,
-  rtkScope: 'off' as 'off' | 'trial',
   initializeForRequest: vi.fn(),
   requestResponse: vi.fn(),
   sendMessage: vi.fn(),
@@ -94,18 +93,6 @@ vi.mock('../core/config/settings-manager', () => ({
   })),
 }));
 
-vi.mock('../cli/rtk/rtk-rollout', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../cli/rtk/rtk-rollout')>();
-  return {
-    ...actual,
-    getAutomationRtk: (key?: string) => hoisted.rtkScope === 'trial' && key
-      ? { enabled: true, binaryPath: '/bin/rtk', rtkArm: key.includes('off') ? 'off' : 'on',
-          rtkTrialEligible: true, rtkTrialKey: key,
-          ...(key.includes('off') ? {} : { yoloHookPath: '/hook.mjs' }) }
-      : undefined,
-  };
-});
-
 vi.mock('../core/circuit-breaker', () => ({
   getCircuitBreakerRegistry: vi.fn(() => ({ getBreaker: hoisted.getBreaker })),
 }));
@@ -147,7 +134,6 @@ describe('Loop run id is passed as the trial key', () => {
   beforeEach(() => {
     _resetAdapterLoansForTesting();
     _resetLoopAccountFailoverForTesting();
-    hoisted.rtkScope = 'off';
     vi.mocked(getDefaultModelForCli).mockReturnValue('default-model');
     hoisted.loopCoordinatorRef.current = Object.assign(new EventEmitter(), {
       registerIterationHook: vi.fn(() => () => undefined),

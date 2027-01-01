@@ -33,5 +33,5 @@ export interface TokenLeverSettings {
   /** When true, never use a system-installed rtk; only the bundled binary. */
   rtkBundledOnly: boolean;
   /** Rewrite-only RTK hook for auto-approve Claude sessions and loops. */
-  rtkAutoApproveScope: 'off' | 'trial' | 'on' | 'sessions-only';
+  rtkAutoApproveScope: 'off' | 'on' | 'sessions-only';
 }

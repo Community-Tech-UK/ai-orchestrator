@@ -415,7 +415,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // RTK
   rtkEnabled: true,
   rtkBundledOnly: false,
-  rtkAutoApproveScope: 'off', // Plan 18b: 'trial' only after Live check 1 has fully passed. A stored user value is never overwritten.
+  rtkAutoApproveScope: 'off', // Left off: see docs/decisions/rejected/rtk-and-output.md.
 
   // Notifications
   notifyOnAgentCompletion: true,

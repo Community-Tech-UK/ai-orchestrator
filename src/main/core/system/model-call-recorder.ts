@@ -25,7 +25,7 @@ export function resolveModelCallCost(provider: string | undefined, model: string
 }
 
 export interface ModelCallRecordInput extends Pick<CostAttributionRecord,
-  'sessionId' | 'reasoningEffort' | 'rtkArm' | 'rtkTrialEligible' | 'rtkTrialKey' | 'rtkTrialSurface'> {
+  'sessionId' | 'reasoningEffort'> {
   /** Canonical values are {@link ModelCallPurpose}; open tags pass through. */
   purpose: ModelCallPurpose | (string & {});
   taskType?: string;
@@ -101,10 +101,6 @@ export function recordModelCall(input: ModelCallRecordInput): CostAttributionRec
       instanceId: input.instanceId,
       sessionId: input.sessionId,
       reasoningEffort: input.reasoningEffort,
-      rtkArm: input.rtkArm,
-      rtkTrialEligible: input.rtkTrialEligible,
-      rtkTrialKey: input.rtkTrialKey,
-      rtkTrialSurface: input.rtkTrialSurface,
       outcome: input.outcome ?? 'success',
       usage: Object.keys(usage).length ? usage : undefined,
       costSource,

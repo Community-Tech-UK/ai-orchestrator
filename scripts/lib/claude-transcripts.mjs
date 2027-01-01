@@ -1,9 +1,8 @@
 /**
  * claude-transcripts.mjs — the one Claude transcript reader.
  *
- * Shared by `context-ceiling-replay.mjs` (A4 replay), the `--subagents`
- * section of `claude-cost-audit-report.mjs` (A18) and `rtk-trial-report.mjs`
- * (A13). Read-only: it parses Claude Code JSONL transcripts and never writes.
+ * Shared by `context-ceiling-replay.mjs` (A4 replay) and the `--subagents`
+ * section of `claude-cost-audit-report.mjs` (A18). Read-only: it parses Claude Code JSONL transcripts and never writes.
  *
  * Method (from the October transcript audit):
  *   - assistant entries are de-duplicated by `message.id` (streamed replies

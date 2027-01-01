@@ -43,3 +43,9 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 - Stance: Rejected as a replacement for individual commands.
 - Reason: Upstream reverted them because failures disappeared inside the rollup; commands stay visible inside a summary.
 - Reopen when: A design preserves each command result and failure while demonstrating useful reduction.
+
+## Output compression on in auto-approve sessions and loops
+
+- Stance: Rejected as a default after a trial that ended on 21 December 2026 (1,966 sessions with RTK, 1,930 without). The setting stays, so it can still be turned on by hand.
+- Reason: Rewritten commands failed 4.1% of the time against 2.0% for the other calls (limit: 1 point higher), and results were only 6.9% shorter at the median (needed: 30%).
+- Reopen when: New evidence, for example from a changed RTK release, shows rewritten commands failing no more often and results materially shorter. Do not rebuild the trial without it.

@@ -241,7 +241,7 @@ function localModelChange(): DesiredRuntime {
   } as unknown as DesiredRuntime;
 }
 
-describe('RuntimeReconciler.applyRuntimeChange — RTK trial attribution', () => {
+describe('RuntimeReconciler.applyRuntimeChange — RTK spawn config', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSessionMutex.acquire.mockResolvedValue(() => {});
@@ -249,81 +249,15 @@ describe('RuntimeReconciler.applyRuntimeChange — RTK trial attribution', () =>
   });
   afterEach(() => _resetAdapterLoansForTesting());
 
-  const trialConfig = (arm: 'on' | 'off'): RtkSpawnConfig => ({
-    enabled: true,
-    binaryPath: '/example/rtk',
-    ...(arm === 'on' ? { yoloHookPath: '/example/rtk-hook' } : {}),
-    rtkArm: arm,
-    rtkTrialEligible: true,
-    rtkTrialKey: 'inst-1',
-  });
-
-  // The trial key is the instance id (plan 18b item 4), so the stub answers only
-  // for that key: a call that passes nothing or another id gets no RTK config.
-  function configureTrial(harness: Harness, arm: 'on' | 'off') {
+  it('hands the config to the replacement CLI', async () => {
+    const harness = makeHarness(makeInstance({ yoloMode: true }), [makeAdapter()]);
+    const rtk: RtkSpawnConfig = { enabled: true, binaryPath: '/example/rtk', yoloHookPath: '/example/rtk-hook' };
     const deps = (harness.reconciler as unknown as { deps: RuntimeReconcilerDeps }).deps;
-    const getRtkSpawnConfig = vi.fn((key?: string) => key === harness.instance.id ? trialConfig(arm) : undefined);
-    deps.spawnConfigBuilder.getRtkSpawnConfig = getRtkSpawnConfig;
-    return getRtkSpawnConfig;
-  }
-
-  it.each(['on', 'off'] as const)('keeps the %s arm on a local Claude auto-approve respawn', async arm => {
-    const harness = makeHarness(makeInstance({ yoloMode: true }), [makeAdapter(), makeAdapter()]);
-    const getRtkSpawnConfig = configureTrial(harness, arm);
-
-    await harness.reconciler.applyRuntimeChange('inst-1', { provider: 'claude', model: 'opus' });
-    expect(getRtkSpawnConfig).toHaveBeenCalledWith('inst-1');
-    expect(harness.createCalls[0].options['rtk']).toMatchObject({ rtkArm: arm, rtkTrialKey: 'inst-1' });
-    expect(harness.instance.metadata).toMatchObject({ rtkArm: arm, rtkTrialEligible: true, rtkTrialKey: 'inst-1' });
-
-    await harness.reconciler.applyRuntimeChange('inst-1', { provider: 'claude', model: 'sonnet' });
-    expect(harness.instance.metadata).toMatchObject({ rtkArm: arm, rtkTrialEligible: true, rtkTrialKey: 'inst-1' });
-  });
-
-  it('uses the resolved CLI type and clears stale eligibility when it is not Claude', async () => {
-    const harness = makeHarness(makeInstance({ yoloMode: true, metadata: { rtkArm: 'on', rtkTrialEligible: true, rtkTrialKey: 'inst-1' } }), [makeAdapter()]);
-    configureTrial(harness, 'on');
-    const deps = (harness.reconciler as unknown as { deps: RuntimeReconcilerDeps }).deps;
-    deps.resolveCliTypeForInstance = async () => 'codex';
+    deps.spawnConfigBuilder.getRtkSpawnConfig = () => rtk;
 
     await harness.reconciler.applyRuntimeChange('inst-1', { provider: 'claude', model: 'opus' });
 
-    expect(harness.instance.metadata?.['rtkArm']).toBeUndefined();
-    expect(harness.instance.metadata?.['rtkTrialEligible']).toBeUndefined();
-  });
-
-  it('clears the Claude trial stamp on a provider swap', async () => {
-    const available = vi.spyOn(providerSwap, 'assertSwapTargetCliAvailable').mockResolvedValue(undefined);
-    const harness = makeHarness(makeInstance({
-      yoloMode: true,
-      metadata: { rtkArm: 'on', rtkTrialEligible: true, rtkTrialKey: 'inst-1' },
-    }), [makeAdapter()]);
-    configureTrial(harness, 'on');
-    try {
-      await harness.reconciler.applyRuntimeChange('inst-1', { provider: 'codex' });
-      expect(harness.instance.provider).toBe('codex');
-      expect(harness.instance.metadata?.['rtkArm']).toBeUndefined();
-      expect(harness.instance.metadata?.['rtkTrialEligible']).toBeUndefined();
-    } finally {
-      available.mockRestore();
-    }
-  });
-
-  it('clears stale eligibility when permission mode changes or execution is remote', async () => {
-    for (const executionLocation of [{ type: 'local' }, { type: 'remote', nodeId: 'example-node' }] as const) {
-      const harness = makeHarness(makeInstance({
-        yoloMode: true,
-        executionLocation,
-        metadata: { rtkArm: 'on', rtkTrialEligible: true, rtkTrialKey: 'inst-1' },
-      }), [makeAdapter()]);
-      configureTrial(harness, 'on');
-
-      await harness.reconciler.applyRuntimeChange('inst-1', executionLocation.type === 'local'
-        ? yoloOnly(false) : { provider: 'claude', model: 'opus' });
-
-      expect(harness.instance.metadata?.['rtkArm']).toBeUndefined();
-      expect(harness.instance.metadata?.['rtkTrialEligible']).toBeUndefined();
-    }
+    expect(harness.createCalls[0].options['rtk']).toEqual(rtk);
   });
 });
 

@@ -468,7 +468,6 @@ describe('default orchestration invokers', () => {
       await vi.waitFor(() => expect(rows.some((row) => row.correlationId === 'verify-1:agent-1')).toBe(true));
       const row = rows.find((entry) => entry.correlationId === 'verify-1:agent-1');
       expect(row).toMatchObject({ source: 'one-shot', sessionId: 'native-session', reasoningEffort: 'high' });
-      expect(row?.rtkArm).toBeUndefined();
     } finally {
       unsubscribe();
       vi.unstubAllGlobals();

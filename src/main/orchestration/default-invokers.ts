@@ -15,7 +15,7 @@ import { getReviewCoordinator } from '../agents/review-coordinator';
 import { getDebateCoordinator } from './debate-coordinator';
 import { getWorkflowManager } from '../workflows/workflow-manager';
 import { resolveCliType, type CliAdapter, type UnifiedSpawnOptions } from '../cli/adapters/adapter-factory';
-import { getAutomationRtk, rtkAdapterConfig } from '../cli/rtk/rtk-rollout';
+import { getAutomationRtk } from '../cli/rtk/rtk-rollout';
 import {
   copilotOriginForRoutingIntent,
 } from '../instance/lifecycle/copilot-route-preflight';
@@ -27,7 +27,6 @@ import { getProviderRuntimeService } from '../providers/provider-runtime-service
 import { readCodexAuthMode } from '../providers/codex-auth-mode';
 import type { CliMessage, CliResponse } from '../cli/adapters/base-cli-adapter';
 import { getSettingsManager } from '../core/config/settings-manager';
-import { oneShotTrialMetadata } from './rtk-trial-attribution';
 import { sendRecordedOrchestrationCall, waitForCompletionUsage } from './orchestration-call-recording';
 import { getProviderLimitLedgerPort } from '../core/system/provider-limit-ledger';
 import { getCircuitBreakerRegistry } from '../core/circuit-breaker';
@@ -312,8 +311,8 @@ async function invokeCliTextResponse(params: {
     yoloMode: params.executionConfig ? (params.executionConfig.yoloMode ?? params.executionConfig.executionAuthority?.yoloMode ?? params.yoloMode ?? false) : params.yoloMode ?? false,
     permissionHookPath: params.permissionHookPath,
     env: params.env,
-    rtk: params.reusedAdapter ? rtkAdapterConfig(params.reusedAdapter)
-      : params.rtk ?? (params.routingIntent === 'loop' && cliType === 'claude' ? getAutomationRtk(params.machineSessionTrialKey) : undefined),
+    rtk: params.reusedAdapter ? undefined // a reused adapter keeps the options it was created with
+      : params.rtk ?? (params.routingIntent === 'loop' && cliType === 'claude' ? getAutomationRtk() : undefined),
     trialKey: params.machineSessionTrialKey,
     jobId: params.jobId,
     instanceId: params.ownerInstanceId ?? params.instanceId,
@@ -409,8 +408,6 @@ async function invokeCliTextResponse(params: {
         attribution: () => ({
           sessionId: adapter.getSessionId?.() || undefined,
           reasoningEffort: routedSpawnOptions.reasoningEffort ?? instance?.reasoningEffort ?? undefined,
-          ...oneShotTrialMetadata(cliType, adapter.getSessionId?.() || undefined,
-            routedSpawnOptions.rtk as ReturnType<typeof getAutomationRtk>, routedSpawnOptions.yoloMode === true),
         }),
       };
       if (!ownsAdapter) {

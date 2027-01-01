@@ -13,8 +13,7 @@ vi.mock('../context/cache-analytics-service', () => ({
 function instance(): Instance {
   return {
     sessionId: 'native-original', provider: 'claude', currentModel: 'claude-sonnet-4-6-20260401',
-    agentId: 'build', parentId: 'parent-original', metadata: { planQueueRole: 'verifier', rtkArm: 'on',
-      rtkTrialEligible: true, rtkTrialKey: 'instance-original' },
+    agentId: 'build', parentId: 'parent-original', metadata: { planQueueRole: 'verifier' },
     reasoningEffort: 'high', contextUsage: { used: 0, total: 200_000, percentage: 0 },
   } as unknown as Instance;
 }
@@ -51,7 +50,7 @@ describe('recordCompletionCost billing settlement', () => {
     owner.sessionId = 'native-new';
     owner.currentModel = 'claude-opus-5';
     owner.parentId = null;
-    owner.metadata = { rtkArm: 'off', rtkTrialKey: 'different-item' };
+    owner.metadata = {};
     owner.reasoningEffort = 'low';
     turn.usage = { inputTokens: 100, outputTokens: 10, cost: 0.25,
       byModel: [{ model: 'claude-sonnet-4-6-20260401', inputTokens: 100,
@@ -62,8 +61,7 @@ describe('recordCompletionCost billing settlement', () => {
     expect(notified).toHaveBeenCalledOnce();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ purpose: 'plan-queue', purposeDetail: 'verifier',
-      sessionId: 'native-original', rtkArm: 'on', reasoningEffort: 'high',
-      rtkTrialEligible: true, rtkTrialKey: 'instance-original', rtkTrialSurface: 'interactive',
+      sessionId: 'native-original', reasoningEffort: 'high',
       parentId: 'parent-original', model: 'claude-sonnet-4-6-20260401',
       costSource: 'provider', costKnown: true, usage: { cost: 0.25 } });
     expect(getCostTracker().getEntries()).toEqual([expect.objectContaining({
@@ -147,24 +145,4 @@ describe('recordCompletionCost billing settlement', () => {
     expect(rows[0].usage?.cost).toBeGreaterThan(0);
   });
 
-  it('does not mark another provider or a legacy arm-only row as trial eligible', () => {
-    const otherProvider = instance();
-    otherProvider.provider = 'codex';
-    recordCompletionCost('mixed-provider', otherProvider, response({ inputTokens: 5, cost: 0 }));
-    const legacy = instance();
-    legacy.metadata = { rtkArm: 'off' };
-    recordCompletionCost('legacy', legacy, response({ inputTokens: 5, cost: 0 }));
-    expect(rows).toHaveLength(2);
-    expect(rows.map(row => row.rtkTrialEligible)).toEqual([undefined, undefined]);
-    expect(rows.map(row => row.rtkTrialKey)).toEqual([undefined, undefined]);
-  });
-
-  it('does not project a stale trial key onto a different instance', () => {
-    const owner = instance();
-    owner.metadata = { rtkArm: 'on', rtkTrialEligible: true, rtkTrialKey: 'another-instance' };
-    recordCompletionCost('actual-instance', owner, response({ inputTokens: 5, cost: 0 }));
-    expect(rows).toHaveLength(1);
-    expect(rows[0].rtkTrialEligible).toBeUndefined();
-    expect(rows[0].rtkTrialKey).toBeUndefined();
-  });
 });

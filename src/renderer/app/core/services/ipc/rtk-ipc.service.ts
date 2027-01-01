@@ -10,7 +10,7 @@ import { ElectronIpcService, IpcResponse } from './electron-ipc.service';
 
 export interface RtkCoverageRow {
   surface: string;
-  mode: 'Hook' | 'Instructions only' | 'Harm check' | 'Off';
+  mode: 'Hook' | 'Instructions only' | 'Off';
   note: string;
 }
 
@@ -22,7 +22,6 @@ export interface RtkStatusData {
   trackingDbPath: string;
   trackingDbAvailable: boolean;
   coverage: RtkCoverageRow[];
-  trial?: { startedAt: string | null; sessionsWithHook: number; sessionsWithout: number } | null;
 }
 
 export interface RtkCommandStat {

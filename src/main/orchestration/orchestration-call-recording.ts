@@ -13,7 +13,7 @@ interface CallContext {
   model?: string;
   correlationId: string;
   instanceId?: string;
-  attribution?: () => Pick<ModelCallRecordInput, 'sessionId' | 'reasoningEffort' | 'rtkArm' | 'rtkTrialEligible' | 'rtkTrialKey' | 'rtkTrialSurface'>;
+  attribution?: () => Pick<ModelCallRecordInput, 'sessionId' | 'reasoningEffort'>;
   outcomeForResponse?: (response: CliResponse) => ModelCallOutcome;
 }
 

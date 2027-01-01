@@ -173,7 +173,6 @@ import {
   buildToolPermissionConfig,
 } from './lifecycle/tool-permission-config';
 import { getProviderRuntimeService } from '../providers/provider-runtime-service';
-import { stampRtkArm } from '../cli/rtk/rtk-rollout';
 import { getPromptHistoryService } from '../prompt-history/prompt-history-service';
 import { summarizeCreateInstanceConfig } from './lifecycle/instance-create-logging';
 import { LifecycleMemoryPressureMonitor } from './lifecycle/memory-pressure-monitor';
@@ -513,7 +512,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         this.spawnConfigBuilder.getBrowserGatewayMcpOptions(loc, instanceId, provider),
       getChromeDevtoolsMcpOptions: (loc, instanceId) => this.spawnConfigBuilder.getChromeDevtoolsMcpOptions(loc, instanceId),
       getPermissionHookPath: (yolo) => this.spawnConfigBuilder.getPermissionHookPath(yolo),
-      getRtkSpawnConfig: (key) => this.spawnConfigBuilder.getRtkSpawnConfig(key),
+      getRtkSpawnConfig: () => this.spawnConfigBuilder.getRtkSpawnConfig(),
       waitForResumeHealth: (id, timeoutMs) => this.waitForResumeHealth(id, timeoutMs),
       waitForAdapterWritable: (id, timeoutMs) => this.waitForAdapterWritable(id, timeoutMs),
       buildReplayContinuityMessage: (instance, reason) => this.buildReplayContinuityMessage(instance, reason),
@@ -1769,14 +1768,12 @@ export class InstanceLifecycleManager extends EventEmitter {
           ) ?? undefined,
           nodePlacement: instance.nodePlacement,
           permissionHookPath: this.spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-          rtk: this.spawnConfigBuilder.getRtkSpawnConfig(instance.id),
+          rtk: this.spawnConfigBuilder.getRtkSpawnConfig(),
           modelRuntimeTarget: config.modelRuntimeTarget,
         };
         // A computer picked for its sign-in runs the session on that account, not on whatever the pool prefers by now.
         const preflightConfig = placedAccountProfileId ? { ...config, accountProfileId: placedAccountProfileId } : config;
         const preflight = await this.spawnPreflight.prepare({ config: preflightConfig, instance, provider: resolvedCliType, spawnOptions, executionLocation });
-        stampRtkArm(instance, preflight.kind === 'warm' ? undefined : preflight.spawnOptions.rtk, resolvedCliType,
-          preflight.kind !== 'warm' && preflight.executionLocation.type === 'local');
         let adapter: CliAdapter;
         if (preflight.kind === 'warm') {
           logger.info('Using warm-start adapter (skipping spawn)', { provider: resolvedCliType, instanceId: instance.id });
@@ -2327,7 +2324,7 @@ export class InstanceLifecycleManager extends EventEmitter {
           ) ?? undefined,
           nodePlacement: instance.nodePlacement,
           permissionHookPath: this.spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-          rtk: stampRtkArm(instance, this.spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
+          rtk: this.spawnConfigBuilder.getRtkSpawnConfig(),
         };
         let adapter = await this.createRuntimeAdapter(cliType, spawnOptions, instance.executionLocation);
         this.deps.setupAdapterEvents(instanceId, adapter);
@@ -2639,7 +2636,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         ) ?? undefined,
         nodePlacement: instance.nodePlacement,
         permissionHookPath: this.spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-          rtk: stampRtkArm(instance, this.spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
+        rtk: this.spawnConfigBuilder.getRtkSpawnConfig(),
       },
       instance.executionLocation, { moveOffLimitedAccount: true },
     );
@@ -2725,7 +2722,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         ) ?? undefined,
         nodePlacement: instance.nodePlacement,
         permissionHookPath: this.spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-          rtk: stampRtkArm(instance, this.spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
+        rtk: this.spawnConfigBuilder.getRtkSpawnConfig(),
       },
       instance.executionLocation, { moveOffLimitedAccount: true },
     );
@@ -3046,7 +3043,7 @@ export class InstanceLifecycleManager extends EventEmitter {
           ) ?? undefined,
           nodePlacement: instance.nodePlacement,
           permissionHookPath: this.spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-          rtk: stampRtkArm(instance, this.spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
+          rtk: this.spawnConfigBuilder.getRtkSpawnConfig(),
         },
         instance.executionLocation, { moveOffLimitedAccount: true },
       );

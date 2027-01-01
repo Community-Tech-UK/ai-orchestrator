@@ -573,8 +573,19 @@ function migrateCheckerSkillCatalogTrialEnded(store: SettingsMigrationStore): vo
   logger.info('Moved the Codex checker skills list from the ended trial to always shown');
 }
 
+/**
+ * The output-compression trial ended with compression left off (21 December 2026). A stored `'trial'` is no longer a
+ * choice the setting accepts, so it becomes `'off'`. Idempotent without a marker, like the skills-list one above.
+ */
+function migrateRtkScopeTrialEnded(store: SettingsMigrationStore): void {
+  if (store.get('rtkAutoApproveScope') !== 'trial') return;
+  store.persistSetting('rtkAutoApproveScope', 'off');
+  logger.info('Turned output compression off in auto-approve sessions after the ended trial');
+}
+
 export function runSettingsMigrations(store: SettingsMigrationStore): void {
   migrateCheckerSkillCatalogTrialEnded(store);
+  migrateRtkScopeTrialEnded(store);
   migrateCostDisplayDecision(store);
   migrateKeepSessionsGoing(store);
   migrateCodexBackupRetention(store);

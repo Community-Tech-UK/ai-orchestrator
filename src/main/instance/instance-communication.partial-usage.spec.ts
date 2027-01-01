@@ -61,7 +61,7 @@ describe('partial adapter usage persistence', () => {
       ...createInstance({ workingDirectory: '/fixture', provider: 'claude' }),
       id: 'complete-instance', sessionId: 'original-session', status: 'busy', provider: 'claude',
       currentModel: 'claude-sonnet-4-6-20260401', restartEpoch: 0, parentId: 'parent-original',
-      agentId: 'build', metadata: { planQueueRole: 'verifier', rtkArm: 'on' }, reasoningEffort: 'high',
+      agentId: 'build', metadata: { planQueueRole: 'verifier' }, reasoningEffort: 'high',
       contextUsage: { used: 0, total: 200_000, percentage: 0 },
     };
     let releaseDrain!: () => void;
@@ -83,7 +83,7 @@ describe('partial adapter usage persistence', () => {
     instance.sessionId = 'new-session';
     instance.currentModel = 'claude-opus-5';
     instance.parentId = null;
-    instance.metadata = { rtkArm: 'off' };
+    instance.metadata = {};
     instance.reasoningEffort = 'low';
     releaseDrain();
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -97,7 +97,7 @@ describe('partial adapter usage persistence', () => {
       { provider: 'claude', byModel: undefined, origin: 'machine' },
     );
     expect(recordAttribution).toHaveBeenCalledWith(expect.objectContaining({
-      sessionId: 'original-session', parentId: 'parent-original', rtkArm: 'on',
+      sessionId: 'original-session', parentId: 'parent-original',
       purpose: 'plan-queue', purposeDetail: 'verifier', reasoningEffort: 'high',
     }));
     expect(queueUpdate).toHaveBeenCalledExactlyOnceWith(instance.id, 'busy', instance.contextUsage);

@@ -15,8 +15,6 @@ import {
 import { validatedHandler, type IpcResponse } from '../validated-handler';
 import { getRtkRuntime } from '../../cli/rtk/rtk-runtime';
 import { describeRtkCoverage } from '../../cli/rtk/rtk-rollout';
-import { getCostAttributionFilePath } from '../../core/system/cost-attribution';
-import { readRtkTrialInfo } from '../rtk-trial-info';
 import {
   getRtkTrackingReader,
   RtkTrackingReader,
@@ -59,7 +57,6 @@ export function registerRtkHandlers(): void {
               rtkBundledOnly: bundledOnly,
               rtkAutoApproveScope: settings.get('rtkAutoApproveScope') ?? 'off',
             }),
-            trial: await readRtkTrialInfo(settings.get('rtkAutoApproveScope') ?? 'off', getCostAttributionFilePath()),
           },
         };
       } catch (error) {

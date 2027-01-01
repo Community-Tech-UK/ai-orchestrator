@@ -584,13 +584,13 @@ export class SpawnConfigBuilder {
    * Resolved RTK config to pass to spawn options when the hook is in use.
    * Returns undefined when the RTK feature is disabled or unavailable.
    */
-  getRtkSpawnConfig(key?: string): RtkSpawnConfig | undefined {
+  getRtkSpawnConfig(): RtkSpawnConfig | undefined {
     const settings = this.settings.getAll();
     return resolveRtkSpawnConfig({
       rtkEnabled: Boolean(settings.rtkEnabled),
       rtkBundledOnly: Boolean(settings.rtkBundledOnly),
       rtkAutoApproveScope: settings.rtkAutoApproveScope ?? 'off',
-    }, 'session', key);
+    }, 'session');
   }
 }
 

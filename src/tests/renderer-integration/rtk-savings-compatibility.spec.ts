@@ -54,8 +54,6 @@ vi.mock('../../main/cli/rtk/rtk-runtime', () => ({ getRtkRuntime: () => ({
   isAvailable: () => false, binarySource: () => 'none', version: () => null,
 }) }));
 vi.mock('../../main/core/config/settings-manager', () => ({ getSettingsManager: () => ({ get: () => false }) }));
-vi.mock('../../main/ipc/rtk-trial-info', () => ({ readRtkTrialInfo: async () => null }));
-vi.mock('../../main/core/system/cost-attribution', () => ({ getCostAttributionFilePath: () => null }));
 vi.mock('../../main/logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }));
 
 await initSqliteWasm();

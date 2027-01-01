@@ -120,12 +120,6 @@ export interface CostAttributionRecord {
   internalSource?: string;
   /** `instance-turn` rows: what started the turn (`person`, `queued`, `carry-on`, `other-session`, `first-prompt` or a Harness feature's name); none when the start was not noted. */
   turnStart?: string;
-  rtkArm?: 'on' | 'off' | 'n/a';
-  /** Explicit Claude auto-approve trial membership, never inferred from arm alone. */
-  rtkTrialEligible?: boolean;
-  /** Raw stable assignment key for offline arm and session reconciliation. */
-  rtkTrialKey?: string;
-  rtkTrialSurface?: 'interactive' | 'loop';
   /** Which seam produced the record. */
   source: 'one-shot' | 'instance-turn' | 'auxiliary';
   /**
@@ -306,10 +300,6 @@ export function recordInstanceTurnAttribution(args: {
   turnStart?: string;
   /** The provider's own session id for the turn (the Claude transcript's session). */
   sessionId?: string;
-  rtkArm?: 'on' | 'off' | 'n/a';
-  rtkTrialEligible?: boolean;
-  rtkTrialKey?: string;
-  rtkTrialSurface?: 'interactive' | 'loop';
   instanceId: string;
   parentId?: string | null;
   agentId?: string;
@@ -337,10 +327,6 @@ export function recordInstanceTurnAttribution(args: {
     ...(args.internalSource ? { internalSource: args.internalSource } : {}),
     ...(args.turnStart ? { turnStart: args.turnStart } : {}),
     ...(args.sessionId ? { sessionId: args.sessionId } : {}),
-    rtkArm: args.rtkArm,
-    rtkTrialEligible: args.rtkTrialEligible,
-    rtkTrialKey: args.rtkTrialKey,
-    rtkTrialSurface: args.rtkTrialSurface,
     taskType: `${role}:${args.agentId ?? 'unknown'}`,
     instanceId: args.instanceId,
     parentId: args.parentId ?? null,

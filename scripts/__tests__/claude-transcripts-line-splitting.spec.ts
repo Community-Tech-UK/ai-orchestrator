@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseTranscript } from '../lib/claude-transcripts.mjs';
 import { countPlanReads } from '../plan-read-count.mjs';
 import { readFilePaths } from '../repo-map-trial-report.mjs';
-import { readBashCalls } from '../rtk-trial-report.mjs';
 import { readTranscriptEvents } from '../token-leak-count.mjs';
 
 /**
@@ -44,12 +43,6 @@ describe('Claude transcript readers keep an entry holding U+2028 or U+2029 whole
     const parsed = await parseTranscript(transcript([assistant([{ type: 'text', text: SEPARATORS }])]));
     expect(parsed.unknownUsageRecords).toBe(0);
     expect(parsed.requests).toHaveLength(1);
-  });
-
-  it('the output-compression report sees the call and its result', async () => {
-    const parsed = await readBashCalls(transcript([assistant([bash]), toolResult('bash-1')]));
-    expect(parsed.unparsableLines).toBe(0);
-    expect(parsed.calls).toMatchObject([{ resultObserved: true, resultChars: SEPARATORS.length }]);
   });
 
   it('the token-leak counter sees the call and its result', async () => {

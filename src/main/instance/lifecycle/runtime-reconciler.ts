@@ -64,7 +64,6 @@ import { assertAdapterNotOnLoan, beginRuntimeChange, type RuntimeChangeClaim } f
 import { announceRuntimeChangeSet, runtimeChangeNoticesFor } from './runtime-change-notices';
 import { canTryLiveSwitch, tryLiveClaudeSwitch } from './runtime-live-switch';
 import type { UnifiedSpawnOptions } from '../../cli/adapters/adapter-factory';
-import { stampRtkArm } from '../../cli/rtk/rtk-rollout';
 import type { DesiredRuntime, Instance } from '../../../shared/types/instance.types';
 import { isLogicalMiMoModel } from '../../../shared/types/provider-account.types';
 import { initializeInstanceEvidenceOwnership } from '../../context-evidence/evidence-conversation-resolver';
@@ -469,7 +468,7 @@ export class RuntimeReconciler {
           ) ?? undefined,
           nodePlacement: instance.nodePlacement,
           permissionHookPath: spawnConfigBuilder.getPermissionHookPath(instance.yoloMode),
-          rtk: stampRtkArm(instance, spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
+          rtk: spawnConfigBuilder.getRtkSpawnConfig(),
           ...(localModelTarget ? { modelRuntimeTarget: localModelTarget } : {}),
         };
 

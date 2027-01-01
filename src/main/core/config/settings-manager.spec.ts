@@ -106,6 +106,15 @@ describe('context evidence provider mode production normalization', () => {
     });
   });
 
+  it('reads a profile that stored the ended output-compression trial as off', () => {
+    mocks.store['rtkAutoApproveScope'] = 'trial';
+
+    const manager = new SettingsManager(evidenceRegistry([]));
+
+    expect(manager.get('rtkAutoApproveScope')).toBe('off');
+    expect(mocks.store['rtkAutoApproveScope']).toBe('off');
+  });
+
   it('normalizes single and bulk settings updates before persistence', () => {
     const manager = new SettingsManager(evidenceRegistry(['claude', 'codex', 'cursor']));
 

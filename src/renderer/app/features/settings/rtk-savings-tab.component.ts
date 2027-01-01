@@ -103,12 +103,6 @@ type WindowChoice = 7 | 30 | 90 | 0;
             </span>
           </div>
         </div>
-        @if (st.trial; as trial) {
-          <p class="rtk-hint">Harm check running: {{ trial.sessionsWithHook }} sessions with RTK,
-            {{ trial.sessionsWithout }} without.
-            @if (trial.startedAt) { Started {{ trial.startedAt }}. }
-          </p>
-        }
         <h4 class="section-subhead" [appTooltip]="copy('rtk.scope')">Where it applies</h4>
         <table class="rtk-table">
           <thead><tr><th>Surface</th><th>Mode</th><th>What happens</th></tr></thead>

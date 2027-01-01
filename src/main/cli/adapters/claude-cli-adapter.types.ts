@@ -232,9 +232,8 @@ export interface ClaudeCliSpawnOptions {
    *  Bash hook is `yoloHookPath` (the same rtk-defer-hook.mjs script), installed by
    *  `resolveBashHookCommand` and run with ORCHESTRATOR_RTK_REWRITE_ONLY=1, so it
    *  applies RTK's rewrite but never asks and never denies. The hook only
-   *  calls `rtk rewrite` on Bash tool input; any output saving is RTK's, is not
-   *  guaranteed, and is measured by the RTK trial (`npm run audit:rtk-trial`)
-   *  rather than assumed. See bigchange_rtk_integration.md. */
+   *  calls `rtk rewrite` on Bash tool input; any output saving is RTK's and is
+   *  not guaranteed. See bigchange_rtk_integration.md. */
   rtk?: {
     enabled: boolean;
     binaryPath?: string;

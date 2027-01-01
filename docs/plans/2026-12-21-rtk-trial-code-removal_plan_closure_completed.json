@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-21-rtk-trial-code-removal_plan.md",
+      "sha256": "4fe5ff656eaaa6d9e2abea249009cf43cd01480b692a2ab88429caa7959050e1",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-21-rtk-trial-code-removal_history.md",
+      "sha256": "c127823f482c0e26625e8cfc36e5a96a7eacfbed0375cf4a491ecaadbba39337",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-21-rtk-trial-code-removal_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-21-rtk-trial-code-removal_plan_completed.md",
+      "sha256": "5d414a76e3d6a4fc624a7a888c94c3059f52ace5b05daa5c0812c55a7aef3ee1"
+    },
+    {
+      "relativePath": "2026-12-21-rtk-trial-code-removal_plan_history_b42a8265cefa08861e3598aca011beb60efc893dd354c4d036b28bbad19938a6_completed.md",
+      "sha256": "58119e67b4e7392d51cdad791dd282cb7302bebcff867cd57b6d440539012bbc"
+    }
+  ],
+  "closedOn": "1 January 2027"
+}

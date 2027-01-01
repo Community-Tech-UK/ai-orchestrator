@@ -71,12 +71,12 @@ describe('Phase 1 settings', () => {
     }
   });
 
-  it('offers cold-cache compaction while enabled and ships the RTK auto-approve scope off until Live check 1 has fully passed', () => {
+  it('offers cold-cache compaction while enabled and ships the RTK auto-approve scope off', () => {
     expect(DEFAULT_SETTINGS.coldCacheCompactFirst).toBe(true);
     expect(DEFAULT_SETTINGS.rtkAutoApproveScope).toBe('off');
     expect(coerceWritableSettingValue('coldCacheCompactFirst', false).value).toBe(false);
     expect(() => coerceWritableSettingValue('coldCacheCompactFirst', 'false')).toThrow();
-    for (const scope of ['off', 'trial', 'on', 'sessions-only']) {
+    for (const scope of ['off', 'on', 'sessions-only']) {
       expect(coerceWritableSettingValue('rtkAutoApproveScope', scope).value).toBe(scope);
     }
     expect(() => coerceWritableSettingValue('rtkAutoApproveScope', 'all')).toThrow();

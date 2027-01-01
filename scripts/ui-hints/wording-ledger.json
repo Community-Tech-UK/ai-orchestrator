@@ -3088,7 +3088,8 @@
     "id": "acd219dc61014f5d",
     "owner": "src/renderer/app/features/settings/rtk-savings-tab.component.ts",
     "text": "Shows which sessions use the hook, instructions, a harm check, or no output compression.",
-    "why": "long"
+    "why": "long",
+    "retired": "The output-compression trial ended and was removed, so the tooltip no longer offers a harm check as a mode."
   },
   {
     "id": "1a8d7d28f3c246f9",
@@ -3424,6 +3425,12 @@
     "id": "8bbe145d98ab08e3",
     "owner": "src/renderer/app/shared/components/provider-account-chip.component.ts",
     "text": "The account this conversation was last on. Pick another to continue there.",
+    "why": "long"
+  },
+  {
+    "id": "b4b66856c3bd6ab0",
+    "owner": "src/renderer/app/features/settings/rtk-savings-tab.component.ts",
+    "text": "Shows which sessions use the hook, instructions, or no output compression.",
     "why": "long"
   }
 ]
