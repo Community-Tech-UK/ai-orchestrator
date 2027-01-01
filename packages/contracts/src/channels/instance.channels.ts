@@ -86,6 +86,8 @@ export const INSTANCE_CHANNELS = {
   LIVE_TEST_CODEX_STAND_IN: 'instance:live-test-codex-stand-in',
   /** Live-test app only: list and click the app and Dock menus, answer open message boxes, change the main window's state. */
   LIVE_TEST_NATIVE_UI: 'instance:live-test-native-ui',
+  /** Live-test copy only: arm, read, release or cancel one hold on an owned Claude session's completed-turn usage. */
+  LIVE_TEST_USAGE_HOLD: 'instance:live-test-usage-hold',
 
   // Queue persistence (Pause on VPN feature)
   INSTANCE_QUEUE_SAVE: 'instance:queue-save',

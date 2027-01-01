@@ -6,6 +6,7 @@ import { machineSessionReasonOf } from '../../shared/utils/machine-session';
 import { resolveSpendPurpose } from '../core/system/spend-purpose';
 import { peekTurnCostTag, type TurnCostTag } from './turn-cost-tag';
 import { peekTurnStart, takeTurnStart } from './turn-start-registry';
+import { offerCompletionToLiveTestUsageHold } from './live-test-usage-hold';
 import { sessionKindOf } from '../../shared/types/session-kind.types';
 /**
  * Per-turn cost recording and estimate-vs-actual telemetry.
@@ -43,7 +44,8 @@ function modelUsageOf(byModel: readonly ModelUsageDelta[] | undefined): { modelU
 
 export type CompletionCostIdentity = Pick<Instance,
   'sessionId' | 'provider' | 'currentModel' | 'parentId' | 'agentId' | 'metadata' | 'reasoningEffort'
-  | 'copilotAccountProfileId' | 'accountProfileId' | 'executionLocation'> & { turnCostTag?: TurnCostTag; turnStart?: string };
+  | 'copilotAccountProfileId' | 'accountProfileId' | 'executionLocation'>
+  & { turnCostTag?: TurnCostTag; turnStart?: string; offerToUsageHold?: boolean };
 /** A usage row reported mid-turn only reads the turn's start label; the completion takes it (`captureCompletedTurnIdentity`). */
 export function captureCompletionCostIdentity(instance: Instance, turnStart = peekTurnStart(instance.id)): CompletionCostIdentity {
   return { sessionId: instance.sessionId, provider: instance.provider, currentModel: instance.currentModel,
@@ -55,7 +57,7 @@ export function captureCompletionCostIdentity(instance: Instance, turnStart = pe
 
 /** The turn has completed: its identity takes the start label, so the next turn cannot inherit it. */
 export function captureCompletedTurnIdentity(instance: Instance): CompletionCostIdentity {
-  return captureCompletionCostIdentity(instance, takeTurnStart(instance.id));
+  return { ...captureCompletionCostIdentity(instance, takeTurnStart(instance.id)), offerToUsageHold: true };
 }
 
 function codexTurnOf(response: CliResponse): CostAttributionRecord['codexTurn'] {
@@ -84,6 +86,12 @@ export function recordCompletionCost(
   onUsageSettled?: () => void,
   identity = captureCompletionCostIdentity(instance),
 ): boolean {
+  // Offered once, with nothing awaited before the registration below, so a held turn is always waiting to be booked.
+  // Offered any earlier, a restart could drop the turn before booking while the hold still reported it released.
+  if (identity.offerToUsageHold) {
+    identity.offerToUsageHold = false;
+    offerCompletionToLiveTestUsageHold(instanceId, response, identity); // does nothing unless a live-test copy armed it
+  }
   if (deferUntilResponseUsageSettled(response, () => {
     recordCompletionCost(instanceId, instance, response, undefined, identity);
     onUsageSettled?.();

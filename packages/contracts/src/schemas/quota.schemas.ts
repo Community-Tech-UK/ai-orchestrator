@@ -154,6 +154,22 @@ export const LiveTestPooledAccountPayloadSchema = z.discriminatedUnion('action',
   z.object({ action: z.literal('status') }).strict(),
 ]);
 
+/**
+ * Live-test copy only: hold one owned Claude session's next completed-turn usage before it is booked. `holdId` is the id
+ * `arm` returned; any other is refused.
+ */
+export const LiveTestUsageHoldPayloadSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('arm'),
+    instanceId: z.string().min(1).max(100),
+    timeoutMs: z.number().int().min(1000).max(600000).optional(),
+    ipcAuthToken: IpcAuthTokenSchema,
+  }).strict(),
+  z.object({ action: z.literal('status'), holdId: z.string().uuid(), ipcAuthToken: IpcAuthTokenSchema }).strict(),
+  z.object({ action: z.literal('release'), holdId: z.string().uuid(), ipcAuthToken: IpcAuthTokenSchema }).strict(),
+  z.object({ action: z.literal('cancel'), holdId: z.string().uuid(), ipcAuthToken: IpcAuthTokenSchema }).strict(),
+]);
+
 export type LiveTestClaudeUsage = z.infer<typeof LiveTestClaudeUsageSchema>;
 export type LiveTestQuotaSnapshotPayload = z.infer<typeof LiveTestQuotaSnapshotPayloadSchema>;
 export type LiveTestPooledAccountPayload = z.infer<typeof LiveTestPooledAccountPayloadSchema>;

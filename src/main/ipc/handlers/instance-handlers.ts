@@ -63,6 +63,7 @@ import { registerLiveTestBrowserChromeControlHandler } from './live-test-browser
 import { registerLiveTestCodexStandInHandler } from './live-test-codex-stand-in-handlers';
 import { registerLiveTestNativeUiHandler } from './live-test-native-ui-handlers';
 import { registerLiveTestMultiVerifyHandler } from './live-test-multi-verify-handlers';
+import { registerLiveTestUsageHoldHandler } from './live-test-usage-hold-handlers';
 import { prepareUserClose } from './instance-close-all';
 import { sendInstanceInput } from './instance-send-continuation';
 import { GlobalPauseService } from '../../global-pause/global-pause-service';
@@ -91,6 +92,7 @@ export function registerInstanceHandlers(deps: {
   registerLiveTestCodexStandInHandler(deps);
   registerLiveTestNativeUiHandler(deps);
   registerLiveTestMultiVerifyHandler(deps);
+  registerLiveTestUsageHoldHandler(deps);
 
   // ============================================
   // Instance Lifecycle Handlers

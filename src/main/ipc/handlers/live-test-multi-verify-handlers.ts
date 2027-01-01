@@ -24,13 +24,13 @@
  */
 
 import { realpathSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
 import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { IPC_CHANNELS } from '@contracts/channels';
 import { LiveTestMultiVerifyPayloadSchema } from '@contracts/schemas/orchestration';
 import type { IpcResponse } from '../../../shared/types/ipc.types';
 import type { VerificationResult } from '../../../shared/types/verification.types';
 import { harnessLiveTestDataPath, isHarnessLiveTest } from '../../app/live-test-context';
+import { isInsideLiveTestProfile } from '../../app/live-test-profile-folder';
 import type { InstanceManager } from '../../instance/instance-manager';
 import { getMultiVerifyCoordinator } from '../../orchestration/multi-verify-coordinator';
 import { validatedHandler } from '../validated-handler';
@@ -55,19 +55,6 @@ function makeRoom(coordinator: ReturnType<typeof getMultiVerifyCoordinator>): vo
 
 function refuse(code: string, message: string): IpcResponse {
   return { success: false, error: { code, message, timestamp: Date.now() } };
-}
-
-function insideOwnedProfile(directory: string, dataPath: string): boolean {
-  let real: string;
-  let root: string;
-  try {
-    real = realpathSync(directory);
-    root = realpathSync(dataPath);
-  } catch {
-    return false;
-  }
-  const rel = relative(root, real);
-  return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel));
 }
 
 /** What the probe needs to read back, without the agents' full answers. */
@@ -118,7 +105,7 @@ export function registerLiveTestMultiVerifyHandler(deps: {
           if (!instance) {
             return refuse('LIVE_TEST_MULTI_VERIFY_REFUSED', 'No session with that id exists in this copy.');
           }
-          if (!insideOwnedProfile(instance.workingDirectory, dataPath)) {
+          if (!isInsideLiveTestProfile(instance.workingDirectory, dataPath)) {
             return refuse(
               'LIVE_TEST_MULTI_VERIFY_REFUSED',
               "The session's working folder must be inside this copy's own profile folder.",
