@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, existsSync,
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initializeHarnessLiveTest, isHarnessLiveTest } from './live-test-context';
-import { initializeHarnessUserDataPath, resolveHarnessUserDataPath } from './user-data-path';
+import { initializeHarnessUserDataPath, isIsolatedHarnessProfile, resolveHarnessUserDataPath } from './user-data-path';
 
 describe('resolveHarnessUserDataPath', () => {
   it('keeps packaged and development state separate by default', () => {
@@ -139,6 +139,7 @@ describe('owned live-test profile routing', () => {
     for (const [key, value] of Object.entries(copy.env)) vi.stubEnv(key, value);
     initializeHarnessUserDataPath(app);
     expect(order).toEqual([`userData:${copy.data}`]);
+    expect(isIsolatedHarnessProfile()).toBe(true);
     const receipt = JSON.parse(readFileSync(join(copy.root, 'runtime.json'), 'utf8'));
     expect(receipt).toMatchObject({ pid: process.pid, ready: false, isPackaged: false, version: '9.9.9', dataPath: copy.data });
   });
@@ -151,6 +152,7 @@ describe('owned live-test profile routing', () => {
     vi.stubEnv('AIO_LIVETEST_OWNER_FILE', '');
     initializeHarnessUserDataPath({ isPackaged: true, getPath: () => copy.appData, setPath, getVersion: () => '9.9.9' });
     expect(setPath).toHaveBeenCalledWith('userData', join(copy.appData, 'harness'));
+    expect(isIsolatedHarnessProfile()).toBe(false);
     expect(existsSync(join(copy.root, 'runtime.json'))).toBe(false);
   });
 });

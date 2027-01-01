@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { isIsolatedHarnessProfile } from '../../../app/user-data-path';
 import type { SettingsMigrationStore } from '../../../core/config/settings-migrations';
 import { getLogger } from '../../../logging/logger';
 import { getAioCodexStateDir } from './codex-home-manager';
@@ -25,8 +26,12 @@ function hasLegacyBacklog(): boolean {
   }
 }
 
-/** Decision 19(a): upgrade the existing automatic-copy backlog, keep fresh installs off. */
+/**
+ * Decision 19(a): upgrade the existing automatic-copy backlog, keep fresh installs off. The backlog belongs to the everyday
+ * app, so an isolated profile leaves the setting alone.
+ */
 export function migrateCodexBackupRetention(store: SettingsMigrationStore, existingBacklog = hasLegacyBacklog): void {
+  if (isIsolatedHarnessProfile()) return;
   if (store.get(MIGRATION_KEY) === true) return;
   let backlog: boolean;
   try {
@@ -77,12 +82,14 @@ export function pruneConfiguredCodexBackups(enabled: boolean, directory = backup
  * keep-3 entry cannot account for. Unrecognised `state_5-before-*` names age
  * out only while the setting is off, which is the conservative direction (the
  * prune tripwires prefer leaving an unknown file over removing it wrongly).
- * Clean-up and archive backups and links stay either way.
+ * Clean-up and archive backups and links stay either way. An isolated profile
+ * removes nothing: the folder holds the everyday app's backups.
  */
 export function pruneCodexBackupsAtStartup(
   keepThree: boolean,
   directory = backupDirectory(),
 ): CodexBackupPruneResult {
+  if (isIsolatedHarnessProfile()) return { selected: 0, removed: 0, failed: 0, bytesFreed: 0 };
   if (keepThree) return pruneConfiguredCodexBackups(true, directory);
   const { removed, failed, bytesFreed } = pruneCodexStateBackups({ backupDir: directory });
   return { selected: removed + failed, removed, failed, bytesFreed };

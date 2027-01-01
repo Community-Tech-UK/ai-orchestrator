@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { isIsolatedHarnessProfile } from '../../../app/user-data-path';
 import { defaultDriverFactory } from '../../../db/better-sqlite3-driver';
 import type { SqliteDriver, SqliteDriverFactory } from '../../../db/sqlite-driver';
 import { getLogger } from '../../../logging/logger';
@@ -24,7 +25,7 @@ export interface ReconcilePrivateRolloutOptions {
 }
 
 export type ReconcilePrivateRolloutResult =
-  | { status: 'skipped'; reason: 'missing-database' | 'incompatible-schema' | 'no-stale-rows' }
+  | { status: 'skipped'; reason: 'isolated-profile' | 'missing-database' | 'incompatible-schema' | 'no-stale-rows' }
   | {
     status: 'failed';
     reason: 'database-open-failed' | 'backup-failed' | 'reconcile-failed';
@@ -49,11 +50,14 @@ export type ReconcilePrivateRolloutResult =
  * Safety: never touches the user database, only rewrites a row when the
  * destination file exists on disk, backs up before mutating, runs the rewrite
  * in a single immediate transaction, is idempotent (rewritten rows no longer
- * match the temp-home predicate), and never throws through startup.
+ * match the temp-home predicate), and never throws through startup. Skipped on
+ * an isolated profile: the database and the backup it would add belong to the
+ * everyday app. Resuming a session there still repairs its own row, below.
  */
 export function reconcilePrivateCodexRolloutPaths(
   options: ReconcilePrivateRolloutOptions = {},
 ): ReconcilePrivateRolloutResult {
+  if (isIsolatedHarnessProfile()) return { status: 'skipped', reason: 'isolated-profile' };
   const privateStatePath = options.privateStatePath ?? join(getAioCodexStateDir(), 'state_5.sqlite');
   if (!existsSync(privateStatePath)) {
     return { status: 'skipped', reason: 'missing-database' };

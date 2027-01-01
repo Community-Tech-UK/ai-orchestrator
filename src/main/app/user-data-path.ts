@@ -7,6 +7,12 @@ interface HarnessUserDataPathOptions {
   env: Record<string, string | undefined>;
 }
 
+let isolatedProfile = false;
+
+function everydayUserDataPath(options: HarnessUserDataPathOptions): string {
+  return join(options.appDataPath, options.isPackaged ? 'harness' : 'harness-dev');
+}
+
 export function resolveHarnessUserDataPath(options: HarnessUserDataPathOptions): string {
   const liveTest = initializeHarnessLiveTest({ ...options, execPath: process.execPath });
   if (liveTest) return liveTest.dataPath;
@@ -32,8 +38,15 @@ export function resolveHarnessUserDataPath(options: HarnessUserDataPathOptions):
     return devOverride;
   }
 
-  return join(options.appDataPath, options.isPackaged ? 'harness' : 'harness-dev');
+  return everydayUserDataPath(options);
 }
+
+/**
+ * Whether this launch runs on a throwaway profile folder (a live-test copy, a startup smoke run or `AIO_DEV_USER_DATA_PATH`)
+ * instead of the everyday one. Folders found through `HOME` still belong to the everyday app, so start-up housekeeping must
+ * leave them alone. Main process only: false in worker threads and child processes, which never choose a profile.
+ */
+export function isIsolatedHarnessProfile(): boolean { return isolatedProfile; }
 
 /** Set this before importing the app: imported services can create loggers immediately. */
 export function initializeHarnessUserDataPath(app: {
@@ -42,8 +55,9 @@ export function initializeHarnessUserDataPath(app: {
   setPath(name: 'userData', value: string): void;
   getVersion(): string;
 }): void {
-  app.setPath('userData', resolveHarnessUserDataPath({
-    appDataPath: app.getPath('appData'), isPackaged: app.isPackaged, env: process.env,
-  }));
+  const options = { appDataPath: app.getPath('appData'), isPackaged: app.isPackaged, env: process.env };
+  const userDataPath = resolveHarnessUserDataPath(options);
+  isolatedProfile = userDataPath !== everydayUserDataPath(options);
+  app.setPath('userData', userDataPath);
   writeHarnessLiveTestReceipt({ pid: process.pid, isPackaged: app.isPackaged, version: app.getVersion(), ready: false });
 }
