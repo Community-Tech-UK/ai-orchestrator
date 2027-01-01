@@ -145,7 +145,9 @@ export function recordCompletionCost(
       });
       return true;
     }
-    const freeProvider = ['copilot', 'cursor', 'ollama', 'lmstudio'].includes(billingInstance.provider.toLowerCase());
+    // A local-model chat is filed under the default command-line tool, so its provider alone would price it.
+    const freeProvider = billingInstance.runtimeSummary?.kind === 'local-model'
+      || ['copilot', 'cursor', 'ollama', 'lmstudio'].includes(billingInstance.provider.toLowerCase());
     const pricedCost = !isEstimated && !freeProvider
       ? computeProviderTokenCost(billingInstance.provider, model, observedTokens) : undefined;
     const attributionCost = providerCost ?? pricedCost ?? (freeProvider ? 0 : undefined);

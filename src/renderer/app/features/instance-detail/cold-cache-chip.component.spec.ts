@@ -38,6 +38,15 @@ describe('ColdCacheChipComponent', () => {
     expect(button.textContent).toContain('Send with full history');
   });
 
+  it('tells the reader how to reach Send with full history after a failure, using what is on screen', () => {
+    phase.set('failed');
+    const fixture = render();
+    const alert = () => fixture.nativeElement.querySelector('[role="alert"]').textContent.replace(/\s+/g, ' ');
+    expect(alert()).toContain('Press Compact first to switch to Send with full history, then send.');
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click(); fixture.detectChanges();
+    expect(alert()).toContain('Press the send button to send it as it is.');
+  });
+
   it('offers Cancel while compacting and explains a failure', () => {
     phase.set('compacting');
     const fixture = render();

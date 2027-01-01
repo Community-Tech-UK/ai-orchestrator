@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### A Claude second-opinion reviewer's first request lists no connector tools, 1 January 2027
+
+| ID | Current status |
+| --- | --- |
+| LT-1604 | **CLOSED (accepted by James, 1 January 2027; not fixed). Reproduced 31 December 2026 (3 of 3 runs).** Harness's automatic Claude reviewer sends its first request while its connectors are still connecting, so that request lists no connector tool and they arrive as names from the second request; an ordinary chat on the same account lists them in its first. [Detail](#lt-1604). |
+
 ### Retrying live checks after a repair, 29 December 2026
 
 | ID | Current status |
@@ -239,7 +245,7 @@ remediation plan is not extended.
 
 | ID | Current status |
 | --- | --- |
-| LT-1407 | **Reproduced 18 December 2026; not fixed. Priority P2.** A Cursor session (ACP) whose `session/prompt` fails with a context-too-long error is not compacted or retried: the chat ends in `error` with "The provider could not fit this request into its context window ... Reduce the context before resuming." and nothing is resent. Found with the new Cursor overflow stand-in while building capability repair `e5952fd9`; details in [LT-1407](#lt-1407). |
+| LT-1407 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED (18 December 2026, with the Cursor stand-in; a real Cursor overflow's wording is still unobserved). Priority P2.** A Cursor (ACP) prompt refused as too long ended the chat in `error` with nothing compacted or resent. The ACP adapter now settles such a turn `idle`, as it already did for a timeout or a refused permission, so the overflow recovery that runs on the following `error` event is still current and compacts and resends once. The fix is in the shared ACP adapter, so Copilot and Grok get it too (not tried live). Details in [LT-1407](#lt-1407). |
 
 ### Plan Queue passes froze the installed app, 24 December 2026
 
@@ -687,7 +693,8 @@ sections below. The historical reproduction remains unchanged.
 | LT-1164 | P3 | **SOURCE FIX APPLIED 14 NOVEMBER 2026; screen-reader check pending.** Six controls had no accessible name, so a screen reader announced them as unnamed: the Evaluation Preview box on the Hooks screen, the Min Confidence slider on Reviews, and the Max Results, Top K, Start Offset and End Offset number fields on the RLM context browser (the last two were found by the verifier on 14 November; they only render in Slice mode). Found by the 14 November sweep of 44 screens; they predate the tooltip work. | [LT-1164 detail](#lt-1164) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--14-november-2026-test-mac-copy-of-the-dev-app) |
 | LT-1085 | P2 | **SOURCE FIX VERIFIED 2026-11-10; rebuilt dev app rechecked live.** After Claude's own `/compact` (Compact now on a resident session) the chat showed "The model sent no reply. Your message and the work above are kept." with a Retry button, because the compaction turn's empty result was judged an empty model reply. | [LT-1085 detail](#lt-1085) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
 | LT-1088 | P1 | **SOURCE FIX VERIFIED 2026-11-13; rebuilt-app rollout still gated.** With the rewrite-only RTK hook on, `FOO=1 git push`, `timeout 5 git push` and `git -C <dir> push` ran in a Claude session whose project denies `Bash(git push*)`: the hook rewrote them to `FOO=1 rtk git push` and the like, Claude matched its deny rule against the rewritten text and the push executed (it stopped only because the scratch repo had no remote). The hook no longer rewrites a command that starts with a `NAME=value` word, a wrapper such as `timeout`, or `git` plus a global option. | [LT-1088 detail](#lt-1088) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
-| LT-1089 | P4 | **REPRODUCED LIVE 2026-11-13; NOT FIXED.** Renaming a new Claude chat within about 300 ms of its first message makes the title service log "AI title upgrade skipped: no live session and spawning a new CLI for a label is switched off" for that Claude chat. The rename is kept and no second process starts, so only the log reason is misleading; the livetest expects that line only for non-Claude chats. | [LT-1089 detail](#lt-1089) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1211 | P2 | **SUPERSEDED 13 December 2026 by LT-1269 and LT-1310 on main; this item's own source change was removed.** It skipped every model-only window, which after the merge also hid a spent Sonnet allowance from a Sonnet run. A spent Claude Fable week (`claude.weekly-fable` 100%) made Harness treat the whole Claude account as out of usage: the Plan Queue held a Sonnet worker with "claude (sonnet) has no usage left until 11 Dec, 22:00" while the all-models week was at 65% and the standalone CLI answered on Sonnet and Opus. Cause: `quotaEvidenceFromSnapshot` took the highest of every week-length window, model-scoped ones included. Fix: it skips Claude's `claude.weekly-<model>` and `claude.5h-<model>` windows. The loop quota throttle reads the same window list and parked a loop on the Fable window; that second consumer is not changed here. Detail: [LT-1211](#lt-1211). |
+| LT-1089 | P4 | **REPRODUCED LIVE 2026-11-13; SOURCE FIX APPLIED 13 December 2026; rechecked live the same day.** Renaming a new Claude chat within about 300 ms of its first message makes the title service log "AI title upgrade skipped: no live session and spawning a new CLI for a label is switched off" for that Claude chat. The rename is kept and no second process starts, so only the log reason is misleading; the livetest expects that line only for non-Claude chats. | [LT-1089 detail](#lt-1089) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
 | LT-1160 | P2 | **REPRODUCED 2026-11-10; FIXED on this branch and re-checked live 2026-11-14.** The shared Help panel ("Words used in Harness", "Working in a session", "Loop Mode") opens under the title bar. Its own title and Close button sit beneath the status chips and the title-bar drag strip, so a mouse click on the "×" does nothing, and when a glossary word opens the panel the highlighted entry is scrolled flush to the top edge, partly hidden under the chips. Escape and the dark backdrop still close it. | [LT-1160 detail](#lt-1160) | [Phase 4 tooltips live checks](2026-10-10-oct-phase4-tooltips_livetest.md#evidence-run--2026-11-10) |
 | LT-1091 | P2 | **FIXED (the sum now waits after the finish notice); LIVE-RECHECKED 2026-12-07.** The recheck booked a figure equal to the transcript and the audit script. Reproduced 2026-11-14: The "of which helper agents" figure undercounts the helper's own transcript: it is summed from `agent-<id>.jsonl` at the helper's finish notification, which arrives before the Claude CLI appends the helper's final assistant message line, and the later re-sum never refreshes final samples. The check-2 run booked $0.075014 against $0.0837263 for the same helper at repo rates (10.4% short, the final message); an earlier stub run booked all zeros. The sum itself is correct when re-read after the fact. | [LT-1091 detail](#lt-1091) | [Usage burn followups live checks](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-11-13) |
 | LT-1028 | P2 | **FIX LANDED 2026-11-10 (661f79daa); rebuilt-app check pending.** On a Control Center window 840px wide or narrower, the new hub menu (Oct2 later 3.2) stacked all twelve hubs in a column above the page: the Automations page kept 280 of 800px of height, Git 168px, and the last hub was clipped. The narrow-layout strip CSS was written for the old menu's side-by-side groups. Fixed by a one-row sideways strip that keeps its own height and scrolls the open hub into view. | [LT-1028 detail](#lt-1028--the-hub-menu-fills-half-a-narrow-window) | [Oct2 later live checks, section 4](2026-10-20-oct2-later_livetest.md) |
@@ -849,6 +856,14 @@ Source branch had no register entries left (its branch was removed); these rows 
 | LT-1181 | P2 | **FIXED IN WORKTREE 16 NOV 2026; regression-tested; live-rechecked (small chat; the 100K hold is unit-tested only).** The cost sentence shown before a Claude model switch said "starts a new session with a short summary ... the rest does not carry over", but a resident local Claude session switches in place and keeps the whole conversation. The picker showed that sentence under the correct "Switches in place" line, and the held question asked for a yes for the wrong reason. | [LT-1181 detail](#lt-1181) | [Phase D livetest, evidence run 16 Nov 2026](2026-10-20-oct2-phaseD-tokens_livetest.md#evidence-run--2026-11-16-queue-worker-resumed) |
 | LT-1182 | P2 | **FIXED IN WORKTREE 16 NOV 2026; regression-tested; live-rechecked.** After a person approved a permission request once ("Allow this once"), the respawned Claude adapter was no longer a resident session, so Compact now silently replaced the session (new process, new session id, short summary) instead of compacting in place, and occupancy fell back to aggregate-only. | [LT-1182 detail](#lt-1182) | [Phase D livetest, evidence run 16 Nov 2026](2026-10-20-oct2-phaseD-tokens_livetest.md#evidence-run--2026-11-16-queue-worker-resumed) |
 | LT-1183 | P1 | **OPEN, FIX IN WORKTREE (16 NOV 2026).** A Claude session resumed with `--resume` and no re-sent Harness system prompt (the CLI is assumed to restore it from 2.1.267) loses that prompt once the conversation has been compacted: after Compact now then an app restart and history restore, or after a resume then Compact now. The whole Harness overlay is gone, including the reviewer rule, while the Sonnet helper setting still applies, so a review helper from an Opus root runs on Sonnet. | [LT-1183 detail](#lt-1183) | [Phase D livetest, evidence run 16 Nov 2026 (fourth session)](2026-10-20-oct2-phaseD-tokens_livetest.md#evidence-run--2026-11-16-queue-worker-fourth-session) |
+| LT-1329 | P3 | **SUPERSEDED 19 December 2026 by main's failure-copy table (`4f174de14`, `bea03ffbe`); this item's own `describeRun` change was removed because it bypassed the plain wording main gives overlapping and missed runs. Two stored reasons main did not list (a cancelled pending run, a busy conversation) now have plain wording in `automation-failure-copy.ts`.** Every scheduled run that Harness skipped on purpose read "Something went wrong." on the Automations page, including each greyed "Nothing changed" row from a check that found nothing, with the real reason hidden under Details. Cancelled runs, and a run stopped because its check could not run, did the same. Cause: `describeRun` put every stored `error` through the failure translator, which answers "Something went wrong." for anything it does not list. Detail: [LT-1329](#lt-1329). | [LT-1329 detail](#lt-1329) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1330 | P2 | **SOURCE FIX APPLIED 13 December 2026; offer and send rechecked live on a rebuilt screen.** The "Compact first" offer for a Claude chat left for over 70 minutes could never appear with default settings: idle chats are put to sleep after 30 minutes and the offer required an awake one. A chat away 1 h 28 min with 237K of context showed nothing and would have rewritten the whole conversation on its next message. The 13 November pass used a 3-minute threshold, inside the 30, so it did not see this. Fix: a sleeping session is offered too, and is woken before it is compacted. Detail: [LT-1330](#lt-1330). | [LT-1330 detail](#lt-1330) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1333 | P3 | **SOURCE FIX APPLIED 13 December 2026; rechecked live on a rebuilt dev app copy.** After a successful "Compact now" on an OpenCode 2.x session the chat also said "The model sent no reply. Your message and the work above are kept.", with a Retry button. A compaction turn has no answer text by design and only the Claude adapter marked its compaction turns. Detail: [LT-1333](#lt-1333). | [LT-1333 detail](#lt-1333) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1336 | P2 | **SOURCE FIX APPLIED 13 December 2026; rechecked live on the Windows PC.** A chat with a local model was priced as if it were Claude: 12 short turns on a model running on the PC showed about $0.87, and the same amount counts in the cost records and spend totals. Detail: [LT-1336](#lt-1336). | [LT-1336 detail](#lt-1336) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1337 | P3 | **SOURCE FIX APPLIED 13 December 2026; rechecked live on the Windows PC.** After "Compact now" on a chat that reports no new size until the next reply, the divider read "Context compacted in place (32% → 32%)", as if nothing had shrunk. Detail: [LT-1337](#lt-1337). | [LT-1337 detail](#lt-1337) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1339 | P4 | **SOURCE FIX APPLIED 13 December 2026; regression-tested.** When "Compact and send" failed, the notice told the user to choose "Send with full history", but the button on screen read "Compact first". Detail: [LT-1339](#lt-1339). | [LT-1339 detail](#lt-1339) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1340 | P4 | **SOURCE FIX APPLIED 13 December 2026; regression-tested; rechecked live.** When the Claude process dies during a compaction, Harness sends its own "your previous turn was cut off, pick the task back up" prompt before the restart from summary replaces the session. Detail: [LT-1340](#lt-1340). | [LT-1340 detail](#lt-1340) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
+| LT-1341 | P2 | **SOURCE FIX APPLIED 13 December 2026; regression-tested; the trial report rerun on real data.** The compression trial report answered "off" only because its line reader cut valid records in two; with whole records it answers "sessions-only". The other transcript reports shared the reader. Detail: [LT-1341](#lt-1341). | [LT-1341 detail](#lt-1341) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
 
 <a id="lt-1419"></a>
 
@@ -1356,6 +1371,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1433 | P3 | **FIXED 2026-12-26; independent verification pending.** LC2 of the leaner-sessions live checks now compares saved turns with the CLI's counter (`npm run audit:turn-totals`), checks every turn it cannot compare, and passes. See [LT-1433](#lt-1433). |
 | LT-1434 | P2 | **OPEN; REPRODUCED 2026-12-21 from stored data; cause not established.** In some Claude chats the saved usage falls short of the CLI's own count, so cost figures read low. See [LT-1434](#lt-1434). |
 | LT-1438 | P3 | **FIXED 2026-12-21; independent verification pending.** LC6 of the leaner-sessions live checks counted from midnight, so two briefs the old build wrote failed it. See [LT-1438](#lt-1438). |
+| LT-1585 | P3 | **OPEN. Seen repeatedly on 23 December 2026, not reproduced on 31 December (9 instant approvals on a test-Mac copy).** A held Harness tool call approved within milliseconds by a script came back to the model as "deferred, not run" and it kept retrying. See [LT-1585](#lt-1585). |
 
 ## LT-1288
 
@@ -15483,7 +15499,7 @@ Rewrite-only mode never rewrites a command in which any segment starts with a `N
 
 ### LT-1089 — A renamed Claude chat logs "no live session" for its skipped title upgrade
 
-**Status: reproduced 13 November 2026; not fixed (diagnostic wording only).**
+**Status: source fix applied 13 December 2026; rechecked live the same day (a chat renamed within 60 ms of its first message kept the name and logged no skip line). The title service now asks whether the chat was renamed before it logs the skip.**
 
 ### Observed behaviour
 
@@ -20351,6 +20367,178 @@ Dev copy on the test Mac, window 800 x 600 CSS pixels (the `minWidth`/`minHeight
 Every control of the banner is visible and clickable at 800 x 600, for a request that shows the confirmation box and the duration list. Check on a rebuilt copy at 800, 1024 and 1280 wide.
 
 
+
+## LT-1211
+
+### LT-1211 — A spent model-scoped Claude week vetoes the whole Claude account
+
+**Status: superseded 13 December 2026.** A source fix was applied on 7 December and rechecked live. Main then fixed the same defect per model (LT-1269, LT-1310: `weekly-window-model.ts`), so this item's change was removed; the acceptance below is now met by that rule, and `account-quota-evidence.spec.ts` on main carries the cases.
+
+### Observed behaviour
+
+Dev app (this Mac, Claude CLI 2.1.337, Electron 42.11.18), Plan Queue run with a Claude Sonnet worker. The run sat in `awaiting-slot` with "Waiting for usage: claude (sonnet) has no usage left until 11 Dec, 22:00". `quotaGetProvider('claude')` held three windows: `claude.weekly` 65% used, `claude.weekly-fable` 100% used, `claude.credits` 1.3%. The standalone CLI at the same moment answered `--model sonnet` and `--model opus` with `rate_limit_event` status `allowed_warning`, `seven_day` utilisation 0.64 to 0.65, and answered `claude-fable-5-2` with `seven_day_overage_included` rejected (on overage). So only the Fable week was spent.
+
+### Root cause
+
+`quotaEvidenceFromSnapshot` (`src/main/providers/account-pool/account-quota-evidence.ts`) sets `weeklyPct` to the maximum over every window whose name reads as a week. `claude.weekly-fable` counted, so `weeklyPct` was 100, `planExhausted` was true and the account was treated as credits-only. `CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS` already says only `claude.5h` and `claude.weekly` limit every model; this function did not use it. `plan-queue-route-usage.ts` (`signInSpent`) and the account selector read that evidence.
+
+### Required behaviour and acceptance
+
+A model-scoped Claude window never vetoes the account. Acceptance: `account-quota-evidence.spec.ts` cases "ignores a spent model-scoped Claude window" and "still vetoes a Claude account whose account-wide week is spent" pass; in the rebuilt dev app the same Plan Queue run starts a Claude worker at once and lands (run `e6b25fa1`, worker round and Codex checker PASS).
+
+### Not fixed here
+
+`loop-quota-throttle.ts` `evaluateQuotaThrottle` picks the most-used non-overage window as the binding constraint without regard to the loop's model, so a loop parked on `claude.weekly-fable` (log `Loop parked on provider limit ... source: quota`, resume 11 Dec) while Sonnet had room. It downshifts to Sonnet only when a `claude.weekly-sonnet` window is in the snapshot, which it was not. Needs its own decision on which windows bind which model.
+
+## LT-1329
+
+### LT-1329 — Skipped scheduled runs read "Something went wrong."
+
+**Status: superseded 19 December 2026. The 13 December `describeRun` change showed every skipped or cancelled run's stored text verbatim; verifier round 2 found that it dropped main's plain wording for overlapping and missed runs, so it was removed and main's translation table is used. "Pending automation run cancelled" and the busy-conversation skip were the two stored reasons the table lacked; both are added with a test in `automation-run-display.spec.ts`.**
+
+### Observed behaviour
+
+Dev app copy on the test Mac, 13 December 2026. A scheduled job running every minute with a check command (`cat state.txt`, unchanged) recorded correct greyed "Nothing changed" rows with no session, but each row also read "Something went wrong.". The stored sentence, "Checked at ...: nothing changed, so the AI was not started.", was only under Details.
+
+### Root cause
+
+A skipped run stores its reason in `AutomationRun.error` (`automation-pre-check-gate.ts`, `automation-store.ts`, `catch-up-coordinator.ts`, `thread-wakeup-runner.ts`). `describeRun` (`automation-run-display.ts`) passed any `error` to `presentAutomationFailure`, which returns "Something went wrong." for text it does not list. The check's own failure sentence, "The check could not run, so this run stopped.", was not listed either.
+
+### Required behaviour and acceptance
+
+A skipped or cancelled run shows its stored sentence as it is, with no Details unless there is an output summary. A run stopped by a failed check says so. Acceptance: the cases under "a run that Harness skipped or cancelled on purpose" in `automation-run-display.spec.ts`, and the greyed rows on the Automations page show the "nothing changed" sentence.
+
+## LT-1330
+
+### LT-1330 — The compact-first offer never appears for a chat that has been put to sleep
+
+**Status: source fix applied 13 December 2026.**
+
+### Observed behaviour
+
+Dev app copy on the test Mac, default settings. A Claude Sonnet chat with 237,349 tokens of context was left idle. At 70 minutes its status was `hibernated`, the composer showed no offer and the button read "Send message". The installed app's settings also have "Close idle agents after" at 30 minutes and "compact first" on.
+
+### Root cause
+
+`runIdleHibernationSweep` (`idle-hibernation-sweep.ts`) hibernates idle root sessions after `autoTerminateIdleMinutes` (default 30). `evaluateColdCacheResume` (`cold-cache-resume.ts`) offered only when the status was `idle`, after `COLD_CACHE_IDLE_MS` (70 minutes).
+
+### Required behaviour and acceptance
+
+The offer appears on a sleeping or just-woken Claude session that meets the size and time tests; sending with it wakes the session, compacts, then sends. A failed wake gives the text back and sends nothing. Acceptance: the hibernated cases in `cold-cache-resume.spec.ts` and `cold-cache-resume.service.spec.ts`, and the live send recorded in the owning livetest (chip shown, "Context compacted in place (24% → 2%)", then the answer).
+
+## LT-1333
+
+### LT-1333 — "The model sent no reply" after a successful OpenCode compaction
+
+**Status: source fix applied 13 December 2026; rechecked live the same day (a native compaction showed only "Compaction completed." and the boundary).**
+
+### Observed behaviour
+
+OpenCode 2.5.1, dev app copy on the test Mac, a loopback scripted model. "Compact now" reported method `native` and kept the session id. The chat showed "Compaction completed.", then "The model sent no reply. Your message and the work above are kept." (`source: empty-result`, `action: retry`), then the boundary divider. It happened on both native compactions.
+
+### Root cause
+
+`AcpCliAdapter.sendMessage` sends `/compact` as an ordinary prompt and completes the turn with empty content. `adapter-turn-ending-observation.ts` treats that as an empty reply unless the response carries `compactionTurn`, which only `claude-cli-adapter.ts` set.
+
+### Required behaviour and acceptance
+
+A native compaction turn is not reported as an empty reply. Acceptance: `acp-native-compaction.integration.spec.ts` asserts the mark on the compaction turn and not on an ordinary one; in the dev app "Compact now" on an OpenCode session shows no "sent no reply" notice.
+
+## LT-1336
+
+### LT-1336 — A local-model chat is priced as Claude
+
+**Status: source fix applied 13 December 2026; rechecked live the same day on a rebuilt Windows copy (the local chat showed no cost).**
+
+### Observed behaviour
+
+Dev app copy on the Windows PC, a chat with `deepseek-r1:7b` on Ollama. The header showed `≈$0.87` and the footer `≈$1.77` across two such chats; `contextUsage.costEstimate` was 0.867.
+
+### Root cause
+
+A local-model session keeps `instance.provider` set to the default command-line tool (`claude`), with the local target only on `runtimeSummary`/the runtime target. `recordCompletionCost` decided a turn was free from the provider name alone, so it priced the tokens with Claude's fallback price.
+
+### Required behaviour and acceptance
+
+A local-model turn is booked at $0 as a known cost. Acceptance: `communication-completion-cost.spec.ts` covers it; in the dev app a local-model chat shows no dollar figure.
+
+## LT-1337
+
+### LT-1337 — An unmeasured compaction is shown as "32% → 32%"
+
+**Status: source fix applied 13 December 2026; rechecked live the same day (the divider read "was 30%, new size shows after the next reply").**
+
+### Observed behaviour
+
+The same Windows copy: "Compact now" reduced the stored history (29,284 to 12,305 estimated tokens in the log), and the divider read `Context compacted in place (32% → 32%)`.
+
+### Root cause
+
+When the adapter returns no fresh reading, `buildPostCompactionUsage` copies the previous one and marks it `awaiting-post-compaction-usage`. The label ignored that mark and printed the copy as the new size.
+
+### Required behaviour and acceptance
+
+The divider does not claim a new size that has not been measured. Acceptance: `message-format.service.spec.ts` covers it; in the dev app the divider says the new size shows after the next reply.
+
+## LT-1339
+
+### LT-1339 — The failed-compaction notice names a button that is not on screen
+
+**Status: source fix applied 13 December 2026; regression-tested.**
+
+### Observed behaviour
+
+Dev app copy on the test Mac. "Compact and send" was made to fail. The chip read "Harness could not compact this conversation, so nothing was sent. Your message is back in the box. Choose "Send with full history" to send it as it is.", while the only toggle button read "Compact first".
+
+### Root cause
+
+The notice in `cold-cache-chip.component.ts` was fixed text. The toggle button is labelled with the other choice, so while "compact first" is selected it does not read "Send with full history".
+
+### Required behaviour and acceptance
+
+The notice tells the user to press something that is on screen in either state. Acceptance: the failed-state cases in `cold-cache-chip.component.spec.ts`.
+
+## LT-1340
+
+### LT-1340 — A "continue your task" prompt is sent into a session that is about to be replaced
+
+**Status: source fix applied 13 December 2026; regression-tested; rechecked live on the test Mac.**
+
+### Observed behaviour
+
+Dev app copy on the test Mac. The Claude process was killed while "Compact and send" was compacting. The chat showed "Continuing the interrupted turn automatically (attempt 1 of 2)" and sent "Your previous turn was cut off... Pick the task back up". The compaction then fell back to restart-with-summary, which replaced that session, and the typed message was sent after it.
+
+### Root cause
+
+A native compaction runs as a turn, so the session is `busy` while it runs. When the process dies, the exit handler moves the session `busy` to `respawning`, and `InstanceReasoningCollapseContinuation` (`instance-reasoning-collapse-continuation.ts`) took any `busy` to `respawning` change as a cut-off user turn. Once the restart notice arrived it sent the crash continuation prompt, while `CompactionCoordinator.executeCompaction` was already falling back to restart-with-summary for the same exit.
+
+### Fix
+
+`onStateChanged` no longer marks the turn as cut off while the session is compacting. The continuation asks the compaction coordinator (`isCompacting`, which stays set through the fallback) directly. Regression test: "does not continue a process exit that happens while the session is being compacted" in `instance-crash-turn-continuation.spec.ts` (fails without the fix, passes with it).
+
+### Required behaviour and acceptance
+
+A process exit during a compaction is handled by the compaction fallback alone. Acceptance: repeat the kill during "Compact and send"; no "Continuing the interrupted turn" notice and no continuation prompt appear, and the typed message is still delivered or returned to the box. Rechecked live 13 December 2026 (see the livetest document): with the process killed during a manual compaction, the compaction fell back to restart-with-summary and the transcript holds no "Continuing the interrupted turn" notice and no "Pick the task back up" prompt.
+
+## LT-1341
+
+### LT-1341 — The transcript reports cut records in two at invisible line-separator characters
+
+**Status: source fix applied 13 December 2026; regression-tested; rechecked on real data.**
+
+### Observed behaviour
+
+`npm run audit:rtk-trial -- --since 2026-10-19` reported 85 unparsable transcript lines, marked every check "NOT MEASURED" and ended "Setting to apply: off." The same transcripts parse with no bad line when split on newlines. After the fix the same command reports no unparsable line and ends "Setting to apply: sessions-only.". The December plan 12 live check applies this answer on or after 21 December.
+
+### Root cause
+
+The readers used `node:readline`, which also ends a line at U+2028 and U+2029. JSON leaves both unescaped inside strings, so one record containing either became two unreadable halves. `rtk-trial-report.mjs`, `claude-transcripts.mjs`, `token-leak-count.mjs`, `plan-read-count.mjs`, `repo-map-trial-report.mjs`, `measurement-kit.mjs` and `coder-trial-reconcile.mjs` all read JSONL that way.
+
+### Required behaviour and acceptance
+
+A JSONL reader splits on "\n" only (`transcriptLines` in `scripts/lib/claude-transcripts.mjs`; the same defect was also filed on `main` as [LT-1431](#lt-1431), and this branch keeps that reader for every script). Acceptance: the U+2028 case in `rtk-trial-report.spec.ts`, and the real report shows no "Transcript evidence unknown" line.
+
+
 ## LT-1327
 
 ### LT-1327: an account whose Fable allowance is spent keeps losing Opus sessions to another account
@@ -21742,41 +21930,27 @@ Confirmed 25 December 2026: with the 24 December gateway file put back, those tw
 
 ## LT-1407
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1407-archived-detail).
+
 ### LT-1407 — A Cursor (ACP) context overflow is not compacted or retried
 
-**Status: reproduced 18 December 2026 on a test Mac dev copy; not fixed. Priority P2.** Found by the Cursor overflow stand-in
-(`scripts/remote-checks/cursor-overflow-stand-in.js`, capability repair `e5952fd9`), which proves the cue, not the fix.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1407-archived-detail).
 
 ### Observed behaviour
 
-Dev copy, a `cursor` chat whose `cursor-agent` is the stand-in. One ordinary message was answered; the next, containing the marker,
-failed `session/prompt` with a JSON-RPC error whose text ("Prompt is too long ... exceeds the maximum ...") is on Harness's overflow
-phrase list. App log: "Context overflow detected via output path". There was no "Context overflow detected, attempting compaction",
-no compaction notice, no new provider session and no resend. The chat ended `error` with the turn-ending notice above. The same
-text on the Antigravity stand-in (a thrown error, not an event) compacts and resends once. Two runs, same result.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1407-archived-detail).
 
 ### Root cause
 
-Traced from code and one temporary log line (removed). `AcpCliAdapter.sendInputImpl` emits the error output, then `status: error`,
-then the `error` event, and does not throw once the prompt write was accepted. The error event reaches
-`InstanceCommunicationOverflowPolicy.compactThenMaybeRetry` through `recoverAdapterErrorOverflow`, which returns silently when
-`dispatch.isRecoveryCurrent()` is false (`instance-communication-overflow-policy.ts`). The temporary line showed
-`recoveryCurrent: false` at entry. `InstanceContinuationDispatch.onState` invalidates the instance's recovery epoch when the state
-becomes `error` (`instance-continuation-dispatch.ts`), which the adapter's earlier `status: error` causes. The invalidating call
-itself was not logged.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1407-archived-detail).
 
 ### Required behaviour and acceptance
 
-A Cursor overflow of this shape produces one compaction, a restart from a summary on a new provider session and one delivery of the
-cut-off request, as the Antigravity path does. Acceptance: a spec that drives the real communication layer with an ACP-shaped
-adapter (output error, `status: error`, then `error` event, no throw) and expects one compaction and one resend; live, the stand-in
-overflow shows the compaction notice, a changed `sessionId` and a stand-in log with one overflow then one reply carrying
-`hasSummary` and `hasInterruptedRequest`. The wording of a real Cursor overflow is not captured, so a real-provider observation stays
-separate. Other ACP providers that reach `handleInstanceAdapterError` this way (Copilot, Grok) may share the gap and were not tried.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1407-archived-detail).
 
 ### Fix
 
-Not started.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1407-archived-detail).
 
 <a id="lt-1415"></a>
 
@@ -23169,3 +23343,77 @@ and still refuses a partial result. Ordinary nightly runs must keep their skip r
 **Fix (31 December 2026):** the card passes `instance().providerSessionId` to the peek. `session-hover-details.component.spec.ts` ("asks for the to-do list under the id the provider assigned") failed on the old code and passes.
 
 **Seen on a rebuilt copy (31 December 2026):** disposable copy on the test Mac (port 9468), the session above hovered at its name read `Make a short to-do list / Ready / Step 2 of 3: Stand-in step two`; `remove` left no session and the copy was stopped.
+
+## LT-1585
+
+### LT-1585 — an approval given within milliseconds did not run the held call
+
+**Status: open. Observed 23 December 2026; not reproduced 31 December 2026. Priority P3 (a person cannot answer that fast; an
+automatic approver might).** Origin: the Step 10 before/after prompts of the 10 October token-levers live checks.
+
+### Observed behaviour
+
+23 December, test-Mac dev copy, Claude Sonnet, Auto-approve off: a script approved a held Harness tool call within
+milliseconds; the call came back to the model as "deferred, not run" and it kept retrying. One approval given after 10
+seconds ran first time, and the script then waited 8 seconds. The failing runs' transcripts were not kept.
+
+31 December, a test-Mac dev copy of the 10 October token-levers branch (Claude CLI 2.1.358), approvals answered at once:
+three `Bash` calls, three `mcp__orchestrator__list_automations` calls and three `mcp__orchestrator__create_automation` calls
+all ran first time (the three automations were saved, then deleted), and the six Bash and list transcripts hold no "deferred"
+text.
+
+### Root cause
+
+Not established. The approval resume code (`deferred-permission-handler.ts`, the defer hook and the approval request flow)
+did not change between the two builds. LT-1139 and LT-1275 (both fixed before 23 December) are other faults on the same
+path. Untested idea: an answer that arrives before the held CLI has saved the deferred call to its session file.
+
+### Required behaviour and acceptance
+
+An approved call runs once, however quickly the approval is given.
+
+- [ ] Reproduce, keeping the session transcript and `app.log` from the failing approval.
+- [ ] After a fix (or once the cause is known to be gone), repeated immediate approvals of a held call run first time.
+
+<a id="lt-1604"></a>
+
+## LT-1604 — A Claude second-opinion reviewer's first request lists no connector tools
+
+**Status: closed as accepted by James on 1 January 2027, not fixed; reproduced 31 December 2026, 3 of 3 runs. Was priority
+P3 (no wrong verdict or extra cost seen; the reviewer cannot use a connector on its first turn).** Origin: Step 4 "One automatic second opinion with a Claude reviewer" in
+`2026-10-10-oct-phase1-token-levers_livetest.md` (see its "Verifier round 3 fixes, 31 December 2026" section).
+
+### Observed behaviour
+
+31 December 2026, a test-Mac dev copy of the 10 October token-levers branch, Claude CLI 2.1.358, ClaudeAdapt-3 sign-in.
+Harness's automatic second opinion of a Codex chat ran a Claude Sonnet reviewer (`--tools Read,Grep,Glob,ToolSearch,Skill`,
+`--permission-mode dontAsk`, `--max-turns 8`, session `1c14df45`). Its first request (20:36:26) lists Glob, Grep, Read, Skill,
+the verdict tool, ToolSearch and Claude's deferred placeholders, and **no** connector tool; it names six servers as still
+connecting (`claude.ai Claude Data`, `claude.ai Claude Docs`, `claude.ai Meetings` and three plugin servers). The second
+request lists 44 connector tools as bare names, plus three Claude Docs tools in full. Two earlier reviewer runs that day had
+the same shape. Control in the same copy and account: an ordinary Harness Claude Sonnet chat's first conversation request
+(after Claude's own title request) lists 214 connector tools as bare names from 10 servers, plus the same three in full.
+Receipt: `2026-10-10-oct-phase1-token-levers_evidence/queue-1744f1-20261231/step4-reviewer-vs-chat-requests.json`
+(names and token counts only).
+
+### Root cause
+
+Not established in code. The reviewer is a one-shot print run whose prompt is ready at launch, so Claude sends the first
+request before its connector servers finish connecting; the chat's first request goes later (after the title request),
+when they have. Tool search stays on for the reviewer, so this is timing, not the reviewer's tool limit. Claude CLI
+2.1.358 reads `MCP_CONNECTION_NONBLOCKING` and `MCP_CONNECT_TIMEOUT_MS` (names found in the binary). A reviewer run on the
+same account with `MCP_CONNECTION_NONBLOCKING=0` (31 December, the livetest's "Verifier round 2 fixes", run 3) waited: its
+first request listed the 44 connector names (`step4-reviewer-first-request.json`). The reviewer launch (`readOnlyReview` in
+`claude-cli-argv-builder.ts`) sets neither setting.
+
+### Required behaviour and acceptance
+
+Either the reviewer's first request lists the connector tools as names only, or James accepts names-only-from-the-second-
+request as enough (the Step 4 line's question, recommended yes, because the check guards against tool search switching off,
+and it stayed on). If he accepts, close this as accepted, not fixed.
+
+- [x] Decide: fix, or James accepts the current shape. James accepted it on 1 January 2027 ("go with our recommendation",
+  answering the set-aside question for queue item 1744f1).
+- [ ] Not needed (accepted, not fixing): in a rebuilt copy on a permitted Claude account, one automatic Claude reviewer's first request lists the
+  connector tools as names only, the reviewer still has no Edit, Write, Bash or Agent tool, and the verdict returns within
+  the 8-turn cap.

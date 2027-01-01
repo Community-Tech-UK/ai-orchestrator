@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { DisplayItem } from './display-item-processor.service';
 import { OutputMessage } from '../../core/state/instance.store';
 import { providerName } from '../../../../shared/display-names';
+import { POST_COMPACTION_ESTIMATE_SOURCE } from '../../../../shared/utils/context-occupancy';
 import { summariseTurn } from '../../../../shared/summarise-turn';
 import { collectTurnToolEvents } from '../../../../shared/turn-tool-events';
 
@@ -147,7 +148,9 @@ export class MessageFormatService {
     if (!meta) return 'Context compacted';
 
     const prev = meta['previousUsage'] as { percentage?: number } | undefined;
-    const next = meta['newUsage'] as { percentage?: number } | undefined;
+    const next = meta['newUsage'] as { percentage?: number; source?: string } | undefined;
+    // Until a reply is measured, the "new" reading is only a copy of the old one.
+    const unmeasured = next?.source === POST_COMPACTION_ESTIMATE_SOURCE;
     const method = meta['method'] as 'native' | 'restart-with-summary' | 'self-managed' | undefined;
     if (method === 'self-managed') {
       if (prev?.percentage !== undefined && next?.percentage !== undefined) {
@@ -162,6 +165,9 @@ export class MessageFormatService {
       return prev?.percentage !== undefined
         ? `Continued from a summary · was ${Math.round(prev.percentage)}%, new size shows after the next reply`
         : 'Continued from a summary · new size shows after the next reply';
+    }
+    if (unmeasured && prev?.percentage !== undefined) {
+      return `Context compacted in place · was ${Math.round(prev.percentage)}%, new size shows after the next reply`;
     }
     if (prev?.percentage !== undefined && next?.percentage !== undefined) {
       return `Context compacted in place (${Math.round(prev.percentage)}% → ${Math.round(next.percentage)}%)`;

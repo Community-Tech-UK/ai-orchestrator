@@ -67,6 +67,17 @@ describe('recordCompletionCost per-turn booking', () => {
     return { rows, stop };
   }
 
+  it('never prices a local-model chat, whichever command-line tool the session is filed under', () => {
+    const instance = { ...chatInstance(), currentModel: 'deepseek-r1:7b',
+      runtimeSummary: { kind: 'local-model' } } as unknown as Instance;
+    const response = { content: 'ok', usage: { inputTokens: 30_000, outputTokens: 500 } } as unknown as CliResponse;
+    const { rows } = capture(() => recordCompletionCost('local-model-instance', instance, response));
+
+    expect(getCostTracker().getEntries()[0]!.cost).toBe(0);
+    expect(instance.contextUsage.costEstimate ?? 0).toBe(0);
+    expect(rows[0]).toMatchObject({ costKnown: true, usage: { cost: 0 } });
+  });
+
   it('books a zero-cost turn record when a turn reports no usage at all (A#158)', () => {
     const instance = chatInstance();
     const response = { content: 'no usage reported' } as unknown as CliResponse;

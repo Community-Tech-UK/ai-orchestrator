@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /** Offline audit of the saved Haiku/Sonnet trial. Reads files; writes JSON to stdout only. */
-import { createReadStream } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { transcriptLines } from './lib/claude-transcripts.mjs';
 
 const ARMS = { A: undefined, H: 'high', HM: 'max', S1: 'low', S2: 'medium', S3: 'high', S4: 'max' };
 const key = r => `${r.taskId}|${r.armId}|${r.runNumber}`;
@@ -32,14 +31,12 @@ async function auditLog(dir, path) {
   const result = { path, usd: 0, invocationsWithoutCost: 0, versions: [], models: [], efforts: [], turnCaps: [], warning: false, limited: false };
   const versions = new Set(), models = new Set(), efforts = new Set(), turnCaps = new Set();
   const hash = createHash('sha256'); let currentCost = null, started = false;
-  const stream = createReadStream(join(dir, path)); stream.on('data', chunk => hash.update(chunk));
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const closeInvocation = () => {
     if (!started) return;
     if (currentCost === null) result.invocationsWithoutCost++;
     else result.usd += currentCost;
   };
-  for await (const raw of lines) {
+  for await (const raw of transcriptLines(join(dir, path), chunk => hash.update(chunk))) {
     const line = raw.trim();
     if (line.startsWith('=== ')) {
       closeInvocation(); started = true; currentCost = null;

@@ -363,6 +363,7 @@ export class IpcMainHandler {
           ? requestCopilotTitle((sessionId) => this.instanceManager.getInstance(sessionId), id, text)
           : Promise.resolve(null)),
       }, instanceId, description));
+    getAutoTitleService().setRenamedCheck((instanceId) => this.instanceManager.getInstance(instanceId)?.isRenamed === true);
     getAutoTitleService().setFirstReplySource((instanceId) =>
       awaitFirstReply(this.instanceManager, instanceId));
     registerMagicPromptHandlers();

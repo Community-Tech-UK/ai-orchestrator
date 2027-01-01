@@ -29,6 +29,7 @@
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
 export const RETURN_GAP_MS = 5 * 60 * 1000;
 export const COLD_GAP_MS = 55 * 60 * 1000;
@@ -179,10 +180,14 @@ export function listTranscripts(projectsDir) {
  * The lines of a transcript, split at newlines only. Node's `readline` also
  * splits at U+2028 and U+2029, which are legal unescaped inside a JSON string,
  * so it breaks an entry holding one into pieces that do not parse.
+ * `onBytes` sees each raw block as it is read, for a caller that also hashes the file.
  */
-export async function* transcriptLines(path) {
+export async function* transcriptLines(path, onBytes) {
+  const decoder = new StringDecoder('utf8');
   let pending = [];
-  for await (const chunk of createReadStream(path, { encoding: 'utf8' })) {
+  for await (const bytes of createReadStream(path)) {
+    onBytes?.(bytes);
+    const chunk = decoder.write(bytes);
     let start = 0;
     for (let end = chunk.indexOf('\n'); end !== -1; end = chunk.indexOf('\n', start)) {
       pending.push(chunk.slice(start, end));
@@ -192,7 +197,8 @@ export async function* transcriptLines(path) {
     }
     if (start < chunk.length) pending.push(chunk.slice(start));
   }
-  if (pending.length > 0) yield pending.join('');
+  const last = pending.join('') + decoder.end();
+  if (last) yield last;
 }
 
 function asRecord(value) {

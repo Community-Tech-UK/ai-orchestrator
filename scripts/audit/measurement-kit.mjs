@@ -1,8 +1,7 @@
 // Read-only audit rules: label observed/modelled; coverage first; >=3 repeats;
 // ±3% is noise; exclude research sweeps; deduplicate message IDs; read/write/output
 // mix accompanies every ratio. Only normalized, explicitly classified exports enter.
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { transcriptLines } from '../lib/claude-transcripts.mjs';
 
 const kinds = new Set(['human', 'queue', 'loop', 'scheduled', 'research-sweep']);
 const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -12,7 +11,7 @@ async function scan(file) {
   const coverage = { kind: 'coverage', observed: true, lines: 0, accepted: 0, invalid: 0, duplicates: 0, researchExcluded: 0, contextMeasured: 0, toolMeasured: 0 };
   const seen = new Set();
   const events = [];
-  for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
+  for await (const line of transcriptLines(file)) {
     if (!line.trim()) continue;
     coverage.lines++;
     let row;

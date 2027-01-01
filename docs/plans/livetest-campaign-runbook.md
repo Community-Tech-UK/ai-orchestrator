@@ -175,6 +175,9 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   'opencode', model: 'ltlocal/scripted', workingDirectory: <the receipt's folder>})` and send a message containing
   `LT:silent`: the first request that carries tools gets the stream's headers and then nothing for `--hold-ms`; the retry
   is answered at once. `status` prints counts only (including how long the held stream lasted before OpenCode closed it);
+  the scripted model reports about one prompt token per four request characters, so context readings rise with the history and
+  fall after a compaction. OpenCode keeps a retry's cause only in its database write-ahead log (`opencode.db-wal`) once the
+  retry has recovered: the current tables and `opencode.log` no longer show it;
   `stop` ends the server but keeps the install (end the session, `stop`, then `start` again for a second case: `start` is
   refused while a server runs); `remove` ends the server (and any OpenCode background service the fixture's launcher started) and deletes the fixture folder (run it in the clean-up).
   For OpenCode **2.0.18** (below the app's own minimum of 2.0.30, so only for observations made over ACP) use `install --opencode-version 2.0.18`,

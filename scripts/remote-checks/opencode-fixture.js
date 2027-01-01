@@ -20,7 +20,8 @@
  *       Ends any OpenCode background service an earlier run left, writes OpenCode's global config in the fixture
  *       (`<fixture>/home/config/opencode/opencode.json`: the one enabled provider is `ltlocal`, with the models `ltlocal/scripted` and
  *       `ltlocal/scripted-b`, pointing at 127.0.0.1:<listen-port>; the working folder `<fixture>/work` stays empty) and starts a
- *       loopback model server in the background. A
+ *       loopback model server in the background. It reports about one prompt token for every four characters of a request,
+ *       so a client's context reading rises with the history and falls after a compaction. A
  *       message containing `LT:silent`
  *       makes the first --hold-requests requests that carry tools send the stream's headers and then nothing for --hold-ms
  *       (over OpenCode's own five-minute default timeout); every other request, a retry included, gets a short fixed reply.
@@ -690,7 +691,9 @@ function createModelServer(options = {}) {
       const send = (delta, finish, extra = {}) => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       send({ role: 'assistant', content: text }, null);
-      send({}, 'stop', { usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } });
+      // About four characters a token, so the client's context reading follows what it really sent: it falls after a compaction.
+      const promptTokens = Math.ceil(raw.length / 4);
+      send({}, 'stop', { usage: { prompt_tokens: promptTokens, completion_tokens: 10, total_tokens: promptTokens + 10 } });
       res.end('data: [DONE]\n\n');
       counts.completed += 1;
       log({ event: 'replied', withTools, compaction });

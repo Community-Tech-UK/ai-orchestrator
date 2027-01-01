@@ -227,6 +227,7 @@ export class AutoTitleService {
   private processed = new Set<string>();
   private liveTitleSource?: (instanceId: string, description: string) => Promise<string | null>;
   private firstReplySource?: (instanceId: string) => Promise<string | null>;
+  private wasRenamed?: (instanceId: string) => boolean;
   private cliSpawnEnabled = TITLE_CLI_SPAWN_ENABLED;
   /** Instances (or `''` for callers with none) already told the upgrade was skipped. */
   private skipLogged = new Set<string>();
@@ -238,6 +239,11 @@ export class AutoTitleService {
   /** Supplies the assistant's first reply for a session whose subject is only in a pasted picture. */
   setFirstReplySource(source: (instanceId: string) => Promise<string | null>): void {
     this.firstReplySource = source;
+  }
+
+  /** Answers whether the user has renamed a session since its title was first asked for. */
+  setRenamedCheck(check: (instanceId: string) => boolean): void {
+    this.wasRenamed = check;
   }
 
   /** Keeps the old escalation path testable without enabling it in production. */
@@ -487,6 +493,8 @@ export class AutoTitleService {
       const cleaned = finalizeDocumentTitle(liveTitle, modelMessage, labels, documentSubject);
       if (cleaned) return cleaned;
     }
+    // Renamed while waiting: the user's name stands, and no upgrade was wanted.
+    if (instanceId && this.wasRenamed?.(instanceId)) return null;
     if (!this.cliSpawnEnabled) {
       const key = instanceId ?? '';
       if (!this.skipLogged.has(key)) {

@@ -50,6 +50,15 @@ describe('describeRun for a run whose check found nothing changed', () => {
   });
 });
 
+describe('a run Harness skipped or cancelled on purpose', () => {
+  it.each([
+    ['skipped', 'That conversation was busy, so nothing was sent. The next scheduled run will try again.'],
+    ['cancelled', 'Pending automation run cancelled'],
+  ] as const)('does not read "Something went wrong" for a %s run', (status, error) => {
+    expect(describeRun(run({ status, instanceId: null, error })).text).not.toContain('Something went wrong');
+  });
+});
+
 describe('a run stopped at a usage limit no other account took over', () => {
   it('is named for the limit, says nothing is needed, and is not shown as a failure', () => {
     const error = "provider_limit: You've hit your 5-hour limit · resets 11pm (Europe/Athens)";

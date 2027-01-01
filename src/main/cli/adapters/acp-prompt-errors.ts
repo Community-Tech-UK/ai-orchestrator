@@ -1,4 +1,5 @@
 import { StdinWriteProcessExitError } from './child-stdin-write';
+import { classifyContextOverflow } from '../../context/ptl-retry';
 
 export const ACP_PROMPT_CANCELLED_BY_CLIENT_MESSAGE = 'ACP prompt turn was cancelled by the client.';
 const inputWriteFailures = new WeakSet<Error>();
@@ -32,6 +33,14 @@ export function isAcpPromptRequestTimeout(error: Error): boolean {
  */
 export function isAcpPromptPermissionRejection(message: string): boolean {
   return /^ACP session\/prompt failed: (?:Internal error: )?The user rejected permission to use this specific tool call\./.test(message);
+}
+
+/**
+ * A prompt the provider refused as too long ends one turn, not the session: the agent and its conversation are intact.
+ * Settling it `error` first would revoke the overflow recovery that must compact and resend it (LT-1407).
+ */
+export function isAcpPromptContextOverflow(error: Error): boolean {
+  return classifyContextOverflow({ errorText: error.message }).matched;
 }
 
 export function isAcpPromptCancelledByClient(error: Error): boolean {

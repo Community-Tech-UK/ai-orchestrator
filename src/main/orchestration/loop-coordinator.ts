@@ -3951,9 +3951,8 @@ export class LoopCoordinator extends EventEmitter {
     if (status === 'error') this.emit('loop:error', { loopRunId: state.id, error: reason ?? 'unknown error' });
     this.emit('loop:state-changed', { loopRunId: state.id, state: this.cloneStateForBroadcast(state) });
     logger.info('Loop terminated', { loopRunId: state.id, status, reason });
-    // Best-effort cleanup of any attachment files we wrote into the workspace.
-    void cleanupLoopAttachments(state.config.workspaceCwd, state.id);
-    void cleanupLoopControl(loopControl);
+    // Remove the files we wrote into the workspace (neither call throws); the terminal cleanup below waits for this.
+    const fileCleanup = Promise.all([cleanupLoopAttachments(state.config.workspaceCwd, state.id), cleanupLoopControl(loopControl)]);
     // P2/P3: harvest uncommitted session output then reap the worktree.
     // Fire-and-forget (best-effort): worktree cleanup never blocks termination.
     const worktreeSessionId = this.lifecycle.takeWorktreeSession(state.id);
@@ -3974,8 +3973,8 @@ export class LoopCoordinator extends EventEmitter {
     // is per-loop-run and only consumed within the run (contradiction
     // detection); a terminated run never resumes under the same id. Fail-soft.
     this.evidenceStore?.deleteForLoop(state.id);
-    // FU-8: kick off terminal cleanup (watcher close + optional adapter
-    // teardown) and remember the promise so `awaitTerminalCleanup` /
+    // FU-8: kick off terminal cleanup (watcher close, optional adapter teardown,
+    // file removal) and remember the promise so `awaitTerminalCleanup` /
     // `cancelLoop` callers can wait for real shutdown before deleting the
     // workspace. Watcher close is load-bearing under FSEvents pressure —
     // leaving it fire-and-forget let `rmSync` hang in test teardown.
@@ -3996,6 +3995,7 @@ export class LoopCoordinator extends EventEmitter {
           error: err instanceof Error ? err.message : String(err),
         });
       })
+      .then(async () => { await fileCleanup; })
       .finally(() => {
         this.lifecycle.clearTerminalCleanup(loopRunId, cleanupPromise);
       });

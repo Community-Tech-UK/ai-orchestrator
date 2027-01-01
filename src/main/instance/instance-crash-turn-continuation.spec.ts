@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
 import type { Instance } from '../../shared/types/instance.types';
+import { getCompactionCoordinator } from '../context/compaction-coordinator';
 import { InstanceAsyncWorkRegistry } from './instance-async-work-registry';
 import {
   CRASH_TURN_CONTINUATION_PROMPT,
@@ -90,7 +91,10 @@ describe('InstanceCrashTurnContinuation', () => {
     continuation.start();
   });
 
-  afterEach(() => continuation.stop());
+  afterEach(() => {
+    continuation.stop();
+    vi.restoreAllMocks();
+  });
 
   it('continues a turn cut off by an unexpected exit once the restart settles', async () => {
     crashMidTurnAndRestart();
@@ -109,6 +113,22 @@ describe('InstanceCrashTurnContinuation', () => {
       `Continuing the interrupted turn automatically (attempt 1 of ${MAX_CRASH_TURN_CONTINUATIONS}).`,
       { source: 'crash-turn-continuation', attempt: 1 },
     );
+  });
+
+  it('does not continue a process exit that happens while the session is being compacted (LT-1340)', async () => {
+    let compacting = true;
+    vi.spyOn(getCompactionCoordinator(), 'isCompacting').mockImplementation(() => compacting);
+    transition('idle', 'busy');
+    transition('busy', 'respawning');
+    compacting = false; // the compaction fallback has finished by the time the restart notice arrives
+    transition('respawning', 'ready');
+    transition('ready', 'idle');
+    restartNotice();
+    await flush();
+
+    expect(sendInput).not.toHaveBeenCalled();
+    expect(emitSystemMessage).not.toHaveBeenCalledWith(
+      ID, expect.stringContaining('Continuing the interrupted turn'), expect.anything());
   });
 
   it('continues after a stuck-process restart, which only fires on an active turn', async () => {

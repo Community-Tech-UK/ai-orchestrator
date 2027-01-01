@@ -82,7 +82,11 @@ import type { InstanceManager } from '../../instance/instance-manager';
 import type { WindowManager } from '../../window-manager';
 
 describe('IpcMainHandler.registerHandlers Phase 1 registrations', () => {
-  const instanceManager = { getAllInstances: () => [], getAdapter: () => undefined } as unknown as InstanceManager;
+  const instanceManager = {
+    getAllInstances: () => [],
+    getAdapter: () => undefined,
+    getInstance: (id: string) => (id === 'renamed' ? { isRenamed: true } : undefined),
+  } as unknown as InstanceManager;
   const windowManager = {} as unknown as WindowManager;
 
   beforeEach(() => {
@@ -92,6 +96,7 @@ describe('IpcMainHandler.registerHandlers Phase 1 registrations', () => {
     mocks.results.set('getAutoTitleService', () => ({
       setLiveTitleSource: stub('setLiveTitleSource'),
       setFirstReplySource: stub('setFirstReplySource'),
+      setRenamedCheck: stub('setRenamedCheck'),
     }));
     mocks.results.set('getProviderQuotaService', () => ({ startIdleRefresh: vi.fn() }));
     mocks.results.set('getPromptHistoryService', () => ({ pruneOnStart: vi.fn(async () => undefined) }));
@@ -188,6 +193,14 @@ describe('IpcMainHandler.registerHandlers Phase 1 registrations', () => {
     const source = setSource.mock.calls[0][0] as (id: string) => Promise<string | null>;
     await expect(source('instance-1')).resolves.toBe('The screenshot shows a login error.');
     expect(stub('awaitFirstReply')).toHaveBeenCalledWith(instanceManager, 'instance-1');
+  });
+
+  it('installs a renamed check that reads the instance', () => {
+    new IpcMainHandler(instanceManager, windowManager).registerHandlers();
+
+    const check = stub('setRenamedCheck').mock.calls[0][0] as (id: string) => boolean;
+    expect(check('renamed')).toBe(true);
+    expect(check('gone')).toBe(false);
   });
 
   it('completes registration (sanity check that the stubs reached the end of the method)', () => {

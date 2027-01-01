@@ -11,7 +11,7 @@ import { ColdCacheResumeService, formatIdleDuration, formatTokenEstimate } from 
       <div class="cold-cache-chip" role="status">Compacting this conversation first. Your message will send when it finishes.
         <button type="button" (click)="cancel()">Cancel</button></div>
     } @else if (phase() === 'failed') {
-      <div class="cold-cache-chip failed" role="alert">Harness could not compact this conversation, so nothing was sent. Your message is back in the box. Choose Send with full history to send it as it is.
+      <div class="cold-cache-chip failed" role="alert">Harness could not compact this conversation, so nothing was sent. Your message is back in the box. {{ preferCompact() ? 'Press Compact first to switch to Send with full history, then send.' : 'Press the send button to send it as it is.' }}
         <button type="button" [attr.aria-pressed]="preferCompact()" [appTooltip]="copyFor('coldCache.compactFirst')" (click)="toggle()">
           {{ preferCompact() ? 'Compact first' : 'Send with full history' }}</button></div>
     } @else if (offer(); as o) {

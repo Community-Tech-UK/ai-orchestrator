@@ -1,4 +1,5 @@
 import { Injectable, OnDestroy, inject, signal, untracked } from '@angular/core';
+import { InstanceIpcService } from '../../core/services/ipc/instance-ipc.service';
 import { InstanceStore } from '../../core/state/instance.store';
 import { InstanceMessagingStore } from '../../core/state/instance/instance-messaging.store';
 import { isQuotaParked } from '../../core/state/instance/instance-messaging-queue-utils';
@@ -10,6 +11,7 @@ export type ColdCacheResumePhase = 'idle' | 'compacting' | 'failed';
 @Injectable({ providedIn: 'root' })
 export class ColdCacheResumeService implements OnDestroy {
   private readonly instances = inject(InstanceStore);
+  private readonly instanceIpc = inject(InstanceIpcService);
   private readonly messages = inject(InstanceMessagingStore);
   private readonly settings = inject(SettingsStore);
   private readonly nowMs = signal(Date.now());
@@ -67,7 +69,12 @@ export class ColdCacheResumeService implements OnDestroy {
     this.waiting.set(instanceId, run);
     this.setPhase(instanceId, 'compacting');
     let completed = false;
-    try { completed = await this.instances.compactInstance(instanceId); } catch { /* restore below */ }
+    try {
+      // Only an awake session can be compacted.
+      const asleep = this.instances.getInstance(instanceId)?.status === 'hibernated';
+      const awake = !asleep || (await this.instanceIpc.wakeInstance(instanceId)).success;
+      if (awake && this.waiting.get(instanceId) === run) completed = await this.instances.compactInstance(instanceId);
+    } catch { /* restore below */ }
     // Cancelled while waiting (or replaced by a newer run): the text is already back, so do nothing.
     if (this.waiting.get(instanceId) !== run) return;
     this.waiting.delete(instanceId);

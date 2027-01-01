@@ -166,3 +166,12 @@ test('seals every consumed JSON input and separates cost gaps by category', () =
   assert.equal(r.arms[0].hiddenPasses, 3);
   assert.equal(r.arms[0].hiddenPassesWithDamage, 0);
 });
+
+test('reads a log event holding U+2028 or U+2029 and hashes the file as stored', () => {
+  const f = fixture(); const name = 'T1-S1-run1.agent.log';
+  const text = 'x'.repeat(100_000) + 'é\u2028two\u2029three';
+  writeFileSync(join(f.dir, name), f.log('S1', 0.5) + f.event({ type: 'result', total_cost_usd: 0.75, result: text }));
+  const log = f.report().logs.find(l => l.path === name);
+  assert.equal(log.usd, 0.75);
+  assert.equal(log.sha256, createHash('sha256').update(readFileSync(join(f.dir, name))).digest('hex'));
+});

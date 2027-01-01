@@ -4,6 +4,7 @@ import type { ProviderRuntimeEventEnvelope, TurnEndingClassification } from '@co
 import type { Instance } from '../../shared/types/instance.types';
 import { InstanceContinuationDispatch, type ContinuationReservation, type InstanceContinuationDispatchHost } from './instance-continuation-dispatch';
 import { classifyTurnEnding } from '../cli/turn-ending-classifier';
+import { getCompactionCoordinator } from '../context/compaction-coordinator';
 import { getLogger } from '../logging/logger';
 import { registerCleanup } from '../util/cleanup-registry';
 import { getPauseCoordinator } from '../pause/pause-coordinator';
@@ -58,7 +59,9 @@ export class InstanceReasoningCollapseContinuation {
   }): void => {
     const state = this.states.get(event.instanceId);
     if (event.status === 'respawning') {
-      this.state(event.instanceId).turnCutOff = event.previousStatus === 'busy';
+      // A "busy" session being compacted is not a user turn: the compaction fallback owns that exit (LT-1340).
+      this.state(event.instanceId).turnCutOff = event.previousStatus === 'busy'
+        && !getCompactionCoordinator().isCompacting(event.instanceId);
     } else if (state && CANCELLING.has(event.status)) {
       this.cancel(state);
     }

@@ -4,7 +4,7 @@
  * real LoopCoordinator and its real child invoker; only the provider callback
  * is scripted.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ import { notifyLoopFailedStepPause } from './loop-terminal-notification';
 import type { LoopInvocationAttemptEvidence } from './loop-invocation-attempt';
 import { defaultLoopConfig, type LoopConfig, type LoopState } from '../../shared/types/loop.types';
 import { timedOutStepPauseReason } from './loop-attempt-review-pause';
+import * as loopControl from './loop-control';
 
 const TIMEOUT_ERROR = 'Loop iteration timed out after 60000ms';
 
@@ -142,6 +143,23 @@ describe('a step that keeps timing out (LT-1087)', () => {
     const evidence = coordinator.getLoop(state.id)?.endEvidence ?? {};
     for (const key of ['attemptOutcome', 'workspaceEffect', 'changedPaths', 'pausedIterationSeq']) expect(evidence).not.toHaveProperty(key);
     expect(coordinator.getLoop(state.id)?.pauseSignalId).toBeUndefined();
+  }, 20_000);
+
+  it('Stop returns only once the loop has removed its control folder, so the workspace can be deleted', async () => {
+    const remove = loopControl.cleanupLoopControl;
+    vi.spyOn(loopControl, 'cleanupLoopControl').mockImplementation(async (runtime) => {
+      await new Promise((resolve) => setTimeout(resolve, 250)); // a slow disk
+      await remove(runtime);
+    });
+    scriptProvider(() => timedOut());
+    const state = await coordinator.startLoop('chat-stop-files', config({ onFailedStep: 'pause' }));
+    await waitUntil(() => coordinator.getLoop(state.id)?.status === 'paused');
+    const controlDir = join(cwd, loopControl.LOOP_CONTROL_DIR_NAME, state.id);
+    expect(existsSync(controlDir)).toBe(true);
+
+    await coordinator.cancelLoop(state.id);
+
+    expect(existsSync(controlDir)).toBe(false);
   }, 20_000);
 
   it('Stop ends a loop paused on a timed-out step', async () => {

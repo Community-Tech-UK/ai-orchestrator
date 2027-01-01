@@ -62,7 +62,7 @@ export const TURN_CONTINUATION_POLICY: Record<ProviderTurnEndingReason, TurnCont
   quota: { notice: `The provider stopped because its usage allowance or rate limit was reached. ${KEPT} Wait for the limit to reset before resuming.`, source: 'quota', action: 'switch-model' },
   billing: { notice: `The provider stopped because of a billing or credit issue. ${KEPT} Resolve that issue before resuming.`, source: 'billing', action: 'switch-model' },
   auth: { notice: `The provider stopped because authentication failed. ${KEPT} Sign in again before resuming.`, source: 'auth', action: 'sign-in' },
-  context_overflow: { notice: `The provider could not fit this request into its context window. ${KEPT} Reduce the context before resuming.`, source: 'context-overflow' },
+  context_overflow: { notice: `The provider could not fit this request into its context window. ${KEPT} If it does not carry on by itself, compact the conversation or start a new session.`, source: 'context-overflow' },
   doom_loop: { notice: `The provider was stopped because repeated tool calls made no progress. ${KEPT} Change approach before resuming.`, source: 'doom-loop' },
   parent_silent: { notice: `The delegated task stopped showing any activity before its time ran out. ${KEPT} Check the child task before resuming.`, source: 'parent-silent' },
   delegated_time_limit: { notice: `The delegated task was still working when it reached its time limit, so Harness stopped waiting for it. The child task may still be running. ${KEPT} Check the child task before resuming.`, source: 'delegated-time-limit' },

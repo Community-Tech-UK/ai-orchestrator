@@ -157,6 +157,15 @@ describe('AutoTitleService', () => {
     expect(mockCreateAdapter).not.toHaveBeenCalled();
   });
 
+  it('does not blame a missing live session when the chat was renamed while its title was being fetched', async () => {
+    const service = AutoTitleService.getInstance();
+    service.setCliSpawnEnabledForTesting(false);
+    service.setLiveTitleSource(vi.fn().mockResolvedValue(null));
+    service.setRenamedCheck((id) => id === 'instance-1');
+    await service.maybeGenerateTitle('instance-1', 'Fix the broken deploy pipeline', vi.fn());
+    expect(mockLog.info).not.toHaveBeenCalledWith(expect.stringContaining('AI title upgrade skipped'), expect.anything());
+  });
+
   it('prefers antigravity for title generation even when copilot, claude, and codex are available', async () => {
     mockIsCliAvailable.mockImplementation(async (type: string) => ({
       installed: ['antigravity', 'copilot', 'claude', 'codex'].includes(type),

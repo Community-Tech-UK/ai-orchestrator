@@ -17,7 +17,9 @@ export type ColdCacheResumeEvaluation = { offer: false } | { offer: true; tokens
 
 export function evaluateColdCacheResume(facts: ColdCacheResumeFacts): ColdCacheResumeEvaluation {
   const usage = facts.usage;
-  if (facts.provider !== 'claude' || facts.status !== 'idle'
+  // A chat left alone is put to sleep long before this offer is due (30 minutes by default), so a sleeping one counts,
+  // and so does one that was woken but has not had a turn yet (`ready`).
+  if (facts.provider !== 'claude' || !['idle', 'ready', 'hibernated'].includes(facts.status)
     || !usage?.occupancyReported || usage.occupancyIsAggregate
     || !Number.isFinite(usage.used) || usage.used < COLD_CACHE_MIN_TOKENS
     || facts.lastAssistantAt === undefined || !Number.isFinite(facts.lastAssistantAt)

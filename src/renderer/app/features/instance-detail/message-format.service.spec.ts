@@ -5,6 +5,11 @@ import { DisplayItemProcessor, type DisplayItem } from './display-item-processor
 describe('MessageFormatService', () => {
   const service = new MessageFormatService();
 
+  it('does not claim a new size for an in-place compaction that has not measured one yet', () => {
+    const message = { id: 'compact', type: 'system' as const, timestamp: 1, content: '', metadata: { method: 'native', previousUsage: { percentage: 32 }, newUsage: { percentage: 32, source: 'awaiting-post-compaction-usage' } } };
+    expect(service.getCompactionLabel(message)).toBe('Context compacted in place · was 32%, new size shows after the next reply');
+  });
+
   it('says a summary restart continued from a summary, never a fresh session, and keeps in-place compaction distinct', () => {
     const message = { id: 'compact', type: 'system' as const, timestamp: 1, content: '', metadata: { method: 'restart-with-summary', previousUsage: { percentage: 82 }, newUsage: { percentage: 31 } } };
     expect(service.getCompactionLabel(message)).toBe('Continued from a summary · was 82%, new size shows after the next reply');

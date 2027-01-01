@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InstanceIpcService } from '../../core/services/ipc/instance-ipc.service';
 import { InstanceStore } from '../../core/state/instance.store';
 import { InstanceMessagingStore } from '../../core/state/instance/instance-messaging.store';
 import { SettingsStore } from '../../core/state/settings.store';
@@ -13,15 +14,18 @@ describe('ColdCacheResumeService', () => {
   let instance: { provider: string; status: string; contextUsage: { used: number; occupancyReported: boolean }; outputBuffer: { type: string; timestamp: number }[] };
   let enabled: boolean;
   const compactInstance = vi.fn();
+  const wakeInstance = vi.fn();
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     compactInstance.mockReset().mockResolvedValue(true);
+    wakeInstance.mockReset().mockResolvedValue({ success: true });
     enabled = true;
     instance = { provider: 'claude', status: 'idle', contextUsage: { used: 150_000, occupancyReported: true },
       outputBuffer: [{ type: 'assistant', timestamp: NOW - COLD_CACHE_IDLE_MS }] };
     TestBed.configureTestingModule({ providers: [
+      { provide: InstanceIpcService, useValue: { wakeInstance } },
       { provide: InstanceStore, useValue: { getInstance: () => instance, isInstanceCompacting: () => false, compactInstance } },
       { provide: InstanceMessagingStore, useValue: { getQueuedMessageCount: () => 0 } },
       { provide: SettingsStore, useValue: { settings: () => ({ coldCacheCompactFirst: enabled }) } },
@@ -113,6 +117,50 @@ describe('ColdCacheResumeService', () => {
     expect(sendTwo).toHaveBeenCalledOnce();
     expect(restoreTwo).not.toHaveBeenCalled();
     expect(service.phaseFor('one')).toBe('idle');
+  });
+
+  it('wakes a sleeping session before compacting it, then sends', async () => {
+    // Idle chats are put to sleep well before the offer's 70 minutes, so this is the usual cold return.
+    instance.status = 'hibernated';
+    const service = TestBed.inject(ColdCacheResumeService);
+    expect(service.offerFor('one').offer).toBe(true);
+    const send = vi.fn();
+    await service.compactThenSend('one', 'message', send, vi.fn());
+    expect(wakeInstance).toHaveBeenCalledWith('one');
+    expect(wakeInstance.mock.invocationCallOrder[0]).toBeLessThan(compactInstance.mock.invocationCallOrder[0]);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('does not wake a session that is already awake', async () => {
+    const service = TestBed.inject(ColdCacheResumeService);
+    await service.compactThenSend('one', 'message', vi.fn(), vi.fn());
+    expect(wakeInstance).not.toHaveBeenCalled();
+  });
+
+  it('restores the message when the sleeping session cannot be woken', async () => {
+    instance.status = 'hibernated';
+    wakeInstance.mockResolvedValue({ success: false, error: { message: 'no' } });
+    const service = TestBed.inject(ColdCacheResumeService);
+    const send = vi.fn(); const restore = vi.fn();
+    await service.compactThenSend('one', 'message', send, restore);
+    expect(compactInstance).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(restore).toHaveBeenCalledWith('message');
+    expect(service.phaseFor('one')).toBe('failed');
+  });
+
+  it('does not compact when the send is cancelled while the session is still waking', async () => {
+    instance.status = 'hibernated';
+    let woken: (value: { success: boolean }) => void = () => undefined;
+    wakeInstance.mockImplementation(() => new Promise<{ success: boolean }>(resolve => { woken = resolve; }));
+    const service = TestBed.inject(ColdCacheResumeService);
+    const send = vi.fn();
+    const pending = service.compactThenSend('one', 'message', send, vi.fn());
+    service.cancelPendingSend('one');
+    woken({ success: true });
+    await pending;
+    expect(compactInstance).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('cancel with nothing in flight does nothing', () => {

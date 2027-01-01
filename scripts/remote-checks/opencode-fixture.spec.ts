@@ -419,6 +419,18 @@ describe('scripted model', () => {
     expect(model.counts()).toMatchObject({ held: 1, completed: 1 });
   });
 
+  it('reports prompt tokens that follow the size of the request, so a client\'s context reading can rise and fall', async () => {
+    const { port } = await listening({});
+    const promptTokens = async (text: string): Promise<number> => {
+      const reply = await post(port, withTools(text));
+      return Number(/"prompt_tokens":(\d+)/.exec(reply.text)?.[1]);
+    };
+    const short = await promptTokens('hello');
+    const long = await promptTokens(`hello ${'word '.repeat(4000)}`);
+    expect(short).toBeGreaterThan(0);
+    expect(long - short).toBeGreaterThanOrEqual(5000);
+  });
+
   it('ends a held stream itself after the hold, and holds only a tool-carrying request', async () => {
     const { model, port } = await listening({ holdMs: 1000 });
     const title = await post(port, { model: 'scripted', messages: [{ role: 'user', content: 'LT:silent' }] });

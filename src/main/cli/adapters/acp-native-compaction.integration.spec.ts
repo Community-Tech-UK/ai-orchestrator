@@ -14,6 +14,8 @@ describe('native compact through the real ACP prompt lifecycle', () => {
     });
     const output: OutputMessage[] = [];
     adapter.on('output', message => output.push(message));
+    const completed: { metadata?: Record<string, unknown> }[] = [];
+    adapter.on('complete', response => completed.push(response));
     adapter.on('status', () => undefined);
     adapter.on('error', () => undefined); // Production has error listeners; throwing must not mask false success.
     try {
@@ -40,6 +42,9 @@ describe('native compact through the real ACP prompt lifecycle', () => {
       expect(result.method).toBe(mode === 'success' ? 'native' : 'restart-with-summary');
       expect(fallback).toHaveBeenCalledTimes(mode === 'success' ? 0 : 1);
       expect(output.filter(message => message.metadata?.['threadCompacted'])).toHaveLength(mode === 'success' ? 1 : 0);
+      // A compaction turn answers with no text; without this mark it is reported as "The model sent no reply".
+      expect(completed[0]?.metadata?.['compactionTurn']).toBeUndefined();
+      if (mode === 'success') expect(completed[1]?.metadata?.['compactionTurn']).toBe(true);
     } finally { proc.exit(); await adapter.terminate(false); CompactionCoordinator._resetForTesting(); }
   });
   it('marks the compaction turn so it is never reported as an empty reply (LT-1047)', async () => {

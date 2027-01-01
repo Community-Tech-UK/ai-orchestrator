@@ -16,7 +16,12 @@ describe('cold Claude return', () => {
     expect(evaluate({ lastAssistantAt: NOW - 60_000 })).toEqual({ offer: false });
   });
 
-  it('requires a Claude idle session with a real occupancy reading and no held work', () => {
+  it('offers on a session that has been put to sleep, or woken without a turn since', () => {
+    expect(evaluate({ status: 'hibernated' })).toMatchObject({ offer: true });
+    expect(evaluate({ status: 'ready' })).toMatchObject({ offer: true });
+  });
+
+  it('requires a Claude idle or sleeping session with a real occupancy reading and no held work', () => {
     for (const change of [
       { provider: 'codex' }, { status: 'busy' }, { usage: undefined },
       { usage: { used: 150_000, occupancyReported: false } },

@@ -26,6 +26,8 @@ const FAILURE_COPY = {
   'Stopped: token cap': { text: 'The run used more AI than its limit allows, so Harness stopped it.', next: 'Raise the limit on the Automations page, or give the job less to do.' },
   [AI_SERVICE_FAILED]: { text: 'The AI service failed or could not be reached, so the run did not finish.', next: 'Check the work already done before running the automation again.' },
   'Previous automation run is still active': { text: 'The previous run was still going, so this one was skipped.' },
+  'Pending automation run cancelled': { text: 'This run was cancelled before it started.' },
+  'That conversation was busy, so nothing was sent. The next scheduled run will try again.': { text: 'That conversation was busy, so nothing was sent. The next scheduled run will try again.' },
   'Automation run was missed while the app was unavailable': { text: 'Harness was not running at the scheduled time, so this run was missed.' },
   [MISSED_WHILE_OFFLINE]: { text: 'The computer running Harness was asleep or offline, so this run was missed.' },
   'Automation run was skipped by missed-run policy': { text: 'The scheduled time was missed, and this job is set to skip missed runs.' },
