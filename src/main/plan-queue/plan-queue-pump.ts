@@ -12,6 +12,7 @@ import type { PlanQueueTriage } from './plan-queue-triage';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { hasProjectChecklist } from './plan-queue-gate-receipts';
 import { workSourceForRun } from './plan-queue-work-sources';
+import { logRunState } from './plan-queue-run-state-log';
 import { stepHold } from './plan-queue-sections';
 import { hasPendingLandingCleanup } from './plan-queue-item-landing';
 import { releasedTicketPatch } from './plan-queue-ticket-answer';
@@ -76,11 +77,17 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
     const folderFree = (): boolean => folderLimit <= 0 || totalJobs < folderLimit;
     store.waits.prune(new Set(all.filter(item => item.state === 'queued' || item.state === 'awaiting-slot').map(item => item.id)));
     const runChecks = new Map<string, number>();
-    // The source's own reason a run may not start new work, asked once per run per pass. It is not the run's `holdReason`:
-    // the breaker never sees it, so it starts no trial job for it and Resume cannot clear it.
+    // The source's own reason a run may not start new work, asked once per run per pass, and only when a job could start:
+    // asking can start a connection check or raise a notice. It is not the run's `holdReason`: the breaker never sees it,
+    // so it starts no trial job for it and Resume cannot clear it.
     const sourceReasons = new Map<string, string | null>();
     const sourceHolds = (run: PlanQueueRun): boolean => {
-      if (!sourceReasons.has(run.id)) sourceReasons.set(run.id, workSourceForRun(run).reasonToHold(run));
+      if (!sourceReasons.has(run.id)) {
+        const reason = workSourceForRun(run).reasonToHold(run);
+        sourceReasons.set(run.id, reason);
+        // Read again: the pass may have waited since it read this run, and a pause in that time is already in the log.
+        logRunState(store, host.getRun(run.id), reason != null);
+      }
       return sourceReasons.get(run.id) != null;
     };
     /** This Mac's load is over the run's limit. It never holds back work that runs on another computer. */
@@ -301,6 +308,7 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           if (itemHold?.setAside) { host.transition(item, 'parked', { heldAt: null, parkReason: 'needs-james', detail: itemHold.note }); continue; }
           if (itemHold) continue;
           // A step job waits for the step before it to land. If that one was skipped or discarded, there is nothing to build on.
+          // Before `startWorker` asks for a computer: most waiting jobs are later steps (LT-1482).
           const hold = stepHold(items, item);
           if (hold?.leftOut) { host.transition(item, 'skipped', { detail: `Left out because Step ${hold.waitingFor} was ${hold.leftOut}.` }); continue; }
           if (hold) continue;

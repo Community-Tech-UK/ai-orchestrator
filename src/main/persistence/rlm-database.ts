@@ -35,10 +35,8 @@ import type {
 import { withLock } from '../util/file-lock';
 import { SCHEMA_VERSION, type RLMDatabaseConfig } from './rlm/rlm-types';
 import {
-  createTables,
-  createMigrationsTable,
   enableRlmWal,
-  runMigrations,
+  openRlmSchema,
   getSchemaInfo
 } from './rlm/rlm-schema';
 import {
@@ -145,9 +143,7 @@ export class RLMDatabase extends EventEmitter {
       db.pragma(`cache_size = -${this.config.cacheSize! * 1024}`);
       db.pragma('foreign_keys = ON');
 
-      createTables(db);
-      createMigrationsTable(db);
-      runMigrations(
+      openRlmSchema(
         db,
         (name) => this.emit('migration:applied', { name }),
         (applied) => this.emit('migrations:complete', { applied })

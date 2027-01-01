@@ -36,6 +36,7 @@ import {
   selectMessagesForRestore,
 } from './history-restore-helpers';
 import { waitForResumeState } from './history-restore-resume-wait';
+import { runInRestoreWindow } from './history-restore-window';
 import { mergeRetainedPrompts } from '../instance/prompt-retention';
 
 const logger = getLogger('HistoryRestoreCoordinator');
@@ -257,7 +258,7 @@ export class HistoryRestoreCoordinator {
     entryId: string,
     opts: HistoryRestoreCoordinatorOptions = {},
   ): Promise<HistoryRestoreCoordinatorResult> {
-    const result = await this.restoreInternal(instanceManager, entryId, opts);
+    const result = await runInRestoreWindow(entryId, () => this.restoreInternal(instanceManager, entryId, opts));
     logger.info('History restore complete', {
       entryId,
       restoreMode: result.restoreMode,

@@ -45,7 +45,7 @@ function result(overrides: Partial<CodebaseMiningResult> = {}): CodebaseMiningRe
 
 function createDeps(root: CodebaseMiningStatus = status()) {
   const registry = {
-    ensureRoot: vi.fn((_rootPath: string, _source: ProjectDiscoverySource) => root),
+    ensureRootWhenUnlocked: vi.fn(async (_rootPath: string, _source: ProjectDiscoverySource) => root),
     getRoot: vi.fn<(rootPath: string) => CodebaseMiningStatus | undefined>(() => root),
     pauseRoot: vi.fn(() => ({ ...root, isPaused: true })),
     resumeRoot: vi.fn(() => ({ ...root, isPaused: false })),
@@ -100,7 +100,7 @@ describe('ProjectKnowledgeCoordinator', () => {
 
     await coordinator.ensureProjectKnown('/fake/project', 'instance-working-directory', { autoRefresh: true });
 
-    expect(deps.registry.ensureRoot).toHaveBeenCalledWith('/fake/project', 'instance-working-directory');
+    expect(deps.registry.ensureRootWhenUnlocked).toHaveBeenCalledWith('/fake/project', 'instance-working-directory');
     expect(deps.registry.canAutoMine).toHaveBeenCalledWith('/fake/project');
     expect(deps.miner.mineDirectory).toHaveBeenCalledWith('/fake/project');
     expect(deps.codeIndexBridge.refreshProject).toHaveBeenCalledWith('/fake/project', { automatic: true });
@@ -190,7 +190,7 @@ describe('ProjectKnowledgeCoordinator', () => {
 
     const status = await coordinator.refreshProjectCodeIndex('/fake/project');
 
-    expect(deps.registry.ensureRoot).toHaveBeenCalledWith('/fake/project', 'manual');
+    expect(deps.registry.ensureRootWhenUnlocked).toHaveBeenCalledWith('/fake/project', 'manual');
     expect(deps.codeIndexBridge.refreshProject).toHaveBeenCalledWith('/fake/project', { automatic: false });
     expect(status).toMatchObject({ status: 'ready', symbolCount: 1 });
   });
@@ -204,7 +204,7 @@ describe('ProjectKnowledgeCoordinator', () => {
     const projectStatus = coordinator.getProjectStatus('/fake/project');
 
     expect(projectStatus).toEqual(root);
-    expect(deps.registry.ensureRoot).not.toHaveBeenCalled();
+    expect(deps.registry.ensureRootWhenUnlocked).not.toHaveBeenCalled();
     expect(deps.miner.getStatus).toHaveBeenCalledWith('/fake/project');
   });
 });

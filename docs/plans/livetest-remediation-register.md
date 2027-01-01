@@ -241,6 +241,18 @@ remediation plan is not extended.
 | --- | --- |
 | LT-1407 | **Reproduced 18 December 2026; not fixed. Priority P2.** A Cursor session (ACP) whose `session/prompt` fails with a context-too-long error is not compacted or retried: the chat ends in `error` with "The provider could not fit this request into its context window ... Reduce the context before resuming." and nothing is resent. Found with the new Cursor overflow stand-in while building capability repair `e5952fd9`; details in [LT-1407](#lt-1407). |
 
+### Plan Queue passes froze the installed app, 24 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1482 | **FIXED IN CODE 2026-12-24 on `queue/2026-11-16-plan-queue-freezes-d99946`; installed-app check pending. Priority P1.** With 286 jobs waiting, each queue pass re-read every job once per waiting job and computer and froze the installed app for about 2 s at a time: 480 freezes in 2 hours 10 minutes. A pass now counts the jobs on each computer once, and asks only for jobs that could start. The installed app has had this through `main` since 24 December: no stall profile since is led by the queue, but the app still froze about 5 times an hour from 29 to 31 December, cause not looked into. The full day's count still waits for the LT-1415 fix. [Detail](#lt-1482). |
+
+### New finding — 2026-12-19 installed app stalls 13 s after a start-up restore
+
+| ID | Current status |
+| --- | --- |
+| LT-1415 | **FIXED IN CODE 2026-12-24 on `queue/2026-11-16-plan-queue-freezes-d99946`; installed-app check pending. Priority P2.** Restoring a chat refreshes its project's code index in `rlm.db`, and every file that had left the project made SQLite read the whole 1.4-million-row symbol index. Restarts froze the app for up to 66 s while chats were restored. The refresh now has the index it needs, writes only what changed and works in short steps: 48.7 s became 0.16 to 0.77 s on copies of the real database. [Detail](#lt-1415). |
+
 ### New compaction-lifecycle finding — 2026-11-13
 
 | ID | Current status |
@@ -21765,6 +21777,253 @@ separate. Other ACP providers that reach `handleInstanceAdapterError` this way (
 ### Fix
 
 Not started.
+
+<a id="lt-1415"></a>
+
+## LT-1415
+
+### LT-1415 — The installed app froze for 13 s while sessions were restored after a restart
+
+**Status: reproduced 16, 21 and 24 December 2026 in the installed Harness's own logs (read-only); cause found, reproduced and fixed in
+code 24 December on branch `queue/2026-11-16-plan-queue-freezes-d99946`; not yet checked in the installed app. Priority P2.**
+Found while running [the Plan Queue freezes installed-app check](2026-11-16-plan-queue-freezes_plan_livetest.md), restore check.
+
+### Observed behaviour
+
+Installed app, started 00:07:14 on 16 December 2026 (UTC). Which build that was is not known: the logs carry no build identifier. Then `app.log.3`, now rotated to `app.log.4`, line 12752: `RuntimeDiagnostics` "Main process event loop
+stall detected" with `stallMs: 12982` at 00:08:48.069, 94 s after start (rssMB 1541.1, heapUsedMB 460.4, one window). The log has
+no lines from 00:08:34.7 to 00:08:47.8. "History restore complete" is logged at 00:08:34.343 and again at 00:08:48.305, and Codex
+"App-server thread resumed from persisted cursor" at 00:08:34.140. A second stall in the same window (2.3 s at 00:07:48, during the
+start-up "Native Claude transcript import") is the history import, not a restore.
+
+Again on 21 December (read 21 December, `app.log` lines 29123 to 30305): start at 10:59:17; 14 native-resume restores from 11:22:11.7
+to 11:22:24.9 (23 minutes after start, not in the first minutes); "Main process event loop stall detected" `stallMs: 3423` at
+11:22:31.676, 7 s after the last restore. The log is silent from 11:22:26.1 to 11:22:31.6 and the gap ends, as on 16 December,
+with "Provider turn completed" lines from the restored chats.
+
+Third time on 21 December (read 21 December, `app.log` lines 1069 to 2703): start at 20:25:44; native-resume restores complete at
+20:27:08.5, 20:28:55.8, 20:29:28.8 and 20:29:38.3; "Main process event loop stall detected" `stallMs: 9692` at 20:29:18.569 (line
+2593), 23 s after the second restore, whose Codex chat `xla2edji7` was sent a message at once (20:28:55.752). The app log is silent
+from 20:29:06.0 to 20:29:18.5 and the provider trace from 20:29:06.09 to 20:29:18.55; the last lines before the gap are that chat's
+context-policy check and turn output from two other chats. That build measured stalls at 1 s ticks, so the freeze was 9.7 to 10.7 s.
+
+Fourth time on 24 December (read 24 December, `app.log.1` lines 25282 to 26616): start at 02:27:52 on a build made on 23 December,
+without this branch (it logs no "History restore started"). 24 native-resume restores complete from 02:28:41.5 to 02:30:24.6, and two
+stalls fall between them: `stallMs: 8471` at 02:29:01.389 and `stallMs: 66429` at 02:30:08.817, the longest yet. The app log is silent
+from 02:29:01.396 to 02:30:08.390. The Mac was awake, and other processes kept running. Both worker computers' connections and
+a `ps` call timed out because of the freeze. No profile covers it.
+
+The plan's acceptance for this check is no stall above 1 s while sessions are brought back after a restart.
+
+### Root cause
+
+Restoring a chat asks for its project's code index to be refreshed (`ProjectCodeIndexBridge.refreshProject`). `syncSnapshot` copied the
+index into `rlm.db` on the main thread in one transaction. For every file that had left the project it deleted a row of
+`project_knowledge_sources`, and SQLite then looked for that file's symbols, KG links and wake links by `source_id` alone. The indexes
+on those three tables started with `project_key`, so each delete read the whole symbol index: 1,418,836 rows in James's 8.3 GB
+database. It then deleted and wrote back every symbol of the project, changed or not. A project that had lost many files since its
+last refresh therefore froze the app for tens of seconds, and restarts restore several projects back to back.
+
+Reproduced on private copies of the real database: one delete took 10.0 s cold and about 0.35 s after that (about 1 ms with an index
+on `source_id`). The old code with 60 files gone froze for 48.7 s (`lanternhq`) and 32.7 s (`one-more-floor`).
+
+The installed database's own row times put a refresh at the start or the end of these freezes (read-only, UTC):
+
+| Freeze | Refresh times in `rlm.db` |
+| --- | --- |
+| 24 Dec, 66.4 s ending 02:30:08.8 | `lanternhq` 02:29:01.5, `one-more-floor` 02:29:59.9, `thepacklife` 02:30:08.8 |
+| 24 Dec, 8.5 s ending 02:29:01.4 | `undistilled` 02:28:52.8 |
+| 24 Dec, 6.6 s ending 03:03:34 (not after a restart) | `one-more-floor` 03:03:28.2 |
+| 22 Dec, 9.2 s ending 11:18:30 | `one-more-floor` 11:18:20.3, `undistilled` 11:18:29.3 |
+| 16 Dec, 13.0 s ending 00:08:48 | `one-more-floor` 00:08:35.2 |
+
+Not proven: the two 21 December freezes (3.4 s at 11:22:31 and 9.7 s at 20:29:18). They have the same pattern, but later refreshes have
+replaced the rows that would show it. Not explained by this, and not after restores: 9.2 s on 21 December at 20:07, 7.0 s (at Discord
+start-up) and 8.5 s on 22 December at 11:09 and 12:02, 3.8 s on 23 December at 13:15, and 3.1 s on 24 December at 03:02. The 2.3 s one on 24 December at 02:45:11 came about 4 s after an
+`app-studio` refresh began, which is suggestive only.
+
+Checked and not the cause: the Plan Queue's scheduling pass ([LT-1482](#lt-1482), at most about 3.1 s at a time),
+and `repairPrivateCodexRolloutPath` (milliseconds on the real 250 MB database). Codex start-up, evidence maintenance and sends to
+restored chats were earlier leads because their log lines sit beside the gaps; the refreshes account for the proven gaps without them.
+No CPU profile exists: before the diagnostics below, a capture
+started only after three stalls of 2 s within a minute, so it never recorded a single long one. A dev copy did not show the freeze
+because its database was nearly empty.
+
+### Diagnostics added 21 December 2026
+
+On branch `queue/2026-11-16-plan-queue-freezes-d99946` (lands with that job; reaches the installed app at its next rebuild):
+- `runtime-diagnostics.ts`: "Main process event loop stall detected" is now logged from 1 s (was 2 s), the plan's limit, and the stall
+  monitor checks every 100 ms (was 1 s). A stall was measured as the check's lateness, which reads up to one interval short, so at 1 s
+  checks a 1.2 s freeze was logged only about one time in five and a 2.5 s freeze reached the watchdogs about half the time. A stall is
+  now the time since the previous check (`startMainProcessStallMonitor`, monotonic clock, whole milliseconds): a freeze starts after a
+  check, so the reading is never shorter than the freeze and at most 0.1 s longer. Every freeze of 1 s or more is logged while the app
+  is awake and the screen is unlocked; a logged `stallMs` of 1,000 to 1,100 can be a freeze from 0.9 s. As before, nothing is logged
+  from a sleep or screen lock until the next wake or unlock (`lock-screen` counts as a suspend, and a wake clears it even if the screen
+  is still locked), so restores that run while the screen is locked are not measured. Only stalls of 2 s or more stretch the watchdogs
+  (`SystemLoadMonitor`) and reach the stall profiler, as before, so shorter freezes are only logged and cannot crowd out the kept
+  profiles. Because readings are no longer up to 1 s short, more real freezes from 1.9 s up reach the watchdogs than before.
+- `main-process-stall-profiler.ts` and `history-restore-coordinator.ts`: each history restore logs "History restore started", then
+  "History restore complete" or "History restore failed" (with its error code), and tells the profiler when it starts and when it
+  finishes either way. One in-process CPU capture runs from the start of a restore until 3 minutes after the last restore of the burst
+  finishes, stretching while restores keep coming or one is still running, so the profiler (whose start can itself pause the thread)
+  starts once per burst; this covers the restore burst and the restored chats' first turns. A new capture follows only after 10
+  minutes of one capture (to keep each profile small) or after a repeated-stall capture that ran during a restore; it starts before the
+  ended one is saved, with one event-loop turn between them. After a restore capture fails, no restore capture runs until the next
+  restore starts or finishes, though repeated-stall captures still can, and one that ends inside an open restore window is followed by
+  a restore capture. A capture is kept only if a stall of 2 s or more is listed for it (below), and the log line "Main process stall profile
+  captured" carries `reason: "history-restore"`, the stalls seen (`stallsDuringCaptureMs`) and the hottest functions over the whole
+  capture (for the stall itself, open the `.cpuprofile` at the stall's time). A stall is listed for a capture only when at least half
+  of it overlaps the time that capture's profiler was sampling, so a listed stall is in the profile's samples: a stall that runs past
+  the end of a capture still counts, but one that began after a capture stopped, or ended before the next capture started sampling
+  (such as the profiler's own slow start), is listed for neither (fixed 21 December, verification round 5: before, such a stall was
+  listed for the capture that stopped or the one that started next, and that profile kept).
+  A restore that starts while a repeated-stall capture runs is profiled by that capture, which is always kept and logged with
+  `reason: "repeated-stalls"`; the restore capture that follows it covers the rest of the window.
+  The profiler's clock is monotonic, so a wall-clock change cannot stretch a window. If starting the profiler itself holds the thread for 250 ms or more, "Main process CPU profiler was slow to start" is logged,
+  so that pause is not mistaken for the freeze. The repeated-stall capture is unchanged.
+- 24 December: the capture now samples from the restore's first moment. Before, the profiler start waited for two inspector replies
+  before sampling, so a freeze in the same event-loop turn as the first restore's start was missed and the profile dropped. Little of
+  a restore runs in that turn today (a file-exists check before its first awaited read), so this closes a gap and explains no logged stall. The three inspector commands are now sent without waiting between them; an in-process session
+  carries out each one as it is sent. The unit test uses the real inspector and fails with the old order.
+  Run in a dev copy's own Electron (42.11.18, Windows PC, tree `f51090ad…`, compiled class): a 2.2 s freeze in the restore's own turn
+  kept a profile (`reason: "history-restore"`, `stallsDuringCaptureMs: [2200]`) with that freeze's samples in it.
+- The round-5 change to which stalls a capture lists: the round-4 run below predates it. A dev copy on the final round-5 code kept a
+  profile for a 3 s pause during a capture; its harder cases (a stall between two captures, a slow profiler start) are covered by unit tests only.
+- Verified on 21 December round 4 (dev copy on the test Mac, port 9728, tree `aaae294c…`; main process paused with
+  `kill -STOP`/`-CONT`, restores started with `restoreHistory` of missing entries over the copy's debugging port): three 1.05 s
+  pauses logged `stallMs` 1137, 1137 and 1139, none feeding the watchdogs. Restore A at 22:42:53.539 UTC and restore B 31.6 s later
+  each logged "History restore started" and "History restore failed" (`code: "HISTORY_NOT_FOUND"`). A 3 s pause starting about
+  178 s after B, past A's own 3 minutes, logged `stallMs: 3062` and kept one profile,
+  `main-stall-2026-12-21T22-42-53-539Z.cpuprofile` (`reason: "history-restore"`, `stallsDuringCaptureMs: [3062]`, `sampledMs: 212967`):
+  a single capture from A's start to 3 minutes after B. No "slow to start" line. Two intermediate versions earlier the same evening
+  (follow-on captures instead of one stretching capture) gave the same monitor readings (1088 to 1149 for 1.05 s pauses) and kept a
+  profile for a 3 s pause after a restore.
+- Verified earlier on 21 December on dev copies of earlier versions of this code (lateness measure, restore window counted from
+  restore starts only; port 9728; Windows PC except the last run, on the test Mac). Tree `27d36177…`, restores started over the copy's debugging port
+  and the copy's main process paused with `kill -STOP`/`-CONT`: restore plus a 1.9 s pause logged `stallMs: 1322`, with no
+  "Watchdog load multiplier changed" and no kept profile; restore plus a 3 s pause logged `stallMs: 2010`, raised the watchdog
+  multiplier to 2 for a minute and kept `main-stall-2026-12-21T16-33-29-165Z.cpuprofile` (`reason: "history-restore"`,
+  `stallsDuringCaptureMs: [2010]`, `sampledMs: 180172`). An earlier tree (`2c062427…`, which also fed 1 to 2 s stalls to the watchdogs)
+  showed a restore with no stall keeps no profile. Tree `0d402bdb…`: a restore, a second restore 170 s later and a 3 s pause 28 s
+  after the first capture ended kept `main-stall-2026-12-21T17-05-13-380Z.cpuprofile` from the follow-on capture
+  (`stallsDuringCaptureMs: [2430]`, `sampledMs: 169532`); the first capture, which saw no stall, kept nothing. Last of those trees, `e14954fa…`
+  (100 ms ticks, test Mac): three 1.2 s pauses logged `stallMs` 1184, 1205 and 1210 with no watchdog change; a restore plus a 3 s pause
+  logged `stallMs: 3001`, raised the watchdog multiplier for one minute and kept `main-stall-2026-12-21T17-18-04-431Z.cpuprofile`
+  (`stallsDuringCaptureMs: [3001]`, `sampledMs: 180208`); no slow-start line.
+
+### Required behaviour and acceptance
+
+Restoring chats after a restart must not hold the main process for 1 s or more. Retest on the installed app after a rebuild with the fix
+and the diagnostics above. James keeps the Mac awake and the screen unlocked for the whole window: nothing is measured while it is
+locked. The log shows it: "Hibernation checks noted system suspend" marks each lock or sleep, and "Hibernation checks deferred after
+system resume" the end of it. If the screen was locked or asleep for any part of the window, the retest is void, not passed; the
+counting script in the installed-app check must print "fully measured: yes".
+1. Window: from the first "History restore started" after a restart until 3 minutes after the last "History restore complete" or
+   "History restore failed" line of that burst, once no restore is still running (restores can start many minutes after the app
+   starts; 23 minutes on 21 December), on the installed app's own `app.log`. If the line in item 4 comes later than that, the window
+   ends at that line instead. The stall profiler covers the 3 minutes, not the extra time. Everything after the window belongs to the
+   [LT-1482](#lt-1482) day count.
+2. Measurement: "Main process event loop stall detected" lines in that window. Every freeze of 1 s or more is logged; any such line
+   fails (`stallMs` is at most 0.1 s longer than the freeze). A line that follows a "Main process CPU profiler was slow to start" line
+   whose `startMs` accounts for it is the diagnostics' own pause (the profiler starts at the burst's first restore, and again after
+   10 minutes of one capture, after a repeated-stall capture or after a failed start): it still fails, but record it as that, not as
+   the restore freeze.
+3. Cause: for a stall of 2 s or more, read the "Main process stall profile captured" line whose `stallsDuringCaptureMs` lists that
+   stall (`reason: "history-restore"`, or `reason: "repeated-stalls"` when a repeated-stall capture was running at the time) and open
+   its `.cpuprofile` from `userData/diagnostics/main-stall-profiles/` at the stall's time; fix what it shows and retest. A 1 to
+   2 s stall fails the check but gets no profile, and so does a stall that fell between one capture stopping and the next starting to
+   sample, including the profiler's own slow start (item 2).
+
+4. Proof that the fixed code ran: the log has a "Project code index refresh finished" line for a restored project, with `removedFiles`
+   above 0 and its copying and removing (`tookMs` before the line, up to the line) inside the measured window, and that project had files
+   missing from disk before the restart. The app logs it once the last of those files is removed, and counts only files it really
+   removed, not one that mining had meanwhile given another kind. Without both the retest is void: a refresh is skipped when the project synced in the last 30 s, is paused or excluded, or code indexing is off.
+
+Acceptance: items 1 to 4 hold and there is no "Main process event loop stall detected" line in that window, on a restart whose burst
+restores at least one long Codex session and several long Claude sessions. The exact commands are in the
+[installed-app check](2026-11-16-plan-queue-freezes_plan_livetest.md).
+
+### Fix
+
+- Migration `093_project_source_cascade_indexes` gives the three child tables an index on `source_id` and drops the three they replace.
+- `ProjectCodeIndexBridge.syncSnapshot` works in transactions of about 15 ms and lets the app run between them. Each file is replaced
+  whole, and a file whose symbols have not changed is not written. Files that left the project are removed after every current file is
+  stored, so a refresh that fails while writing drops no file, though some may already be updated. The refresh is recorded as ready only
+  when the last of them has gone; one that fails part way through a long list of removals has already dropped some, reports `failed`, and
+  the next one finishes the job. The symbol limit is checked
+  before anything is written and again as each file is copied, because the indexer can give a file more symbols in between.
+- `openRlmSchema` now runs every step of opening the database with a wait of up to 2 minutes for its lock (5 s before). The main process
+  and two workers open it at about the same time, and with the old wait whichever came second would have failed during the index
+  build: the app would not have started, or a worker would have had to restart.
+- The refresh's writes, and the project registration and scan that start with it, no longer wait inside SQLite for another process's
+  write (up to 5 s frozen each time). `writeWhenUnlocked` asks for the lock without waiting and lets the app run between tries. With a
+  second process holding the lock for 1.4 s the longest pause is 45 to 63 ms; it was 1,404 ms. Other main-process writes to `rlm.db`
+  still wait inside SQLite.
+
+On copies of the real database, longest freeze: 120 files gone, 0.16 s (`lanternhq`) and 0.44 s (`one-more-floor`); every symbol
+rewritten, 0.77 s and 0.29 s. In a dev copy (test Mac, 24 December) with 2.8 million symbol rows, a refresh after 120 of 400 files were
+deleted and 40 changed took 0.35 s, and the main process never took longer than 77 ms to answer.
+
+**One-off cost:** the first start after the rebuild builds the indexes. That took 18 s and 24 s on copies of James's database, and the
+app does not respond meanwhile. It happens before any chat is restored.
+
+Tests: `rlm-project-source-cascade-indexes.spec.ts`, `write-when-unlocked.spec.ts`, new cases in `project-code-index-bridge.test.ts`,
+and new ones in `rlm-schema-native.spec.ts` with real locks: a second process while the database opens, and a second connection while
+the refresh runs.
+
+<a id="lt-1482"></a>
+
+## LT-1482
+
+### LT-1482 — Each Plan Queue pass froze the app for about 2 s while many jobs waited
+
+**Status: reproduced 24 December 2026 in the installed app's own log and CPU profiles (read-only); fixed in code the same day on branch
+`queue/2026-11-16-plan-queue-freezes-d99946`; in the installed app since 24 December through `main`, CPU-profile check passed there on
+26 December, freeze count still open. Priority P1.** Found while re-reading the logs for [the Plan Queue freezes installed-app check](2026-11-16-plan-queue-freezes_plan_livetest.md).
+
+### Observed behaviour
+
+Installed app started 02:27:52 UTC on 24 December, with 27 active queue runs (2 of them paused) holding 743 jobs, 286 of
+them waiting. From 03:15 to 05:25
+UTC, when it was last read, the log has 480 "Main process event loop stall detected" lines, most of 2.0 to 2.6 s, 1,109 s in all:
+about a seventh of the time.
+That build logs only stalls of 2 s or more, so shorter ones are not counted.
+
+Four repeated-stall profiles cover about 30 s each (03:15:52, 03:46:34, 04:27:17 and 04:59:17 UTC). `pumpPlanQueue` takes 21.6 of
+29.8 s busy time, 23.9 of 28.8 s, 24.5 of 29.2 s and 26.4 of 30.6 s; `jobsOn` alone takes 16.3, 19.0, 18.8 and 21.4 s. The longest
+unbroken stretch inside a pass is 2.9, 2.6, 2.5 and 3.05 s, which matches the logged stalls.
+
+### Root cause
+
+For every waiting job, each pass asks `computerPlacement` where the job would run. That asks `jobsOn` how many jobs each computer has,
+and `jobsOn` read every job of every active run (743 rows, including their stored reports) to count a handful. Measured on the real
+database, read-only: 33.4 ms a call. The pass also asked this for later steps of a plan that could not start whatever the answer: 253 of
+the 286 waiting jobs were steps.
+
+### Required behaviour and acceptance
+
+A pass over several hundred waiting jobs doesn't freeze the app. On the installed app, after a rebuild with the fix and while at least
+200 jobs wait, over a day of normal use: no run of "Main process event loop stall detected" lines every few seconds, no stall profile led
+by the queue pass (`jobsOn`, `placementFor`, `checksSummary`, `publishWaitingStatus` or `renewLeases`), and the plan's own freeze totals
+well below its November baseline. The steps and limits are in the
+[installed-app check](2026-11-16-plan-queue-freezes_plan_livetest.md).
+
+### Fix
+
+- A pass counts the jobs on each computer once, from the job list it has already read (`QueueWorkerPlaces`), and hands that count to every
+  waiting job. This came from `main` on 25 December and replaced this branch's own narrower query, `listJobsWithComputers`, which is gone.
+  `main` also reads the computer settings and accounts once while comparing one run's waiting jobs, not once for each job.
+  Measured on a copy of the real database (17 active runs, 254 jobs waiting, starts stubbed, the app's Electron): longest pause 24 to 45 ms
+  a pass, 78 to 234 ms for the first pass.
+- `pumpPlanQueue` checks whether a step is still waiting for the step before it first, and only then asks about computers. A step whose
+  earlier step was skipped or discarded is now left out even while this Mac is overloaded; before, that waited for the load to fall.
+- Accepted difference: asking where a job would run also starts the background check of a newly available computer for that project.
+  Held steps no longer start it, so when only later steps wait it starts once the next step is free, and that step may run on this Mac.
+
+- `main-process-stall-profiler.ts` keeps the newest 100 profiles (5 before), about two days, so every profile of the retest day can be read.
+
+Tests: `queue-placement-pump.spec.ts` (a pass over 40 waiting jobs reads the job list at most four times) and `plan-queue-pump-remote.spec.ts`
+(its two step tests fail with the old order).
 
 <a id="lt-1433"></a>
 

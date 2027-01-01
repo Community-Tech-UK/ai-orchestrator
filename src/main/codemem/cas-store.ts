@@ -24,6 +24,12 @@ import {
   type VacuumFreelistOptions,
   type VacuumFreelistResult,
 } from './cas-workspace-index-maintenance';
+import {
+  mapManifestEntry,
+  mapWorkspaceSymbol,
+  type WorkspaceManifestRowRecord,
+  type WorkspaceSymbolRow,
+} from './cas-store-rows';
 import { toFtsMatchQuery } from './code-search-query';
 
 const logger = getLogger('CasStore');
@@ -53,14 +59,6 @@ interface ChunkRow {
   raw_text: string;
 }
 
-interface WorkspaceManifestRowRecord {
-  workspace_hash: string;
-  path_from_root: string;
-  content_hash: string;
-  merkle_leaf_hash: string;
-  mtime: number;
-}
-
 interface WorkspaceRootRow {
   workspace_hash: string;
   abs_path: string;
@@ -69,21 +67,6 @@ interface WorkspaceRootRow {
   last_indexed_at: number;
   merkle_root_hash: string | null;
   pagerank_json: string | null;
-}
-
-interface WorkspaceSymbolRow {
-  workspace_hash: string;
-  symbol_id: string;
-  path_from_root: string;
-  name: string;
-  kind: WorkspaceSymbolKind;
-  container_name: string | null;
-  start_line: number;
-  start_character: number;
-  end_line: number | null;
-  end_character: number | null;
-  signature: string | null;
-  doc_comment: string | null;
 }
 
 interface WorkspaceChunkSearchRow {
@@ -281,13 +264,7 @@ export class CasStore {
 
     return (this.db.prepare(sql)
       .all(...params) as WorkspaceManifestRowRecord[])
-      .map((row) => ({
-        workspaceHash: row.workspace_hash,
-        pathFromRoot: row.path_from_root,
-        contentHash: row.content_hash,
-        merkleLeafHash: row.merkle_leaf_hash,
-        mtime: row.mtime,
-      }));
+      .map(mapManifestEntry);
   }
 
   hasManifestEntry(workspaceHash: WorkspaceHash, pathFromRoot: string): boolean {
@@ -415,7 +392,7 @@ export class CasStore {
     const row = this.db.prepare(
       'SELECT * FROM workspace_symbols WHERE workspace_hash = ? AND symbol_id = ?',
     ).get(workspaceHash, symbolId) as WorkspaceSymbolRow | undefined;
-    return row ? this.mapWorkspaceSymbol(row) : null;
+    return row ? mapWorkspaceSymbol(row) : null;
   }
 
   /** Cheap symbol-row count for a workspace — lets callers enforce a ceiling
@@ -438,7 +415,50 @@ export class CasStore {
         `cap; result truncated. Enforce a lower ceiling via countWorkspaceSymbols.`,
       );
     }
-    return rows.map((row) => this.mapWorkspaceSymbol(row));
+    return rows.map(mapWorkspaceSymbol);
+  }
+
+  /**
+   * One file's manifest entry and symbols as they stood at a single moment, or null when the file is not indexed.
+   * Read apart, they could come from two versions: the indexer writes from another connection.
+   */
+  readFile(
+    workspaceHash: WorkspaceHash,
+    pathFromRoot: string,
+  ): { entry: WorkspaceManifestRow; symbols: WorkspaceSymbolRecord[] } | null {
+    return this.db.transaction(() => {
+      const row = this.db.prepareCached(
+        'SELECT * FROM workspace_manifest WHERE workspace_hash = ? AND path_from_root = ?',
+      ).get(workspaceHash, pathFromRoot) as WorkspaceManifestRowRecord | undefined;
+      if (!row) return null;
+      const symbols = this.db.prepareCached(
+        'SELECT * FROM workspace_symbols WHERE workspace_hash = ? AND path_from_root = ? ' +
+        'ORDER BY start_line, start_character',
+      ).all(workspaceHash, pathFromRoot) as WorkspaceSymbolRow[];
+      return { entry: mapManifestEntry(row), symbols: symbols.map(mapWorkspaceSymbol) };
+    })();
+  }
+
+  /** Stores one file's new version in a single transaction, so no other connection sees part of it. */
+  replaceFile(
+    entry: WorkspaceManifestRow,
+    symbols: WorkspaceSymbolRecord[],
+    chunks: WorkspaceChunkRecord[],
+  ): void {
+    this.db.transaction(() => {
+      this.upsertManifestEntry(entry);
+      this.replaceWorkspaceSymbolsForFile(entry.workspaceHash, entry.pathFromRoot, symbols);
+      this.replaceWorkspaceChunksForFile(entry.workspaceHash, entry.pathFromRoot, chunks);
+    })();
+  }
+
+  /** Removes one file and everything stored for it, in a single transaction. */
+  removeFile(workspaceHash: WorkspaceHash, pathFromRoot: string): void {
+    this.db.transaction(() => {
+      this.deleteManifestEntry(workspaceHash, pathFromRoot);
+      this.deleteWorkspaceSymbolsForFile(workspaceHash, pathFromRoot);
+      this.deleteWorkspaceChunksForFile(workspaceHash, pathFromRoot);
+    })();
   }
 
   searchWorkspaceSymbols(
@@ -475,7 +495,7 @@ export class CasStore {
       limit,
     ) as WorkspaceSymbolRow[];
 
-    return rows.map((row) => this.mapWorkspaceSymbol(row));
+    return rows.map(mapWorkspaceSymbol);
   }
 
   replaceWorkspaceChunksForFile(
@@ -734,23 +754,6 @@ export class CasStore {
       lastIndexedAt: row.last_indexed_at,
       merkleRootHash: row.merkle_root_hash,
       pagerankJson: row.pagerank_json,
-    };
-  }
-
-  private mapWorkspaceSymbol(row: WorkspaceSymbolRow): WorkspaceSymbolRecord {
-    return {
-      workspaceHash: row.workspace_hash,
-      symbolId: row.symbol_id,
-      pathFromRoot: row.path_from_root,
-      name: row.name,
-      kind: row.kind,
-      containerName: row.container_name,
-      startLine: row.start_line,
-      startCharacter: row.start_character,
-      endLine: row.end_line,
-      endCharacter: row.end_character,
-      signature: row.signature,
-      docComment: row.doc_comment,
     };
   }
 

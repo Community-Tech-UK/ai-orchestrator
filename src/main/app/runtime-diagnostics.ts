@@ -9,12 +9,20 @@ import { readPriorWatchdogReport } from '../runtime/main-process-watchdog';
 import { getSystemLoadMonitor } from '../runtime/system-load-monitor';
 import { getRendererHeartbeatMonitor } from '../logging/renderer-heartbeat-monitor';
 import { getEventLoopLagMonitor } from '../runtime/event-loop-lag-monitor';
-import { MainProcessStallProfiler } from '../runtime/main-process-stall-profiler';
+import { installMainProcessStallProfiler } from '../runtime/main-process-stall-profiler';
 import { getContextWorkerClient } from '../instance/context-worker-client';
 import { getCodemem } from '../codemem';
 
 const logger = getLogger('RuntimeDiagnostics');
-const MAIN_PROCESS_MONITOR_INTERVAL_MS = 1000;
+/**
+ * The stall monitor checks the main process this often. A stall is the time
+ * since the previous check: a freeze starts after that check, so the stall is
+ * never shorter than the freeze and at most one interval longer (LT-1415).
+ */
+const MAIN_PROCESS_MONITOR_INTERVAL_MS = 100;
+/** Stalls from one second are logged: the freeze limit the restore live check measures against (LT-1415). */
+const MAIN_PROCESS_STALL_LOG_THRESHOLD_MS = 1000;
+/** Stalls from two seconds also stretch the watchdogs and reach the stall profiler. */
 const MAIN_PROCESS_STALL_THRESHOLD_MS = 2000;
 const POST_RESUME_GRACE_PERIOD_MS = 60_000;
 const CPU_SAMPLE_INTERVAL_MS = 60_000;
@@ -254,6 +262,74 @@ function roundMegabytes(bytes: number): number {
   return Math.round((bytes / (1024 * 1024)) * 10) / 10;
 }
 
+export interface MainProcessStallReportOptions {
+  windowCount: () => number;
+  /** Stalls of two seconds or more: they stretch the watchdogs and reach the stall profiler. */
+  onLongStall: (stallMs: number) => void;
+  memoryUsage?: () => NodeJS.MemoryUsage;
+  log?: Pick<typeof logger, 'warn'>;
+}
+
+/**
+ * Logs a main-process stall from one second. A one-to-two second stall is only
+ * logged: it must not stretch the watchdogs, and kept profiles stay for the
+ * longer freezes.
+ */
+export function reportMainProcessStall(stallMs: number, options: MainProcessStallReportOptions): void {
+  if (stallMs < MAIN_PROCESS_STALL_LOG_THRESHOLD_MS) return;
+
+  const memory = (options.memoryUsage ?? (() => process.memoryUsage()))();
+  (options.log ?? logger).warn('Main process event loop stall detected', {
+    stallMs,
+    windowCount: options.windowCount(),
+    rssMB: roundMegabytes(memory.rss),
+    heapUsedMB: roundMegabytes(memory.heapUsed),
+    heapTotalMB: roundMegabytes(memory.heapTotal),
+    externalMB: roundMegabytes(memory.external),
+    arrayBuffersMB: roundMegabytes(memory.arrayBuffers),
+  });
+
+  if (stallMs >= MAIN_PROCESS_STALL_THRESHOLD_MS) options.onLongStall(stallMs);
+}
+
+export interface MainProcessStallMonitorOptions extends MainProcessStallReportOptions {
+  now?: () => number;
+  /** True while the host sleeps or the screen is locked: the gap then is elapsed time, not a stall. */
+  isSuspended: () => boolean;
+}
+
+export interface MainProcessStallMonitor {
+  /** Starts measuring from now, so time spent asleep is not read as a stall. */
+  resetClock: () => void;
+  stop: () => void;
+}
+
+/**
+ * Checks the main process every MAIN_PROCESS_MONITOR_INTERVAL_MS and reports
+ * the time since the previous check as the stall. Measuring the check's
+ * lateness instead reads up to one interval short, so a freeze just over a
+ * second could go unlogged.
+ */
+export function startMainProcessStallMonitor(options: MainProcessStallMonitorOptions): MainProcessStallMonitor {
+  // Monotonic, so a wall-clock correction is neither logged as a stall nor hides one.
+  const now = options.now ?? (() => performance.now());
+  let lastCheck = now();
+  const timer = setInterval(() => {
+    const at = now();
+    const stallMs = Math.round(at - lastCheck);
+    lastCheck = at;
+    if (options.isSuspended()) return;
+    reportMainProcessStall(stallMs, options);
+  }, MAIN_PROCESS_MONITOR_INTERVAL_MS);
+  timer.unref();
+  return {
+    resetClock: () => {
+      lastCheck = now();
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
 export function installRuntimeDiagnostics(instances?: RuntimeDiagnosticsInstanceSource): void {
   if (runtimeDiagnosticsInstalled) {
     return;
@@ -319,17 +395,30 @@ export function installRuntimeDiagnostics(instances?: RuntimeDiagnosticsInstance
     installChatToolUsageLog(instances);
   }
 
-  const stallProfiler = new MainProcessStallProfiler({
+  const stallProfiler = installMainProcessStallProfiler({
     outputDir: path.join(app.getPath('userData'), 'diagnostics', 'main-stall-profiles'),
   });
 
-  let lastTick = Date.now();
   // True between a suspend/lock-screen and the matching resume/unlock. While the
   // host is suspended the event loop is frozen, so the next (dark-)wake tick sees
   // the whole sleep as an apparent "stall" — that is elapsed wall-clock, not host
   // CPU starvation, and must not be warned on or fed into the watchdog load
   // monitor (which would scale process timeouts on phantom load).
   let systemSuspended = false;
+  // Gaps while suspended are skipped, as StuckProcessDetector resets its own
+  // timers on the same signal.
+  const stallMonitor = startMainProcessStallMonitor({
+    isSuspended: () => systemSuspended,
+    windowCount: () => BrowserWindow.getAllWindows().length,
+    onLongStall: (longStallMs) => {
+      // Feed the stall into the load monitor so process watchdogs (stream-idle,
+      // stuck detection, codex control RPCs) stretch their thresholds while the
+      // host is demonstrably starved.
+      getSystemLoadMonitor().reportEventLoopStall(longStallMs);
+      eventLoopStallsSinceCpuSample += 1;
+      stallProfiler.noteStall(longStallMs);
+    },
+  });
   const noteSystemSuspend = (source: 'suspend' | 'lock-screen'): void => {
     systemSuspended = true;
     logger.info('System power event observed', { source });
@@ -341,7 +430,7 @@ export function installRuntimeDiagnostics(instances?: RuntimeDiagnosticsInstance
   };
   const noteSystemResume = (source: 'resume' | 'unlock-screen'): void => {
     systemSuspended = false;
-    lastTick = Date.now();
+    stallMonitor.resetClock();
     logger.info('System resumed; deferring background timers', {
       source,
       graceMs: POST_RESUME_GRACE_PERIOD_MS,
@@ -365,41 +454,4 @@ export function installRuntimeDiagnostics(instances?: RuntimeDiagnosticsInstance
   powerMonitor.on('unlock-screen', () => {
     noteSystemResume('unlock-screen');
   });
-
-  const timer = setInterval(() => {
-    const now = Date.now();
-    const stallMs = now - lastTick - MAIN_PROCESS_MONITOR_INTERVAL_MS;
-    lastTick = now;
-
-    // A suspend (sleep/lock) explains the gap as elapsed wall-clock, not a stall.
-    // StuckProcessDetector resets its own timers on the same signal; do the same
-    // here rather than logging phantom multi-minute "stalls" and inflating the
-    // watchdog load multiplier.
-    if (systemSuspended) {
-      return;
-    }
-
-    if (stallMs < MAIN_PROCESS_STALL_THRESHOLD_MS) {
-      return;
-    }
-
-    // Feed the stall into the load monitor so process watchdogs (stream-idle,
-    // stuck detection, codex control RPCs) stretch their thresholds while the
-    // host is demonstrably starved.
-    getSystemLoadMonitor().reportEventLoopStall(stallMs);
-    eventLoopStallsSinceCpuSample += 1;
-
-    const memory = process.memoryUsage();
-    logger.warn('Main process event loop stall detected', {
-      stallMs,
-      windowCount: BrowserWindow.getAllWindows().length,
-      rssMB: roundMegabytes(memory.rss),
-      heapUsedMB: roundMegabytes(memory.heapUsed),
-      heapTotalMB: roundMegabytes(memory.heapTotal),
-      externalMB: roundMegabytes(memory.external),
-      arrayBuffersMB: roundMegabytes(memory.arrayBuffers),
-    });
-    stallProfiler.noteStall();
-  }, MAIN_PROCESS_MONITOR_INTERVAL_MS);
-  timer.unref();
 }

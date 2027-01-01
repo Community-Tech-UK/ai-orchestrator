@@ -417,6 +417,27 @@ describe('CodeIndexManager (incremental)', () => {
     );
   });
 
+  it('stores or removes a file whole: a failure part way leaves what was there (LT-1415)', async () => {
+    db.exec(`CREATE TRIGGER fail_store BEFORE INSERT ON workspace_symbols BEGIN SELECT RAISE(ABORT, 'store failed'); END`);
+    await expect(mgr.coldIndex(workDir)).rejects.toThrow('store failed');
+    const workspaceHash = workspaceHashForPath(workDir);
+    expect(store.listManifestEntries(workspaceHash)).toEqual([]);
+
+    db.exec('DROP TRIGGER fail_store');
+    await mgr.coldIndex(workDir);
+    const stored = store.readFile(workspaceHash, 'src/math.ts');
+    expect(stored?.symbols.length).toBeGreaterThan(0);
+
+    db.exec(`CREATE TRIGGER fail_remove BEFORE DELETE ON workspace_symbols BEGIN SELECT RAISE(ABORT, 'remove failed'); END`);
+    await rm(join(workDir, 'src/math.ts'));
+    await expect(mgr.onFileChange(join(workDir, 'src/math.ts'), workspaceHash)).rejects.toThrow('remove failed');
+    expect(store.readFile(workspaceHash, 'src/math.ts')).toEqual(stored);
+
+    db.exec('DROP TRIGGER fail_remove');
+    await mgr.onFileChange(join(workDir, 'src/math.ts'), workspaceHash);
+    expect(store.readFile(workspaceHash, 'src/math.ts')).toBeNull();
+  });
+
   it('onFileChange removes manifest and workspace chunk search rows for deleted files', async () => {
     await writeFile(
       join(workDir, 'src/auth.ts'),

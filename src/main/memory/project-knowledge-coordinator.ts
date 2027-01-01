@@ -26,7 +26,7 @@ interface ProjectKnowledgeSettings {
 interface ProjectKnowledgeCoordinatorDeps {
   registry: Pick<
     ProjectRootRegistry,
-    | 'ensureRoot'
+    | 'ensureRootWhenUnlocked'
     | 'getRoot'
     | 'pauseRoot'
     | 'resumeRoot'
@@ -68,7 +68,7 @@ export class ProjectKnowledgeCoordinator {
     discoverySource: ProjectDiscoverySource,
     options: EnsureProjectKnownOptions = {},
   ): Promise<CodebaseMiningStatus | CodebaseMiningResult> {
-    const root = this.deps.registry.ensureRoot(rootPath, discoverySource);
+    const root = await this.deps.registry.ensureRootWhenUnlocked(rootPath, discoverySource);
     if (!options.autoRefresh) {
       return root;
     }
@@ -85,7 +85,7 @@ export class ProjectKnowledgeCoordinator {
     rootPath: string,
     discoverySource: ProjectDiscoverySource = 'manual',
   ): Promise<CodebaseMiningResult> {
-    const root = this.deps.registry.ensureRoot(rootPath, discoverySource);
+    const root = await this.deps.registry.ensureRootWhenUnlocked(rootPath, discoverySource);
     if (!this.deps.registry.canManualMine(rootPath)) {
       return this.skippedResult(root);
     }
@@ -94,8 +94,8 @@ export class ProjectKnowledgeCoordinator {
     return this.refreshRegisteredProject(root);
   }
 
-  refreshProjectCodeIndex(projectKey: string): Promise<ProjectCodeIndexStatus> {
-    const root = this.deps.registry.ensureRoot(projectKey, 'manual');
+  async refreshProjectCodeIndex(projectKey: string): Promise<ProjectCodeIndexStatus> {
+    const root = await this.deps.registry.ensureRootWhenUnlocked(projectKey, 'manual');
     return this.deps.codeIndexBridge.refreshProject(root.projectKey ?? root.normalizedPath, { automatic: false });
   }
 

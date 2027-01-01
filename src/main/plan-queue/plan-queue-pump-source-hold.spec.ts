@@ -19,6 +19,12 @@ import { WorkAdmission } from '../work-admission/work-admission';
 
 /** Run id -> the stand-in source's reason. A run not in the map uses the real markdown source. */
 const sourceReasons = vi.hoisted(() => new Map<string, string | null>());
+/** Each time the scheduler asked a stand-in source for its reason: asking can start a connection check or raise a notice. */
+const asked = vi.hoisted(() => [] as string[]);
+const { logRunState } = vi.hoisted(() => ({ logRunState: vi.fn() }));
+vi.mock('./plan-queue-run-state-log', () => ({ logRunState }));
+/** What happens while the pass waits on the stand-in source, before it looks at the run's jobs. */
+const whileWaiting = vi.hoisted(() => ({ run: (): void => undefined }));
 
 vi.mock('os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('os')>();
@@ -29,8 +35,8 @@ vi.mock('./plan-queue-work-sources', async (importOriginal) => {
   const { markdownWorkSource: markdown } = await import('./plan-queue-markdown-source');
   const standIn = (run: { id: string }) => ({
     ...markdown,
-    reconcileWaiting: async () => undefined,
-    reasonToHold: () => sourceReasons.get(run.id) ?? null,
+    reconcileWaiting: async () => whileWaiting.run(),
+    reasonToHold: () => { asked.push(run.id); return sourceReasons.get(run.id) ?? null; },
   });
   return { ...actual, workSourceForRun: (run: { id: string; kind: string }) => (sourceReasons.has(run.id) ? standIn(run) : actual.workSourceForRun(run)) };
 });
@@ -41,7 +47,7 @@ const REASON = 'Linear work is paused: stand-in reason.';
 
 describe('a work source that holds its run', () => {
   const roots: string[] = [];
-  beforeEach(() => sourceReasons.clear());
+  beforeEach(() => { sourceReasons.clear(); asked.length = 0; logRunState.mockClear(); whileWaiting.run = () => undefined; });
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
   /** One folder, shared by every run the test makes, as two runs in one project folder are. */
@@ -133,6 +139,46 @@ describe('a work source that holds its run', () => {
     sourceReasons.set('held', null);
     await pumpPlanQueue(host);
     expect(starts).toEqual(expect.arrayContaining(['triage:held', 'held-worker', 'held-check']));
+  });
+
+  it('goes by what the source says when a job could start, not by what it said when the pass began', async () => {
+    const root = folder();
+    const held = runIn(root, 'held');
+    sourceReasons.set('held', null);
+    whileWaiting.run = () => { sourceReasons.set('held', REASON); };
+    const items = waitingWork(root, held);
+    const { host, starts } = setUp([held], items);
+    await pumpPlanQueue(host);
+    expect(starts).toEqual([]);
+    // And the other way round: a connection that comes back during the pass does not wait for the next one.
+    whileWaiting.run = () => { sourceReasons.set('held', null); };
+    await pumpPlanQueue(host);
+    expect(starts).toEqual(expect.arrayContaining(['triage:held', 'held-worker', 'held-check']));
+  });
+
+  it('asks the source once a pass, only for a run whose jobs could start, and logs that answer (LT-1482)', async () => {
+    const root = folder();
+    const controlled = runIn(root, 'controlled'); const paused: PlanQueueRun = { ...runIn(root, 'paused'), status: 'paused' };
+    const held = runIn(root, 'held'); const working = runIn(root, 'working');
+    for (const run of [controlled, paused, held]) sourceReasons.set(run.id, REASON);
+    sourceReasons.set('working', null);
+    const runs = [controlled, paused, held, working];
+    const { host } = setUp(runs, runs.flatMap((run) => waitingWork(root, run)));
+    host.isControlling = (id) => id === 'controlled';
+    await pumpPlanQueue(host);
+    expect(asked).toEqual(['held', 'working']);
+    expect(logRunState.mock.calls).toEqual([[host.store, held, true], [host.store, working, false]]);
+  });
+
+  it('logs a run as it is now when it was paused while the pass waited', async () => {
+    const root = folder();
+    const run = runIn(root, 'run'); const paused: PlanQueueRun = { ...run, status: 'paused' };
+    sourceReasons.set('run', null);
+    const { host } = setUp([run], waitingWork(root, run));
+    const reads = [run, paused];
+    host.getRun = () => reads.length > 1 ? reads.shift()! : reads[0]!;
+    await pumpPlanQueue(host);
+    expect(logRunState.mock.calls).toEqual([[host.store, paused, false]]);
   });
 
   it('with two held runs and one markdown run in the same folder, only the markdown run starts work', async () => {

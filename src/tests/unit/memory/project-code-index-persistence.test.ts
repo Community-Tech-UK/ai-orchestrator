@@ -15,7 +15,7 @@ import {
   PROJECT_CODE_INDEX_SYMBOL_PREVIEW_LIMIT,
   getProjectCodeIndexStatus,
   listProjectCodeSymbols,
-  replaceProjectCodeSymbols,
+  replaceProjectCodeSymbolsForFile,
   upsertProjectCodeIndexStatus,
 } from '../../../main/persistence/rlm/rlm-project-code-index';
 
@@ -96,7 +96,7 @@ describe('project code index persistence', () => {
       sourceTitle: 'src/main.ts',
       contentFingerprint: 'code-hash',
     }).source;
-    replaceProjectCodeSymbols(db, '/fake/project', [
+    replaceProjectCodeSymbolsForFile(db, '/fake/project', 'src/main.ts', [
       {
         projectKey: '/fake/project',
         sourceId: source.id,
@@ -170,9 +170,10 @@ describe('project code index persistence', () => {
       sourceTitle: 'src/main.ts',
       contentFingerprint: 'code-hash',
     }).source;
-    replaceProjectCodeSymbols(
+    replaceProjectCodeSymbolsForFile(
       db,
       '/fake/project',
+      'src/main.ts',
       Array.from({ length: PROJECT_CODE_INDEX_SYMBOL_PREVIEW_LIMIT + 5 }, (_, index) => ({
         projectKey: '/fake/project',
         sourceId: source.id,

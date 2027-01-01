@@ -43,7 +43,7 @@ import {
   upsertProjectKnowledgeSource,
 } from '../../../main/persistence/rlm/rlm-project-knowledge';
 import {
-  replaceProjectCodeSymbols,
+  replaceProjectCodeSymbolsForFile,
   upsertProjectCodeIndexStatus,
 } from '../../../main/persistence/rlm/rlm-project-code-index';
 
@@ -171,7 +171,7 @@ describe('ProjectKnowledgeReadModelService', () => {
       updatedAt: 11,
       metadata: { snapshotVersion: 1 },
     });
-    replaceProjectCodeSymbols(db, '/fake/project', [
+    replaceProjectCodeSymbolsForFile(db, '/fake/project', 'src/main.ts', [
       {
         projectKey: '/fake/project',
         sourceId: source.id,

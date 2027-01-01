@@ -16,7 +16,7 @@ export interface ReconcileResult {
 
 /** Callbacks into CodeIndexManager, mirroring the CodeIndexWatcher host pattern. */
 export interface ReconcileHost {
-  store: Pick<CasStore, 'isCancelRequested' | 'listManifestEntries'>;
+  store: Pick<CasStore, 'isCancelRequested' | 'listManifestEntries' | 'removeFile'>;
   loadIgnoreRules(workspacePath: string): Promise<CodeIndexIgnoreRules>;
   walkFiles(
     rootPath: string,
@@ -30,7 +30,6 @@ export interface ReconcileHost {
     workspaceHash: WorkspaceHash,
     absoluteFilePath: string,
   ): Promise<number>;
-  removeFileFromIndex(workspaceHash: WorkspaceHash, pathFromRoot: string): void;
   refreshRootHashAfterIncrementalChange(workspaceHash: WorkspaceHash): void;
   emitChanged(event: { workspaceHash: WorkspaceHash; paths: string[] }): void;
 }
@@ -77,7 +76,7 @@ export async function reconcileWorkspaceIndex(
 
     const absoluteFilePath = onDisk.get(entry.pathFromRoot);
     if (absoluteFilePath === undefined) {
-      host.removeFileFromIndex(workspaceHash, entry.pathFromRoot);
+      host.store.removeFile(workspaceHash, entry.pathFromRoot);
       result.removedFiles += 1;
       changedPaths.push(entry.pathFromRoot);
       continue;
@@ -134,7 +133,7 @@ async function reindexDuringReconcile(
   try {
     await host.indexFile(workspacePath, workspaceHash, absoluteFilePath);
   } catch (error) {
-    host.removeFileFromIndex(workspaceHash, relativePath);
+    host.store.removeFile(workspaceHash, relativePath);
     logger.debug('Removed unreadable file from manifest during reconcile', {
       workspaceHash,
       relativePath,

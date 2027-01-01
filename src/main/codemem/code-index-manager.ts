@@ -139,9 +139,7 @@ export class CodeIndexManager extends EventEmitter {
       }
 
       for (const entry of this.opts.store.listManifestEntries(workspaceHash)) {
-        this.opts.store.deleteManifestEntry(workspaceHash, entry.pathFromRoot);
-        this.opts.store.deleteWorkspaceSymbolsForFile(workspaceHash, entry.pathFromRoot);
-        this.opts.store.deleteWorkspaceChunksForFile(workspaceHash, entry.pathFromRoot);
+        this.opts.store.removeFile(workspaceHash, entry.pathFromRoot);
       }
 
       let chunkCount = 0;
@@ -287,7 +285,6 @@ export class CodeIndexManager extends EventEmitter {
       walkFiles: (rootPath, dirPath, ig, shouldStop) => this.walkFiles(rootPath, dirPath, ig, shouldStop),
       toRelativePath: (targetPath, absolutePath) => this.toRelativePath(targetPath, absolutePath),
       indexFile: (targetPath, hash, absoluteFilePath) => this.indexFile(targetPath, hash, absoluteFilePath),
-      removeFileFromIndex: (hash, pathFromRoot) => this.removeFileFromIndex(hash, pathFromRoot),
       refreshRootHashAfterIncrementalChange: (hash) => this.refreshRootHashAfterIncrementalChange(hash),
       emitChanged: (event) => this.emit('code-index:changed', event),
     }, absoluteWorkspacePath, workspaceHash);
@@ -496,7 +493,7 @@ export class CodeIndexManager extends EventEmitter {
     const pathFromRoot = this.toRelativePath(workspacePath, absoluteFilePath);
     const stat = await fs.stat(absoluteFilePath);
     if (stat.size > MAX_INDEXED_FILE_BYTES) {
-      this.removeFileFromIndex(workspaceHash, pathFromRoot);
+      this.opts.store.removeFile(workspaceHash, pathFromRoot);
       logger.warn('Skipping oversized file during code index', {
         workspaceHash,
         pathFromRoot,
@@ -535,16 +532,14 @@ export class CodeIndexManager extends EventEmitter {
     leafTokens.sort();
 
     const leafHash = sha256(leafTokens.join('\n'));
-    this.opts.store.upsertManifestEntry({
-      workspaceHash,
-      pathFromRoot,
-      contentHash: sha256(sourceText),
-      merkleLeafHash: leafHash,
-      mtime: Math.floor(stat.mtimeMs),
-    });
-    this.opts.store.replaceWorkspaceSymbolsForFile(
-      workspaceHash,
-      pathFromRoot,
+    this.opts.store.replaceFile(
+      {
+        workspaceHash,
+        pathFromRoot,
+        contentHash: sha256(sourceText),
+        merkleLeafHash: leafHash,
+        mtime: Math.floor(stat.mtimeMs),
+      },
       this.buildWorkspaceSymbols(
         workspacePath,
         workspaceHash,
@@ -552,16 +547,10 @@ export class CodeIndexManager extends EventEmitter {
         metadata.symbols,
         chunks,
       ),
+      workspaceChunks,
     );
-    this.opts.store.replaceWorkspaceChunksForFile(workspaceHash, pathFromRoot, workspaceChunks);
 
     return chunks.length;
-  }
-
-  private removeFileFromIndex(workspaceHash: WorkspaceHash, pathFromRoot: string): void {
-    this.opts.store.deleteManifestEntry(workspaceHash, pathFromRoot);
-    this.opts.store.deleteWorkspaceSymbolsForFile(workspaceHash, pathFromRoot);
-    this.opts.store.deleteWorkspaceChunksForFile(workspaceHash, pathFromRoot);
   }
 
   private createStoredChunk(
@@ -725,14 +714,12 @@ export class CodeIndexManager extends EventEmitter {
         if (!this.opts.store.hasManifestEntry(workspaceHash, relativePath)) {
           return null;
         }
-        this.removeFileFromIndex(workspaceHash, relativePath);
+        this.opts.store.removeFile(workspaceHash, relativePath);
       } else {
         await this.indexFile(workspacePath, workspaceHash, absoluteFilePath);
       }
     } catch (error) {
-      this.opts.store.deleteManifestEntry(workspaceHash, relativePath);
-      this.opts.store.deleteWorkspaceSymbolsForFile(workspaceHash, relativePath);
-      this.opts.store.deleteWorkspaceChunksForFile(workspaceHash, relativePath);
+      this.opts.store.removeFile(workspaceHash, relativePath);
       logger.debug('Removed missing file from manifest during incremental update', {
         workspaceHash,
         relativePath,

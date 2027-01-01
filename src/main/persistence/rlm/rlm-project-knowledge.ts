@@ -137,6 +137,26 @@ export function deleteProjectKnowledgeSourcesNotSeen(
   `).run(projectKey, ...sourceUris).changes;
 }
 
+export function listProjectKnowledgeSourceUris(
+  db: SqliteDriver,
+  projectKey: string,
+  sourceKind: ProjectKnowledgeSourceKind,
+): { id: string; sourceUri: string }[] {
+  return db.prepare(`
+    SELECT id, source_uri AS sourceUri FROM project_knowledge_sources
+    WHERE project_key = ? AND source_kind = ?
+  `).all<{ id: string; sourceUri: string }>(projectKey, sourceKind);
+}
+
+/** Deletes a source only while it is still of this kind: mining can give the same file another kind meanwhile. Returns how many rows went. */
+export function deleteProjectKnowledgeSource(
+  db: SqliteDriver,
+  sourceId: string,
+  sourceKind: ProjectKnowledgeSourceKind,
+): number {
+  return db.prepareCached('DELETE FROM project_knowledge_sources WHERE id = ? AND source_kind = ?').run(sourceId, sourceKind).changes;
+}
+
 export function deleteProjectKnowledgeSourcesByKindNotSeen(
   db: SqliteDriver,
   projectKey: string,

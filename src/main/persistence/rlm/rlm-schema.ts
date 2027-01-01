@@ -32,6 +32,7 @@ import { AUTOMATION_ONE_OFF_FIXES_MIGRATION } from './rlm-automation-one-off-fix
 import { AUTOMATION_MODEL_MOVES_MIGRATION } from './rlm-automation-model-moves';
 import { GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION } from './rlm-global-pause-yolo';
 import { MAIL_WATCH_MIGRATION } from './rlm-mail-watch';
+import { PROJECT_SOURCE_CASCADE_INDEXES_MIGRATION } from './rlm-project-source-cascade-indexes';
 
 /** Keep the persisted 083 migration name stable; 082 remains reserved. */
 export const AUTOMATION_RUN_POLICY_MIGRATION: Migration = {
@@ -101,6 +102,7 @@ export const MIGRATIONS: Migration[] = [
   GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION,
   BROWSER_CREDENTIAL_FIELD_NAMES_MIGRATION,
   MAIL_WATCH_MIGRATION,
+  PROJECT_SOURCE_CASCADE_INDEXES_MIGRATION,
 ];
 
 // Earlier Queue checkpoints persisted the credit migration under other numbers while
@@ -108,6 +110,9 @@ export const MIGRATIONS: Migration[] = [
 const LEGACY_COPILOT_CREDITS_NAMES = new Set(['078_copilot_credits', '081_copilot_credits', '082_copilot_credits']);
 const canonicalMigrationName = (name: string) =>
   LEGACY_COPILOT_CREDITS_NAMES.has(name) ? COPILOT_CREDITS_MIGRATION.name : name;
+
+/** How long one opener waits while another applies migrations: indexing a million rows takes tens of seconds. */
+const SCHEMA_LOCK_WAIT_MS = 120_000;
 
 /** Enable WAL when main and the context worker open a fresh database together. */
 export function enableRlmWal(db: SqliteDriver): void {
@@ -364,6 +369,26 @@ export function computeMigrationChecksum(migration: Migration): string {
 export function getAppliedMigrations(db: SqliteDriver): MigrationRow[] {
   const stmt = db.prepare(`SELECT * FROM _migrations ORDER BY id ASC`);
   return stmt.all() as MigrationRow[];
+}
+
+/**
+ * Bring a database up to the current schema. Main, the context worker and the indexing lane open it at about the same
+ * time, and several of these steps take the write lock, so all of them wait for whichever opener is migrating.
+ */
+export function openRlmSchema(
+  db: SqliteDriver,
+  onMigrationApplied?: (name: string) => void,
+  onMigrationsComplete?: (applied: number) => void
+): void {
+  const busyTimeout = db.pragma('busy_timeout', { simple: true });
+  db.pragma(`busy_timeout = ${SCHEMA_LOCK_WAIT_MS}`);
+  try {
+    createTables(db);
+    createMigrationsTable(db);
+    runMigrations(db, onMigrationApplied, onMigrationsComplete);
+  } finally {
+    db.pragma(`busy_timeout = ${busyTimeout}`);
+  }
 }
 
 /**

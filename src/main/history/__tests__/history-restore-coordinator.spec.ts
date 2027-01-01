@@ -13,6 +13,11 @@ import {
   HistoryRestoreCoordinator,
   HistoryRestoreError,
 } from '../history-restore-coordinator';
+import {
+  _resetMainProcessStallProfilerForTesting,
+  installMainProcessStallProfiler,
+} from '../../runtime/main-process-stall-profiler';
+import { getLogger } from '../../logging/logger';
 
 function message(id: string, type: OutputMessage['type'], content: string): OutputMessage {
   return {
@@ -130,6 +135,58 @@ describe('HistoryRestoreCoordinator', () => {
     expect(config['resume']).toBeUndefined();
     expect(config['sessionId']).toBeUndefined();
     expect(config['accountProfileId']).toBe('codexcomtech-1');
+  });
+
+  it('starts a main-process profile when a restore begins, so a freeze straight after it can be traced (LT-1415)', async () => {
+    const captureProfile = vi.fn(() => new Promise<never>(() => undefined));
+    installMainProcessStallProfiler({ outputDir: '/nonexistent', captureProfile });
+    try {
+      await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+      await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+      expect(captureProfile).toHaveBeenCalledTimes(1); // one capture covers the burst
+    } finally {
+      _resetMainProcessStallProfilerForTesting();
+    }
+  });
+
+  it('logs when each restore starts and how it ends, the lines the restore live check is timed from (LT-1415)', async () => {
+    const info = vi.spyOn(getLogger('HistoryRestoreCoordinator'), 'info');
+    try {
+      await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+      loadConversation.mockResolvedValueOnce(null);
+      await expect(coordinator.restore(manager, 'entry-2')).rejects.toBeInstanceOf(HistoryRestoreError);
+
+      const lines = info.mock.calls
+        .filter(([message]) => String(message).startsWith('History restore '))
+        .map(([message, data]) => [message, (data as { entryId: string }).entryId]);
+      expect(lines).toEqual([
+        ['History restore started', 'entry-1'],
+        ['History restore complete', 'entry-1'],
+        ['History restore started', 'entry-2'],
+        ['History restore failed', 'entry-2'],
+      ]);
+      expect(info).toHaveBeenCalledWith('History restore failed', expect.objectContaining({ code: 'HISTORY_NOT_FOUND' }));
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it('tells the profiler when each restore starts and finishes, even when it fails (LT-1415)', async () => {
+    const profiler = installMainProcessStallProfiler({
+      outputDir: '/nonexistent',
+      captureProfile: () => new Promise<never>(() => undefined),
+    });
+    const started = vi.spyOn(profiler, 'noteHistoryRestoreStarted');
+    const finished = vi.spyOn(profiler, 'noteHistoryRestoreFinished');
+    loadConversation.mockResolvedValueOnce(null);
+    try {
+      await expect(coordinator.restore(manager, 'entry-1')).rejects.toBeInstanceOf(HistoryRestoreError);
+      expect(started).toHaveBeenCalledTimes(1);
+      expect(finished).toHaveBeenCalledTimes(1);
+      expect(started.mock.invocationCallOrder[0]).toBeLessThan(finished.mock.invocationCallOrder[0]);
+    } finally {
+      _resetMainProcessStallProfilerForTesting();
+    }
   });
 
   it('pins an explicitly chosen account when native resume falls through to replay', async () => {

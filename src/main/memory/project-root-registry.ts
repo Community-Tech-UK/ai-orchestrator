@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { getLogger } from '../logging/logger';
+import { writeWhenUnlocked } from '../db/write-when-unlocked';
 import { getRLMDatabase } from '../persistence/rlm-database';
 import * as miningStore from '../persistence/rlm/rlm-codebase-mining';
 import type {
@@ -37,6 +38,11 @@ export class ProjectRootRegistry {
       discoverySource,
       lastActiveAt: now,
     });
+  }
+
+  /** `ensureRoot` for the restore path, where waiting for another process's write would freeze the app (LT-1415). */
+  ensureRootWhenUnlocked(rootPath: string, discoverySource: ProjectDiscoverySource): Promise<CodebaseMiningStatus> {
+    return writeWhenUnlocked(this.db, () => this.ensureRoot(rootPath, discoverySource));
   }
 
   getRoot(rootPath: string): CodebaseMiningStatus | undefined {

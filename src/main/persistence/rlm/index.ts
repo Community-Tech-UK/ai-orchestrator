@@ -15,6 +15,7 @@ export {
   createMigrationsTable,
   computeMigrationChecksum,
   getAppliedMigrations,
+  openRlmSchema,
   runMigrations,
   getSchemaInfo
 } from './rlm-schema';

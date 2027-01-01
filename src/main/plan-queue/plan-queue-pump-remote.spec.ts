@@ -107,6 +107,29 @@ describe('the scheduler and jobs on other computers', () => {
     } finally { s.dispose(); }
   });
 
+  it('asks where a step job would run only once the step before it has landed (LT-1482)', async () => {
+    const s = setup(0, []);
+    try {
+      const placed: string[] = [];
+      s.host.flow.computerPlacement = item => { placed.push(item.id); return { kind: 'here' }; };
+      const plan = s.items[0]!.sourceRef;
+      s.items.splice(0, 2, ...[1, 2, 3].map(step => newPlanQueueItem(`step-${step}`, 'run', plan, step, { state: 'queued', section: step })));
+      await pumpPlanQueue(s.host);
+      expect(placed).toEqual(['step-1']);
+      expect(s.starts).toEqual(['step-1']);
+    } finally { s.dispose(); }
+  });
+
+  it('leaves out a step whose earlier step was skipped, even while this Mac is busy', async () => {
+    const s = setup(100, []);
+    try {
+      const plan = s.items[0]!.sourceRef;
+      s.items.splice(0, 2, ...[1, 2].map(step => newPlanQueueItem(`step-${step}`, 'run', plan, step, { state: step === 1 ? 'skipped' : 'queued', section: step })));
+      await pumpPlanQueue(s.host);
+      expect(s.items[1]).toMatchObject({ state: 'skipped', detail: 'Left out because Step 1 was skipped.' });
+    } finally { s.dispose(); }
+  });
+
   it('keeps a note that is not about waiting, and writes none for a job that is not held', async () => {
     const s = setup(0, [], { a: 'Waiting for a computer: away.' });
     try {

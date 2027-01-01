@@ -149,7 +149,11 @@ const WORKER_ENTRY = resolve(SPEC_DIR, '../context-worker-main.ts');
 // Gemini CLI was removed. It is the sole addition, has no imports, and no Electron value-importer appears. Same margin.
 // 2026-12-30: 173 after rlm-mail-watch.ts (migration 092, through rlm-schema) joined the graph. It is the sole
 // addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
-const CLOSURE_SIZE_CEILING = 173;
+// 2026-12-31: 174 after rlm-project-source-cascade-indexes.ts (migration 093, through rlm-schema) joined the graph.
+// It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
+// 2026-12-31: 175 after db/write-when-unlocked.ts (through project-root-registry.ts) joined the graph.
+// It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
+const CLOSURE_SIZE_CEILING = 175;
 
 function resolveImport(spec: string, fromFile: string): string | null {
   if (!spec.startsWith('.')) return null; // bare module (electron, node:*, npm)

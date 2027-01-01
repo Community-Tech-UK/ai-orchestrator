@@ -16,6 +16,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { getLogger } from '../logging/logger';
 import { getRLMDatabase } from '../persistence/rlm-database';
+import { writeWhenUnlocked } from '../db/write-when-unlocked';
 import * as miningStore from '../persistence/rlm/rlm-codebase-mining';
 import * as projectKnowledgeStore from '../persistence/rlm/rlm-project-knowledge';
 import { getKnowledgeGraphService } from './knowledge-graph-service';
@@ -149,14 +150,14 @@ export class CodebaseMiner extends EventEmitter {
     const sources = await this.collectMineSources(normalizedDir);
     const files = sources.map(sourceToSnapshot);
     const contentFingerprint = fingerprintSources(files);
-    const registeredRoot = miningStore.ensureProjectRoot(this.db, {
+    const registeredRoot = await writeWhenUnlocked(this.db, () => miningStore.ensureProjectRoot(this.db, {
       normalizedPath: normalizedDir,
       rootPath: normalizedDir,
       projectKey: normalizedDir,
       displayName: displayNameForPath(normalizedDir),
       discoverySource: 'manual',
       lastActiveAt: Date.now(),
-    });
+    }));
     const priorStatus = miningStore.getMiningStatus(this.db, normalizedDir);
 
     if (
@@ -187,7 +188,7 @@ export class CodebaseMiner extends EventEmitter {
     }
 
     const startedAt = Date.now();
-    miningStore.beginMining(this.db, normalizedDir, contentFingerprint, files, startedAt);
+    await writeWhenUnlocked(this.db, () => miningStore.beginMining(this.db, normalizedDir, contentFingerprint, files, startedAt));
 
     const result: CodebaseMiningResult = {
       normalizedPath: normalizedDir,
@@ -209,7 +210,7 @@ export class CodebaseMiner extends EventEmitter {
     try {
       const projectName = this.detectProjectName(sources, normalizedDir);
       const projectRoom = normalizeProjectMemoryKey(normalizedDir) || normalizedDir;
-      const applyProvenance = this.db.transaction(() => {
+      await writeWhenUnlocked(this.db, () => {
         result.sourcesDeleted = HIGH_SIGNAL_SOURCE_KINDS.reduce((deleted, sourceKind) => {
           const sourceUris = sources
             .filter((source) => source.sourceKind === sourceKind)
@@ -270,11 +271,10 @@ export class CodebaseMiner extends EventEmitter {
           }
         }
       });
-      applyProvenance();
 
       const completedAt = Date.now();
       result.lastMinedAt = completedAt;
-      miningStore.completeMining(this.db, {
+      await writeWhenUnlocked(this.db, () => miningStore.completeMining(this.db, {
         normalizedPath: normalizedDir,
         contentFingerprint,
         files,
@@ -284,7 +284,7 @@ export class CodebaseMiner extends EventEmitter {
         errors: result.errors,
         startedAt,
         completedAt,
-      });
+      }));
 
       this.emit('codebase:mine-complete', { dirPath: normalizedDir, ...result });
       logger.info('Codebase mining complete', { dirPath: normalizedDir, ...result });
@@ -296,7 +296,7 @@ export class CodebaseMiner extends EventEmitter {
       result.status = 'failed';
       result.errors.push(message);
 
-      miningStore.failMining(this.db, {
+      await writeWhenUnlocked(this.db, () => miningStore.failMining(this.db, {
         normalizedPath: normalizedDir,
         contentFingerprint,
         files,
@@ -304,7 +304,7 @@ export class CodebaseMiner extends EventEmitter {
         errors: result.errors,
         startedAt,
         completedAt,
-      });
+      }));
 
       logger.warn('Codebase mining failed', { dirPath: normalizedDir, error: message });
       return result;

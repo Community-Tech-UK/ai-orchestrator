@@ -45,10 +45,11 @@ describe('governed context-evidence incident replay', () => {
     expect(totalCharacters).toBe(900_532);
   });
 
-  // Real AES-256-GCM + fsync-per-blob capture over 44 records is I/O bound:
-  // about 8 s on a Mac, 17 s alone on the Windows PC's Linux space, and over
-  // 30 s there beside a full run. Both tests below read the same replay result,
-  // so the replay runs once, in its own temp directory, instead of once per test.
+  // Every record stored starts a helper process for its rename, and those starts
+  // are about 80% of the replay: about 8 s on a Mac, 17 s alone on the Windows
+  // PC's Linux space, and over 30 s there beside a full run, where they wait for
+  // a core. Both tests below read the same replay result, so the replay runs
+  // once, in its own temp directory, instead of once per test.
   describe('full manifest replay', () => {
     let replayDataPath: string;
     let manifest: ReturnType<typeof readIncidentManifest>['manifest'];

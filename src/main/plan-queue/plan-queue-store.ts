@@ -28,6 +28,7 @@ import { PlanQueueHistoryStore, PLAN_QUEUE_CHECK_SUMMARIES_SQL } from './plan-qu
 import { readQueueHealth } from './plan-queue-health';
 import { readFaultKinds, readFirstReviews } from './plan-queue-fault-kinds';
 import { PlanQueueSlotWaits } from './plan-queue-timings';
+import { logRunState } from './plan-queue-run-state-log';
 import { itemHoldsWorkerSlot } from './plan-queue-state';
 import { PlanQueueCapabilityStore } from './plan-queue-capability-store';
 import { rowToItem, type ItemRow } from './plan-queue-item-row';
@@ -143,6 +144,7 @@ export class PlanQueueStore {
       this.now(),
       run.holdReason ?? null,
     );
+    logRunState(this, run);
   }
 
   /**

@@ -135,33 +135,37 @@ export function getProjectCodeIndexStatus(
   return rowToStatus(row, staleAfterMs);
 }
 
-export function replaceProjectCodeSymbols(
+/** The files a project has symbols stored for. */
+export function listProjectCodeSymbolPaths(db: SqliteDriver, projectKey: string): string[] {
+  return db.prepare('SELECT DISTINCT path_from_root FROM project_code_symbols WHERE project_key = ?')
+    .all<{ path_from_root: string }>(projectKey)
+    .map((row) => row.path_from_root);
+}
+
+const SYMBOL_CONTENT_COLUMNS = [
+  'id', 'project_key', 'source_id', 'workspace_hash', 'symbol_id', 'path_from_root', 'name', 'kind', 'container_name',
+  'start_line', 'start_character', 'end_line', 'end_character', 'signature', 'doc_comment', 'metadata_json',
+] as const;
+
+/**
+ * Replaces the symbols stored for one file of a project; no symbols leaves it with none. Writes nothing when they
+ * are unchanged: every rewritten symbol touches seven indexes, so rewriting a whole project makes slow commits.
+ */
+export function replaceProjectCodeSymbolsForFile(
   db: SqliteDriver,
   projectKey: string,
+  pathFromRoot: string,
   symbols: ProjectCodeSymbolInput[],
 ): void {
-  db.prepare('DELETE FROM project_code_symbols WHERE project_key = ?').run(projectKey);
-
-  const insert = db.prepare(`
-    INSERT INTO project_code_symbols (
-      id, project_key, source_id, workspace_hash, symbol_id, path_from_root,
-      name, kind, container_name, start_line, start_character, end_line,
-      end_character, signature, doc_comment, created_at, updated_at, metadata_json
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const now = Date.now();
-  for (const symbol of symbols) {
-    const createdAt = symbol.createdAt ?? now;
-    const updatedAt = symbol.updatedAt ?? now;
-    insert.run(
+  const rows = symbols.map((symbol) => ({
+    timestamps: [symbol.createdAt, symbol.updatedAt],
+    content: [
       projectCodeSymbolId(projectKey, symbol.symbolId),
       projectKey,
       symbol.sourceId,
       symbol.workspaceHash,
       symbol.symbolId,
-      symbol.pathFromRoot,
+      pathFromRoot,
       symbol.name,
       symbol.kind,
       symbol.containerName ?? null,
@@ -171,13 +175,26 @@ export function replaceProjectCodeSymbols(
       symbol.endCharacter ?? null,
       truncate(symbol.signature, PROJECT_CODE_INDEX_SIGNATURE_LIMIT),
       truncate(symbol.docComment, PROJECT_CODE_INDEX_DOC_COMMENT_LIMIT),
-      createdAt,
-      updatedAt,
-      JSON.stringify({
-        ...symbol.metadata,
-        snapshotVersion: PROJECT_CODE_INDEX_SNAPSHOT_VERSION,
-      }),
-    );
+      JSON.stringify({ ...symbol.metadata, snapshotVersion: PROJECT_CODE_INDEX_SNAPSHOT_VERSION }),
+    ],
+  }));
+  const stored = db.prepareCached(`
+    SELECT ${SYMBOL_CONTENT_COLUMNS.join(', ')} FROM project_code_symbols
+    WHERE project_key = ? AND path_from_root = ?
+  `).all<Record<string, unknown>>(projectKey, pathFromRoot)
+    .map((row) => JSON.stringify(SYMBOL_CONTENT_COLUMNS.map((column) => row[column])));
+  const unchanged = new Set(stored);
+  if (stored.length === rows.length && rows.every((row) => unchanged.has(JSON.stringify(row.content)))) return;
+
+  db.prepareCached('DELETE FROM project_code_symbols WHERE project_key = ? AND path_from_root = ?')
+    .run(projectKey, pathFromRoot);
+  const insert = db.prepareCached(`
+    INSERT INTO project_code_symbols (${SYMBOL_CONTENT_COLUMNS.join(', ')}, created_at, updated_at)
+    VALUES (${SYMBOL_CONTENT_COLUMNS.map(() => '?').join(', ')}, ?, ?)
+  `);
+  const now = Date.now();
+  for (const { content, timestamps: [createdAt = now, updatedAt = now] } of rows) {
+    insert.run(...content, createdAt, updatedAt);
   }
 }
 
