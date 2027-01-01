@@ -55,6 +55,8 @@ const MACHINE_SITES: Record<string, SiteKind[]> = {
 
 /** James's own actions: a chat he opens, phone, thin client, restore, fork, crash revival. */
 const PERSON_SITES: Record<string, SiteKind[]> = {
+  // A requested trial stays an ordinary chat, as when it went through createInstanceWithMessage.
+  'app/account-trial-wiring.ts': ['chat'],
   // Only a person turn can request these independent, continuing chats.
   'app/start-project-session.ts': ['chat'],
   'chats/chat-service.ts': ['chat'],

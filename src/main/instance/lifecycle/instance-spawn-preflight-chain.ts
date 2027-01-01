@@ -12,6 +12,7 @@ import type { ExecutionLocation } from '../../../shared/types/worker-node.types'
 import { requiresFreshConfiguredModelSpawn } from './create-validation-helpers';
 import { resolveSpawnReasoningEffort } from './reasoning-effort-resolution';
 import { resolveExecutionLocation } from './execution-location-resolver';
+import { sessionAccountOrigin } from '../session-ownership';
 import { attachCopilotRoute } from './copilot-route-preflight';
 import { attachAccountRoute } from './account-route-preflight';
 import { isAccountPoolActive } from '../../providers/account-pool/provider-account-store';
@@ -150,7 +151,7 @@ export class InstanceSpawnPreflightChain {
     // state rather than a generic "Copilot unavailable".
     // Unattended work (automations, Plan Queue sessions) obeys account
     // automation policies; a session James opens himself does not need to.
-    const routeOrigin = config.accountRouteOrigin ?? (config.metadata?.['automationId'] ? 'automation' : 'interactive');
+    const routeOrigin = sessionAccountOrigin(config);
     const routedSpawnOptions = await attachCopilotRoute(
       provider,
       spawnOptions,

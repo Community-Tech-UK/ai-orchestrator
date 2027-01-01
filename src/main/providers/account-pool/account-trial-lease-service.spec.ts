@@ -64,6 +64,7 @@ describe('AccountTrialLeaseService', () => {
       started.push(instanceId);
       return { instanceId };
     }),
+    voidPausedSession: vi.fn(),
     terminateSession: vi.fn(async (id) => { stopped.push(id); }),
     readSession: vi.fn(async (id, options) => {
       reads.push({ id, options });

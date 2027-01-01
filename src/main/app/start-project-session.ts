@@ -14,6 +14,8 @@ import { getCompleteInstanceMessages } from '../history/complete-instance-messag
 import { describePersonTurnRefusal, getInputTurnRegistry } from '../instance/input-turn-registry';
 import type { InstanceManager } from '../instance/instance-manager';
 import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
+import { sessionOwnerId } from '../instance/session-ownership';
+import { getLogger } from '../logging/logger';
 import { approvedToolsOf } from '../mcp/livetest-child-tool-approval';
 import type { StartProjectSession } from '../mcp/orchestrator-project-session-tool';
 import { isActiveLoopChat } from '../observation/active-loop-chat';
@@ -38,6 +40,7 @@ interface Result {
   message?: string;
 }
 
+const logger = getLogger('ProjectSession');
 const TOOL = 'start_project_session';
 
 function authorisedCaller(manager: Pick<Manager, 'getInstance'>, id: string) {
@@ -66,7 +69,7 @@ export async function rehideProjectSession(
 ) {
   const { caller, messageId } = authorisedCaller(manager, callerId);
   const target = manager.getInstance(sessionId);
-  const eligible = (session: Instance) => session !== caller && session.executionLocation.type === 'local'
+  const eligible = (session: Instance) => session !== caller && session.agentOpenedBy?.kind !== 'trial' && session.executionLocation.type === 'local'
     && !machineSessionReasonOf(session) && !memberProfileIdOf(session.metadata) && !isLinearRunSession(session.metadata)
     && !session.metadata?.['automationRevealed'] && !session.metadata?.['sideChatId']
     && !isAutomationAttentionStatus(session.status) && session.waitReason?.kind !== 'terminating'
@@ -163,10 +166,10 @@ export function createProjectSessionStarter(manager: Manager) {
 
   return async (id: string, input: Request): Promise<Result> => {
     const { caller } = authorisedCaller(manager, id);
-    const { title, prompt, requestId, workingDirectory } = input;
+    const { title, prompt, requestId, workingDirectory, provider, model } = input;
     if (!prompt.trim()) throw new Error('The opening prompt is blank.');
     const byId = requests.get(caller) ?? new Map<string, Attempt>();
-    const fingerprint = createHash('sha256').update(JSON.stringify([workingDirectory, title, prompt])).digest('hex');
+    const fingerprint = createHash('sha256').update(JSON.stringify([workingDirectory, title, prompt, provider, model])).digest('hex');
     const previous = byId.get(requestId);
     if (previous) {
       if (previous.fingerprint !== fingerprint) throw new Error('This request ID already belongs to different inputs.');
@@ -195,6 +198,9 @@ export function createProjectSessionStarter(manager: Manager) {
       try {
         instance = await manager.createInstance({
           workingDirectory: folder.resolved, displayName: title, isRenamed: true, yoloMode: false,
+          agentOpenedBy: { kind: 'project', ownerId: sessionOwnerId(caller) },
+          ...(provider ? { provider } : {}),
+          ...(model ? { modelOverride: model } : {}),
           ...(isInTemporaryFolder(folder.resolved, tmpdir()) ? { metadata: { automationHidden: true } } : {}),
           agentOpeningPrompt: {
             text: prompt,
@@ -216,6 +222,7 @@ export function createProjectSessionStarter(manager: Manager) {
         creating--;
       }
 
+      logger.info('Project session opened', { sessionId: instance.id, requestedBy: id, provider, model });
       const reference = { ...base, instanceId: instance.id };
       const navigation = 'Use Find session and select the matching title and folder.';
       attempt.pending = { ...reference, navigation, status: 'pending' };

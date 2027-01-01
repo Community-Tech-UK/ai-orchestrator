@@ -73,6 +73,7 @@ export interface AccountTrialLeaseDeps {
   /** Starts an ordinary chat session on the named account and returns its id. Throws when the route is refused. */
   startSession(request: {
     ownerInstanceId: string;
+    assertCurrent(): void;
     provider: PooledProvider;
     profileId: string;
     prompt: string;
@@ -80,15 +81,17 @@ export interface AccountTrialLeaseDeps {
     workingDirectory?: string;
     name?: string;
   }): Promise<{ instanceId: string }>;
+  /** Cancel a saved restart even if the trial process is already gone. */
+  voidPausedSession(instanceId: string): void;
   /** Stops a session this service started. Must do nothing for a session that has already ended. */
   terminateSession(instanceId: string): Promise<void>;
   /** One page of a session this service started: live, or from saved history once it has ended. Throws when nothing is left to read. */
   readSession(instanceId: string, options: { view?: 'messages' | 'activity'; before?: number; limit?: number }): Promise<AccountTrialTranscriptPage>;
   /**
-   * Delivers a user message to a session this service started, through Harness's ordinary send path. Resolves once the
+   * Delivers an agent message to a session this service started, through Harness's ordinary send path. Resolves once the
    * message is accepted, not when the session replies. Throws when the session has stopped or refuses the message.
    */
-  sendMessage(instanceId: string, message: string): Promise<void>;
+  sendMessage(instanceId: string, message: string, assertCurrent: () => void): Promise<void>;
   now?: () => number;
   newLeaseId?: () => string;
 }
@@ -233,12 +236,7 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     input: AccountTrialStartSessionInput,
   ): Promise<{ instanceId: string; leaseId: string }> {
     const lease = this.requireOwnedLease(ownerInstanceId, input.leaseId);
-    if (this.ending.has(lease.id)) {
-      throw new Error('This trial lease is being released. Reserve the accounts again.');
-    }
-    if (lease.expiresAt <= this.now()) {
-      throw new Error('This trial lease has expired. Reserve the accounts again.');
-    }
+    this.assertActive(lease);
     if (!lease.profiles.some((entry) => keyOf(entry) === keyOf(input))) {
       throw new Error(`The ${input.provider} account "${input.profileId}" is not part of this lease.`);
     }
@@ -258,6 +256,7 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     try {
       ({ instanceId } = await this.deps.startSession({
         ownerInstanceId,
+        assertCurrent: () => this.assertActive(lease),
         provider: input.provider,
         profileId: input.profileId,
         prompt: input.prompt,
@@ -272,7 +271,9 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     }
 
     // The lease may have ended while the session was starting (release, owner exit, expiry).
-    if (this.leases.get(lease.id) !== lease) {
+    try {
+      this.assertActive(lease);
+    } catch {
       await this.deps.terminateSession(instanceId);
       throw new Error('The lease ended while the session was starting; the new session was stopped.');
     }
@@ -315,26 +316,22 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
   async stopSession(ownerInstanceId: string, input: AccountTrialStopInput): Promise<AccountTrialStopReceipt> {
     const lease = this.requireOwnedLease(ownerInstanceId, input.leaseId);
     this.requireLeaseSession(lease, input.instanceId);
+    this.deps.voidPausedSession(input.instanceId);
     await this.deps.terminateSession(input.instanceId);
     logger.info('account_trial session stopped', { leaseId: lease.id, ownerInstanceId, instanceId: input.instanceId });
     return { leaseId: lease.id, instanceId: input.instanceId, stopped: true };
   }
 
   /**
-   * Sends a follow-up user message to one session of the caller's own lease. Ownership is checked as for read and stop,
+   * Sends a follow-up agent message to one session of the caller's own lease. Ownership is checked as for read and stop,
    * and the lease must still be live: an expired or ending lease is refused here even before the sweep removes it.
    * The message text is never logged, only its length.
    */
   async sendMessage(ownerInstanceId: string, input: AccountTrialSendInput): Promise<AccountTrialSendReceipt> {
     const lease = this.requireOwnedLease(ownerInstanceId, input.leaseId);
-    if (this.ending.has(lease.id)) {
-      throw new Error('This trial lease is being released, so it cannot take messages.');
-    }
-    if (lease.expiresAt <= this.now()) {
-      throw new Error('This trial lease has expired. Reserve the accounts again.');
-    }
+    this.assertActive(lease);
     this.requireLeaseSession(lease, input.instanceId);
-    await this.deps.sendMessage(input.instanceId, input.message);
+    await this.deps.sendMessage(input.instanceId, input.message, () => this.assertActive(lease));
     logger.info('account_trial message sent', {
       leaseId: lease.id,
       ownerInstanceId,
@@ -405,6 +402,15 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     return ended;
   }
 
+  /** Recheck at provider dispatch because preparing a message can outlive its lease. */
+  private assertActive(lease: Lease): void {
+    if (this.leases.get(lease.id) !== lease || !this.deps.isInstanceLive(lease.ownerInstanceId)) {
+      throw new Error('This trial lease has ended.');
+    }
+    if (this.ending.has(lease.id)) throw new Error('This trial lease is being released. Reserve the accounts again.');
+    if (lease.expiresAt <= this.now()) throw new Error('This trial lease has expired. Reserve the accounts again.');
+  }
+
   private requireOwnedLease(ownerInstanceId: string, leaseId: string): Lease {
     const lease = this.leases.get(leaseId);
     // Same answer for "no such lease" and "someone else's lease" so ids cannot be probed.
@@ -426,6 +432,9 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     const profiles = this.restoreProfiles(lease);
     const complete = profiles.every((entry) => entry.outcome !== 'restore-failed');
     const sessionIds = [...lease.sessionIds];
+    // A restart can revive an archived chat even when no live instance remains. Remove every
+    // pending resume before deleting the lease, so an interrupted cleanup can still be retried.
+    for (const instanceId of sessionIds) this.deps.voidPausedSession(instanceId);
     if (complete) {
       this.leases.delete(lease.id);
       this.ending.delete(lease.id);

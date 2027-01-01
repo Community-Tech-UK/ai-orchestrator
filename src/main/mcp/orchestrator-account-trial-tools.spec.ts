@@ -29,6 +29,11 @@ describe('account_trial tool', () => {
     expect(tool.description).toMatch(/CLI is up, not when the first turn ends/);
     expect(tool.description).toMatch(/send \{leaseId,instanceId,message\}/);
     expect(tool.description).toMatch(/not when it replies/);
+    expect(tool.description).toContain('session set-provider');
+    expect(tool.description).toContain('session set-account');
+    expect(tool.description).toContain('session set-auto-approve <id> on|off');
+    expect(tool.description).toContain('only when the user asked for that switch');
+    expect(tool.description).toContain('never for reading or diagnosis');
     const properties = (tool.inputSchema as { properties: Record<string, unknown> }).properties;
     expect((properties['action'] as { enum: string[] }).enum).toContain('send');
     expect(properties['message']).toEqual({ type: 'string' });

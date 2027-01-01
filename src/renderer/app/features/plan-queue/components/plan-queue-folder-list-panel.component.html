@@ -1,40 +1,107 @@
 <div class="pq-folder-list">
   @if (folders().length === 0) {
     <p class="pq-folder-list-note pq-folder-list-empty">No folders are listed, so a session can start runs only in its own folder.</p>
+  } @else {
+    <label class="pq-folder-list-field">
+      <span>Filter listed folders ({{ visibleFolders().length }} of {{ folders().length }})</span>
+      <input type="search" class="pq-folder-list-filter" spellcheck="false" #filter
+        [value]="listFilter()" (input)="listFilter.set(filter.value)" />
+    </label>
+    @if (!visibleFolders().length) {
+      <p class="pq-folder-list-note" role="status">No listed folders match this filter.</p>
+    }
   }
 
   <ul class="pq-folder-list-items">
-    @for (folder of folders(); track folder) {
+    @for (folder of visibleFolders(); track folder) {
       <li class="pq-folder-list-item">
         <span class="pq-folder-list-path">{{ folder }}</span>
-        <button type="button" class="pq-folder-list-remove" [attr.aria-label]="'Remove ' + folder + ' from the list'" (click)="removeFolder(folder)">Remove</button>
+        <button type="button" class="pq-folder-list-remove" [disabled]="saving()" [attr.aria-label]="'Remove ' + folder + ' from the list'" (click)="removeFolder(folder)">Remove</button>
       </li>
     }
   </ul>
 
   <div class="pq-folder-list-add">
     <label class="pq-folder-list-field">
-      <span>Add a project folder (the top folder of its Git project, as a full path)</span>
-      <input type="text" class="pq-folder-list-new" list="pq-folder-list-suggestions" spellcheck="false"
-        [value]="newFolder()" (input)="setNewFolder($any($event.target).value)" (keydown.enter)="addFolder()" />
+      <span>Search open folders or enter a full project path</span>
+      <input type="search" class="pq-folder-list-new" spellcheck="false" autocomplete="off" #search
+        aria-describedby="pq-folder-help" [value]="newFolder()" (input)="setNewFolder(search.value)"
+        (keydown.enter)="wildcard() ? findSubfolders() : addFolder()" />
     </label>
-    <datalist id="pq-folder-list-suggestions">
-      @for (folder of suggestedFolders(); track folder) {
-        <option [value]="folder"></option>
-      }
-    </datalist>
-    @if (newFolderNeedsFullPath()) {
-      <p class="pq-folder-list-error pq-folder-list-new-error" role="alert">Give the full path of the folder, starting with / or a drive letter such as C:\.</p>
+    @if (wildcard()) {
+      <button type="button" class="pq-folder-list-find" [disabled]="!parent() || scanning()" (click)="findSubfolders()">
+        {{ scanning() ? 'Looking for projects…' : 'Find subfolders' }}
+      </button>
+    } @else {
+      <button type="button" class="pq-folder-list-add-button" [disabled]="!canAdd() || saving()" (click)="addFolder()">Add folder</button>
     }
-    <button type="button" class="pq-folder-list-add-button" [disabled]="!canAdd()" (click)="addFolder()">Add folder</button>
   </div>
+  <p class="pq-folder-list-note" id="pq-folder-help">
+    Use the top folder of a Git project. End a path with /* to find Git projects one level down, for example work/*.
+  </p>
+  @if (wildcard()) {
+    @if (parent(); as path) {
+      <p class="pq-folder-list-note" role="status">Only the project folders you add under {{ path }} will be listed. Future folders stay off the list.</p>
+    } @else {
+      <p class="pq-folder-list-error" role="alert">Enter one full folder path followed by /*, for example /Users/me/work/*.</p>
+    }
+    @if (scanError()) {
+      <p class="pq-folder-list-error" role="alert">{{ scanError() }}</p>
+    }
+    @if (projects()?.length) {
+      <div class="pq-folder-list-add">
+        <label class="pq-folder-list-field">
+          <span>Filter project subfolders</span>
+          <input type="search" class="pq-subfolder-filter" spellcheck="false" #subfilter
+            [value]="subfolderFilter()" (input)="subfolderFilter.set(subfilter.value)" />
+        </label>
+        @if (suggestedFolders().length > 1) {
+          <button type="button" class="pq-folder-list-add-all" [disabled]="!canAddAll() || saving()"
+            (click)="addFolders(suggestedFolders())">Add all {{ suggestedFolders().length }} shown</button>
+        }
+      </div>
+      @if (suggestedFolders().length > 1 && !canAddAll()) {
+        <p class="pq-folder-list-note">These folders won’t all fit on the list. Filter the results or add them individually.</p>
+      }
+    }
+  } @else {
+    @if (newFolderNeedsFullPath()) {
+      <p class="pq-folder-list-note pq-folder-list-new-error">Choose a match below or enter a full path to add another folder.</p>
+    }
+    @if (hasWorktrees()) {
+      <label class="pq-folder-list-toggle">
+        <input type="checkbox" #temporary [checked]="showWorktrees()" (change)="showWorktrees.set(temporary.checked)" />
+        Show temporary work folders
+      </label>
+    }
+  }
+  @if (!wildcard() || projects()) {
+    <ul class="pq-folder-list-items" id="pq-folder-list-suggestions"
+      [attr.aria-label]="wildcard() ? 'Project subfolders' : 'Open folders'">
+      @for (folder of suggestedFolders(); track folder) {
+        <li class="pq-folder-list-item">
+          <span class="pq-folder-list-suggestion">{{ folder }}</span>
+          <button type="button" [disabled]="saving()" [attr.aria-label]="'Add ' + folder + ' to the list'"
+            (click)="addFolders([folder])">Add</button>
+        </li>
+      } @empty {
+        <li class="pq-folder-list-note" role="status">
+          @if (wildcard()) {
+            {{ projects()?.length ? 'No other project subfolders match.' : 'No visible Git projects found directly inside this folder.' }}
+          } @else {
+            No other open folders match.
+          }
+        </li>
+      }
+    </ul>
+  }
 
   @if (problem(); as reason) {
     <p class="pq-folder-list-error" role="alert">{{ reason }}</p>
   }
 
   <div class="pq-folder-list-actions">
-    <button type="button" class="pq-folder-list-save" [disabled]="!canSave()" (click)="save()">Save</button>
+    <button type="button" class="pq-folder-list-save" [disabled]="!canSave()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
     <button type="button" class="pq-folder-list-reset" [disabled]="!dirty() || saving()" (click)="resetToSaved()">Reset to saved</button>
     @if (status(); as line) {
       @if (line.kind === 'success') {

@@ -53,6 +53,14 @@ function redactRecoveryWaitReason(
   return { ...waitReason, sessionId: RECOVERY_SESSION_OMITTED };
 }
 
+function countAwake(instances: Iterable<Instance>): number {
+  let count = 0;
+  for (const instance of instances) {
+    if (instance.status !== 'hibernated') count++;
+  }
+  return count;
+}
+
 export class InstanceStateManager extends EventEmitter {
   private readonly nativeHelperCleanups = new Map<string, () => void>();
   private instances = new Map<string, Instance>();
@@ -109,15 +117,13 @@ export class InstanceStateManager extends EventEmitter {
     return this.getAllInstances().map((i) => this.serializeForIpc(i));
   }
 
-  /**
-   * Get the number of instances
-   */
+  /** Project starts, helpers and the resource governor share this count. A wake claims its slot immediately. */
   getInstanceCount(): number {
-    return this.instances.size;
+    return countAwake(this.instances.values());
   }
 
   getRuntimeInstanceCount(): number {
-    return this.instances.size + this.pendingInstances.size;
+    return this.getInstanceCount() + countAwake(this.pendingInstances.values());
   }
 
   /**

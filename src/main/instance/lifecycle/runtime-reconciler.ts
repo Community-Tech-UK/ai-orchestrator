@@ -46,6 +46,7 @@ import {
 import { getKnownModelsForCli } from './create-validation-helpers';
 import { resolveRuntimeChangeModel } from './model-selection-degradation';
 import { attachCopilotRoute } from './copilot-route-preflight';
+import { sessionAccountOrigin } from '../session-ownership';
 import { resolveSwapContextUsage } from './context-usage-restore';
 import { resolveExecutionLocation } from './execution-location-resolver';
 import { buildLocalModelRuntimeSummary } from './instance-create-builder';
@@ -345,7 +346,7 @@ export class RuntimeReconciler {
         const copilotAccountRoute = cliType === 'copilot'
           ? (await attachCopilotRoute(cliType, {
               instanceId, workingDirectory: instance.workingDirectory,
-            }, instance.accountRouteOrigin ?? 'interactive', {
+            }, sessionAccountOrigin(instance), {
               persistedProfileId: instance.copilotAccountProfileId,
               executionNodeId: nextExecutionLocation.type === 'remote' ? nextExecutionLocation.nodeId : undefined,
               avoidProfileIds: instance.accountPreferences?.avoid,

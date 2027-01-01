@@ -14,17 +14,14 @@ import {
 export const ACCOUNT_TRIAL_TOOL = 'account_trial';
 
 const DESCRIPTION =
-  'Reserve AI accounts for a trial and start chat sessions on them (this tool changes no account setting except the trial policy below). '
-  + `Actions: reserve {profiles:[{provider,profileId}], ttlMinutes?} saves each account's automation policy and sets it to "${ACCOUNT_TRIAL_POLICY}" `
-  + `(the only value it can set; default ${ACCOUNT_TRIAL_DEFAULT_TTL_MINUTES} min, max ${ACCOUNT_TRIAL_MAX_TTL_MINUTES}, up to ${ACCOUNT_TRIAL_MAX_PROFILES} accounts), returns leaseId; `
-  + `start_session {leaseId,provider,profileId,prompt,model?,workingDirectory?,name?} starts a fresh chat on an account in your lease (max ${ACCOUNT_TRIAL_MAX_SESSIONS}) and returns instanceId once its CLI is up, not when the first turn ends; `
-  + 'read {leaseId,instanceId,view?,cursor?,limit?} pages through one of those sessions newest first (view "activity" adds tool calls; cursor = olderCursor), with status and tokens; works after stop, not after release; '
-  + 'send {leaseId,instanceId,message} sends a follow-up user message to one of those sessions and returns once accepted, not when it replies (read it later; a session mid-turn may refuse); '
-  + 'stop {leaseId,instanceId} stops that one session; '
-  + 'release {leaseId} restores every saved policy and stops that lease\'s sessions; status {} shows your leases. '
-  + 'Take provider and profileId from get_setting providerAccountProfiles (Claude and Codex legacy accounts share the id "legacy"). '
-  + 'A lease also ends when your session ends, on expiry, or at Harness restart. A policy changed by hand meanwhile is left alone and reported. '
-  + 'Never creates, signs in, enables or removes an account.';
+  `Find accounts in get_setting providerAccountProfiles (Claude/Codex defaults share id legacy). reserve {profiles:[{provider,profileId}],ttlMinutes?} sets automation to ${ACCOUNT_TRIAL_POLICY} (max ${ACCOUNT_TRIAL_MAX_PROFILES} accounts, ${ACCOUNT_TRIAL_DEFAULT_TTL_MINUTES} min, max ${ACCOUNT_TRIAL_MAX_TTL_MINUTES}), returns leaseId. `
+  + `start_session {leaseId,provider,profileId,prompt,model?,workingDirectory?,name?} on a reserved account returns instanceId when CLI is up, not when the first turn ends (max ${ACCOUNT_TRIAL_MAX_SESSIONS}). `
+  + 'send {leaseId,instanceId,message} returns on acceptance, not when it replies. '
+  + 'read {leaseId,instanceId,view?,cursor?,limit?} newest first until release, view=activity for tools, cursor=olderCursor. stop {leaseId,instanceId}. '
+  + 'release {leaseId}, expiry, caller exit or restart stops chats and restores policies unless edited. status {} lists leases. '
+  + 'Never creates, signs in, enables or removes an account. '
+  + 'For your trial use $AIO_MCP session set-provider <id> <provider>, session set-account <id> <account> or session set-auto-approve <id> on|off. '
+  + 'Switch a user-named ID only when the user asked for that switch, never for reading or diagnosis.';
 
 const ProfileRefSchema = z.object({
   provider: z.enum(['claude', 'codex', 'opencode']),

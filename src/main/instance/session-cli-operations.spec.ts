@@ -8,7 +8,12 @@ import {
   SESSION_CLI_NOT_POOLED, SESSION_CLI_NOT_YOURS, SESSION_CLI_QUEUE_SESSION, SESSION_CLI_ENDED, SESSION_CLI_NO_ACCOUNT, SESSION_CLI_STARTING,
 } from './session-cli-operations';
 
+function otherControls() {
+  return { requestYoloModeToggle: vi.fn(), sendInput: vi.fn(), terminateInstance: vi.fn(), getAllInstances: vi.fn() };
+}
+
 function world(sessions: Record<string, Partial<Instance>>, apply: (instance: Instance) => Partial<Instance> = () => ({})) {
+  sessions['caller'] ??= { id: 'caller', outputBuffer: [] };
   const getInstance = (id: string) => sessions[id] as Instance | undefined;
   const requestModelChange = vi.fn(async (id: string, request: { provider?: string }) => {
     const instance = getInstance(id)!;
@@ -16,7 +21,7 @@ function world(sessions: Record<string, Partial<Instance>>, apply: (instance: In
     if (request.provider && request.provider !== instance.provider) assertSessionKeepsProvider(instance);
     return { ...instance, ...apply(instance) } as Instance;
   });
-  return { operations: createSessionCliOperations({ getInstance, requestModelChange }), requestModelChange };
+  return { operations: createSessionCliOperations({ ...otherControls(), getInstance, requestModelChange }, { listAccounts: () => [], getMessages: async () => [] }), requestModelChange };
 }
 
 describe('aio-mcp session set-provider, in the app', () => {
@@ -85,11 +90,20 @@ describe('aio-mcp session set-account, in the app', () => {
   function world(target: Partial<Instance>, messages: OutputMessage[] = [], requestModelChange = moves(target), listed = accounts) {
     const sessions: Record<string, Partial<Instance>> = { caller: { id: 'caller' }, chat: target };
     const operations = createSessionCliOperations(
-      { getInstance: (id) => sessions[id] as Instance | undefined, requestModelChange },
+      { ...otherControls(), getInstance: (id) => sessions[id] as Instance | undefined, requestModelChange },
       { listAccounts: () => listed, getMessages: async () => messages },
     );
     return { move: (name: string, sessionId = 'chat') => operations.setAccount('caller', { sessionId, account: name }), requestModelChange };
   }
+
+  it.each(['project', 'trial'] as const)('accepts its own %s account move but keeps the manual-only rule', async kind => {
+    const owned = { ...chat, agentOpenedBy: { kind, ownerId: 'caller' } };
+    await Promise.all([
+      expect(world(owned).move('CodexSUAS')).resolves.toMatchObject({ waits: false }),
+      expect(world(owned).move('CodexMine')).rejects.toThrow('kept out of automatic work'),
+      expect(world(owned, [said('move chat to CodexMine')]).move('CodexMine')).resolves.toMatchObject({ waits: false }),
+    ]);
+  });
 
   it('moves a failed chat the user named by its id, as the account picker does', async () => {
     const { move, requestModelChange } = world(chat, [said('chat - why wont codex start?')]);
@@ -151,7 +165,7 @@ describe('aio-mcp session set-account, in the app', () => {
     const own = { ...chat, id: 'caller', status: 'busy' } as Instance;
     const requestModelChange = moves(own);
     const operations = createSessionCliOperations(
-      { getInstance: () => own, requestModelChange }, { listAccounts: () => accounts, getMessages: async () => [said('move caller to CodexSUAS')] },
+      { ...otherControls(), getInstance: () => own, requestModelChange }, { listAccounts: () => accounts, getMessages: async () => [said('move caller to CodexSUAS')] },
     );
     await operations.setAccount('caller', { sessionId: 'caller', account: 'CodexSUAS' });
     expect(requestModelChange).toHaveBeenCalledWith('caller', expect.objectContaining({ accountHandoffReason: 'requested in this session' }));
@@ -313,6 +327,105 @@ describe('aio-mcp session set-account, in the app', () => {
       const { move, requestModelChange } = world({ ...chat, status, accountProfileId }, [said('chat')]);
       await expect(move('CodexSUAS')).rejects.toThrow(SESSION_CLI_ENDED);
       expect(requestModelChange).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('ordinary sessions opened by an agent', () => {
+  const person = { id: 'typed', timestamp: 1, type: 'user', content: 'move target to codex', metadata: { inputOrigin: { kind: 'person', typedAt: 1 } } } as OutputMessage;
+  function setup(kind?: 'project' | 'trial', messages: OutputMessage[] = []) {
+    const caller = { id: 'caller', yoloMode: true } as Instance;
+    const target = { id: 'target', parentId: null, status: 'idle', provider: 'claude', yoloMode: false,
+      childrenIds: [], outputBuffer: [], metadata: { automationHidden: true }, workingDirectory: '/tmp/check',
+      agentOpenedBy: kind && { kind, ownerId: caller.id } } as unknown as Instance;
+    const controls = otherControls();
+    controls.getAllInstances.mockReturnValue([caller, target]);
+    controls.requestYoloModeToggle.mockImplementation(async () => {
+      target.desiredRuntime = { provider: 'codex', yoloMode: !(target.desiredRuntime?.yoloMode ?? target.yoloMode) };
+      return target;
+    });
+    controls.sendInput.mockImplementation(async (_id, _message, _attachments, options: { beforeProviderDispatch(): void }) => {
+      options.beforeProviderDispatch();
+    });
+    const requestModelChange = vi.fn(async () => target);
+    const operations = createSessionCliOperations({
+      ...controls, requestModelChange, getInstance: id => id === caller.id ? caller : id === target.id ? target : undefined,
+    }, { listAccounts: () => [], getMessages: async instance => instance === caller ? messages : instance.outputBuffer });
+    return { caller, target, controls, operations, requestModelChange,
+      move: () => operations.setProvider('caller', { sessionId: 'target', provider: 'codex' }),
+      set: (enabled: boolean) => operations.setAutoApprove('caller', { sessionId: 'target', enabled }),
+      send: () => operations.send('caller', { sessionId: 'target', message: 'check' }),
+      close: () => operations.closeCheck('caller', { sessionId: 'target' }) };
+  }
+
+  it.each(['trial', 'project'] as const)('moves a %s and uses the queued switch only when necessary', async kind => {
+    const { move, set, controls, caller, target } = setup(kind);
+    await expect(move()).resolves.toMatchObject({ provider: 'codex' });
+    await expect(set(true)).resolves.toMatchObject({ enabled: true, waitsForTurn: true });
+    await set(true);
+    expect(controls.requestYoloModeToggle).toHaveBeenCalledExactlyOnceWith(target.id);
+    caller.yoloMode = false;
+    await set(false);
+    await expect(set(true)).rejects.toThrow(/Auto-approve/);
+    expect(controls.requestYoloModeToggle).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts a typed ID for a provider switch only', async () => {
+    const { move, set, send, close, controls } = setup(undefined, [person]);
+    await expect(move()).resolves.toMatchObject({ provider: 'codex' });
+    await expect(set(true)).rejects.toThrow(/opened/);
+    await expect(set(false)).rejects.toThrow(/opened/);
+    await expect(send()).rejects.toThrow(/opened/);
+    await expect(close()).rejects.toThrow(/opened/);
+    expect(controls.requestYoloModeToggle).not.toHaveBeenCalled();
+    expect(controls.sendInput).not.toHaveBeenCalled();
+    expect(controls.terminateInstance).not.toHaveBeenCalled();
+  });
+
+  it('does not grant access through a different opener, forged metadata or an agent message', async () => {
+    const { target, move, set, send } = setup('project', [{ ...person, metadata: {} }]);
+    Object.assign(target, { agentOpenedBy: { kind: 'project', ownerId: 'other' } });
+    target.metadata = { agentOpenedBy: { kind: 'project', ownerId: 'caller' } };
+    await expect(move()).rejects.toThrow(SESSION_CLI_NOT_YOURS);
+    await expect(set(true)).rejects.toThrow(/opened/);
+    await expect(send()).rejects.toThrow(/opened/);
+    target.parentId = 'caller';
+    await expect(set(false)).rejects.toThrow(/opened/);
+  });
+
+  it('keeps the trial send lease-scoped and marks a project follow-up as agent input', async () => {
+    await expect(setup('trial').send()).rejects.toThrow(/start_project_session/);
+    const { send, controls } = setup('project');
+    await send();
+    expect(controls.sendInput).toHaveBeenCalledWith('target', 'check', undefined,
+      expect.objectContaining({ internalSource: 'project-session-agent' }));
+  });
+
+  it('does not claim acceptance when a limit holds a follow-up before dispatch', async () => {
+    const { send, controls } = setup('project');
+    controls.sendInput.mockResolvedValueOnce(undefined);
+    await expect(send()).rejects.toThrow(/before sending again/);
+  });
+
+  it('finds the live id of its own project after restore without listing named or unrelated sessions', async () => {
+    const { operations, target, caller, move } = setup('project');
+    Object.assign(caller, { sessionOriginId: 'before' });
+    Object.assign(target, { sessionOriginId: 'original', agentOpenedBy: { ownerId: 'before', kind: 'project' } });
+    await expect(operations.listOpened('caller')).resolves.toEqual([expect.objectContaining({ sessionId: target.id, openedId: 'original', provider: 'claude' })]);
+    await expect(move()).resolves.toMatchObject({ provider: 'codex' });
+    await expect(setup(undefined, [person]).operations.listOpened('caller')).resolves.toEqual([]);
+  });
+
+  it('closes only an idle temporary project check without human input or children', async () => {
+    const { close, controls } = setup('project');
+    await close();
+    expect(controls.terminateInstance).toHaveBeenCalledOnce();
+    for (const change of [{ status: 'busy' }, { workingDirectory: '/home/site' }, { outputBuffer: [person] },
+      { childrenIds: ['child'] }, { metadata: { automationRevealed: true } }]) {
+      const test = setup('project');
+      Object.assign(test.target, change);
+      await expect(test.close()).rejects.toThrow();
+      expect(test.controls.terminateInstance).not.toHaveBeenCalled();
     }
   });
 });

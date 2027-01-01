@@ -112,11 +112,11 @@ Located in `src/main/orchestration/` (27 files):
 
 8. **Cross-Session Messaging** (`src/main/instance/cross-session-messaging.ts`)
    - Lets one running CLI instance send a text message directly into another instance's session (with an optional file-path attachment), so agents can coordinate without going through a human relay.
-   - Delivery is opt-in per target instance (`allowIncomingSessionMessages` on the target) and globally gated by the `interSessionMessaging` app setting (`enabled`, `allowCrossProject`, `maxHops`, `rateLimitPerMinute`); rejections and hop-count/rate-limit outcomes are returned as a discriminated `CrossSessionMessageResult` (`delivered` / `rejected` / `not-found` / `ambiguous`).
+   - Delivery is globally gated by the `interSessionMessaging` app setting (`enabled`, `allowCrossProject`, `maxHops`, `rateLimitPerMinute`); once on, live instances need no opt-in of their own. A person typing in an instance (main composer, chat or sidechat) starts a new relay chain for its hop count; instances it spawned share its chain until then. Rejections and hop-count/rate-limit outcomes are returned as a discriminated `CrossSessionMessageResult` (`delivered` / `rejected` / `not-found` / `ambiguous`).
    - `cross-session-messaging-rate-limiter.ts` enforces a per-source-instance sliding-window rate limit; provenance wrapping (`cross-session-messaging-provenance.ts`) tags delivered turns with `metadata.crossSessionMessage` (sender id/name, hop count) so the renderer can render a "From: sender" badge in `output-stream.component`.
    - Every attempt (delivered or rejected) is durably audited via `session-messages-schema.ts`, which reuses the existing `OperatorDatabase`/sqlite infra rather than introducing a new store.
-   - Exposed to the renderer over three IPC channels in `src/main/ipc/handlers/instance-cross-session-messaging-handlers.ts` (list messageable sessions, send a message, read settings), and to CLIs/agents as MCP tools in `src/main/mcp/orchestrator-session-messaging-tools.ts`; the MCP path derives `sourceInstanceId` server-side from the trusted RPC connection context (never from LLM-supplied input) to prevent spoofed provenance.
-   - Renderer surface: `CrossSessionMessagingStore` (signal store) backs a "Message this session…" context-menu action and compose dialog in `instance-list.component`, plus a dedicated "Cross-Session Messaging" Settings tab for the global toggles and per-instance consent list.
+   - Exposed to the renderer over two IPC channels in `src/main/ipc/handlers/instance-cross-session-messaging-handlers.ts` (list messageable sessions, send a message), and to CLIs/agents as MCP tools in `src/main/mcp/orchestrator-session-messaging-tools.ts`; the MCP path derives `sourceInstanceId` server-side from the trusted RPC connection context (never from LLM-supplied input) to prevent spoofed provenance.
+   - Renderer surface: `CrossSessionMessagingStore` (signal store) backs a "Message this session…" context-menu action and compose dialog in `instance-list.component`, plus a dedicated "Cross-Session Messaging" Settings tab for the global toggles.
 
 9. **Plan Queue** (`src/main/plan-queue/`)
    - Works through plan (`*_plan.md`) and live-check (`*_livetest.md`) documents or approved Linear tickets. The Plan Queue panel starts all three kinds of run. A parent session can start a document run with `plan_queue_start`. The command for tickets is `aio-mcp plan-queue start-tickets`.
@@ -276,6 +276,34 @@ domain. `/local-ai` consumes it through a signal store for enrolment, target and
 incident controls, pending fallback decisions, recovery, and 24-hour/7-day/30-day
 effectiveness summaries. Raw database rows, endpoint credentials, prompts,
 model output, and arbitrary repair commands never cross this boundary.
+
+## Email Watching
+
+One reader per approved mailbox folder, shared by everything interested in it. Every folder is off until it is turned on, first
+for a trial that only counts matches. `src/main/app/mail-watch-step.ts` joins the parts; `src/main/mail-watch/` holds them.
+
+- **Reading.** `mail-watch-runtime.ts` (one timer) asks `graph-mail-source.ts` or `imap-mail-source.ts` for one page of headers after
+  the saved position. Readers decide and store nothing. The IMAP reader needs the local mail server's `read_mailbox_page` tool, and
+  without it offers no mailboxes and refuses emailed sign-in codes.
+- **Matching.** `mail-matcher.ts` is pure: one winner per message, plus any scheduled reviews. A tie, an unreadable sender
+  or mail older than Harness's records goes to James; a likely sign-in email is opened by nobody,
+  though a scheduled review is told that it came.
+- **Storing.** `mail-watch-store.ts` commits a page's matches and the new position in one transaction. Filters and message details are
+  encrypted and message ids are keyed fingerprints. No subject, address or body is stored in the clear, logged or shown.
+- **Handing over.** `mail-delivery-store.ts` leases batches; nothing counts as delivered until the receiver has it. A waiting session
+  is woken through `instance/instance-mail-wait.ts`; jobs go through `automations/automation-mail-*.ts` and `AutomationRunner.fire`, so
+  pause, limits and admission apply as usual. Sign-in codes go only through `browser-gateway/browser-email-wait.ts`.
+- **What a session may learn.** Email is untrusted. Prompts carry fixed text and a batch reference only. A session started by an email
+  is read-only (`mail-triage-tools.ts`), enforced in Claude's arguments and again on each tool call. It stays so when reopened,
+  copied, imported or recovered, and so does any session it starts. Loops, goals, sidechats, Auto-approve, other providers and taking
+  its plan to a new session are refused, because none can be held to reading.
+- **Jobs an email starts.** Their earlier timing is kept in `mail_started_jobs` and put back, switched off, when the rule ends. A rule
+  stays until its folder has been read past its last day, so email from before then is never dropped unread.
+- **Jobs that review email.** An ended rule's emails wait for the job's next review. If no review can collect them, James is asked.
+- **Two computers.** A home base reads (`mail-device-access.ts`); a paired Harness asks it to wait and collects the result
+  (`mail-watch-link.ts`). Only one of them reads a folder.
+- **Controls.** `mail-watch-control.ts` serves the Automations page, the "Needs you" list and `/api/mail-watch-health`, which the Windows
+  checker reads.
 
 ## Session Recovery
 

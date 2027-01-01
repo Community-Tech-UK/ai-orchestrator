@@ -1,6 +1,7 @@
 import {
   SESSION_CLI_METHODS,
-  SessionCliRehidePayloadSchema,
+  OpenedSessionsSchema, SessionListPayloadSchema, SessionSendSchema, SessionAutoApproveSchema, SessionAutoApproveResultSchema,
+  SessionIdPayloadSchema,
   SessionCliRehideResultSchema,
   SessionCliSetAccountPayloadSchema,
   SessionCliSetAccountResultSchema,
@@ -24,8 +25,21 @@ export async function dispatchSessionCliRpc(
 ): Promise<unknown> {
   if (!isSessionCliRpcMethod(method)) throw new Error('Unknown session command');
   if (!operations) throw new Error('Session commands are unavailable');
+  if (method === SESSION_CLI_METHODS.listOpened) {
+    SessionListPayloadSchema.parse(payload);
+    return OpenedSessionsSchema.parse(await operations.listOpened(callerInstanceId));
+  }
+  if (method === SESSION_CLI_METHODS.send) {
+    return SessionIdPayloadSchema.parse(await operations.send(callerInstanceId, SessionSendSchema.parse(payload)));
+  }
+  if (method === SESSION_CLI_METHODS.closeCheck) {
+    return SessionIdPayloadSchema.parse(await operations.closeCheck(callerInstanceId, SessionIdPayloadSchema.parse(payload)));
+  }
+  if (method === SESSION_CLI_METHODS.setAutoApprove) {
+    return SessionAutoApproveResultSchema.parse(await operations.setAutoApprove(callerInstanceId, SessionAutoApproveSchema.parse(payload)));
+  }
   if (method === SESSION_CLI_METHODS.rehide) {
-    const parsed = SessionCliRehidePayloadSchema.parse(payload);
+    const parsed = SessionIdPayloadSchema.parse(payload);
     return SessionCliRehideResultSchema.parse(await operations.rehide(callerInstanceId, parsed));
   }
   if (method === SESSION_CLI_METHODS.setAccount) {

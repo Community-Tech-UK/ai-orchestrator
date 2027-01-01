@@ -1,3 +1,4 @@
+import { ownershipForRestart } from '../instance/session-ownership';
 import type { Instance } from '../../shared/types/instance.types';
 import { isAutomationAttentionStatus } from '../../shared/types/instance-status-policy';
 import { isThrowawayChat } from '../../shared/utils/throwaway-chat';
@@ -24,6 +25,7 @@ export function instanceToContinuityState(instance: Instance, config: Pick<Conti
 
   const state: SessionState = {
     instanceId: instance.id,
+    sessionOwnership: ownershipForRestart(instance),
     sessionId: instance.sessionId,
     historyThreadId: instance.historyThreadId,
     parentId: instance.parentId ?? null,

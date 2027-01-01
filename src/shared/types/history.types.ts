@@ -2,7 +2,7 @@
  * History Types - Types for conversation history persistence
  */
 
-import type { BrowserToolsMode, InstanceProvider, OutputMessage } from './instance.types';
+import type { BrowserToolsMode, InstanceProvider, OutputMessage, SessionOwnership } from './instance.types';
 import type { CopilotRouteSource } from './copilot-account.types';
 import type { AccountRouteSource } from './provider-account.types';
 import type { InstanceRuntimeSummary } from './local-model-runtime.types';
@@ -72,6 +72,7 @@ export interface HistoryPageRequest {
  * A single entry in the conversation history
  */
 export interface ConversationHistoryEntry {
+  sessionOwnership?: SessionOwnership;
   /** Unique identifier for this history entry */
   id: string;
 

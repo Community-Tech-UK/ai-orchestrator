@@ -30,6 +30,7 @@ dist/aio-mcp-cli-sea/aio-mcp --help
 | `local-ai` | Discover, enrol, inspect, check, rename, edit, pause, and retire Local AI Guard targets, read effectiveness, and acknowledge incidents through the running parent app. |
 | `copilot-account` | Inspect GitHub Copilot account routing: profiles, rules, what a workspace resolves to, and routing health. Read-only. |
 | `browser-credentials` | Request James's approval to use a saved login or create a new agent-owned login, inspect or cancel that request, and manage existing credential authorizations. |
+| `session` | Switch provider, model or account and manage sessions you opened. |
 | `loop` | List parked loops, resume one (including after an app restart) or close one. |
 | `plan-queue` | List, resume or move runs and resume or discard parked jobs. |
 | `pause` | Check, hold or release new unattended work, or restart Harness when it is safe. |
@@ -661,6 +662,10 @@ $AIO_MCP plan-queue recheck-readiness <item-id> [--json]
 $AIO_MCP plan-queue start-tickets <ticket> [<ticket>...] [--json]
 $AIO_MCP session set-provider <session-id> <provider> [--model <model>] [--json]
 $AIO_MCP session set-account <session-id> <account> [--json]
+$AIO_MCP session list-opened [--json]
+$AIO_MCP session send <session-id> <message> [--json]
+$AIO_MCP session set-auto-approve <session-id> on|off [--json]
+$AIO_MCP session close-check <session-id> [--json]
 ```
 
 `plan-queue resume <run-id>` continues a paused run. Use `plan-queue list` to find it.
@@ -678,9 +683,37 @@ to answer questions, change routing, authorise new repairs or merge without chec
 
 `plan-queue start-tickets <ticket> [<ticket>...]` starts a Plan Queue run of Linear tickets, named like `ORC-2`, as Start does on the Plan Queue page (James, 7 December 2026). The tickets must be waiting in the calling session's folder's list on that page, and the calling session owns the run. It loads that list (replacing one the page has open for the same folder), reads each named ticket, then starts through the page's own start step, so every page rule applies: team settings, the providers a team allows, client teams refused, and one run per ticket. A session working on a Linear ticket, and a session the queue started, are refused. Use it only for work James has asked for.
 
-`session set-provider <session-id> <provider> [--model <model>]` moves a session this session started to another provider, as the provider picker in that session's message box does (James, 7 December 2026). It goes through the picker's own step, so every refusal the picker gets comes back in the same words, including "This session works on a Linear ticket, so its provider can't be changed while it runs." A session this one did not start is refused. A Plan Queue worker, checker or triage session is refused too, because its run chose its provider: change the run's providers with `plan_queue_control` `set-routing` instead (one working on a Linear ticket gets the Linear refusal above). A busy session moves when its turn ends, and the command says so. Use it only for work James has asked for.
+Use `start_project_session` with optional `provider` and `model` to open a regular local session.
+For example, add `"provider":"codex"` to the usual folder, title, prompt and requestId.
+This uses normal routing without reserving a Codex account or taking it away from Plan Queue.
+Use `account_trial` only for work that needs an account reservation. Both tools open ordinary
+sessions that can get second opinions. A restart ends trial leases, stops their sessions even
+after a provider switch, and restores the saved policies unless someone changed them.
 
-`session set-account <session-id> <account>` moves a session to another account of the provider it is on, as the account picker in its message box does (James, 29 December 2026). `<account>` is the account's name in Settings → Accounts, or its id; a wrong name is answered with the names that can be used. It works on a session this one started, or on any session James named by its id in a message he typed here (the rule `read_session` uses), including one that has stopped with an error. An account that is switched off, or whose automatic use is set to Never, is refused, and one set to manual use only is accepted only for a session James named. Plan Queue sessions are refused: use `plan_queue_control` `set-routing`. A session on a local model, an OpenCode session not on a MiMo model, one limited to other accounts, and one that is starting, already moving or has ended are refused too, with the reason. A waiting model change is kept. A busy session moves once it is free and a sleeping one after it next wakes, and the command says so (`waits: true` with `--json`). A sleeping session starts on its current account first: if it can't, for example because that account is signed out, the session fails and the move is dropped. Quitting Harness drops a waiting move too. Use it only when James has asked for the move.
+`session list-opened` shows only the caller's open project and trial sessions, their current provider,
+status and Auto-approve setting. After a restart match the original project ID (`openedId`) and
+use the current `sessionId`. A copied conversation does not inherit this permission.
+
+`session set-provider` (with optional `--model`) and `session set-account` work on this session's
+children and the ordinary sessions it opened with either tool. Both also accept an exact session ID
+the user typed here. **Switch a named session only when the user asked for that switch. Never switch
+it because they mentioned it for reading or diagnosis.** Harness can verify the mention only.
+It logs the caller, target and basis for each request. These commands use the same controls as
+the message box. A busy session moves when its turn ends. Plan Queue chooses its own providers
+and accounts. Use `plan_queue_control` with `set-routing` for its future sessions. A session
+working on a Linear ticket keeps its provider.
+
+`session send` sends an agent follow-up only to a session this caller opened with
+`start_project_session`. For a trial use `account_trial` with action `send` and its lease.
+Acceptance confirms handoff. The reply can arrive later. If delivery is unconfirmed, check
+the chat before sending again. An agent message grants no user permissions.
+`session set-auto-approve` is only for project and trial sessions this caller opened.
+Turning it on requires the caller's own Auto-approve to be on. Naming a session or being
+its parent never authorises this. `session close-check` closes only an idle temporary
+project check this caller opened, with no user takeover or helper agents. Never control the Harness window.
+
+`session set-account` stays within the current provider. Give the name from Settings → Accounts
+or the account ID. An account that is switched off, or whose automatic use is set to Never, is refused, and one set to manual use only is accepted only for a session James named. Plan Queue sessions are refused: use `plan_queue_control` `set-routing`. A session on a local model, an OpenCode session not on a MiMo model, one limited to other accounts, and one that is starting, already moving or has ended are refused too, with the reason. A waiting model change is kept. A busy session moves once it is free and a sleeping one after it next wakes, and the command says so (`waits: true` with `--json`). A sleeping session starts on its current account first: if it can't, for example because that account is signed out, the session fails and the move is dropped. Quitting Harness drops a waiting move too. Use it only when James has asked for the move.
 
 `health` prints Queue health in the Plan Queue page's own words: the heading, the notice when there is one, then one
 `label: value` line per measure, including where full test runs happened. The notice appears only while tests have

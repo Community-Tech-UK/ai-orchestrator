@@ -13,6 +13,8 @@ vi.mock('../account-route-preflight', () => ({
 }));
 
 import type { InstanceCreateConfig } from '../../../../shared/types/instance.types';
+import type { AccountInvocationOrigin, ProviderAccountProfile } from '../../../../shared/types/provider-account.types';
+import { selectAccount } from '../../../providers/account-pool/provider-account-selector';
 import { InstanceSpawnPreflightChain } from '../instance-spawn-preflight-chain';
 
 function prepare(config: Partial<InstanceCreateConfig>, instanceFields: { accountPreferences?: { avoid: string[]; last: string[] } } = {}) {
@@ -35,6 +37,27 @@ beforeEach(() => {
 });
 
 describe('InstanceSpawnPreflightChain — account routing origin and fence', () => {
+  it('skips the first manual-only account for an agent-opened project', async () => {
+    await prepare({ agentOpenedBy: { kind: 'project', ownerId: 'caller' } });
+    const profile: ProviderAccountProfile = {
+      id: 'manual', provider: 'claude', label: 'Manual', expectedIdentity: null, expectedAccountKey: null,
+      planLabel: null, enabled: true, isLegacy: true, priority: 0, automationPolicy: 'manual-only', createdAt: 1, updatedAt: 1,
+    };
+    const selection = selectAccount({
+      origin: routes.account[0]?.[2] as AccountInvocationOrigin,
+      profiles: [profile, { ...profile, id: 'automatic', isLegacy: false, priority: 1, automationPolicy: 'allow-routed' }],
+      bindings: new Map([['manual', 'authenticated'], ['automatic', 'authenticated']]), parkedProfileIds: [],
+    });
+    expect(selection.profileId).toBe('automatic');
+    expect(routes.copilot[0]?.[2]).toBe('internal');
+  });
+
+  it('still admits the deliberately reserved trial account', async () => {
+    await prepare({ agentOpenedBy: { kind: 'trial', ownerId: 'caller' }, accountProfileId: 'reserved' });
+    expect(routes.account[0]?.[2]).toBe('interactive');
+    expect(routes.account[0]?.[3]).toMatchObject({ explicitProfileId: 'reserved' });
+  });
+
   it('routes a session James opens as interactive, with no fence', async () => {
     await prepare({});
     expect(routes.copilot[0]?.[2]).toBe('interactive');

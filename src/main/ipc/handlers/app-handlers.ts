@@ -363,6 +363,10 @@ export function registerAppHandlers(deps: AppHandlerDependencies): void {
         const fs = await import('fs/promises');
         const nodePath = await import('path');
 
+        const projectsOnly = payload.filter === 'git-projects';
+        if (projectsOnly && !nodePath.isAbsolute(payload.path)) {
+          throw new Error('Choose a full folder path on this computer.');
+        }
         const entries = await fs.readdir(payload.path, {
           withFileTypes: true
         });
@@ -373,12 +377,15 @@ export function registerAppHandlers(deps: AppHandlerDependencies): void {
               if (!payload.includeHidden && entry.name.startsWith('.')) {
                 return false;
               }
+              if (projectsOnly && (!entry.isDirectory() || entry.isSymbolicLink())) return false;
               return true;
             })
             .map(async (entry) => {
               const fullPath = nodePath.join(payload.path, entry.name);
               let stats;
               try {
+                // A worktree can have a .git file. Plan Queue verifies the actual Git root on start.
+                if (projectsOnly) await fs.stat(nodePath.join(fullPath, '.git'));
                 stats = await fs.stat(fullPath);
               } catch {
                 // Skip files we can't stat

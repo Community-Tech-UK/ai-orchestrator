@@ -158,6 +158,7 @@ export const DialogSelectFilesPayloadSchema = z.object({
 export const FileReadDirPayloadSchema = z.object({
   path: z.string().min(1).max(4096),
   includeHidden: z.boolean().optional(),
+  filter: z.literal('git-projects').optional(),
 });
 
 export const FileGetStatsPayloadSchema = z.object({

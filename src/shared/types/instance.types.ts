@@ -399,7 +399,13 @@ export interface AccountPreferences {
   last: string[];
 }
 
-export interface Instance extends AutomationAuthorityScope {
+/** Main-process only. Neither field is accepted as user-supplied metadata. */
+export interface SessionOwnership {
+  readonly sessionOriginId?: string;
+  readonly agentOpenedBy?: { readonly kind: 'project' | 'trial'; readonly ownerId: string };
+}
+
+export interface Instance extends AutomationAuthorityScope, SessionOwnership {
   // Identity
   id: string;
   displayName: string;
@@ -680,7 +686,7 @@ export interface Instance extends AutomationAuthorityScope {
   watcherMuted?: boolean;
 }
 
-export interface InstanceCreateConfig extends AutomationAuthorityScope {
+export interface InstanceCreateConfig extends AutomationAuthorityScope, SessionOwnership {
   displayName?: string;
   /**
    * True when the `displayName` was explicitly set by the user (e.g. carried

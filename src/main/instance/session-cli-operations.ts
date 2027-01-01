@@ -11,8 +11,13 @@
  * person (`sessionsNamedByPerson`, the rule `read_session` uses). An account kept out of automatic work can only be
  * used for a session a person named.
  */
+import { tmpdir } from 'node:os';
+import { isInTemporaryFolder, isThrowawayChat } from '../../shared/utils/throwaway-chat';
+import type { InstanceManager } from './instance-manager';
+import { sendAgentFollowup } from './send-agent-followup';
+import { sessionOwnerId } from './session-ownership';
 import type { SessionCliOperations } from '../mcp/session-cli';
-import type { Instance, OutputMessage, RuntimeChangeRequest } from '../../shared/types/instance.types';
+import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import { isModelSwitchAllowedStatus } from '../../shared/types/instance-status-policy';
 import {
   LEGACY_ACCOUNT_PROFILE_ID, isLogicalMiMoModel, isPooledProvider, pooledProviderLabel, type PooledProvider, type ProviderAccountProfile,
@@ -30,12 +35,13 @@ const logger = getLogger('SessionCli');
 
 export const SESSION_CLI_NOT_FOUND = (sessionId: string): string => `There is no session ${sessionId}.`;
 export const SESSION_CLI_NOT_YOURS =
-  'This session did not start that one, so it can\'t change its provider. Only the session that started it can.';
+  'This session did not start that one. Ask the user to request the provider switch with the session ID in a message here.';
+const NAMED_SWITCH_RULE = 'A typed ID only shows the user named this session. Switch only when the user asked for that switch, never for reading or diagnosis.';
 export const SESSION_CLI_QUEUE_SESSION = 'That session belongs to a Plan Queue run, which chose its provider. '
   + 'Change the run\'s providers instead (plan_queue_control set-routing); its next session uses them.';
 
 export const SESSION_CLI_ACCOUNT_NOT_YOURS = 'This session did not start that one, and the user has not named it here by its id, '
-  + 'so it can\'t change its account. Ask the user to include the session\'s id in a message.';
+  + 'so it can\'t change its account. Ask the user to request the account switch with the session ID in a message here.';
 export const SESSION_CLI_ACCOUNT_QUEUE_SESSION = 'That session belongs to a Plan Queue run, which chose its account. '
   + 'Change the run\'s accounts instead (plan_queue_control set-routing); its next session uses them.';
 export const SESSION_CLI_NOT_POOLED = 'Account switching is available for Claude, Codex and MiMo sessions only.';
@@ -47,9 +53,16 @@ export const SESSION_CLI_ENDED = 'That session has ended, so its account can\'t 
 export const SESSION_CLI_NO_ACCOUNT = 'That session has no account recorded, so it can\'t be confirmed which one it is on.';
 export const SESSION_CLI_STARTING = 'That session is starting. Try again once it is ready.';
 
-export interface SessionCliInstances {
-  getInstance(instanceId: string): Instance | undefined;
-  requestModelChange(instanceId: string, request: RuntimeChangeRequest): Promise<Instance>;
+export type SessionCliInstances = Pick<InstanceManager,
+  'getInstance' | 'getAllInstances' | 'requestModelChange' | 'requestYoloModeToggle' | 'sendInput' | 'terminateInstance'>;
+
+function openedBy(caller: Instance, target: Instance) {
+  if (target.parentId || target === caller || !target.agentOpenedBy || target.agentOpenedBy.ownerId !== sessionOwnerId(caller)) return undefined;
+  return target.agentOpenedBy.kind;
+}
+
+function available(target: Instance) {
+  return !['terminated', 'superseded', 'failed'].includes(target.status) && target.waitReason?.kind !== 'terminating';
 }
 
 /**
@@ -121,26 +134,101 @@ function chooseAccount(
 
 export function createSessionCliOperations(
   instances: SessionCliInstances, accountDeps: SessionCliAccountDeps = defaultAccountDeps,
-): Pick<SessionCliOperations, 'setProvider' | 'setAccount'> {
+): Omit<SessionCliOperations, 'rehide'> {
+  function lookup(id: string) {
+    const instance = instances.getInstance(id);
+    if (!instance) throw new Error(SESSION_CLI_NOT_FOUND(id));
+    return instance;
+  }
+
+  function checkCurrent(caller: Instance, target: Instance) {
+    if (lookup(caller.id) !== caller || lookup(target.id) !== target || !available(caller)) {
+      throw new Error('A session changed during this request. Check the session IDs and try again.');
+    }
+  }
+
+  function requireOpened(caller: Instance, target: Instance, projectOnly = false) {
+    checkCurrent(caller, target);
+    const kind = openedBy(caller, target);
+    if (!kind || (projectOnly && kind !== 'project')) {
+      throw new Error(projectOnly ? 'Use a session you opened with start_project_session. For trials use account_trial.'
+        : 'You can change Auto-approve only for sessions you opened with start_project_session or account_trial.');
+    }
+    if (machineSessionReasonOf(target) === 'plan-queue') throw new Error(SESSION_CLI_QUEUE_SESSION);
+    if (!available(target)) throw new Error('That session has ended. Start another session.');
+  }
+
+  async function switchAccess(caller: Instance, target: Instance, account: boolean) {
+    const own = target.parentId === caller.id ? 'child' : openedBy(caller, target);
+    // Manual-only accounts need the typed reference even for an owned session.
+    const named = (account || !own) && sessionsNamedByPerson(await accountDeps.getMessages(caller), new Set([target.id])).has(target.id);
+    if (!own && !named) throw new Error(account ? SESSION_CLI_ACCOUNT_NOT_YOURS : SESSION_CLI_NOT_YOURS);
+    return { named, access: own ?? 'named', ...(named ? { rule: NAMED_SWITCH_RULE } : {}) };
+  }
+
   return {
+    async listOpened(callerId) {
+      const caller = lookup(callerId);
+      return instances.getAllInstances().flatMap(target => {
+        const kind = openedBy(caller, target);
+        return kind && available(target) ? [{
+          sessionId: target.id, openedId: sessionOwnerId(target), kind, provider: target.provider,
+          status: target.status, autoApprove: target.yoloMode,
+        }] : [];
+      });
+    },
+    async send(callerId, { sessionId, message }) {
+      const caller = lookup(callerId);
+      const target = lookup(sessionId);
+      await sendAgentFollowup(instances, sessionId, message, () => requireOpened(caller, target, true));
+      logger.info('Project session follow-up accepted', { sessionId, requestedBy: callerId });
+      return { sessionId };
+    },
+    async closeCheck(callerId, { sessionId }) {
+      const caller = lookup(callerId);
+      const target = lookup(sessionId);
+      requireOpened(caller, target, true);
+      const messages = await accountDeps.getMessages(target);
+      requireOpened(caller, target, true);
+      if (!isThrowawayChat(target.metadata) || !isInTemporaryFolder(target.workingDirectory, tmpdir())
+        || target.status !== 'idle' || target.desiredRuntime || target.childrenIds.length || target.retainedPrompts?.length
+        || messages.some(m => m.type === 'user') || target.outputBuffer.some(m => m.type === 'user')) {
+        throw new Error('Only an idle temporary project check without helper agents or user messages can be closed.');
+      }
+      await instances.terminateInstance(sessionId);
+      logger.info('Temporary project check closed', { sessionId, requestedBy: callerId });
+      return { sessionId };
+    },
+    async setAutoApprove(callerId, { sessionId, enabled }) {
+      const caller = lookup(callerId);
+      const target = lookup(sessionId);
+      requireOpened(caller, target);
+      if (enabled && (!caller.yoloMode || caller.desiredRuntime?.yoloMode === false)) {
+        throw new Error('Your own session must have Auto-approve on before you can turn it on in another session.');
+      }
+      const effective = target.desiredRuntime?.yoloMode ?? target.yoloMode;
+      const changed = effective === enabled ? target : await instances.requestYoloModeToggle(sessionId);
+      logger.info('Session Auto-approve requested through aio-mcp', { sessionId, enabled, requestedBy: callerId });
+      return { sessionId, enabled, waitsForTurn: changed.yoloMode !== enabled };
+    },
     async setProvider(callerInstanceId, { sessionId, provider, model }) {
-      const target = instances.getInstance(sessionId);
-      if (!target) throw new Error(SESSION_CLI_NOT_FOUND(sessionId));
-      if (target.parentId !== callerInstanceId) throw new Error(SESSION_CLI_NOT_YOURS);
+      const target = lookup(sessionId);
+      const caller = lookup(callerInstanceId);
+      const access = await switchAccess(caller, target, false);
+      checkCurrent(caller, target);
       if (machineSessionReasonOf(target) === 'plan-queue') {
         if (provider !== target.provider) assertSessionKeepsProvider(target);
         throw new Error(SESSION_CLI_QUEUE_SESSION);
       }
+      logger.info('Session provider change requested through aio-mcp', { sessionId, provider, model, requestedBy: callerInstanceId, ...access });
       const changed = await instances.requestModelChange(sessionId, { provider, ...(model ? { model } : {}) });
-      logger.info('Session provider change requested through aio-mcp', { sessionId, provider, requestedBy: callerInstanceId });
       return { sessionId, provider, waitsForTurn: changed.desiredRuntime !== undefined };
     },
     async setAccount(callerInstanceId, { sessionId, account: wanted }) {
-      const target = instances.getInstance(sessionId);
-      const caller = instances.getInstance(callerInstanceId);
-      if (!target || !caller) throw new Error(SESSION_CLI_NOT_FOUND(target ? callerInstanceId : sessionId));
-      const named = sessionsNamedByPerson(await accountDeps.getMessages(caller), new Set([sessionId])).has(sessionId);
-      if (!named && target.parentId !== callerInstanceId) throw new Error(SESSION_CLI_ACCOUNT_NOT_YOURS);
+      const target = lookup(sessionId);
+      const caller = lookup(callerInstanceId);
+      const access = await switchAccess(caller, target, true);
+      checkCurrent(caller, target);
       if (machineSessionReasonOf(target) === 'plan-queue') throw new Error(SESSION_CLI_ACCOUNT_QUEUE_SESSION);
       if (target.status === 'failed' || target.status === 'terminated' || target.status === 'superseded') throw new Error(SESSION_CLI_ENDED);
       const { provider, desiredRuntime: waiting } = target;
@@ -153,7 +241,7 @@ export function createSessionCliOperations(
       }
       const accounts = accountDeps.listAccounts(provider);
       const label = pooledProviderLabel(provider);
-      const account = chooseAccount(accounts, label, wanted, (candidate) => accountRefusal(candidate, target, provider, named));
+      const account = chooseAccount(accounts, label, wanted, (candidate) => accountRefusal(candidate, target, provider, access.named));
       // While a session changes account, the account recorded on it can still be put back, so no answer would be sure.
       if (waiting && (waiting.provider !== provider || waiting.modelRuntimeTarget || waiting.accountProfileId)) throw new Error(SESSION_CLI_CHANGE_WAITING);
       if (target.status === 'initializing' || target.status === 'respawning') throw new Error(SESSION_CLI_STARTING);
@@ -172,7 +260,7 @@ export function createSessionCliOperations(
         accountHandoffConfirmed: true,
         accountHandoffReason: callerInstanceId === sessionId ? 'requested in this session' : 'moved by another session',
       });
-      logger.info('Session account change requested through aio-mcp', { sessionId, provider, profileId: account.id, requestedBy: callerInstanceId });
+      logger.info('Session account change requested through aio-mcp', { sessionId, provider, profileId: account.id, requestedBy: callerInstanceId, ...access });
       // The request answers only once the move has happened, so one waiting for a busy or sleeping session outlives this call.
       const moved = await finishedWithin(move, waitMs);
       if (!moved) {

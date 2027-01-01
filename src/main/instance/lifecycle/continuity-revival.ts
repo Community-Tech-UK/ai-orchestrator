@@ -1,3 +1,4 @@
+import { restoredOwnership } from '../session-ownership';
 import { normalizeRecoveryNodePlacement } from '../../session/session-recovery-node-placement';
 import { normalizeRecoveryExecutionLocation } from '../../session/session-recovery-execution-location';
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
@@ -341,6 +342,7 @@ async function reviveCrashRecovery(
 
   try {
     creation = await deps.createRecoveryInstance({
+      ...restoredOwnership(state.sessionOwnership),
       workingDirectory: state.workingDirectory,
       nodePlacement: normalizeRecoveryNodePlacement(state.nodePlacement),
       ...(executionLocation?.type === 'remote' ? { forceNodeId: executionLocation.nodeId } : {}),
@@ -453,6 +455,7 @@ async function reviveDocReview(
   const nativeSessionId = !state.nativeResumeFailedAt ? state.sessionId?.trim() : undefined;
   const executionLocation = normalizeRecoveryExecutionLocation(state.executionLocation);
   const instance = await deps.createInstance({
+    ...restoredOwnership(state.sessionOwnership),
     ...(executionLocation?.type === 'remote' ? { forceNodeId: executionLocation.nodeId } : {}),
     workingDirectory: state.workingDirectory,
     nodePlacement: normalizeRecoveryNodePlacement(state.nodePlacement),

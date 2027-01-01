@@ -85,10 +85,11 @@ export function createFileDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_CHANNE
     /**
      * Read directory contents
      */
-    readDir: (path: string, includeHidden?: boolean): Promise<IpcResponse> => {
+    readDir: (path: string, includeHidden?: boolean, filter?: 'git-projects'): Promise<IpcResponse> => {
       return ipcRenderer.invoke(ch.FILE_READ_DIR, {
         path,
-        includeHidden
+        includeHidden,
+        filter
       });
     },
 

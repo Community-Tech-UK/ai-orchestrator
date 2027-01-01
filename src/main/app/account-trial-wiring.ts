@@ -4,10 +4,12 @@ import { app } from 'electron';
 import type { AccountTrialOperations, AccountTrialTranscriptPage } from '../../shared/types/account-trial.types';
 import type { CodexTestProfileOperations } from '../../shared/types/codex-test-profile.types';
 import type { OutputMessage } from '../../shared/types/instance.types';
+import { GlobalPauseService } from '../global-pause/global-pause-service';
 import { getHistoryManager } from '../history/history-manager';
 import { getCompleteInstanceMessages } from '../history/complete-instance-messages';
 import type { InstanceManager } from '../instance/instance-manager';
-import { createInstanceWithMessage } from '../ipc/handlers/instance-create-with-message';
+import { sendAgentFollowup } from '../instance/send-agent-followup';
+import { sessionOwnerId } from '../instance/session-ownership';
 import { getLogger } from '../logging/logger';
 import { getPlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
 import { livetestScopeOf } from '../plan-queue/plan-queue-livetest-scope';
@@ -56,6 +58,7 @@ const START_FAILED_STATUSES: ReadonlySet<string> = new Set(['error', 'failed', '
 async function confirmSessionStarted(
   instanceManager: InstanceManager,
   instanceId: string,
+  openingFailed: () => boolean,
   limits: { timeoutMs: number; pollMs: number } = { timeoutMs: START_TIMEOUT_MS, pollMs: START_POLL_MS },
 ): Promise<void> {
   const ready = instanceManager.getInstance(instanceId)?.readyPromise;
@@ -68,7 +71,8 @@ async function confirmSessionStarted(
     const statusFailure = (): string | null => {
       const instance = instanceManager.getInstance(instanceId);
       if (!instance) return 'the session ended while starting';
-      return START_FAILED_STATUSES.has(instance.status) ? 'the session failed while starting' : null;
+      if (START_FAILED_STATUSES.has(instance.status)) return 'the session failed while starting';
+      return openingFailed() ? 'the opening prompt could not be sent' : null;
     };
     const check = (): void => {
       const instance = instanceManager.getInstance(instanceId);
@@ -139,53 +143,41 @@ export async function startAccountTrial(
     store: getProviderAccountStore(),
     filePath: path.join(app.getPath('userData'), 'account-trial-leases.json'),
     isInstanceLive: (instanceId) => isOwnerLive(instanceManager, instanceId),
-    startSession: async ({ ownerInstanceId, provider, profileId, prompt, model, workingDirectory, name }) => {
-      const directory = workingDirectory ?? instanceManager.getInstance(ownerInstanceId)?.workingDirectory;
+    startSession: async ({ ownerInstanceId, assertCurrent, provider, profileId, prompt, model, workingDirectory, name }) => {
+      const caller = instanceManager.getInstance(ownerInstanceId);
+      if (!caller) throw new Error('The calling session has ended.');
+      const directory = workingDirectory ?? caller.workingDirectory;
       if (!directory) throw new Error('Pass workingDirectory: the calling session has no folder to default to.');
-      const response = await createInstanceWithMessage(
-        instanceManager,
-        { message: prompt, provider, accountProfileId: profileId, ...(model ? { model } : {}), ...(name ? { displayName: name } : {}) },
-        directory,
-        undefined,
-      );
-      const instanceId = (response.data as { id?: unknown } | undefined)?.id;
-      if (typeof instanceId !== 'string') throw new Error('The session was created but its id was not returned.');
-      await confirmSessionStarted(instanceManager, instanceId);
+      let failed = false;
+      const { id: instanceId } = await instanceManager.createInstance({
+        workingDirectory: directory, provider, accountProfileId: profileId, yoloMode: false,
+        ...(model ? { modelOverride: model } : {}),
+        ...(name ? { displayName: name } : {}),
+        agentOpenedBy: { kind: 'trial', ownerId: sessionOwnerId(caller) },
+        agentOpeningPrompt: {
+          text: prompt,
+          beforeDispatch: assertCurrent,
+          onDelivery: (outcome) => {
+            failed = outcome === 'failed';
+            if (outcome !== 'accepted') logger.warn('Trial prompt delivery not confirmed', { ownerInstanceId, outcome });
+          },
+        },
+      });
+      await confirmSessionStarted(instanceManager, instanceId, () => failed);
       return { instanceId };
     },
+    voidPausedSession: (instanceId) => GlobalPauseService.peek()?.voidTarget(instanceId, 'trial-ended'),
     terminateSession: async (instanceId) => {
       if (instanceManager.getInstance(instanceId)) await instanceManager.terminateInstance(instanceId);
     },
     readSession: (instanceId, options) => readTrialSession(instanceManager, instanceId, options),
-    sendMessage: async (instanceId, message) => {
+    sendMessage: (instanceId, message, assertCurrent) => sendAgentFollowup(instanceManager, instanceId, message, () => {
+      assertCurrent();
       const status = instanceManager.getInstance(instanceId)?.status;
       if (status === undefined || ENDED_STATUSES.has(status)) {
         throw new Error('That session has stopped, so it cannot take a message.');
       }
-      // The ordinary send path, with no queue of its own: a session that cannot take input mid-turn answers as it
-      // does for any other main-process sender, and the caller sees that answer. `sendInput` only settles when the
-      // provider's turn does, so "accepted" is the moment Harness hands the message to the provider
-      // (`beforeProviderDispatch`); a refusal comes before that point and is passed on. A failure after it belongs to
-      // the session and shows in its transcript, so it is logged instead of reported as a refusal.
-      await new Promise<void>((resolve, reject) => {
-        let dispatched = false;
-        instanceManager.sendInput(instanceId, message, undefined, {
-          beforeProviderDispatch: () => {
-            dispatched = true;
-            resolve();
-          },
-        }).then(resolve, (error: unknown) => {
-          if (!dispatched) {
-            reject(error);
-            return;
-          }
-          logger.warn('account_trial message failed after it was handed to the provider', {
-            instanceId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        });
-      });
-    },
+    }),
   });
   await service.recover();
   const sweep = setInterval(() => {

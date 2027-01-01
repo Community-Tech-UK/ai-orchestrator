@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instance, InstanceCreateConfig } from '../../shared/types/instance.types';
+import { InstanceStateManager } from '../instance/instance-state';
 import { getDefaultAgent } from '../../shared/types/agent.types';
 import { buildInstanceRecord } from '../instance/lifecycle/instance-create-builder';
 import { getInputTurnRegistry, InputTurnRegistry } from '../instance/input-turn-registry';
@@ -149,6 +150,20 @@ afterEach(() => {
 });
 
 describe('start_project_session', () => {
+  it('opens on the chosen provider and model without an account or a parent and binds retries to both', async () => {
+    const { start, createInstance } = fixture();
+    const input = { ...request(), provider: 'codex' as const, model: 'gpt-5' };
+    await start('caller', input);
+    const [config] = createInstance.mock.calls[0]!;
+    expect(config).toMatchObject({ provider: 'codex', modelOverride: 'gpt-5',
+      agentOpenedBy: { kind: 'project', ownerId: 'caller' }, yoloMode: false });
+    expect(config.parentId).toBeFalsy();
+    expect(config.accountProfileId).toBeUndefined();
+    for (const change of [{ provider: 'claude' as const }, { model: 'other' }]) {
+      await expect(start('caller', { ...input, ...change })).rejects.toThrow(/request ID/);
+    }
+  });
+
   it('opens the resolved project with its own defaults and no caller state, even on a simultaneous replay', async () => {
     const { start, createInstance, instances } = fixture();
     const link = join(root, 'allowed', 'alias');
@@ -162,6 +177,7 @@ describe('start_project_session', () => {
     expect(await start('caller', input)).toEqual(result[0]);
     expect(createInstance).toHaveBeenCalledExactlyOnceWith({
       displayName: 'Offers', workingDirectory: folder, isRenamed: true, yoloMode: false,
+      agentOpenedBy: { kind: 'project', ownerId: 'caller' },
       agentOpeningPrompt: { text: prompt, beforeDispatch: expect.any(Function), onDelivery: expect.any(Function) },
     });
     for (const changed of [{ title: 'New' }, { prompt: 'New' }, { workingDirectory: folder }]) {
@@ -295,6 +311,20 @@ describe('start_project_session', () => {
     Object.assign(caller, patch);
     await expect(start('caller', request())).rejects.toThrow();
     expect(createInstance).not.toHaveBeenCalled();
+  });
+
+  it('starts while retained sleepers outnumber the session limit', async () => {
+    const { createInstance, terminateInstance, caller } = fixture();
+    const state = new InstanceStateManager();
+    try {
+      policy.limit = 2;
+      state.setInstance(caller);
+      for (const id of ['sleep1', 'sleep2']) state.setInstance({ ...caller, id, status: 'hibernated' });
+      const start = createProjectSessionStarter({
+        createInstance, terminateInstance, getInstance: id => state.getInstance(id), getInstanceCount: () => state.getInstanceCount(),
+      });
+      await expect(start('caller', request())).resolves.toMatchObject({ status: 'started' });
+    } finally { state.destroy(); }
   });
 
   it('honours permission denials, Pause and the session limit even across simultaneous calls', async () => {

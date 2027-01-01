@@ -58,9 +58,9 @@ export class FileIpcService {
   /**
    * Read directory contents
    */
-  async readDir(path: string, includeHidden?: boolean): Promise<FileEntry[] | null> {
+  async readDir(path: string, includeHidden?: boolean, filter?: 'git-projects'): Promise<FileEntry[] | null> {
     if (!this.api) return null;
-    const response = await this.api.readDir(path, includeHidden);
+    const response = await this.api.readDir(path, includeHidden, filter);
     return response.success ? (response.data as FileEntry[]) : null;
   }
 

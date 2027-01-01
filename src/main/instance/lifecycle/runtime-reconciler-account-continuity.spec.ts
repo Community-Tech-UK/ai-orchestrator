@@ -106,6 +106,7 @@ describe('MiMo account handoff continuity', () => {
     });
     Object.assign(manager, {
       deps: {
+        getInstanceCount: () => instance.status === 'hibernated' ? 0 : 1,
         getInstance: () => instance, getAdapter: () => adapter, queueUpdate: vi.fn(),
         deleteAdapter: vi.fn(), setAdapter: vi.fn(), setupAdapterEvents: vi.fn(),
         addToOutputBuffer: (target: Instance, message: Instance['outputBuffer'][number]) => target.outputBuffer.push(message),

@@ -1,4 +1,5 @@
 import { tmpdir } from 'node:os';
+import { restoredOwnership } from '../instance/session-ownership';
 import {
   getConversationHistoryTitle,
   inferConversationHistoryProvider,
@@ -41,7 +42,7 @@ const logger = getLogger('HistoryRestoreCoordinator');
 const DEFAULT_POLL_INTERVAL_MS = 200;
 
 /** What a restored session carries beyond its transcript: a phone member's fence, the Sort out and Linear marks, and the watcher switch. */
-type RestoredSessionPolicy = Partial<MemberSessionPolicy> & Pick<InstanceCreateConfig, 'watcherMuted' | 'yoloMode'>;
+type RestoredSessionPolicy = Partial<MemberSessionPolicy> & Pick<InstanceCreateConfig, 'watcherMuted' | 'yoloMode' | 'sessionOriginId' | 'agentOpenedBy'>;
 
 export interface HistoryRestoreForkIds {
   sessionId: string;
@@ -338,10 +339,12 @@ export class HistoryRestoreCoordinator {
     const watcherPolicy: RestoredSessionPolicy | undefined = data.entry.watcherMuted === true
       ? { ...markedPolicy, watcherMuted: true }
       : markedPolicy;
-    // Restart pause reopens a session in the permission mode it was paused in; History itself does not record one.
-    const sessionPolicy: RestoredSessionPolicy | undefined = opts.yoloMode === undefined
-      ? watcherPolicy
-      : { ...watcherPolicy, yoloMode: opts.yoloMode };
+    const sessionPolicy: RestoredSessionPolicy = {
+      ...watcherPolicy,
+      ...(opts.forkAs || data.entry.importSource ? {} : restoredOwnership(data.entry.sessionOwnership)),
+      // Restart pause reopens a session in the permission mode it was paused in.
+      ...(opts.yoloMode !== undefined ? { yoloMode: opts.yoloMode } : {}),
+    };
 
     if (!remoteNodeAvailable && restoreAdditionalDirectories?.length) {
       throw new HistoryRestoreError('ADDITIONAL_DIRECTORIES_NODE_UNAVAILABLE', 'This session has additional folders on an unavailable worker. Restore it when that worker is available.');

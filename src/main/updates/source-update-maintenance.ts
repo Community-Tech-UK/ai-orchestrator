@@ -64,8 +64,8 @@ export function createSourceUpdateMaintenance(manager: InstanceManager, supplied
         const before = identity();
         const captured: IdleSourceUpdateSession[] = [];
         for (const instance of sessions()) {
-          // Completed helpers and hidden engine workers are transient; their owning root is retained.
-          if (instance.parentId || isProjectRailHiddenSession(instance.metadata)) continue;
+          // Trial leases end at restart. Like helpers and hidden workers, trials still count in the idle checks.
+          if (instance.agentOpenedBy?.kind === 'trial' || instance.parentId || isProjectRailHiddenSession(instance.metadata)) continue;
           if (!instance.historyThreadId) return null;
           await deps.archive(instance);
           if (!isIdle() || identity() !== before) return null;

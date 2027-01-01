@@ -3,14 +3,21 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
+import { GlobalPauseService } from '../global-pause/global-pause-service';
+import { GlobalPauseStore } from '../global-pause/global-pause-store';
+import { createMigrationsTable, createTables, runMigrations } from '../persistence/rlm/rlm-schema';
+import { createInitialUserMessage } from '../instance/lifecycle/initial-user-message';
+import { sessionsNamedByPerson } from '../session/session-transcript-reader';
+
 const h = vi.hoisted(() => ({
   userData: '',
-  profiles: [] as Array<{ provider: string; id: string; label: string; automationPolicy: string }>,
-  codexProfiles: [] as Array<Record<string, unknown> & { id: string }>,
-  createInstanceWithMessage: vi.fn(),
-  cleanups: [] as Array<() => void | Promise<void>>,
+  profiles: [] as { provider: string; id: string; label: string; automationPolicy: string }[],
+  codexProfiles: [] as (Record<string, unknown> & { id: string })[],
+  createInstance: vi.fn(),
+  cleanups: [] as (() => void | Promise<void>)[],
   liveMessages: [] as unknown[],
-  history: { entries: [] as Array<{ id: string; originalInstanceId: string }>, conversations: {} as Record<string, unknown[]> },
+  history: { entries: [] as { id: string; originalInstanceId: string }[], conversations: {} as Record<string, unknown[]> },
   run: { status: 'running', kind: 'livetests', config: {} } as { status: string; kind: string; config: Record<string, unknown> },
   repairItems: [] as string[],
 }));
@@ -48,7 +55,6 @@ vi.mock('../providers/account-pool/codex-test-profile-home', () => ({
 vi.mock('../providers/account-pool/provider-account-binding-service', () => ({
   getProviderAccountBindingService: () => ({ invalidate: () => undefined }),
 }));
-vi.mock('../ipc/handlers/instance-create-with-message', () => ({ createInstanceWithMessage: h.createInstanceWithMessage }));
 vi.mock('../history/complete-instance-messages', () => ({ getCompleteInstanceMessages: async () => h.liveMessages }));
 vi.mock('../history/history-manager', () => ({
   getHistoryManager: () => ({
@@ -60,15 +66,19 @@ vi.mock('../util/cleanup-registry', () => ({ registerCleanup: (fn: () => void | 
 
 import { startAccountTrial, startCodexTestProfile } from './account-trial-wiring';
 
-type FakeInstance = {
+interface FakeInstance {
+  id?: string; sessionOriginId?: string; provider?: string; accountProfileId?: string;
   status: string; workingDirectory?: string; readyPromise?: Promise<void>;
   totalTokensUsed?: number; contextUsage?: { cumulativeTokens?: number; inputTokens?: number; outputTokens?: number };
-};
+}
 function manager(instances: Record<string, FakeInstance>) {
   return {
+    createInstance: h.createInstance,
     getInstance: (id: string) => instances[id],
     terminateInstance: vi.fn(async (id: string) => { delete instances[id]; }),
-    sendInput: vi.fn(async (_id: string, _message: string, _attachments?: unknown, _options?: { beforeProviderDispatch?: () => void }): Promise<void> => undefined),
+    sendInput: vi.fn(async (_id: string, _message: string, _attachments?: unknown, options?: { beforeProviderDispatch?: () => void }): Promise<void> => {
+      options?.beforeProviderDispatch?.();
+    }),
   };
 }
 
@@ -76,7 +86,7 @@ describe('startAccountTrial', () => {
   beforeEach(() => {
     h.userData = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-trial-wiring-'));
     h.profiles = [{ provider: 'claude', id: 'legacy', label: 'ClaudeSUAS', automationPolicy: 'disabled' }];
-    h.createInstanceWithMessage.mockReset();
+    h.createInstance.mockReset();
     h.cleanups.length = 0;
     h.liveMessages = [];
     h.history = { entries: [], conversations: {} };
@@ -84,23 +94,35 @@ describe('startAccountTrial', () => {
   afterEach(() => fs.rmSync(h.userData, { recursive: true, force: true }));
 
   it('starts the chat on the named account in the caller\'s folder and stops it on release', async () => {
-    const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/work/trial' } };
+    const instances: Record<string, FakeInstance> = { owner: { id: 'owner', sessionOriginId: 'original', status: 'idle', workingDirectory: '/work/trial' } };
     const im = manager(instances);
-    h.createInstanceWithMessage.mockImplementation(async () => {
+    h.createInstance.mockImplementation(async () => {
       instances['arm-1'] = { status: 'busy', readyPromise: Promise.resolve() };
-      return { success: true, data: { id: 'arm-1' } };
+      return { id: 'arm-1' };
     });
     const trial = await startAccountTrial(im as never);
     const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
     expect(h.profiles[0]?.automationPolicy).toBe('manual-only');
 
-    await expect(trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go', name: 'arm A' }))
+    const prompt = 'go [session: Other · other]';
+    await expect(trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt, name: 'arm A', model: 'model-a' }))
       .resolves.toEqual({ instanceId: 'arm-1', leaseId });
-    expect(h.createInstanceWithMessage).toHaveBeenCalledWith(
-      im, { message: 'go', provider: 'claude', accountProfileId: 'legacy', displayName: 'arm A' }, '/work/trial', undefined,
-    );
+    expect(h.createInstance).toHaveBeenCalledExactlyOnceWith({
+      agentOpeningPrompt: { text: prompt, beforeDispatch: expect.any(Function), onDelivery: expect.any(Function) },
+      agentOpenedBy: { kind: 'trial', ownerId: 'original' }, yoloMode: false,
+      workingDirectory: '/work/trial', provider: 'claude', accountProfileId: 'legacy', displayName: 'arm A', modelOverride: 'model-a',
+    });
+    const config = h.createInstance.mock.calls[0][0];
+    expect(config).not.toHaveProperty('parentId');
+    expect(config).not.toHaveProperty('initialPrompt');
+    const message = createInitialUserMessage(config)!;
+    expect(message).toMatchObject({ type: 'system', content: prompt, metadata: { internalInput: { source: 'project-session-agent' } } });
+    expect(sessionsNamedByPerson([message], new Set(['other'])).size).toBe(0);
+
+    instances['arm-1'] = { status: 'busy', provider: 'opencode', accountProfileId: 'different' };
 
     const receipt = await trial.release('owner', leaseId);
+    expect(() => config.agentOpeningPrompt.beforeDispatch()).toThrow(/lease has ended/);
     expect(receipt.sessions).toEqual([{ instanceId: 'arm-1', stopped: true }]);
     expect(im.terminateInstance).toHaveBeenCalledWith('arm-1');
     expect(h.profiles[0]?.automationPolicy).toBe('disabled');
@@ -110,7 +132,7 @@ describe('startAccountTrial', () => {
     const trial = await startAccountTrial(manager({ owner: { status: 'idle' } }) as never);
     const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
     await expect(trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go' })).rejects.toThrow(/Pass workingDirectory/);
-    h.createInstanceWithMessage.mockRejectedValue(new Error('The ClaudeSUAS account is not signed in.'));
+    h.createInstance.mockRejectedValue(new Error('The ClaudeSUAS account is not signed in.'));
     await expect(trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go', workingDirectory: '/w' }))
       .rejects.toThrow(/not signed in/);
     expect(trial.status('owner').leases).toHaveLength(1);
@@ -119,11 +141,11 @@ describe('startAccountTrial', () => {
   it('turns a refused account route, which only fails in the background start, into an error and stops that session', async () => {
     const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
     const im = manager(instances);
-    h.createInstanceWithMessage.mockImplementation(async () => {
+    h.createInstance.mockImplementation(async () => {
       const readyPromise = Promise.reject(new Error('The ClaudeSUAS account is not signed in.'));
       readyPromise.catch(() => undefined);
       instances['arm-1'] = { status: 'failed', readyPromise };
-      return { success: true, data: { id: 'arm-1' } };
+      return { id: 'arm-1' };
     });
     const trial = await startAccountTrial(im as never);
     const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
@@ -135,12 +157,28 @@ describe('startAccountTrial', () => {
     expect(h.profiles[0]?.automationPolicy).toBe('manual-only');
   });
 
+  it('stops a trial whose opening failed to dispatch even if the session reached idle', async () => {
+    const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+    const im = manager(instances);
+    h.createInstance.mockImplementation(async config => {
+      instances['arm-1'] = { status: 'idle' };
+      config.agentOpeningPrompt.onDelivery('failed');
+      return { id: 'arm-1' };
+    });
+    const trial = await startAccountTrial(im as never);
+    const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
+    await expect(trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go' }))
+      .rejects.toThrow(/opening prompt/);
+    expect(im.terminateInstance).toHaveBeenCalledWith('arm-1');
+    expect(trial.status('owner').leases[0]?.sessionIds).toEqual([]);
+  });
+
   it('also refuses a session that finished starting already marked failed', async () => {
     const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
     const im = manager(instances);
-    h.createInstanceWithMessage.mockImplementation(async () => {
+    h.createInstance.mockImplementation(async () => {
       instances['arm-1'] = { status: 'failed' };
-      return { success: true, data: { id: 'arm-1' } };
+      return { id: 'arm-1' };
     });
     const trial = await startAccountTrial(im as never);
     const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
@@ -152,13 +190,13 @@ describe('startAccountTrial', () => {
     afterEach(() => vi.useRealTimers());
 
     function longTurn(instances: Record<string, FakeInstance>, settleAfterMs: number) {
-      h.createInstanceWithMessage.mockImplementation(async () => {
+      h.createInstance.mockImplementation(async () => {
         // Like Codex and OpenCode: the process is up (status leaves 'initializing') at once, but readyPromise only
         // settles when the first turn ends.
         const readyPromise = new Promise<void>((resolve) => setTimeout(resolve, settleAfterMs));
         instances['arm-1'] = { status: 'initializing', readyPromise };
         setTimeout(() => { instances['arm-1']!.status = 'busy'; }, 1_000);
-        return { success: true, data: { id: 'arm-1' } };
+        return { id: 'arm-1' };
       });
     }
 
@@ -182,9 +220,9 @@ describe('startAccountTrial', () => {
       vi.useFakeTimers();
       const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
       const im = manager(instances);
-      h.createInstanceWithMessage.mockImplementation(async () => {
+      h.createInstance.mockImplementation(async () => {
         instances['arm-1'] = { status: 'initializing', readyPromise: new Promise<void>(() => undefined) };
-        return { success: true, data: { id: 'arm-1' } };
+        return { id: 'arm-1' };
       });
       const trial = await startAccountTrial(im as never);
       const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
@@ -199,11 +237,11 @@ describe('startAccountTrial', () => {
       vi.useFakeTimers();
       const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
       const im = manager(instances);
-      h.createInstanceWithMessage.mockImplementation(async () => {
+      h.createInstance.mockImplementation(async () => {
         const readyPromise = new Promise<void>((_, reject) => setTimeout(() => reject(new Error('not signed in')), 500));
         readyPromise.catch(() => undefined);
         instances['arm-1'] = { status: 'initializing', readyPromise };
-        return { success: true, data: { id: 'arm-1' } };
+        return { id: 'arm-1' };
       });
       const trial = await startAccountTrial(im as never);
       const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
@@ -220,15 +258,74 @@ describe('startAccountTrial', () => {
 
     async function started(instances: Record<string, FakeInstance>) {
       const im = manager(instances);
-      h.createInstanceWithMessage.mockImplementation(async () => {
+      h.createInstance.mockImplementation(async () => {
         instances['arm-1'] = { status: 'busy', totalTokensUsed: 900, contextUsage: { cumulativeTokens: 1200, inputTokens: 800, outputTokens: 100 }, readyPromise: Promise.resolve() };
-        return { success: true, data: { id: 'arm-1' } };
+        return { id: 'arm-1' };
       });
       const trial = await startAccountTrial(im as never);
       const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
       await trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go' });
       return { im, trial, leaseId };
     }
+
+    const template = useSqliteTemplate(db => {
+      createTables(db);
+      createMigrationsTable(db);
+      runMigrations(db);
+    });
+    it.each(['release', 'shutdown', 'crash'])('keeps the paused trial closed after %s while resuming its owner', async ending => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      const db = template.open();
+      const resumeSession = vi.fn(async () => 'owner');
+      const interruptSession = vi.fn(async () => true);
+      const boot = () => {
+        const pause = GlobalPauseService.getInstance({
+          store: new GlobalPauseStore(db), setAdmissionPhase: vi.fn(),
+          runtime: {
+            sessions: () => Object.keys(instances).map(id => ({
+              id, displayName: id, busy: true, lastRequest: '', lastReply: '', helperReplies: [],
+            })),
+            engines: async () => [], pauseEngines: vi.fn(), stopHelpers: vi.fn(), interruptSession,
+            collectNote: vi.fn(), resumeSession, resumeEngine: vi.fn(), level: () => 1,
+          },
+        });
+        pause.bootstrap();
+        return pause;
+      };
+      try {
+        const pause = boot();
+        await pause.pauseForRestart({ withNotes: false });
+        expect(interruptSession).toHaveBeenCalledTimes(2);
+        expect(pause.holdsAutomaticInput('arm-1')).toBe(true);
+        if (ending === 'release') await trial.release('owner', leaseId);
+        else {
+          pause.beginShutdown();
+          pause.shutdown();
+          delete instances['arm-1'];
+          if (ending === 'shutdown') for (const cleanup of h.cleanups) await cleanup();
+          GlobalPauseService._resetForTesting();
+          boot();
+          await startAccountTrial(im as never);
+        }
+        await GlobalPauseService.getInstance().resume();
+        expect(resumeSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ targetId: 'owner' }));
+        expect(h.profiles[0]?.automationPolicy).toBe('disabled');
+      } finally {
+        GlobalPauseService._resetForTesting();
+        db.close();
+      }
+    });
+
+    it('recovers the trial by session ID after a provider and account change', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im } = await started(instances);
+      instances['arm-1'] = { status: 'idle', provider: 'opencode', accountProfileId: 'different' };
+      const restarted = await startAccountTrial(im as never);
+      expect(im.terminateInstance).toHaveBeenCalledExactlyOnceWith('arm-1');
+      expect(h.profiles[0]?.automationPolicy).toBe('disabled');
+      expect(restarted.status('owner').leases).toEqual([]);
+    });
 
     it('reads a live trial session: messages, tool activity, paging, status and token counts', async () => {
       const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
@@ -289,9 +386,9 @@ describe('startAccountTrial', () => {
   describe('send', () => {
     async function started(instances: Record<string, FakeInstance>) {
       const im = manager(instances);
-      h.createInstanceWithMessage.mockImplementation(async () => {
+      h.createInstance.mockImplementation(async () => {
         instances['arm-1'] = { status: 'idle', readyPromise: Promise.resolve() };
-        return { success: true, data: { id: 'arm-1' } };
+        return { id: 'arm-1' };
       });
       const trial = await startAccountTrial(im as never);
       const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
@@ -299,13 +396,26 @@ describe('startAccountTrial', () => {
       return { im, trial, leaseId };
     }
 
-    it('hands the message to the normal send path as the session\'s next user message and returns on acceptance', async () => {
+    it('hands the message to the normal send path as agent input and returns on acceptance', async () => {
       const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
       const { im, trial, leaseId } = await started(instances);
       await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'Reply with the single word CONTINUED' }))
         .resolves.toEqual({ leaseId, instanceId: 'arm-1', accepted: true });
       expect(im.sendInput).toHaveBeenCalledTimes(1);
-      expect(im.sendInput).toHaveBeenCalledWith('arm-1', 'Reply with the single word CONTINUED', undefined, expect.objectContaining({ beforeProviderDispatch: expect.any(Function) }));
+      expect(im.sendInput).toHaveBeenCalledWith('arm-1', 'Reply with the single word CONTINUED', undefined, {
+        internalSource: 'project-session-agent', automatedInput: true,
+        beforeProviderDispatch: expect.any(Function), assertProviderDispatchCurrent: expect.any(Function),
+      });
+    });
+
+    it('checks the trial again before a delayed send reaches the provider', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      im.sendInput.mockImplementation(async (_id, _message, _attachments, options) => {
+        await trial.release('owner', leaseId);
+        options?.beforeProviderDispatch?.();
+      });
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).rejects.toThrow(/lease has ended/);
     });
 
     it('returns once the message is handed to the provider, without waiting for the turn the provider then runs', async () => {
@@ -331,10 +441,11 @@ describe('startAccountTrial', () => {
       await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
     });
 
-    it('returns when a send finishes without reaching the provider hand-over', async () => {
+    it('warns against duplicate sends when a limit holds the message before hand-over', async () => {
       const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
-      const { trial, leaseId } = await started(instances);
-      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
+      const { im, trial, leaseId } = await started(instances);
+      im.sendInput.mockResolvedValueOnce(undefined);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).rejects.toThrow(/before sending again/);
     });
 
     it('passes a busy session straight to the normal send path and shows its refusal, with no queue of its own', async () => {
@@ -343,7 +454,6 @@ describe('startAccountTrial', () => {
       instances['arm-1']!.status = 'busy';
       im.sendInput.mockRejectedValueOnce(new Error('Codex app-server runtime already has an active turn'));
       await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).rejects.toThrow(/already has an active turn/);
-      im.sendInput.mockResolvedValueOnce(undefined);
       await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
       expect(im.sendInput).toHaveBeenCalledTimes(2);
     });

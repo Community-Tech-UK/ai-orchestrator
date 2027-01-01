@@ -60,12 +60,21 @@ describe('start_project_session', () => {
     expect(client.startProjectSession).toHaveBeenCalledExactlyOnceWith('caller', input);
   });
 
+  it('accepts a provider with or without a model through the parent', async () => {
+    const client = bridge();
+    for (const choice of [{ provider: 'codex' }, { provider: 'claude', model: 'opus' }]) {
+      await client.call('orchestrator_tools.start_project_session', { ...input, ...choice });
+      expect(client.startProjectSession).toHaveBeenLastCalledWith('caller', { ...input, ...choice });
+    }
+  });
+
   it('rejects invalid inputs and caller overrides in the parent', async () => {
     const client = bridge();
     for (const patch of [
       { workingDirectory: '' }, { workingDirectory: 'x'.repeat(4097) }, { title: 'a\nb' },
       { title: 'x'.repeat(121) }, { prompt: '  \n' }, { prompt: 'x'.repeat(32_769) }, { requestId: '' }, { requestId: 'x'.repeat(129) },
-      { instanceId: 'other' }, { callerId: 'other' }, { provider: 'codex' }, { yoloMode: true },
+      { instanceId: 'other' }, { callerId: 'other' }, { provider: 'invalid' }, { model: ' ' }, { yoloMode: true },
+      { agentOpenedBy: { kind: 'project', ownerId: 'other' } }, { accountProfileId: 'other' },
     ]) {
       await expect(client.call('orchestrator_tools.start_project_session', { ...input, ...patch })).rejects.toMatchObject({ name: 'ZodError' });
     }

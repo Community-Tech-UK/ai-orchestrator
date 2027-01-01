@@ -1,3 +1,4 @@
+import { attachSessionOwnership, restoredOwnership } from '../instance/session-ownership';
 import { createInstance } from '../../shared/types/instance.types';
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import { buildVerifiedRecoveryBuffer } from '../instance/lifecycle/continuity-revival';
@@ -87,6 +88,7 @@ export function buildArchiveInstanceFromRecovery(
   // Keep the original runtime id: History records it as the source, and the
   // archive folds in any output that runtime spilled to disk before it died.
   instance.id = state.instanceId;
+  attachSessionOwnership(instance, restoredOwnership(state.sessionOwnership));
   instance.executionLocation = executionLocation ?? { type: 'local' };
   instance.nodePlacement = normalizeRecoveryNodePlacement(state.nodePlacement);
   instance.status = state.throwawayAttentionStatus ?? 'idle';

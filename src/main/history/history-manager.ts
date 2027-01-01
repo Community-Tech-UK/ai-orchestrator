@@ -39,6 +39,7 @@ import { setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent'
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { isMailTriageSession, mailTriageMark } from '../mail-watch/mail-triage-tools';
 import { archivedAtOnClose, archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
+import { ownershipForRestart } from '../instance/session-ownership';
 import { getCompleteInstanceMessages } from './complete-instance-messages';
 import { isSessionNotFoundText } from '../cli/adapters/resume-error-classifier';
 import { getSessionRecoveryCandidateServiceIfInitialized, type HistoryRecoverySuppressionQuery,
@@ -256,6 +257,7 @@ export class HistoryManager {
         lastUserMessage: this.truncatePreview(lastUserMessage),
         status,
         originalInstanceId: instance.id,
+        sessionOwnership: options.fromAutosave && !instance.sessionOriginId ? undefined : ownershipForRestart(instance),
         parentId: instance.parentId,
         sessionId,
         nativeResumeFailedAt,

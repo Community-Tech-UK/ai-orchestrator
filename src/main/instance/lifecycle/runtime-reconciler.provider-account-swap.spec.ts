@@ -8,6 +8,7 @@ import type { ProviderAccountStore } from '../../providers/account-pool/provider
 import type { ProviderAccountBindingService } from '../../providers/account-pool/provider-account-binding-service';
 import { ProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import { RuntimeReconciler } from './runtime-reconciler';
+import { sessionAccountOrigin } from '../session-ownership';
 import { LINEAR_SESSION_PROVIDER_FIXED } from './linear-session-provider-guard';
 import type { RuntimeReconcilerDeps } from './runtime-reconciler.types';
 import { attachAccountRoute, persistedAccountProfileId, stampAccountRouteOnInstance } from './account-route-preflight';
@@ -91,7 +92,7 @@ function harness(
   continuity.updateState.mockImplementation(async (_id, update) => { Object.assign(snapshot, update); });
   const createRuntimeAdapter = vi.fn(async (cliType, options: UnifiedSpawnOptions) => {
     // Keep the executing lifecycle's account preflight and stamping real.
-    const resolved = await attachAccountRoute(cliType, options, instance.accountRouteOrigin ?? 'interactive', {
+    const resolved = await attachAccountRoute(cliType, options, sessionAccountOrigin(instance), {
       persistedProfileId: persistedAccountProfileId(instance, options.resume),
       restrictTo: instance.allowedAccountProfileIds, preferences: instance.accountPreferences, routingService: routing,
     });
@@ -248,6 +249,15 @@ describe('provider swaps scope account profiles to the destination', () => {
     const h = harness({ allowedAccountProfileIds: ['example-mimo'] });
     await expect(h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'codex', model: 'gpt-6-sol' })).rejects.toMatchObject({ code: 'no-profiles' });
     expect(h.instance).toMatchObject({ provider: 'opencode', accountProfileId: 'example-mimo', allowedAccountProfileIds: ['example-mimo'] });
+  });
+
+  it.each(['trial', 'project'] as const)('skips manual-only destination accounts for a %s chat', async kind => {
+    const h = harness({ agentOpenedBy: { kind, ownerId: 'caller' } }, [
+      { ...profile('codex', 'manual'), automationPolicy: 'manual-only' }, profile('codex', 'automatic', 1),
+    ]);
+    await h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'codex', model: 'gpt-6-sol' });
+    expect(h.instance.accountProfileId).toBe('automatic');
+    expect(h.instance.accountRouteOrigin).toBe('interactive');
   });
 
   it('retains automation policy when selecting the destination account', async () => {

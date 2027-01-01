@@ -419,6 +419,27 @@ describe('app-handlers (file IO security surface)', () => {
   // FILE_READ_DIR
   // ----------------------------------------------------------
   describe('FILE_READ_DIR', () => {
+    it('can list just direct Git projects, skipping links, hidden folders and ordinary entries', async () => {
+      const parent = path.resolve('/work');
+      fsReadDir.mockResolvedValue(['shop', 'plain', '.hidden', 'link', 'file'].map(name => ({
+        name,
+        isDirectory: () => name !== 'file',
+        isSymbolicLink: () => name === 'link',
+        isFile: () => name === 'file',
+      })));
+      fsStat.mockImplementation(async (file: string) => {
+        if (file === path.join(parent, 'plain', '.git')) throw new Error('No Git project');
+        return { size: 1, mtimeMs: 0 };
+      });
+
+      const result = await invoke(IPC_CHANNELS.FILE_READ_DIR, { path: parent, filter: 'git-projects' });
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual([expect.objectContaining({ path: path.join(parent, 'shop') })]);
+      expect(fsReadDir).toHaveBeenCalledTimes(1);
+      expect(fsStat).toHaveBeenCalledWith(path.join(parent, 'shop', '.git'));
+      expect(fsStat).toHaveBeenCalledTimes(3);
+    });
+
     it('lists directory entries (dirs first, then files)', async () => {
       interface FakeDirent {
         name: string;

@@ -1,4 +1,5 @@
 import { beginOverflowReplacementReadiness, holdInputWhileRestarting } from './lifecycle/overflow-replacement-readiness';
+import { claimSessionOwnership, sessionAccountOrigin } from './session-ownership';
 /**
  * Instance Lifecycle Manager - Create, terminate, restart, and mode management
  */
@@ -872,7 +873,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       ...(queueSession ? { disallowedTools: [...(options.disallowedTools ?? []), ...QUEUE_DENIED_TOOLS] } : {}),
       ...(remoteQueue ? { queuePushGuard: true } : {}),
     }, this.settings.getAll().claudeLivePermissionPrompts === true);
-    const routeOrigin = instance?.accountRouteOrigin ?? 'interactive';
+    const routeOrigin = sessionAccountOrigin(instance);
     const routedOptions = await attachCopilotRoute(cliType, durableOptions, routeOrigin, {
       persistedProfileId: instance?.copilotAccountProfileId,
       executionNodeId: executionLocation?.type === 'remote' ? executionLocation.nodeId : undefined,
@@ -1398,7 +1399,8 @@ export class InstanceLifecycleManager extends EventEmitter {
       });
     }
 
-    // Store instance so UI renders immediately
+    // Claim and register synchronously so simultaneous restores cannot share an identity.
+    claimSessionOwnership(instance, config, this.deps.forEachInstance);
     if (deferPublication && this.deps.setPendingInstance) {
       this.deps.setPendingInstance(instance);
     } else {
@@ -1643,7 +1645,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         });
 
         // Validate against the same account that will execute the turn.
-        const routeOrigin = config.accountRouteOrigin ?? (config.metadata?.['automationId'] ? 'automation' : 'interactive');
+        const routeOrigin = sessionAccountOrigin(config);
         const { copilotAccountRoute } = await attachCopilotRoute(
           resolvedCliType,
           { instanceId: instance.id, workingDirectory: instance.workingDirectory },
@@ -2188,6 +2190,11 @@ export class InstanceLifecycleManager extends EventEmitter {
       );
     }
 
+    // Check before changing state or restoring anything. A second wake sees the slot immediately.
+    const limit = this.settings.getAll().maxTotalInstances;
+    if (limit > 0 && this.deps.getInstanceCount() >= limit) {
+      throw new Error('Harness has reached its session limit. Close an awake session or let one sleep, then try again.');
+    }
     this.transitionState(instance, 'waking');
     this.deps.queueUpdate(instanceId, 'waking', instance.contextUsage);
 

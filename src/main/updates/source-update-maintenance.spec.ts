@@ -48,6 +48,19 @@ describe('source update maintenance', () => {
     const lease = await h.maintenance.tryAcquire();
     expect(lease).not.toBeNull(); expect(lease?.sessions).toEqual([]); lease?.release();
   });
+  it('waits for busy trials but reopens only the ordinary chat after the update', async () => {
+    const h = fixture();
+    const trial: Instance = { ...h.instance, id: 'trial', status: 'busy', agentOpenedBy: { kind: 'trial', ownerId: 'one' } };
+    h.instances.push(trial);
+    expect(await h.maintenance.tryAcquire()).toBeNull();
+    trial.status = 'idle';
+    const lease = await h.maintenance.tryAcquire();
+    expect(lease?.sessions.map(item => item.instanceId)).toEqual(['one']);
+    expect(h.archive).toHaveBeenCalledExactlyOnceWith(h.instance);
+    trial.status = 'busy';
+    expect(lease?.recheck()).toBe(false);
+    lease?.release();
+  });
   it('defers a local conversation whose placement preferences could move it on restore', async () => {
     const h = fixture(); h.instance.executionLocation = { type: 'local' }; h.entry.executionLocation = { type: 'local' }; h.instance.nodePlacement = {};
     expect(await h.maintenance.tryAcquire()).toBeNull();

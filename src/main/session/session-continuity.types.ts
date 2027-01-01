@@ -1,7 +1,7 @@
 import type { RetrievedContextDeliveries, RetrievedContextMetadata } from '../../shared/types/input-context-delivery.types';
 import type { ExecutionLocation, NodePlacementPrefs } from '../../shared/types/worker-node.types';
 import type { AccountInvocationOrigin, AccountRouteSource } from '../../shared/types/provider-account.types';
-import type { AccountPreferences, CrossSessionMessageMetadata, InstanceProvider, InstanceStatus, ThinkingContent } from '../../shared/types/instance.types';
+import type { AccountPreferences, CrossSessionMessageMetadata, InstanceProvider, InstanceStatus, SessionOwnership, ThinkingContent } from '../../shared/types/instance.types';
 import type { CopilotRouteSource } from '../../shared/types/copilot-account.types';
 import type { InternalInputMetadata, PersonInputOrigin } from '../../shared/types/input-provenance.types';
 import type { RequestReceiptMetadata } from '../../shared/utils/request-receipt-message';
@@ -65,6 +65,7 @@ export type ContinuityAutomationProvenance = { throwaway: true; revealed?: boole
 };
 
 export interface SessionState {
+  sessionOwnership?: SessionOwnership;
   instanceId: string;
   sessionId?: string;
   historyThreadId?: string;

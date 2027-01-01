@@ -722,6 +722,7 @@ export class SessionContinuityManager extends EventEmitter {
     const state = await this.hydrateTrackedState(instanceId, trackedState);
 
     const normalizedUpdates: Partial<SessionState> = { ...updates };
+    delete normalizedUpdates.sessionOwnership;
     if ('additionalDirectories' in updates || updates.provider !== undefined) {
       normalizedUpdates.additionalDirectories = normalizeOpenCodeAdditionalDirectories('additionalDirectories' in updates ? updates.additionalDirectories : state.additionalDirectories, updates.provider ?? state.provider);
     }
@@ -1308,7 +1309,7 @@ export class SessionContinuityManager extends EventEmitter {
   ): Promise<string> {
     await this.readyPromise;
     const instanceId = newInstanceId || data.state.instanceId;
-    const state = normalizeStateForContinuity({ ...data.state, instanceId, conversationHistoryOriginKnown: false, conversationHistoryComplete: false }, this.config.redactToolOutputs);
+    const state = normalizeStateForContinuity({ ...data.state, instanceId, sessionOwnership: undefined, conversationHistoryOriginKnown: false, conversationHistoryComplete: false }, this.config.redactToolOutputs);
 
     this.sessionStates.set(instanceId, state);
     await this.saveStateAsync(instanceId);
@@ -1318,7 +1319,7 @@ export class SessionContinuityManager extends EventEmitter {
       for (const snapshot of data.snapshots) {
         const updatedSnapshot: SessionSnapshot = {
           ...snapshot,
-          state: { ...snapshot.state, conversationHistoryOriginKnown: false, conversationHistoryComplete: false },
+          state: { ...snapshot.state, sessionOwnership: undefined, conversationHistoryOriginKnown: false, conversationHistoryComplete: false },
           instanceId,
           historyThreadId: snapshot.historyThreadId || state.historyThreadId,
           sessionId: snapshot.sessionId || state.sessionId,

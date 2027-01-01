@@ -23,7 +23,10 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
   work on a Linear ticket. It cannot hand work to a session that keeps Linear: it may not write scheduled jobs, start
   a session on another computer, or message a session that has Linear's tools. `scripts/probe-linear-tools.ts` proves
   the tool removal with the installed CLIs.
-- Every other session keeps Linear and James's other plugins and servers: his own chats, automations (several use
+- Exception (29 December 2026): Harness denies the Linear connector attached to the Claude account on every Claude
+  launch. A shared Claude login could otherwise post as another person. Ordinary sessions can use the Linear
+  connector in Harness Settings. If it is missing or signed out, Claude's account connector stays blocked.
+- Other sessions keep their configured Harness connectors and other plugins and servers: James's chats, automations (several use
   Linear on purpose, for example the BinsOut checks that comment on COM tickets), Plan Queue runs of plan and
   live-test files that no Linear ticket session started, loops, and their children. The exposure that leaves (an agent in one of those moving a ticket to a
   ready status) is accepted; agents are told never to do it in `~/.claude/docs/linear-ticket-writing.md`.
