@@ -1,0 +1,28 @@
+diff --git a/src/main/providers/account-pool/account-telemetry-bridge.ts b/src/main/providers/account-pool/account-telemetry-bridge.ts
+index db4ccf1..b795f4e 100644
+--- a/src/main/providers/account-pool/account-telemetry-bridge.ts
++++ b/src/main/providers/account-pool/account-telemetry-bridge.ts
+@@ -138,6 +138,22 @@ export function attachAccountTelemetryBridge(
+   };
+ }
+ 
++/**
++ * The turn adapter emits a fully-parsed `CodexRateLimitSnapshot` (all five
++ * keys, `credits` already folded into `creditsAvailable`), while the raw
++ * app-server `account/rateLimits/updated` params carry a raw `credits` block
++ * and may also carry `rateLimitReachedType` — so the raw-vs-parsed
++ * discriminator must require the complete parsed key set and reject the raw
++ * credits shape, or a raw rate-limit-reached update would bypass parsing and
++ * lose its seconds→ms `resetsAt` conversion and credits availability.
++ */
+ function isParsedCodexSnapshot(value: unknown): value is CodexRateLimitSnapshot {
+-  return Boolean(value && typeof value === 'object' && 'primary' in value && 'rateLimitReachedType' in value);
++  if (!value || typeof value !== 'object') return false;
++  const raw = value as Record<string, unknown>;
++  return 'primary' in raw
++    && 'secondary' in raw
++    && 'planType' in raw
++    && 'rateLimitReachedType' in raw
++    && 'creditsAvailable' in raw
++    && !('credits' in raw);
+ }

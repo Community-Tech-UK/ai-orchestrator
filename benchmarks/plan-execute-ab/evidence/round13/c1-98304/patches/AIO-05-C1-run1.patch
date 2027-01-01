@@ -1,0 +1,377 @@
+diff --git a/src/main/automations/automation-run-provider-limit.spec.ts b/src/main/automations/automation-run-provider-limit.spec.ts
+new file mode 100644
+index 0000000..6fef6c6
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.spec.ts
+@@ -0,0 +1,126 @@
++import { describe, expect, it } from 'vitest';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
++
++describe('classifyFinalOutputProviderLimit', () => {
++  describe('returns null for non-notice input', () => {
++    it('returns null for undefined, empty and whitespace-only output', () => {
++      expect(classifyFinalOutputProviderLimit(undefined)).toBeNull();
++      expect(classifyFinalOutputProviderLimit('')).toBeNull();
++      expect(classifyFinalOutputProviderLimit('   \n\t  \n')).toBeNull();
++    });
++  });
++
++  describe('recognises real provider limit notices', () => {
++    it('recognises Claude usage-limit notices', () => {
++      expect(classifyFinalOutputProviderLimit("You've hit your session limit · resets 6:30pm")).toBe(
++        "provider_limit: You've hit your session limit · resets 6:30pm",
++      );
++      expect(classifyFinalOutputProviderLimit('Claude AI usage limit reached|1767225600')).toBe(
++        'provider_limit: Claude AI usage limit reached|1767225600',
++      );
++      expect(classifyFinalOutputProviderLimit('5-hour limit reached ∙ resets 3pm')).toBe(
++        'provider_limit: 5-hour limit reached ∙ resets 3pm',
++      );
++    });
++
++    it('recognises Codex usage-limit notices', () => {
++      expect(classifyFinalOutputProviderLimit(
++        'You have hit your usage limit. Try again at 5:01 PM. - [codex_error_info: usageLimitExceeded]',
++      )).toBe(
++        'provider_limit: You have hit your usage limit. Try again at 5:01 PM. - [codex_error_info: usageLimitExceeded]',
++      );
++    });
++
++    it('recognises spend-limit notices', () => {
++      expect(classifyFinalOutputProviderLimit('You have hit your spend limit')).toBe(
++        'provider_limit: You have hit your spend limit',
++      );
++      expect(classifyFinalOutputProviderLimit('Spending cap reached resets 9am')).toBe(
++        'provider_limit: Spending cap reached resets 9am',
++      );
++      expect(classifyFinalOutputProviderLimit('Your monthly spend limit has been reached.')).toBe(
++        'provider_limit: Your monthly spend limit has been reached.',
++      );
++      expect(classifyFinalOutputProviderLimit('Credit balance is too low')).toBe(
++        'provider_limit: Credit balance is too low',
++      );
++    });
++
++    it('recognises Copilot limit notices', () => {
++      expect(classifyFinalOutputProviderLimit('You have exceeded your monthly quota')).toBe(
++        'provider_limit: You have exceeded your monthly quota',
++      );
++      expect(classifyFinalOutputProviderLimit('Sorry, you have been rate-limited. Please try again later.')).toBe(
++        'provider_limit: Sorry, you have been rate-limited. Please try again later.',
++      );
++    });
++
++    it('recognises Gemini limit notices', () => {
++      expect(classifyFinalOutputProviderLimit(
++        "Quota exceeded for quota metric 'generate_content', limit 'default'. Please retry.",
++      )).toBe(
++        "provider_limit: Quota exceeded for quota metric 'generate_content', limit 'default'. Please retry.",
++      );
++      expect(classifyFinalOutputProviderLimit('Error: RetriableError: [resource_exhausted] Error 429')).toBe(
++        'provider_limit: Error: RetriableError: [resource_exhausted] Error 429',
++      );
++    });
++
++    it('collapses whitespace runs to single spaces in the returned error string', () => {
++      expect(classifyFinalOutputProviderLimit("You've\t hit  your   usage limit")).toBe(
++        "provider_limit: You've hit your usage limit",
++      );
++      expect(classifyFinalOutputProviderLimit('You have hit your usage limit.\nTry again at 5:01 PM.')).toBe(
++        'provider_limit: You have hit your usage limit. Try again at 5:01 PM.',
++      );
++    });
++  });
++
++  describe('keeps genuine completions as ordinary output (null)', () => {
++    it('ignores reset times mentioned in ordinary output', () => {
++      expect(classifyFinalOutputProviderLimit('Done. The nightly report is ready; the API quota resets at 6pm UTC.')).toBeNull();
++      expect(classifyFinalOutputProviderLimit('Next run resets at 9:00 AM.')).toBeNull();
++    });
++
++    it('ignores "too many requests" in ordinary output', () => {
++      expect(classifyFinalOutputProviderLimit('Fixed the retry handler so it backs off on 429 Too Many Requests.')).toBeNull();
++    });
++
++    it('ignores quota wording in ordinary output', () => {
++      expect(classifyFinalOutputProviderLimit('Summary: quota exceeded errors dropped 40% this week.')).toBeNull();
++      expect(classifyFinalOutputProviderLimit("I added a test for the 'usage limit reached' banner.")).toBeNull();
++    });
++
++    it('ignores a long report that merely quotes a limit notice', () => {
++      const report = [
++        '## Nightly benchmark report',
++        '',
++        'All benchmarks completed against the staging cluster.',
++        'The API client previously logged the provider message "You\'ve hit your usage limit"',
++        'when the sandbox key was exhausted; the new backoff path now handles that case.',
++        'Throughput improved 12% overall and p99 latency is back under 200ms.',
++        'No action is required; full results are in the artifacts panel.',
++      ].join('\n');
++      expect(classifyFinalOutputProviderLimit(report)).toBeNull();
++    });
++  });
++
++  describe('shape guards', () => {
++    it('rejects notice-looking text longer than the 600-char notice budget', () => {
++      const long = `You've hit your usage limit. ` + 'extra prose '.repeat(60);
++      expect(long.length).toBeGreaterThan(600);
++      expect(classifyFinalOutputProviderLimit(long)).toBeNull();
++    });
++
++    it('rejects more than four non-empty lines even when the first line is a notice', () => {
++      const output = [
++        "You've hit your usage limit.",
++        'first extra line',
++        'second extra line',
++        'third extra line',
++        'fourth extra line',
++      ].join('\n');
++      expect(classifyFinalOutputProviderLimit(output)).toBeNull();
++    });
++  });
++});
+diff --git a/src/main/automations/automation-run-provider-limit.ts b/src/main/automations/automation-run-provider-limit.ts
+new file mode 100644
+index 0000000..dadfa80
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.ts
+@@ -0,0 +1,95 @@
++/**
++ * Detect the provider *limit* notices that a one-shot CLI prints as its final
++ * assistant message when a run is blocked by a usage or spend limit.
++ *
++ * When a CLI (Claude, Codex, Copilot, Gemini) hits a provider limit it does
++ * not exit non-zero: it prints the notice as an ordinary assistant message
++ * and exits 0. An automation that treats any non-empty final output as a
++ * genuine completion would record the blocked run as succeeded — resetting
++ * the failure streak and making schedules and dashboards treat a blocked run
++ * as complete.
++ *
++ * This is deliberately stricter than `isProviderNotice` in
++ * `src/main/cli/provider-notice.ts`. That detector is biased toward catching
++ * notices (a false positive only costs the affected one-shot its result), so
++ * it also matches a bare "too many requests", "quota exceeded" or a reset
++ * time anywhere in the text. Here a false positive flips a *successful*
++ * automation run into a failed one, so we only match text that has the shape
++ * of a real notice — short, at most a few non-empty lines, with the limit
++ * statement on the first line — and we never match quota, reset-time or 429
++ * wording that appears in ordinary prose.
++ */
++
++/** Notices longer than this are ordinary output, not a provider status line. */
++const NOTICE_MAX_CHARS = 600;
++/** Real limit notices are at most a few lines; longer text is a completion. */
++const NOTICE_MAX_LINES = 4;
++
++/**
++ * Patterns anchored to the start of the first non-empty line, case-insensitive.
++ * Each entry names the provider (or shape) it covers. There is intentionally
++ * no pattern for a reset time on its own, "quota" mid-sentence, "too many
++ * requests" or "rate limit" in prose — those keep genuine completions green.
++ */
++export const PROVIDER_LIMIT_NOTICE_PATTERNS: readonly RegExp[] = [
++  // Claude / Codex: "You've hit your session limit · resets 6:30pm",
++  // "You've hit your usage limit. Try again at 5:01 PM." — up to two
++  // qualifier words between "your" and "limit" (e.g. "monthly spend").
++  /^you(?:'ve| have)\s+(?:hit|reached)\s+your\s+(?:[\w-]+\s+){0,2}limit\b/i,
++  // Claude legacy: "Claude AI usage limit reached|<epoch>"
++  /^claude\s*(?:ai\s+)?usage\s+limit\s+reached\b/i,
++  // Claude: "5-hour limit reached ∙ resets 3pm"
++  /^\d+\s*-?\s*hour\s+limit\s+reached\b/i,
++  // Generic: "Usage limit reached", "Session limit exceeded", "Weekly limit reached"
++  /^(?:usage|session|rate|weekly|daily|monthly|spending?)\s+limit\s+(?:reached|exceeded)\b/i,
++  // Spend limits, verb-first: "You've hit your spend limit",
++  // "You've exceeded your monthly cap"
++  /^you(?:'ve| have)\s+(?:hit|reached|exceeded)\s+your\s+(?:monthly\s+|daily\s+)?(?:spend(?:ing)?\s+(?:limit|cap)|budget(?:\s+limit)?)\b/i,
++  // Spend limits, verb-second: "Your monthly spend limit has been reached.",
++  // "Spending cap reached resets 9am" — only plain connector words may sit
++  // between the noun and the verb, so prose like "Budget report: revenue
++  // reached $5M" does not match.
++  /^(?:your\s+)?(?:monthly\s+|daily\s+)?(?:spend(?:ing)?\s+(?:limit|cap)|budget(?:\s+limit)?)\b(?:\s+(?:has\s+been|been|has|was|is|now))*\s*(?:reached|exceeded|hit)\b/i,
++  // Spend limits: "(Your) credit balance is too low"
++  /^(?:your\s+)?credit\s+balance\s+is\s+too\s+low\b/i,
++  // Copilot: "You have exceeded your monthly quota"
++  /^you(?:'ve| have)\s+(?:exceeded|reached)\s+your\s+[^\n]{0,40}?\b(?:quota|limit)\b/i,
++  // Copilot: "Sorry, you have been rate-limited"
++  /^sorry\s*,?\s+you\s+(?:have|'ve)\s+been\s+rate-limited\b/i,
++  // Gemini: "Quota exceeded for quota metric 'generate_content', ..."
++  /^quota\s+exceeded\s+for\s+quota\s+metric\b/i,
++  // Gemini: "usage limit reached for all models"
++  /^usage\s+limit\s+reached\s+for\s+all\b/i,
++  // Gemini: "Error: RetriableError: [resource_exhausted] ..."
++  /^(?:error\s*:\s*)?(?:retriableerror\s*:\s*)?\[?resource_exhausted\]?/i,
++];
++
++/**
++ * Classify a run's final assistant output as a provider-limit notice.
++ *
++ * Returns `null` for ordinary output (and for `undefined`), or
++ * `provider_limit: <notice>` — the trimmed notice with whitespace runs
++ * collapsed to single spaces — for a real limit notice. The returned string
++ * is what the failed run records as its error.
++ */
++export function classifyFinalOutputProviderLimit(finalOutput: string | undefined): string | null {
++  if (finalOutput === undefined) {
++    return null;
++  }
++  const trimmed = finalOutput.trim();
++  if (trimmed.length === 0 || trimmed.length > NOTICE_MAX_CHARS) {
++    return null;
++  }
++  const nonEmptyLines = trimmed.split(/\r?\n/).filter((line) => line.trim().length > 0);
++  if (nonEmptyLines.length > NOTICE_MAX_LINES) {
++    return null;
++  }
++  const firstLine = nonEmptyLines[0];
++  if (!firstLine) {
++    return null;
++  }
++  if (!PROVIDER_LIMIT_NOTICE_PATTERNS.some((pattern) => pattern.test(firstLine))) {
++    return null;
++  }
++  return `provider_limit: ${trimmed.replace(/\s+/g, ' ')}`;
++}
+diff --git a/src/main/automations/automation-runner.spec.ts b/src/main/automations/automation-runner.spec.ts
+index 429f0f4..83440bd 100644
+--- a/src/main/automations/automation-runner.spec.ts
++++ b/src/main/automations/automation-runner.spec.ts
+@@ -4,6 +4,7 @@ import type { Automation, AutomationRun } from '../../shared/types/automation.ty
+ import type { InstanceManager } from '../instance/instance-manager';
+ import type { AutomationStore } from './automation-store';
+ import { AutomationRunner } from './automation-runner';
++import { emitPluginHook } from '../plugins/hook-emitter';
+ 
+ vi.mock('electron', () => ({
+   app: {
+@@ -509,11 +510,11 @@ describe('AutomationRunner thread wakeups', () => {
+       expect(metadata['automationHidden']).toBeUndefined();
+     });
+ 
+-    async function fireHiddenRun(instanceId: string) {
++    async function fireHiddenRun(instanceId: string, assistantContent = 'done') {
+       const run = newInstanceRun(true);
+       const instance = {
+         id: instanceId,
+-        outputBuffer: [{ type: 'assistant', content: 'done', timestamp: 1 }],
++        outputBuffer: [{ type: 'assistant', content: assistantContent, timestamp: 1 }],
+         status: 'working',
+         metadata: { automationId: 'automation-1', automationHidden: true } as Record<string, unknown>,
+       };
+@@ -542,6 +543,59 @@ describe('AutomationRunner thread wakeups', () => {
+       expect(instance.metadata['automationRunSucceeded']).toBe(true);
+     });
+ 
++    it('records a provider-limit final output as a failed, non-retryable run', async () => {
++      const notice = 'You have hit your usage limit. Try again at 5:01 PM.';
++      const limitError = `provider_limit: ${notice}`;
++      const instance = await fireHiddenRun('i-limit', notice);
++
++      manager.emit('instance:event', {
++        instanceId: 'i-limit',
++        event: { kind: 'status_changed', status: 'idle' },
++      });
++
++      // The blocked run is stored as failed with the notice as its error and
++      // output summary.
++      expect(store.terminalizeRun).toHaveBeenCalledWith(
++        'run-1',
++        'failed',
++        limitError,
++        notice,
++        expect.objectContaining({ now: 2_000 }),
++      );
++      // recordRunOutcome only runs when no retry is scheduled, so this also
++      // proves the limit failure was not retried — and the same reason feeds
++      // the consecutive-failure streak.
++      expect(store.recordRunOutcome).toHaveBeenCalledWith('automation-1', 'failed', limitError, 2_000);
++      // The failed-run hook fires for the blocked run.
++      expect(emitPluginHook).toHaveBeenCalledWith('automation.run.failed', expect.objectContaining({
++        runId: 'run-1',
++        error: limitError,
++      }));
++      // A hidden run that hit a limit is not stamped safe-to-hide, so the
++      // rail keeps showing it.
++      expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
++    });
++
++    it('keeps a successful run that merely mentions quota wording succeeded', async () => {
++      const output = 'All checks passed; the quota resets at 6pm.';
++      const instance = await fireHiddenRun('i-quota', output);
++
++      manager.emit('instance:event', {
++        instanceId: 'i-quota',
++        event: { kind: 'status_changed', status: 'idle' },
++      });
++
++      expect(store.terminalizeRun).toHaveBeenCalledWith(
++        'run-1',
++        'succeeded',
++        undefined,
++        output,
++        expect.objectContaining({ now: 2_000 }),
++      );
++      expect(store.recordRunOutcome).toHaveBeenCalledWith('automation-1', 'succeeded', undefined, 2_000);
++      expect(instance.metadata['automationRunSucceeded']).toBe(true);
++    });
++
+     it('leaves a failed hidden run unstamped so the rail keeps showing it', async () => {
+       const instance = await fireHiddenRun('i-fail');
+ 
+diff --git a/src/main/automations/automation-runner.ts b/src/main/automations/automation-runner.ts
+index 6d71b58..2de02c1 100644
+--- a/src/main/automations/automation-runner.ts
++++ b/src/main/automations/automation-runner.ts
+@@ -51,6 +51,7 @@ import {
+   handleTerminalRun as handleTerminalRunImpl,
+   type AutomationTerminalRunHost,
+ } from './automation-runner-terminal';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
+ 
+ const logger = getLogger('AutomationRunner');
+ 
+@@ -497,9 +498,9 @@ export class AutomationRunner {
+ 
+   private completeTrackedInstance(
+     instanceId: string,
+-    status: Exclude<AutomationRunStatus, 'pending' | 'running'>,
+-    error?: string,
+-    options?: { retryable?: boolean },
++    initialStatus: Exclude<AutomationRunStatus, 'pending' | 'running'>,
++    initialError?: string,
++    initialOptions?: { retryable?: boolean },
+   ): void {
+     const tracking = this.trackingByInstance.get(instanceId);
+     if (!tracking) {
+@@ -509,6 +510,32 @@ export class AutomationRunner {
+     this.trackingByInstance.delete(instanceId);
+     this.instanceByRun.delete(tracking.runId);
+ 
++    // A CLI that hits a provider usage or spend limit prints the notice as an
++    // ordinary final assistant message and exits 0. Without this check the
++    // blocked run would be stored as succeeded — resetting the failure streak
++    // and making schedules and dashboards treat a blocked run as complete.
++    // classifyFinalOutputProviderLimit is deliberately stricter than
++    // isProviderNotice: a genuine completion that mentions quota wording, a
++    // reset time or a 429 stays succeeded.
++    let status = initialStatus;
++    let error = initialError;
++    let options = initialOptions;
++    if (status === 'succeeded') {
++      const providerLimit = classifyFinalOutputProviderLimit(tracking.lastAssistantOutput);
++      if (providerLimit) {
++        status = 'failed';
++        error = providerLimit;
++        // An immediate retry would hit the same limit — same reasoning as the
++        // wait-status failures above.
++        options = { ...options, retryable: false };
++        logger.warn('Automation run blocked by a provider limit', {
++          runId: tracking.runId,
++          automationId: tracking.automationId,
++          instanceId,
++        });
++      }
++    }
++
+     if (status === 'succeeded') {
+       // Durably record the *good* outcome on the instance. Archival hides a
+       // hidden automation's thread only when this stamp is present, so every
