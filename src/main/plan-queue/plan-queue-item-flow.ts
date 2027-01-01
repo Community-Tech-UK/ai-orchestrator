@@ -120,7 +120,7 @@ export class PlanQueueItemFlow {
   readonly keptFolders: PlanQueueKeptFolders;
   readonly discardedRefs: PlanQueueDiscardedRefs;
   readonly recoveryCopies = new PlanQueueRecoveryCopies();
-  /** Jobs the scheduler has started since the app did. It runs while recovery is still busy, and these aren't left over. */
+  /** Jobs given a turn or a check since the app started. That can happen while recovery is still busy, and these aren't left over. */
   readonly startedHere = new Set<string>();
   readonly landingRetries: PlanQueueLandingRetries;
   readonly checklistTurns = new ChecklistTurns();
@@ -379,6 +379,7 @@ export class PlanQueueItemFlow {
 
   /** Send the worker its next turn, respawning it with a resume prompt if its session is gone. */
   private async runWorkerTurn(item: PlanQueueItem, prompt: string): Promise<void> {
+    this.startedHere.add(item.id);
     item = this.host.save({ ...item, pendingInstruction: prompt, workerReport: null });
     if (this.host.getRun(item.runId).status === 'paused') { await this.holdUnlocked(item); return; }
     const workerId = item.workerInstanceId;
