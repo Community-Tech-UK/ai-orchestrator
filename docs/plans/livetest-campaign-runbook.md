@@ -794,6 +794,20 @@ the second, so you can tell them apart). Give each profile a second shared tab b
 window's last shared tab. `stop` does not know about this browser: end its process group first, because `stop` deletes
 its folder.
 
+**Restarting Chrome for a check.** This second browser is also the way to see what survives a Chrome restart, because its
+profile folder outlives the process (a worker's own test browser loses its profile with the worker): send it SIGTERM, wait
+until the process has gone, start it again with the same `--user-data-dir`, then `find_or_open` the site with the same
+`chromeProfile`. That clears `chrome.storage.session` and keeps `chrome.storage.local`. `stop-service-worker` keeps both, so
+it cannot show the deeper-read refusal on a site whose protection lifted by itself. Used on the Windows PC's Linux space on
+31 December 2026; there, put a `google-chrome` link to the Chrome for Testing build first on `PATH` and pass `--chrome-path`
+to `gateway-balance.js start`, or the workers do not count as browser computers.
+
+**A session that calls the browser tools itself, with no real AI.** Run `opencode-fixture.js install`, `start` and `stop` (which
+leaves its config pointing at 127.0.0.1:18795), then serve your own scripted model on that port. OpenCode 2 offers the
+gateway tools only inside its `execute` tool, so have the model call `execute` with
+`return await tools["browser-gateway"].browser_evaluate({...})`. Create the session with `browserToolsMode: 'eager'` and
+`yoloMode: true`. It shows the tools' real answers and the real wake-up message, never what an agent would decide to do.
+
 ### The phone app, in a simulator on the test Mac
 
 James, 8 November 2026: no physical iPhones or iPads, test on the simulator. Proved on 22 December 2026 (pairing, Loops,
