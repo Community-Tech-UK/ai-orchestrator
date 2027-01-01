@@ -282,7 +282,8 @@ export class PlanQueueWorktreeService {
       const scope = await workPathspec(worktreePath, planningExclusions(planning.failed));
       await gitExec(['add', '-A', ...scope], worktreePath);
       const status = await gitExec(['status', '--porcelain', ...scope], worktreePath);
-      if (status) {
+      // A resolved merge can match the branch exactly. Left uncommitted, it would block the next merge.
+      if (status || conflicted) {
         const message = `Plan queue checkpoint: ${label}\n\nItem: ${item.id}\n${workSourceFor(item.sourceKind).checkpointTrailer(item)}`;
         await gitExec(
           ['commit', '--no-verify', '--no-gpg-sign', '-m', message],

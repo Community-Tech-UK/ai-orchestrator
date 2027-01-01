@@ -642,6 +642,19 @@ describe('PlanQueueWorktreeService', () => {
       expect(git(['show', `${done.checkpointCommit}:a.txt`])).toBe('item+main');
     });
 
+    it('completes a merge resolved to exactly what the item already had, so the next one is not blocked', async () => {
+      const item = await conflictedItem();
+      const wt = item.worktreePath ?? '';
+      writeFileSync(join(wt, 'a.txt'), 'item\n');
+      git(['add', 'a.txt'], wt);
+
+      const done = await service.checkpoint(item, 'resolved');
+
+      expect(git(['rev-list', '--parents', '-n', '1', 'HEAD'], wt).split(' ')).toEqual([done.checkpointCommit, item.checkpointCommit, git(['rev-parse', 'main'])]);
+      expect(git(['merge', '--no-edit', 'main'], wt)).toContain('Already up to date');
+      expect((await service.checkpoint(done, 'again')).checkpointCommit).toBe(done.checkpointCommit);
+    });
+
     it('reattach leaves an existing checkout and its unfinished merge untouched', async () => {
       const item = await conflictedItem();
       const wt = item.worktreePath ?? '';
