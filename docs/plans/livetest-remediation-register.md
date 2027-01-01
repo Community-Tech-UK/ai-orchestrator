@@ -51,6 +51,12 @@ evidence records.
 | --- | --- |
 | LT-1593 | **FIXED IN SOURCE 31 December 2026 (queue branch `queue/capability-68477924-0615-497c-8341e8`), unit-tested and seen on a rebuilt copy on the test Mac; pending independent verification. Priority P3.** Hovering a Codex session's name shows no "Step N of M" line although its to-do list is stored: the card asks for the list under the id the screen kept from session start. [Detail](#lt-1593). |
 
+### Saved-login request for two purposes asks again, 29 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1566 | **OPEN; REPRODUCED 29 December 2026 by test. Priority P3.** Asking to use a saved login's password and its emailed code in one request raises an approval card, although one standing permission covers both, when an older password-only permission was saved first. [Detail](#lt-1566). |
+
 ### Second-opinion reviewers switched off by their own success, 29 December 2026
 
 | ID | Current status |
@@ -22810,6 +22816,38 @@ The Plan Queue checker had reproduced the start and status mismatch the same day
 
 - [ ] A handler test that starts the server on a port other than the startup one and reads the status fails on the old code and passes.
 - [ ] Live, in a rebuilt copy: apply a new port in Settings without restarting. The page and a new pairing link show the new port, and a disposable worker pairs with that link.
+
+## LT-1566
+
+### LT-1566 — A request for a password and an emailed code asks again despite a standing permission
+
+**Status: open.** Priority P3. Found in check 6 of
+[the agent portal sign-in live checks](2026-12-05-agent-portal-sign-in_livetest.md), run 13.
+
+**Observed** on Sell2Wales (`wgsoclive.b2clogin.com`, `windows-pc`): `browser.request_credential_access` with purposes
+`login` and `email_code` waited for a person on 13 December 18:37 (the run withdrew it), 14 December 18:34 (lapsed
+unanswered) and 21 December (run 11 withdrew it and asked for each purpose separately, both approved at once). The first
+two were unattended evening tender runs.
+
+**Reproduced** 29 December with a temporary unit test in the harness of `browser-credential-access-service.spec.ts`: one
+permission naming `login` and `email_code` answers the request `existing_permission`; add an older `login`-only
+permission for the same site and the same request is `requires_user`.
+
+**Root cause:** `CredentialAuthorizationService.check` (`browser-credential-authorization-store.ts`) names the first
+matching permission in stored order (`matches[0].id`). `BrowserCredentialAccessService.request`
+(`browser-credential-access-service.ts`) asks once per purpose and reuses consent only when every answer names the same
+permission. The older one answers `login`, another answers `email_code`, so the ids differ.
+
+**Required behaviour:** when a live standing permission for the same item, site, computer and task covers every
+requested purpose (and every requested sender), the request is approved at once from it, whatever narrower permissions
+were saved before it. Nothing a permission does not cover becomes allowed.
+
+**Acceptance:**
+
+- [ ] A test with the older `login`-only permission first approves the combined request at once and records the
+  permission that covers both.
+- [ ] A purpose or sender that no live permission covers still asks.
+- [ ] Live, in a build with the fix: the combined Sell2Wales request on `windows-pc` is approved with no card.
 
 ## LT-1571 — The Continue button's fixed wording is looked up in memory as if typed
 
