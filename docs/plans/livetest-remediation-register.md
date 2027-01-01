@@ -45,6 +45,12 @@ evidence records.
 
 ## Remediation Index
 
+### Retrying live checks after a repair, 29 December 2026
+
+| ID | Current status |
+| --- | --- |
+| LT-1567 | **OPEN. Reproduced 29 December 2026. Priority P2.** The queue tells a worker to skip the very checks it has reopened after a repair, then requires fresh evidence for them. [Detail](#lt-1567). |
+
 ### A Codex session's hover card never shows its to-do step, 31 December 2026
 
 | ID | Current status |
@@ -22848,6 +22854,32 @@ were saved before it. Nothing a permission does not cover becomes allowed.
   permission that covers both.
 - [ ] A purpose or sender that no live permission covers still asks.
 - [ ] Live, in a build with the fix: the combined Sell2Wales request on `windows-pc` is approved with no card.
+
+## LT-1567
+
+### A repaired live check can still tell the worker to wait for James
+
+Origin: [Spare weekly usage, checks 4, 7, 8, 9 and 11](2026-12-03-spare-weekly-usage_plan_livetest.md),
+26 and 29 December 2026. Queue run `97d61d8d-9d79-44cc-8701-60a7647fd65b`, first review.
+
+**Observed behaviour.** Both runs recorded setup only because of the 21 December “Needs you”
+lines. After the Linear, weekly report and pooled account repairs landed, queue status still
+listed those five checks as `retrying`. The resumed worker received the same unconditional
+skip instruction. The checker rejected the missing reruns. Check 10 was withdrawn separately.
+
+**Root cause.** `plan-queue-capability-control.ts:231–254` resumes the job to rerun the
+original check. `plan-queue-prompts.ts:229,264–269,290` includes the same marking rule for
+all live-check workers without distinguishing those retries. Meanwhile
+`plan-queue-capability-service.ts:174–180` requires current independent evidence for each retry.
+
+**Required behaviour.** Identify the exact checks being retried in the worker instructions.
+Reassess their old setup requests against the landed controls and run the newly possible steps.
+Keep real permission and identity boundaries, unrelated exclusions and the independent evidence rule.
+
+**Acceptance.** Exercise a resumed file containing a repaired setup request, an unrelated human
+request and a failure with an open defect. Only the repaired check is reconsidered. Record what
+ran and what is still missing. Verify the checker can accept a genuine pass with fresh evidence
+and still refuses a partial result. Ordinary nightly runs must keep their skip rules.
 
 ## LT-1571 — The Continue button's fixed wording is looked up in memory as if typed
 
