@@ -8372,3 +8372,21 @@ and each saved event named the second session. The test fixtures and sessions we
 The command now selects fields from the same status read after the usual access and evidence checks succeed.
 The integration tests compare health output with the full result, check folder filters and verify that failed
 evidence capture or a restricted caller cannot receive the data.
+
+<a id="lt-1571-archived-detail"></a>
+
+## LT-1571 — The Continue button's fixed wording is looked up in memory as if typed
+
+**Observed:** 30 December 2026, installed app, a real working session (read from `app.log` and the Claude transcript). At 04:40:55 UTC the app window sent the 96-character Continue wording after an interrupted turn. Retrieval missed the 500 ms send deadline, finished 1.25 s later (`Deferred RLM context injected`, 62 tokens, one section) and was queued. At 05:12:22 it went out on the next message, `yes`, as a `[Retrieved Context]` block (`Source: RLM semantic search`) holding the session's remark from a day earlier about marking where number codes start and end. It had nothing to do with `yes`, with the Continue wording, or with the work being continued.
+
+**Root cause:** the Continue buttons (`interrupted-continuation.component.ts`, `run-failure-notice.component.ts`) send `SAFE_CONTINUATION` (`src/shared/turn-continuation.ts`) as an ordinary user turn. `buildInputContexts` (`src/main/instance/instance-input-contexts.ts`) skips retrieval for machine-written messages only by `origin`, which is `user` here, and the short-reply rule does not catch a sentence of this length. So the app's own boilerplate was the memory query.
+
+**Required behaviour:** app-written wording that names no subject looks nothing up (unless "memory notes on every message" is on).
+
+**Acceptance:** `instance-input-contexts.spec.ts` ("treats the Continue button's fixed wording as machine-written") fails on the old code and passes. After a rebuild, pressing Continue on an interrupted turn leaves no `RLM context injected`, `UnifiedMemory context injected` or `Indexed codebase context injected` line, current or deferred, for that send.
+
+**Fix (30 December 2026):** `buildInputContexts` treats a message equal to `SAFE_CONTINUATION` as machine-written. A note already queued from an earlier typed message is still delivered with it, as before.
+
+**Verification (30 December 2026):** the new test failed on the old code and passes; on a dev app (Windows PC, scripted local model) a session whose memory store shared four words with the Continue wording got no note for that wording, a typed message about the same stored text got the note, and the same Continue wording got the note when "memory notes on every message" was switched on (the control showing the lookup would otherwise match).
+
+**Rebuilt-copy acceptance (1 January 2027):** on a disposable copy built from `e5d7b900d` (Windows PC, scripted OpenCode model), a turn was interrupted and the real Continue button pressed. The send (96 characters) left no `context injected` line, current or deferred, and the message carried no note; a typed message about the same seeded note got it. With "memory notes on every message" on, the same button press got the note. `instance-input-contexts.js`, `instance-send-continuation.js` and `turn-continuation.js` in that copy match the installed app (built `3e917854e`) byte for byte.
