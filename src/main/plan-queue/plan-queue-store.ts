@@ -436,10 +436,10 @@ export class PlanQueueStore {
     return row ? rowToItem(row) : null;
   }
 
-  /** Attempts at a document (or at one step of it), newest first. A skipped row never ran, and routine saves move `updated_at`, so creation orders them. */
-  latestAttempts(sourceRef: string, limit: number, section: number | null = null): PlanQueueItem[] {
-    return this.db.prepare(`SELECT * FROM plan_queue_items WHERE document_path = ? AND COALESCE(section, -1) = ? AND state != 'skipped' ORDER BY created_at DESC, id DESC LIMIT ?`)
-      .all<ItemRow>(sourceRef, section ?? -1, limit).map(rowToItem);
+  /** Attempts at a document (or at one step of it) under any of the references given, newest first. A skipped row never ran, and routine saves move `updated_at`, so creation orders them. */
+  latestAttempts(sourceRefs: readonly string[], limit: number, section: number | null = null): PlanQueueItem[] {
+    return this.db.prepare(`SELECT * FROM plan_queue_items WHERE document_path IN (${sourceRefs.map(() => '?').join(', ')}) AND COALESCE(section, -1) = ? AND state != 'skipped' ORDER BY created_at DESC, id DESC LIMIT ?`)
+      .all<ItemRow>(...sourceRefs, section ?? -1, limit).map(rowToItem);
   }
 
   /** When an attempt last stopped. Discarding and retrying move `updated_at`, so that can't say whether a file changed since. */
@@ -564,10 +564,15 @@ export class PlanQueueStore {
     `).all<{ folder: string }>().map(row => row.folder);
   }
 
+  /** The path of every document any job has worked on, as each job recorded it. A ticket has no file. */
+  listDocumentPaths(): string[] {
+    return this.db.prepare("SELECT DISTINCT document_path FROM plan_queue_items WHERE source_kind IS NULL OR source_kind = 'markdown'")
+      .all<{ document_path: string }>().map(row => row.document_path);
+  }
+
   /** Folders where updates leave recovery copies: those of every document any job has worked on, and of its linked spec. A ticket has no file. */
   listDocumentFolders(): string[] {
-    const documents = this.db.prepare("SELECT DISTINCT document_path FROM plan_queue_items WHERE source_kind IS NULL OR source_kind = 'markdown'").all<{ document_path: string }>();
-    return [...new Set(documents.flatMap(({ document_path: file }) => [file, ...linkedSpecPaths(file)].map(entry => path.dirname(entry))))];
+    return [...new Set(this.listDocumentPaths().flatMap((file) => [file, ...linkedSpecPaths(file)].map(entry => path.dirname(entry))))];
   }
 
   /** Every item that has ever been given a branch or worktree, across all runs. */

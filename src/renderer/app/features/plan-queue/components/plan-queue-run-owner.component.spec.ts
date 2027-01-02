@@ -74,6 +74,20 @@ describe('PlanQueueRunOwnerComponent', () => {
     control = vi.fn().mockResolvedValue({ success: true, data: null });
   });
 
+  it('names Harness as the owner of a run it started', async () => {
+    await render(makeRun({ parentInstanceId: 'harness' }));
+    expect(element().querySelector('.pq-run-owner-name')!.textContent!.trim()).toBe('Parent session: Harness');
+  });
+
+  it.each(['completed', 'cancelled'] as const)('still names Harness once its run is %s, with nothing to move', async (status) => {
+    await render(makeRun({ parentInstanceId: 'harness' }));
+    await open();
+    fixture.componentRef.setInput('run', makeRun({ parentInstanceId: 'harness', status }));
+    fixture.detectChanges();
+    expect(element().textContent!.trim()).toBe('Parent session: Harness');
+    expect(element().querySelector('button, select')).toBeNull();
+  });
+
   it('names the parent session, or says it is no longer open', async () => {
     await render(makeRun());
     expect(element().textContent).toContain('Parent session: Owner (codex) — /repo');

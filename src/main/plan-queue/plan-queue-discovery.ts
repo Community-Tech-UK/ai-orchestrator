@@ -11,7 +11,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import type { PlanQueueKind } from '@contracts/schemas/plan-queue';
-import { countHiddenPlanQueueCopies, isExactPlanQueueSelection, selectPlanQueuePaths } from './plan-queue-discovery-paths';
+import { countHiddenPlanQueueCopies, isExactPlanQueueSelection, meansNoSuchFile, selectNamedPlanQueuePath, selectPlanQueuePaths } from './plan-queue-discovery-paths';
 import type { PlanQueueDiscoveryPreview } from '@contracts/schemas/plan-queue';
 import {
   MARKER_HEADER_LINES,
@@ -69,6 +69,14 @@ export function classifyFilename(fileName: string): FilenameState {
   return 'other';
 }
 
+/** The file names a run of this kind takes. */
+function wantedBy(kind: PlanQueueKind): (name: string) => boolean {
+  return (name) => {
+    const state = classifyFilename(name);
+    return kind === 'plans' ? state === 'plan' || state === 'spec-unplanned' : state === 'livetest';
+  };
+}
+
 async function readHeader(file: string): Promise<string> {
   const handle = await fs.open(file, 'r');
   try {
@@ -85,19 +93,24 @@ function insideRoot(repoRoot: string, target: string): boolean {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-async function exists(repoRoot: string, target: string): Promise<boolean> {
+/** Whether a disk error means a document's spec or plan is missing, which makes the document not ready. Any other error is thrown. */
+type MeansMissing = (error: unknown) => boolean;
+
+const isNotThere: MeansMissing = error => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
+async function exists(repoRoot: string, target: string, meansMissing: MeansMissing): Promise<boolean> {
   if (!insideRoot(repoRoot, target)) return false;
   try {
     const resolved = await fs.realpath(target);
     return insideRoot(repoRoot, resolved) && (await fs.stat(resolved)).isFile();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    if (meansMissing(error)) return false;
     throw error;
   }
 }
 
 /** A plan whose `**Spec:**` line links a file that is not on disk is not ready. */
-async function missingLinkedSpec(repoRoot: string, planPath: string, header: string): Promise<string | null> {
+async function missingLinkedSpec(repoRoot: string, planPath: string, header: string, meansMissing: MeansMissing): Promise<string | null> {
   const specLine = SPEC_LINE_RE.exec(header)?.[1];
   const target = specLine ? MARKDOWN_LINK_TARGET_RE.exec(specLine)?.[1] : undefined;
   if (!target || /^[a-z]+:\/\//i.test(target)) return null;
@@ -109,7 +122,7 @@ async function missingLinkedSpec(repoRoot: string, planPath: string, header: str
   }
   const resolved = path.resolve(path.dirname(planPath), decoded);
   if (!insideRoot(repoRoot, resolved)) return 'the plan links a spec outside this repository';
-  if (await exists(repoRoot, resolved)) return null;
+  if (await exists(repoRoot, resolved, meansMissing)) return null;
   return `the plan links spec ${path.basename(resolved)}, which does not exist as a file inside this repository`;
 }
 
@@ -136,11 +149,28 @@ export async function discoverPlanQueueDocuments(
   repoRoot = await fs.realpath(repoRoot);
   const selection = glob?.trim() || DEFAULT_GLOB;
   const matcher = globToRegExp(selection);
-  const files = await selectPlanQueuePaths(repoRoot, selection, matcher, name => {
-    const state = classifyFilename(name);
-    return kind === 'plans' ? state === 'plan' || state === 'spec-unplanned' : state === 'livetest';
-  });
+  return readDocuments(repoRoot, await selectPlanQueuePaths(repoRoot, selection, matcher, wantedBy(kind)), isNotThere);
+}
 
+/**
+ * The one document at `file`, a path from the root spelled exactly as it is on disk; empty when there is none, or when it goes
+ * before it is read. Only here does every error that means "no such file" count as missing: one named file must not stop the
+ * files named beside it. A pattern or single-path start still fails on those errors.
+ */
+export async function discoverNamedPlanQueueDocument(repoRoot: string, kind: PlanQueueKind, file: string): Promise<DiscoveredDocument[]> {
+  repoRoot = await fs.realpath(repoRoot);
+  const selected = await selectNamedPlanQueuePath(repoRoot, file, wantedBy(kind));
+  try {
+    return await readDocuments(repoRoot, selected, meansNoSuchFile);
+  } catch (error) {
+    // A missing spec or plan is already counted, so what is missing here is the named file itself.
+    if (meansNoSuchFile(error)) return [];
+    throw error;
+  }
+}
+
+/** What each selected file's header says about it: not an item at all, not ready, or a candidate. */
+async function readDocuments(repoRoot: string, files: readonly string[], meansMissing: MeansMissing): Promise<DiscoveredDocument[]> {
   const discovered: DiscoveredDocument[] = [];
   for (const file of files) {
     const state = classifyFilename(path.basename(file));
@@ -151,14 +181,14 @@ export async function discoverPlanQueueDocuments(
     if (declaresStandingRegister(header) || declaresNotAnItem(header)) continue;
 
     if (state === 'spec-unplanned') {
-      const planned = await Promise.all(planPathsFor(file).map(file => exists(repoRoot, file)));
+      const planned = await Promise.all(planPathsFor(file).map(file => exists(repoRoot, file, meansMissing)));
       if (!planned.some(Boolean)) {
         discovered.push({ path: file, readiness: 'not-ready', reason: 'this spec has no implementation plan yet' });
       }
       continue;
     }
 
-    const specProblem = state === 'plan' ? await missingLinkedSpec(repoRoot, file, header) : null;
+    const specProblem = state === 'plan' ? await missingLinkedSpec(repoRoot, file, header, meansMissing) : null;
     discovered.push(
       specProblem
         ? { path: file, readiness: 'not-ready', reason: specProblem }
@@ -174,9 +204,6 @@ export async function previewPlanQueueDocuments(repoRoot: string, kind: PlanQueu
   const documents = await discoverPlanQueueDocuments(repoRoot, kind, glob);
   if (isExactPlanQueueSelection(glob)) return { found: documents.length, hiddenCopies: null, hiddenCountComplete: true };
   const selection = glob?.trim() || DEFAULT_GLOB;
-  const hidden = await countHiddenPlanQueueCopies(repoRoot, selection, globToRegExp(selection), name => {
-    const state = classifyFilename(name);
-    return kind === 'plans' ? state === 'plan' || state === 'spec-unplanned' : state === 'livetest';
-  });
+  const hidden = await countHiddenPlanQueueCopies(repoRoot, selection, globToRegExp(selection), wantedBy(kind));
   return { found: documents.length, hiddenCopies: hidden.count, hiddenCountComplete: hidden.complete };
 }

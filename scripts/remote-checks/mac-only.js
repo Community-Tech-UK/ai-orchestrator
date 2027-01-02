@@ -30,6 +30,10 @@ const MAC_ONLY_SPECS = [
   'scripts/remote-checks/fake-ollama.spec.ts',
   // Copies and unlocks databases with the Mac's own cp and chflags, which is how a real installed one is read.
   'scripts/__tests__/automation-schedule-history.spec.ts',
+  // One file under two letter cases or accent forms: a Linux disk sees two files, so these tests skip there.
+  'src/main/plan-queue/plan-queue-file-identity.spec.ts',
+  'src/main/plan-queue/plan-queue-harness-run.spec.ts',
+  'src/main/plan-queue/plan-queue-coordinator-window.spec.ts',
 ];
 
 /**

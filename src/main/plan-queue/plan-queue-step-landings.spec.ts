@@ -80,12 +80,12 @@ describe('migration 064, the record of landed steps', () => {
     const row = landing({ section: 2, textCode: 'abcdef0123456789', openBoxes: 1, tickWritten: true });
     store.stepLandings.save(row);
     store.stepLandings.save(landing({ section: 1 }));
-    expect(store.stepLandings.list(file)).toEqual([landing({ section: 1 }), row]);
+    expect(store.stepLandings.list([file])).toEqual([landing({ section: 1 }), row]);
     store.stepLandings.save({ ...row, openBoxes: 0 });
-    expect(store.stepLandings.list(file)[1]).toMatchObject({ openBoxes: 0 });
-    store.stepLandings.delete(file, 2);
-    expect(store.stepLandings.list(file).map(entry => entry.section)).toEqual([1]);
-    expect(store.stepLandings.list('/elsewhere.md')).toEqual([]);
+    expect(store.stepLandings.list([file])[1]).toMatchObject({ openBoxes: 0 });
+    store.stepLandings.delete([file], 2);
+    expect(store.stepLandings.list([file]).map(entry => entry.section)).toEqual([1]);
+    expect(store.stepLandings.list(['/elsewhere.md'])).toEqual([]);
   });
 });
 
@@ -141,7 +141,7 @@ describe('landing a step', () => {
     write(PLAN);
     expect(await recordStepLanding(store, job(1), new Date(2026, 11, 12, 12).getTime())).toEqual([]);
     expect(read()).toContain('## Step 1. One\n\n- [x] Landed by the queue on 12 December 2026 (commit abc123456).\n');
-    expect(store.stepLandings.list(file)).toEqual([expect.objectContaining({ section: 1, landedCommit: 'abc123456789', openBoxes: 0, tickWritten: true,
+    expect(store.stepLandings.list([file])).toEqual([expect.objectContaining({ section: 1, landedCommit: 'abc123456789', openBoxes: 0, tickWritten: true,
       textCode: stepTextCode(read(), stepOf(read(), 1)) })]);
   });
 
@@ -149,12 +149,12 @@ describe('landing a step', () => {
     write(PLAN);
     await recordStepLanding(store, job(2), 5);
     expect(read()).toBe(PLAN);
-    expect(store.stepLandings.list(file)).toEqual([expect.objectContaining({ section: 2, openBoxes: 1, tickWritten: false, textCode: stepTextCode(PLAN, stepOf(PLAN, 2)) })]);
+    expect(store.stepLandings.list([file])).toEqual([expect.objectContaining({ section: 2, openBoxes: 1, tickWritten: false, textCode: stepTextCode(PLAN, stepOf(PLAN, 2)) })]);
   });
 
   it('saves a record with no code, and says so, when the plan cannot be read', async () => {
     expect(await recordStepLanding(store, job(1), 5)).toEqual([expect.stringContaining('tick could not be written')]);
-    expect(store.stepLandings.list(file)).toEqual([landing({ section: 1, landedAt: 5 })]);
+    expect(store.stepLandings.list([file])).toEqual([landing({ section: 1, landedAt: 5 })]);
   });
 });
 
@@ -213,21 +213,21 @@ describe('settling old records', () => {
     landedJob('job-2', 2);
     store.stepLandings.save(landing({ section: 1, landedAt: new Date(2026, 10, 12, 12).getTime() }));
     store.stepLandings.save(landing({ section: 2 }));
-    await settleLandedSteps(store, file);
+    await settleLandedSteps(store, { ref: file });
     expect(read()).toContain('## Step 1. One\n\n- [x] Landed by the queue on 12 November 2026 (commit abc123456).\n');
     expect(read().match(/Landed by the queue/g)).toHaveLength(1);
-    const [one, two] = store.stepLandings.list(file);
+    const [one, two] = store.stepLandings.list([file]);
     expect(one).toMatchObject({ section: 1, openBoxes: 0, tickWritten: true, textCode: stepTextCode(read(), stepOf(read(), 1)) });
     expect(two).toMatchObject({ section: 2, openBoxes: 1, tickWritten: false, textCode: stepTextCode(PLAN, stepOf(PLAN, 2)) });
     expect(events('job-1')).toEqual([{ reason: 'step-tick-written', tokens: 0 }]);
     expect(events('job-2')).toEqual([]);
     const settled = read();
-    await settleLandedSteps(store, file);
+    await settleLandedSteps(store, { ref: file });
     expect(read()).toBe(settled);
-    expect(store.stepLandings.list(file)).toEqual([one, two]);
+    expect(store.stepLandings.list([file])).toEqual([one, two]);
     expect(events('job-1')).toHaveLength(1);
     // Nothing in those rows makes a landed step run again.
-    expect(stepsToRun(file, store.stepLandings.list(file))).toEqual([3]);
+    expect(stepsToRun(file, store.stepLandings.list([file]))).toEqual([3]);
   });
 
   it('deletes a record whose written tick is gone from the file, so the step runs again', async () => {
@@ -236,25 +236,53 @@ describe('settling old records', () => {
     store.stepLandings.save(recordOf(ticked, 1, true));
     store.stepLandings.save(recordOf(ticked, 2));
     write(PLAN);
-    await settleLandedSteps(store, file);
-    expect(store.stepLandings.list(file).map(row => row.section)).toEqual([2]);
-    expect(stepsToRun(file, store.stepLandings.list(file))).toEqual([1, 3]);
+    await settleLandedSteps(store, { ref: file });
+    expect(store.stepLandings.list([file]).map(row => row.section)).toEqual([2]);
+    expect(stepsToRun(file, store.stepLandings.list([file]))).toEqual([1, 3]);
+  });
+
+  describe('for a plan earlier jobs recorded under two paths', () => {
+    // Only records are looked up by the other path; the plan itself is read and written at its own.
+    const plan = () => ({ ref: file, recordedAs: [file, join(folder, 'BIG_plan.md')] });
+    /** An old record with no code yet, under the other path, older than the one under the plan's own. */
+    const saveBoth = (ticked: string) => {
+      store.stepLandings.save(landing({ documentPath: join(folder, 'BIG_plan.md'), section: 1, landedCommit: 'older', landedAt: 1 }));
+      store.stepLandings.save(recordOf(ticked, 1, true));
+    };
+
+    it('keeps the newest landing and its tick', async () => {
+      const ticked = withStepLandedTick(PLAN, 1, 'abc1234567890', 0)!;
+      write(ticked);
+      saveBoth(ticked);
+      await settleLandedSteps(store, plan());
+      expect(read()).toBe(ticked);
+      expect(stepsToRun(file, store.stepLandings.list(plan().recordedAs))).not.toContain(1);
+    });
+
+    it('runs the step again when the newest tick is gone, whatever the older record says', async () => {
+      saveBoth(withStepLandedTick(PLAN, 1, 'abc1234567890', 0)!);
+      write(PLAN);
+      await settleLandedSteps(store, plan());
+      expect(read()).toBe(PLAN);
+      expect(store.stepLandings.list(plan().recordedAs)).toEqual([]);
+      expect(stepsToRun(file, [])).toContain(1);
+    });
   });
 
   it('leaves closed and missing plans alone', async () => {
     write(PLAN);
     store.stepLandings.save(landing({ section: 1 }));
     writeFileSync(join(folder, 'big_plan_completed.md'), PLAN);
-    await settleLandedSteps(store, file);
+    await settleLandedSteps(store, { ref: file });
     expect(read()).toBe(PLAN);
-    expect(store.stepLandings.list(file)[0].textCode).toBeNull();
+    expect(store.stepLandings.list([file])[0].textCode).toBeNull();
     store.stepLandings.save(landing({ documentPath: join(folder, 'gone_plan.md'), section: 1 }));
-    await expect(settleLandedSteps(store, join(folder, 'gone_plan.md'))).resolves.toBeUndefined();
+    await expect(settleLandedSteps(store, { ref: join(folder, 'gone_plan.md') })).resolves.toBeUndefined();
   });
 
   it('leaves a plan with no records untouched', async () => {
     write(PLAN);
-    await settleLandedSteps(store, file);
+    await settleLandedSteps(store, { ref: file });
     expect(read()).toBe(PLAN);
   });
 });

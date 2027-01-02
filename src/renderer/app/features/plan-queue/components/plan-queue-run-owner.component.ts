@@ -6,6 +6,7 @@ import { GlossaryTermComponent } from '../../../shared/glossary/glossary-term.co
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { planQueueRunCanMove } from '../../../../../shared/utils/plan-queue-run-movable';
+import { isHarnessRun } from '../../../../../shared/utils/harness-started-run';
 
 /** A session that may own a run, or already does. */
 export interface PlanQueueSessionOption {
@@ -47,10 +48,13 @@ export class PlanQueueRunOwnerComponent {
   protected readonly targetId = this.targetIdState.asReadonly();
   protected readonly error = this.errorState.asReadonly();
 
-  protected readonly ownerLabel = computed(() =>
-    this.sessions().find(session => session.id === this.run().parentInstanceId)?.label ?? 'a session that is no longer open');
-  /** Running, paused, or finished with set-aside jobs only its owner can act on; otherwise nothing is shown. */
+  protected readonly ownerLabel = computed(() => isHarnessRun(this.run())
+    ? 'Harness'
+    : this.sessions().find(session => session.id === this.run().parentInstanceId)?.label ?? 'a session that is no longer open');
+  /** Running, paused, or finished with set-aside jobs only its owner can act on. */
   protected readonly canMove = computed(() => planQueueRunCanMove(this.run()));
+  /** A finished run with nothing to move shows no owner, unless Harness started it: History then still says who did. */
+  protected readonly showsOwner = computed(() => this.canMove() || isHarnessRun(this.run()));
   protected readonly targets = computed(() =>
     this.sessions().filter(session => session.canBeParent && session.id !== this.run().parentInstanceId));
   /** Empty when the chosen session has since closed or failed, so Move never silently does nothing. */

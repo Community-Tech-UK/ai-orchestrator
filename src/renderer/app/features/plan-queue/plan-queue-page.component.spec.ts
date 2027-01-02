@@ -839,6 +839,16 @@ describe('PlanQueuePageComponent', () => {
     expect(store.control).not.toHaveBeenCalled();
   });
 
+  it('names Harness in History as the owner of a finished run it started, and leaves a finished chat run as it was', async () => {
+    store.allRuns.set([makeRun({ id: 'by-harness', parentInstanceId: 'harness', status: 'completed', startedAt: 2 }),
+      makeRun({ id: 'by-chat', status: 'completed', startedAt: 1 })]);
+    fixture.detectChanges(); await fixture.whenStable();
+    const rows = Array.from(fixture.nativeElement.querySelectorAll('.pq-history-run') as NodeListOf<HTMLDetailsElement>);
+    for (const row of rows) { row.open = true; row.dispatchEvent(new Event('toggle')); }
+    fixture.detectChanges(); await fixture.whenStable();
+    expect(rows.map(row => row.querySelector('.pq-run-owner')?.textContent?.trim())).toEqual(['Parent session: Harness', undefined]);
+  });
+
   it('opens Change for the selected run, saves its routing, and keeps saved defaults separate', async () => {
     store.control.mockResolvedValue({ success: true, data: null });
     store.allRuns.set([makeRun({ id: 'edit-me', status: 'paused', config: { ...makeRun().config, routing: { workers: [{ provider: 'claude', model: 'opus' }], verifiers: [] } } })]);

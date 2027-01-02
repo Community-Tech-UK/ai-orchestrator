@@ -21,7 +21,7 @@ const attempt = (id: string, patch: Partial<PlanQueueItem>): PlanQueueItem => ({
   ...newPlanQueueItem(id, 'run', document, 1, { state: 'parked', parkReason: 'worktree-error', detail: 'The checks could not start in /tmp/one.' }),
   updatedAt: Date.now() - DAY, ...patch,
 });
-const note = (...attempts: PlanQueueItem[]) => repeatedStopNote({ latestAttempts: () => attempts, lastParkedAt: () => Date.now() - DAY }, document);
+const note = (...attempts: PlanQueueItem[]) => repeatedStopNote({ latestAttempts: () => attempts, lastParkedAt: () => Date.now() - DAY }, { ref: document });
 
 describe('repeatedStopNote', () => {
   it('leaves out a document stopped twice the same way, even when paths in the wording differ', () => {

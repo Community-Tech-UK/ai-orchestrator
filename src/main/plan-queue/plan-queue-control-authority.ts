@@ -26,6 +26,9 @@
  * Nothing restarts or lands a spare-time job either, for the panel as well: its claim is handed back and the ticket is back
  * with Linear, so a restarted job would run unreported and block the next approval. Approving again in Linear is the way on.
  *
+ * Runs Harness started for named files (`HARNESS_RUN_PARENT_ID`) have no owner session either, so they follow the
+ * stranded-run rescue above: any session the queue did not spawn may adopt or cancel one.
+ *
  * Set aside agent: the session James starts from the Set aside tab may also skip,
  * resume, retry the merge of, or merge without checks any job, in any folder. A
  * session he told to take the list over may do the same to the list's own jobs,
@@ -38,6 +41,7 @@
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
 import { isSpareTimeRun, SPARE_TIME_ACTOR, SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
+import { isHarnessRun } from '../../shared/utils/harness-started-run';
 import { SET_ASIDE_AGENT_ACTOR } from './plan-queue-state';
 import type { PlanQueueRun } from './plan-queue.types';
 
@@ -146,10 +150,10 @@ export function authorizePlanQueueControl(
       callerInstanceId,
       parentInstanceId: run.parentInstanceId,
     });
-    return `session ${callerInstanceId}, because the session that started the run (${run.parentInstanceId}) no longer exists`;
+    return `session ${callerInstanceId}, because ${isHarnessRun(run) ? 'Harness started this run' : `the session that started the run (${run.parentInstanceId}) no longer exists`}`;
   }
   throw new Error(strandedRescuer
-    ? `${NOT_PARENT}. That session no longer exists. Use action "adopt" to take over owner duties. Resume needs no takeover. Cancel only if James asked you to stop it.`
+    ? `${NOT_PARENT}. ${isHarnessRun(run) ? 'Harness started this run' : 'That session no longer exists'}. Use action "adopt" to take over owner duties. Resume needs no takeover. Cancel only if James asked you to stop it.`
     : NOT_PARENT);
 }
 

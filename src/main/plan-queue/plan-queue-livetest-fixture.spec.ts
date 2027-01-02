@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
+import { HARNESS_OWNER_REFUSED, HARNESS_RUN_PARENT_ID } from '../../shared/utils/harness-started-run';
 import { gitExec } from '../workspace/git/git-exec';
 import { ScriptedCheckerVerdictSchema } from './plan-queue-livetest-scripted-checker';
 
@@ -81,6 +82,12 @@ describe('test queue runs outside a live-test copy', () => {
 });
 
 describe('starting a test queue run', () => {
+  it('needs a real session: the Harness owner id is refused before a record or folder is made', async () => {
+    await expect(make().start({ ...start, parentInstanceId: HARNESS_RUN_PARENT_ID })).rejects.toThrow(HARNESS_OWNER_REFUSED);
+    expect(coordinator.startRun).not.toHaveBeenCalled();
+    expect(existsSync(join(dataPath!, 'queue-fixtures'))).toBe(false);
+  });
+
   it('makes a repository inside the profile with a clean commit and an untracked plan, and starts the run on it', async () => {
     const summary = await make().start(start);
     const repo = join(dataPath!, 'queue-fixtures', uuid(1), 'repo');

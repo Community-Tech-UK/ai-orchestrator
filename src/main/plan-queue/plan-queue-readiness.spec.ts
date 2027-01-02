@@ -250,20 +250,20 @@ describe('applyTriageRecords: live-only', () => {
   it('writes no remembered answer, and leaves one written earlier as it was', () => {
     const { plan, livetest } = writePlan();
     writeFileSync(livetest, '- [ ] check\n');
-    expect(rememberedOutcomeForPath(store.history, plan, workspace).kind).toBe('none');
+    expect(rememberedOutcomeForPath(store.history, { ref: plan }, workspace).kind).toBe('none');
     const item = addItem();
     applyTriageRecords(host, run, liveOnly(item));
     expect(host.getItem(item.id).state).toBe('skipped');
-    expect(rememberedOutcomeForPath(store.history, plan, workspace).kind).toBe('none');
+    expect(rememberedOutcomeForPath(store.history, { ref: plan }, workspace).kind).toBe('none');
 
     const ready = jobInNewRun();
     applyTriageRecords(host, ready.run, { run_id: ready.run.id, records: [{ documentPath: plan, disposition: 'ready' }] });
-    const before = rememberedOutcomeForPath(store.history, plan, workspace);
+    const before = rememberedOutcomeForPath(store.history, { ref: plan }, workspace);
     expect(before.kind).toBe('ready');
     const later = jobInNewRun();
     applyTriageRecords(host, later.run, liveOnly(later.item));
     expect(host.getItem(later.item.id).state).toBe('skipped');
-    expect(rememberedOutcomeForPath(store.history, plan, workspace)).toEqual(before);
+    expect(rememberedOutcomeForPath(store.history, { ref: plan }, workspace)).toEqual(before);
   });
 
   it.each([
@@ -275,7 +275,7 @@ describe('applyTriageRecords: live-only', () => {
     const { run: other, item } = jobInNewRun();
     applyTriageRecords(host, other, { run_id: other.id, records: [{ documentPath: plan, disposition, ...extra }] } as Parameters<typeof applyTriageRecords>[2]);
     expect(host.getItem(item.id).state).toBe(state);
-    expect(rememberedOutcomeForPath(store.history, plan, workspace).kind).toBe(remembered);
+    expect(rememberedOutcomeForPath(store.history, { ref: plan }, workspace).kind).toBe(remembered);
   });
 });
 

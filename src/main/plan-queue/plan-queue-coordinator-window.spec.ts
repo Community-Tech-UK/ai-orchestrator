@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { HARNESS_RUN_PARENT_ID } from '../../shared/utils/harness-started-run';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { NIGHTLY_FILE_START } from './plan-queue-nightly-events';
 import { NOTHING_NEW_RESULT } from './plan-queue-nightly-selection';
@@ -122,6 +123,15 @@ describe('a nightly live-check run: which files it takes', () => {
     const result = await startNightly('docs/plans/*_livetest.md');
     expect(store.listItems(result.run.id).map(item => item.sourceRef)).toEqual([open]);
     expect(result.leftOut).toEqual([{ path: waiting, reason: expect.stringContaining('waits for James') }]);
+  });
+
+  it.skipIf(!existsSync(tmpdir().toUpperCase()))('counts, for a run Harness owns, an attempt recorded under another letter case', async () => {
+    const file = write('docs/plans/setup_livetest.md', '# S\n\n- [ ] one\n');
+    earlierNightlyJob(join(root, 'docs/Plans/SETUP_livetest.md'), { state: 'parked', parkReason: 'needs-setup', daysAgo: 1 });
+    const result = await coordinator.startRun({ parentInstanceId: HARNESS_RUN_PARENT_ID, kind: 'livetests', workspaceCwd: root,
+      documents: ['docs/plans/setup_livetest.md'], config: { scheduledWindow: { endsAt: clock + DAY / 6 } } });
+    expect(store.listItems(result.run.id)).toEqual([]);
+    expect(result.leftOut).toEqual([{ path: file, reason: expect.any(String) }]);
   });
 
   it('keeps every file in a run with no end time', async () => {

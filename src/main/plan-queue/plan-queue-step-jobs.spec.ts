@@ -184,13 +184,13 @@ describe('finding and starting a big plan', () => {
       const notes = await workSourceFor('markdown').noteOpenLanding(job, run, () => [job], store);
       expect(notes).toEqual([]);
       expect(readFileSync(file, 'utf8')).toMatch(/## Step 1\. A\n\n- \[x\] Landed by the queue on \d+ \w+ \d{4} \(commit abc123456\)\.\n/);
-      expect(store.stepLandings.list(file)).toEqual([expect.objectContaining({ section: 1, tickWritten: true, openBoxes: 0 })]);
+      expect(store.stepLandings.list([file])).toEqual([expect.objectContaining({ section: 1, tickWritten: true, openBoxes: 0 })]);
       // A step with boxes gets a record and no tick.
       const second = newPlanQueueItem('job-2', 'run', file, 2, { state: 'landed', section: 2, landedCommit: 'def4567890123' });
       store.upsertItem(second);
       await workSourceFor('markdown').noteOpenLanding(second, run, () => [job, second], store);
       expect(readFileSync(file, 'utf8').match(/Landed by the queue/g)).toHaveLength(1);
-      expect(store.stepLandings.list(file).find(entry => entry.section === 2)).toMatchObject({ tickWritten: false, openBoxes: 1 });
+      expect(store.stepLandings.list([file]).find(entry => entry.section === 2)).toMatchObject({ tickWritten: false, openBoxes: 1 });
     });
   });
 
@@ -547,8 +547,8 @@ describe('a step\'s earlier attempts and rounds', () => {
       db.prepare(`INSERT INTO plan_queue_verdicts (id, item_id, run_id, round, at, verdict, findings_json, gates_json, not_checked_json) VALUES (?, ?, ?, 1, 1, 'FAIL', '[]', '[]', '[]')`)
         .run(`v-${id}`, id, `r-${id}`);
     }
-    expect(store.latestAttempts(file, 5, 1).map(item => item.id)).toEqual(['s1']);
-    expect(store.latestAttempts(file, 5).map(item => item.id)).toEqual([]);
+    expect(store.latestAttempts([file], 5, 1).map(item => item.id)).toEqual(['s1']);
+    expect(store.latestAttempts([file], 5).map(item => item.id)).toEqual([]);
     const rounds = store.history.totalRoundsByDocument();
     expect([rounds.get(roundsKey(file, 1)), rounds.get(roundsKey(file, 2)), rounds.get(roundsKey(file, null))]).toEqual([1, 1, undefined]);
   });

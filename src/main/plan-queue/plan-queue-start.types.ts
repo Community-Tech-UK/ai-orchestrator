@@ -7,6 +7,8 @@ export interface StartRunInput {
   kind: PlanQueueKind;
   workspaceCwd?: string;
   glob?: string;
+  /** Exact file paths from the repository root, run in this order with no readiness check. Not with a `glob`. */
+  documents?: string[];
   config?: Partial<PlanQueueRunConfig>;
   /** Per-run provider/account choices (`plan_queue_start`), used where James saved none. */
   routing?: PlanQueueRoutingOverride;
@@ -27,4 +29,6 @@ export interface StartRunResult {
   checklistSetAside: boolean;
   /** Files a nightly live-check run left out, with the reason for each; absent for every other run. */
   leftOut?: { path: string; reason: string }[];
+  /** The named `documents` that matched no file of the run's kind, letter for letter; absent for a run started with no named files. */
+  notFound?: string[];
 }

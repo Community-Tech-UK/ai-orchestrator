@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlanQueueControlPayloadSchema } from '@contracts/schemas/plan-queue';
 import { SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
+import { HARNESS_RUN_PARENT_ID } from '../../shared/utils/harness-started-run';
 import { authorizePlanQueueControl, authorizeSpareTimeStop, SPARE_TIME_NO_REROUTE, SPARE_TIME_NO_SESSION_CONTROL } from './plan-queue-control-authority';
 import type { PlanQueueRun } from './plan-queue.types';
 const run = { id: 'run', parentInstanceId: 'parent', workspaceCwd: '/repo' } as PlanQueueRun;
@@ -11,6 +12,29 @@ describe('routing authority', () => {
     expect(authorizePlanQueueControl(run, 'set-routing', 'parent', lookup)).toBe('James');
     expect(() => authorizePlanQueueControl(run, 'set-routing', 'rescuer', lookup)).toThrow('Only the session that started');
     expect(authorizePlanQueueControl(run, 'adopt', 'rescuer', lookup)).toContain('session rescuer');
+  });
+});
+
+describe('a run Harness owns', () => {
+  const harnessRun = { ...run, parentInstanceId: HARNESS_RUN_PARENT_ID };
+  const lookup = { instanceExists: (id: string) => id === 'chat', isQueueInstance: () => false, sortsSetAside: () => false };
+
+  it('says Harness started it, not that a session is gone, to a session that may not control it', () => {
+    expect(() => authorizePlanQueueControl(harnessRun, 'set-routing', 'chat', lookup)).toThrow(
+      'Only the session that started this Plan Queue run may do that. Harness started this run. Use action "adopt"');
+    expect(() => authorizePlanQueueControl(harnessRun, 'set-routing', 'chat', lookup)).not.toThrow(/no longer exists/);
+  });
+
+  it('may be adopted or cancelled by a session, named in the audit trail, and is James\'s from the page', () => {
+    for (const action of ['adopt', 'cancel'] as const) {
+      expect(authorizePlanQueueControl(harnessRun, action, 'chat', lookup)).toBe('session chat, because Harness started this run');
+    }
+    expect(authorizePlanQueueControl(harnessRun, 'cancel', undefined, lookup)).toBe('James');
+  });
+
+  it('may be resumed by a session that has not adopted it, like any other run', () => {
+    expect(authorizePlanQueueControl({ ...harnessRun, status: 'paused' }, 'resume', 'chat', lookup)).toBe('session chat');
+    expect(authorizePlanQueueControl(harnessRun, 'resume-item', 'chat', lookup)).toBe('session chat');
   });
 });
 

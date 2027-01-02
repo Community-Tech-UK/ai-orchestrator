@@ -33,6 +33,7 @@ import { readTicketAsk } from '../../plan-queue/plan-queue-ticket-answer';
 import { previewPlanQueueDocuments } from '../../plan-queue/plan-queue-discovery';
 import { repositoryRoot } from '../../plan-queue/plan-queue-git';
 import { handle } from './plan-queue-ipc-helpers';
+import { HARNESS_OWNER_REFUSED, isHarnessRun } from '../../../shared/utils/harness-started-run';
 
 export function registerPlanQueueHandlers(deps: { windowManager: WindowManager }): void {
   const coordinator = getPlanQueueCoordinator();
@@ -67,6 +68,7 @@ export function registerPlanQueueHandlers(deps: { windowManager: WindowManager }
 
   handle(IPC_CHANNELS.PLAN_QUEUE_START, 'PLAN_QUEUE_START_FAILED', async (payload) => {
     const validated = validateIpcPayload(PlanQueueStartPayloadSchema, payload, 'PLAN_QUEUE_START');
+    if (isHarnessRun(validated)) throw new Error(HARNESS_OWNER_REFUSED);
     return coordinator.startRun(validated);
   });
 

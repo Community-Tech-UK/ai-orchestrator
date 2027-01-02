@@ -138,7 +138,7 @@ describe('coordinator document selection', () => {
     store.stepLandings.save({ documentPath: file, section: 1, landedCommit: 'abc123456789', landedAt: Date.now(), textCode: null, openBoxes: null, tickWritten: false });
     const { run } = await coordinator.startRun({ parentInstanceId: 'parent', kind: 'plans', glob: 'docs/plans/seeded_plan.md' });
     expect(store.listItems(run.id).map(item => [item.section, item.state])).toEqual([[2, 'queued']]);
-    expect(store.stepLandings.list(file)).toEqual([expect.objectContaining({ section: 1, tickWritten: true, openBoxes: 0, textCode: expect.stringMatching(/^[0-9a-f]{16}$/) })]);
+    expect(store.stepLandings.list([file])).toEqual([expect.objectContaining({ section: 1, tickWritten: true, openBoxes: 0, textCode: expect.stringMatching(/^[0-9a-f]{16}$/) })]);
     expect(readFileSync(file, 'utf8')).toContain('## Step 1. Landed long ago\n\n- [x] Landed by the queue on');
   });
 

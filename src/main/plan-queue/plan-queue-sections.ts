@@ -10,6 +10,7 @@ import { writeStepLandedTick } from './plan-queue-document-status';
 import { planSteps, stepOwnBoxes, stepTextCode, type PlanStep } from './plan-queue-plan-extract';
 import type { StepLanding } from './plan-queue-step-landings-store';
 import type { PlanQueueStore } from './plan-queue-store';
+import { recordedRefs, type WorkCandidate } from './plan-queue-work-source';
 import type { PlanQueueItem } from './plan-queue.types';
 
 /**
@@ -72,21 +73,23 @@ export async function recordStepLanding(store: PlanQueueStore, item: Pick<PlanQu
  * Brings the landing records of an old plan up to date before a run claims its steps. A seeded record gets its code and
  * open-box count from the plan as it stands that day, and the queue's tick when the step has no boxes (the job's history
  * says so); a record whose tick has been taken out of the file is deleted, so that step runs again. Closed or missing plans
- * are skipped. The plan is read afresh for each record because a tick shifts the lines below it.
+ * are skipped. The plan is read afresh for each record because a tick shifts the lines below it. Each record keeps the path
+ * it was saved under, which can be another spelling of the plan's own (`WorkCandidate.recordedAs`).
  */
-export async function settleLandedSteps(store: PlanQueueStore, documentPath: string): Promise<void> {
-  const rows = store.stepLandings.list(documentPath);
+export async function settleLandedSteps(store: PlanQueueStore, document: Pick<WorkCandidate, 'ref' | 'recordedAs'>): Promise<void> {
+  const documentPath = document.ref;
+  const rows = store.stepLandings.list(recordedRefs(document));
   if (!rows.length || await access(documentPath.replace(/\.md$/i, '_completed.md')).then(() => true, () => false)) return;
   for (const row of rows) {
     let content: string;
     try { content = await readFile(documentPath, 'utf8'); } catch { return; }
     const step = planSteps(content)?.find(candidate => candidate.number === row.section);
     if (!step) continue;
-    if (row.tickWritten && step.boxes === 0) { store.stepLandings.delete(documentPath, row.section); continue; }
+    if (row.tickWritten && step.boxes === 0) { store.stepLandings.delete(recordedRefs(document), row.section); continue; }
     if (row.textCode !== null) continue;
     const tickWritten = stepOwnBoxes(content, step) === 0 && await writeStepLandedTick(documentPath, row.section, row.landedCommit, row.landedAt);
     store.stepLandings.save({ ...row, textCode: stepTextCode(content, step), openBoxes: step.open, tickWritten });
-    const job = tickWritten ? store.stepLandings.latestLandedJob(documentPath, row.section) : null;
+    const job = tickWritten ? store.stepLandings.latestLandedJob(row.documentPath, row.section) : null;
     if (job) {
       store.history.recordEvent({ itemId: job.id, runId: job.runId, fromState: 'landed', toState: 'landed', reason: 'step-tick-written',
         detailHead: `Step ${row.section}: the queue wrote "Landed by the queue" under the heading.`, round: 0, tokens: 0 });

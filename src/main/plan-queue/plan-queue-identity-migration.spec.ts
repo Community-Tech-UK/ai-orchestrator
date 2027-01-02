@@ -201,7 +201,7 @@ describe.skipIf(!realCopy || !existsSync(realCopy))('migration 044 on a copy of 
     const refs = [...new Set(after.listItemsWithGitOwnership().map(item => item.sourceRef))].slice(0, 300);
     expect(refs.length).toBeGreaterThan(0);
     for (const ref of refs) {
-      same(store => store.latestAttempts(ref, 5));
+      same(store => store.latestAttempts([ref], 5));
       same(store => store.documentInPlay({ sourceRef: ref, id: 'none' }));
       same(store => store.documentBeingChecked(ref, 'none'));
     }

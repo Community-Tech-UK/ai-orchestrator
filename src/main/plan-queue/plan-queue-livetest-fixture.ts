@@ -29,6 +29,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { PlanQueueRouteChoiceSchema, PlanQueueRunConfigSchema, type PlanQueueControlPayload, type PlanQueueItemState, type PlanQueueRunStatus } from '@contracts/schemas/plan-queue';
+import { HARNESS_OWNER_REFUSED, isHarnessRun } from '../../shared/utils/harness-started-run';
 import { harnessLiveTestDataPath } from '../app/live-test-context';
 import { releaseScriptedCheckerFolder } from '../cli/adapters/live-test-scripted-checker';
 import { getLogger } from '../logging/logger';
@@ -231,6 +232,7 @@ export class PlanQueueLiveTestFixtures {
   start(input: PlanQueueLiveTestFixtureStart): Promise<LiveTestFixtureSummary & { routingSetAside: readonly string[] }> {
     return this.serial(async () => {
       this.base();
+      if (isHarnessRun(input)) throw new Error(HARNESS_OWNER_REFUSED);
       const existing = this.readRecords();
       if (existing.length >= LIVETEST_FIXTURE_LIMIT) {
         throw new Error(`This copy already has ${existing.length} test queue runs. Remove one first (fixtureId: ${existing.map(r => r.id).join(', ')}).`);

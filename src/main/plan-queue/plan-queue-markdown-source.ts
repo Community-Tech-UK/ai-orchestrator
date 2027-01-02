@@ -11,7 +11,7 @@ import { readFileSync, statSync } from 'fs';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { gitExec } from '../workspace/git/git-exec';
-import { discoverPlanQueueDocuments } from './plan-queue-discovery';
+import { discoverNamedPlanQueueDocument, discoverPlanQueueDocuments } from './plan-queue-discovery';
 import { appendParkedBranchNote, assertNoOtherUnlandedWork, documentsAreCommitted, prepareClosedDocuments, removeParkedNote, renameDocumentsInPlace, retireActiveDocuments } from './plan-queue-doc-close';
 import { createDocumentOverlapResolver, recoverDocumentMergeForItem, recoverInterruptedDocumentMerges, resolveRegisterClash, rootEditWouldMerge } from './plan-queue-doc-merge';
 import { repeatedStopNote } from './plan-queue-document-memory';
@@ -29,7 +29,7 @@ import { completedDocumentPath } from './plan-queue-doc-close';
 import { rememberedOutcomeForPath } from './plan-queue-triage-memory';
 import type { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueRun } from './plan-queue.types';
-import type { QueueWorkSource, QueueWorkerPrompts, WorkCandidate, WorkerPromptBase } from './plan-queue-work-source';
+import { recordedRefs, type QueueWorkSource, type QueueWorkerPrompts, type WorkCandidate, type WorkerPromptBase } from './plan-queue-work-source';
 
 /** One worker rarely finishes more than this in a job (step 5.1); revisit with Queue health's numbers. */
 const OVERSIZED_BYTES = 50_000;
@@ -100,7 +100,9 @@ export const markdownWorkSource: QueueWorkSource = {
   kind: 'markdown',
 
   async discover(repoRoot, query) {
-    const documents = await discoverPlanQueueDocuments(repoRoot, query.kind, query.glob);
+    const documents = query.file === undefined
+      ? await discoverPlanQueueDocuments(repoRoot, query.kind, query.glob)
+      : await discoverNamedPlanQueueDocument(repoRoot, query.kind, query.file);
     return documents.map((document): WorkCandidate => ({ ref: document.path, readiness: document.readiness, reason: document.reason }));
   },
   resolveRef: (run, reported) => path.resolve(run.workspaceCwd, reported),
@@ -109,13 +111,13 @@ export const markdownWorkSource: QueueWorkSource = {
   // gets one close-out job whatever its size.
   stepJobs: (candidate, run, store) => {
     if (run.kind !== 'plans') return null;
-    const landings = store.stepLandings.list(candidate.ref);
+    const landings = store.stepLandings.list(recordedRefs(candidate));
     return oversizedNote(candidate.ref) || noStepLeft(candidate.ref, landings) ? stepsToRun(candidate.ref, landings) : null;
   },
   leftOutNote: (candidate, run, store, section, closeIt) =>
     (section === null && run.kind === 'plans' ? managedRepairPlanNote(candidate.ref, run, store) ?? (closeIt ? null : oversizedNote(candidate.ref)) : null)
-      ?? repeatedStopNote(store, candidate.ref, section),
-  rememberedOutcome: (candidate, run, memory) => rememberedOutcomeForPath(memory, candidate.ref, run.workspaceCwd),
+      ?? repeatedStopNote(store, candidate, section),
+  rememberedOutcome: (candidate, run, memory) => rememberedOutcomeForPath(memory, candidate, run.workspaceCwd),
   reconcileWaiting: (host, run) => reconcileWaitingDocuments(host, run),
   missingNote: (item, run) => missingDocumentNote(item.sourceRef, run.workspaceCwd),
   // Files on disk are always there to read; nothing outside the app can make a markdown run wait.

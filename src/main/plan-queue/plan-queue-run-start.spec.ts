@@ -9,6 +9,7 @@ import { runLoopMigrations } from '../orchestration/loop-schema';
 import { runToDto } from './plan-queue-messages';
 import type { CapabilityRepair } from './plan-queue-capability-store';
 import { claimDocumentsAndCreateItems } from './plan-queue-run-start';
+import { HARNESS_RUN_PARENT_ID } from '../../shared/utils/harness-started-run';
 import { newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueRun } from './plan-queue.types';
@@ -61,6 +62,34 @@ describe('starting a document that keeps stopping the same way', () => {
 
   it('starts it when it is picked by name', () => {
     expect(start(true).state).toBe('queued');
+  });
+
+  it('leaves it out of a run for named files that keeps the left-out notes, although that run queues directly', () => {
+    claimDocumentsAndCreateItems({ store, now: () => 100, newId: () => 'named' }, run, [{ ref: document, readiness: 'candidate' }],
+      { queueDirectly: true, keepLeftOutNotes: true });
+    expect(store.listItems('new')[0]).toMatchObject({ state: 'skipped', detail: expect.stringContaining('Pick it by name') });
+  });
+});
+
+describe('an earlier set-aside attempt', () => {
+  const claimAfterParked = (parentInstanceId: string) => {
+    // One parked attempt with a branch: the case that offers "Resume the set-aside job" to the same owner.
+    for (const id of ['old', 'new']) store.setRunParent(id, parentInstanceId, null);
+    store.upsertItem({ ...store.getItem('second')!, branchName: 'queue/earlier' });
+    run = { ...run, parentInstanceId };
+    claimDocumentsAndCreateItems({ store, now: () => 100, newId: () => 'next' }, run, [{ ref: document, readiness: 'candidate' }],
+      { queueDirectly: true });
+    return store.listItems('new')[0];
+  };
+
+  it('is asked about when the same session starts the document again', () => {
+    expect(claimAfterParked('parent-chat')).toMatchObject({ state: 'needs-answer', question: { question: expect.stringContaining('queue/earlier') } });
+  });
+
+  it('is not asked about by a run Harness owns, which starts a fresh attempt', () => {
+    const item = claimAfterParked(HARNESS_RUN_PARENT_ID);
+    expect(item.state).toBe('queued');
+    expect(item.question ?? null).toBeNull();
   });
 });
 

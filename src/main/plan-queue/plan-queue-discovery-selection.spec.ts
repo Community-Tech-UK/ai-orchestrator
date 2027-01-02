@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, parse, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { discoverPlanQueueDocuments } from './plan-queue-discovery';
+import { discoverNamedPlanQueueDocument, discoverPlanQueueDocuments } from './plan-queue-discovery';
 
 let root: string;
 const selected = 'docs/plans/z-target_plan.md';
@@ -106,5 +106,30 @@ describe('selected document discovery', () => {
     expect(await discoverPlanQueueDocuments(root, 'plans', selected)).toEqual([
       { path: join(root, selected), readiness: 'not-ready', reason: expect.any(String) },
     ]);
+  });
+});
+
+describe('a repository at the top of a disk', () => {
+  /** The top of the disk stands in for a repository there; `root` is then just a folder inside it. */
+  const top = () => parse(root).root;
+  const fromTop = (file: string) => relative(top(), file).split(sep).join('/');
+
+  it('finds a named document', async () => {
+    const file = write(selected);
+    expect(await discoverNamedPlanQueueDocument(top(), 'plans', fromTop(file))).toEqual([{ path: file, readiness: 'candidate' }]);
+    expect(await discoverNamedPlanQueueDocument(top(), 'plans', fromTop(file).replace('docs/', 'docs//'))).toEqual([]);
+  });
+
+  it('leaves a named document to the nested repository it is in', async () => {
+    const file = write(selected);
+    mkdirSync(join(root, '.git'));
+    expect(await discoverNamedPlanQueueDocument(top(), 'plans', fromTop(file))).toEqual([]);
+  });
+
+  // An ordinary start aimed inside the nested repository keeps taking its files here; only a named file is refused.
+  it.each(['z-target_plan.md', '*_plan.md'])('still finds a document in a nested repository for an ordinary start: %s', async (name) => {
+    const file = write(selected);
+    mkdirSync(join(root, '.git'));
+    expect(await discoverPlanQueueDocuments(top(), 'plans', `${fromTop(dirname(file))}/${name}`)).toEqual([{ path: file, readiness: 'candidate' }]);
   });
 });

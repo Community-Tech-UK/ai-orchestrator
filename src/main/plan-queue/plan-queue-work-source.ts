@@ -32,11 +32,20 @@ export interface WorkCandidate {
   ref: string;
   readiness: 'candidate' | 'not-ready';
   reason?: string | null;
+  /** Every reference earlier jobs recorded this same work under, `ref` among them; without it, `ref` alone (`recordedRefs`). */
+  recordedAs?: readonly string[];
+}
+
+/** The references to look a candidate's earlier jobs up by. */
+export function recordedRefs(candidate: Pick<WorkCandidate, 'ref' | 'recordedAs'>): readonly string[] {
+  return candidate.recordedAs ?? [candidate.ref];
 }
 
 export interface WorkDiscoveryQuery {
   kind: PlanQueueKind;
   glob?: string;
+  /** One file from the repository root, spelled exactly as on disk and never read as a pattern. Instead of a `glob`. */
+  file?: string;
 }
 
 /** The source reference of an item, with the kind that says how to read it. */

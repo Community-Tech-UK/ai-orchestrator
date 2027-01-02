@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { PlanQueueStore } from './plan-queue-store';
 import { NIGHTLY_FILE_RESULT, NIGHTLY_FILE_START } from './plan-queue-nightly-events';
+import { recordedRefs, type WorkCandidate } from './plan-queue-work-source';
 import { leaveOutOfNightly, type NightlySelection } from './plan-queue-nightly-selection';
 
 /** Where the remediation register is, in the root checkout. */
@@ -18,13 +19,14 @@ async function readIfPresent(file: string): Promise<string> {
 }
 
 /** Splits the discovered live-check files for a run that has an end time. Everything is read from the root checkout's copies. */
-export async function selectNightlyFiles<T extends { ref: string }>(
+export async function selectNightlyFiles<T extends Pick<WorkCandidate, 'ref' | 'recordedAs'>>(
   store: Pick<PlanQueueStore, 'latestAttempts' | 'getRun' | 'history'>,
   repoRoot: string,
   documents: readonly T[],
   now: number,
 ): Promise<NightlySelection<T>> {
-  const latestJob = (ref: string) => store.latestAttempts(ref, 1)[0];
+  const recorded = new Map(documents.map(document => [document.ref, recordedRefs(document)]));
+  const latestJob = (ref: string) => store.latestAttempts(recorded.get(ref) ?? [ref], 1)[0];
   return leaveOutOfNightly({
     documents,
     now,

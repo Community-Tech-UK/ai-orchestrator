@@ -138,24 +138,24 @@ describe('readiness investigation without answering', () => {
 describe('remembered readiness', () => {
   it('investigates an unanswered live-test question again even when the document did not change', () => {
     const { item } = waiting();
-    expect(rememberedOutcomeForPath(store.history, item.sourceRef, repo)).toEqual({ kind: 'none', detail: '' });
+    expect(rememberedOutcomeForPath(store.history, { ref: item.sourceRef }, repo)).toEqual({ kind: 'none', detail: '' });
   });
 
   it('preserves an unanswered plan question', () => {
     const { item } = waiting('plans');
-    expect(rememberedOutcomeForPath(store.history, item.sourceRef, repo)).toMatchObject({ kind: 'ask', question });
+    expect(rememberedOutcomeForPath(store.history, { ref: item.sourceRef }, repo)).toMatchObject({ kind: 'ask', question });
   });
 
   it.each(['started', 'skip'])('preserves the actual human answer %s', optionId => {
     const { item } = waiting();
     rememberJamesAnswer(store.history, item, repo, question.question, question.options.find(option => option.id === optionId)!, 2);
-    expect(rememberedOutcomeForPath(store.history, item.sourceRef, repo)).toMatchObject({ kind: 'answered', optionId });
+    expect(rememberedOutcomeForPath(store.history, { ref: item.sourceRef }, repo)).toMatchObject({ kind: 'answered', optionId });
   });
 
   it('preserves a skip disposition', () => {
     const { item } = waiting();
     rememberTriageRecord(store.history, item.sourceRef, repo, { disposition: 'skip', reason: 'Superseded.' }, 2);
-    expect(rememberedOutcomeForPath(store.history, item.sourceRef, repo)).toMatchObject({ kind: 'skip' });
+    expect(rememberedOutcomeForPath(store.history, { ref: item.sourceRef }, repo)).toMatchObject({ kind: 'skip' });
   });
 });
 

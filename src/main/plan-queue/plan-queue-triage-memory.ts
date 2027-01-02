@@ -19,6 +19,7 @@ import type {
   PlanQueueTriageAnswer,
   PlanQueueTriageDecision,
 } from './plan-queue-history-store';
+import { recordedRefs, type WorkCandidate } from './plan-queue-work-source';
 import type { PlanQueueItem } from './plan-queue.types';
 
 const SPEC_LINE_RE = /^\*\*Spec:\*\*(.*)$/m;
@@ -143,18 +144,21 @@ export function rememberedOutcome(decision: PlanQueueTriageDecision | null): Rem
   return { kind: 'none', detail: '' };
 }
 
-/** The remembered decision for a document as it is on disk now. */
+/** The newest decision remembered for a document as it is on disk now, under any path it was recorded by. */
 export function rememberedOutcomeForPath(
   memory: PlanQueueHistoryStore | undefined,
-  documentPath: string,
+  document: Pick<WorkCandidate, 'ref' | 'recordedAs'>,
   repoRoot: string,
 ): RememberedOutcome {
   if (!memory) return { kind: 'none', detail: '' };
-  const key = triageMemoryKey(documentPath, repoRoot);
-  const outcome = rememberedOutcome(key ? memory.getTriageDecision(key) : null);
+  const decisions = recordedRefs(document).flatMap((documentPath) => {
+    const key = triageMemoryKey(documentPath, repoRoot);
+    return (key && memory.getTriageDecision(key)) || [];
+  });
+  const outcome = rememberedOutcome(decisions.sort((a, b) => b.decidedAt - a.decidedAt)[0] ?? null);
   // A live test's tools and computers can change without its document changing.
   // Keep actual answers and skips, but investigate unanswered prerequisites again.
-  return outcome.kind === 'ask' && documentPath.endsWith('_livetest.md')
+  return outcome.kind === 'ask' && document.ref.endsWith('_livetest.md')
     ? { kind: 'none', detail: '' } : outcome;
 }
 
