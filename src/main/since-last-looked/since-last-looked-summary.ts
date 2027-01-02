@@ -16,7 +16,7 @@ import { getSinceLastLookedStore } from './index';
 import type { SinceLastLookedStore } from './since-last-looked-store';
 
 const FINISHED_JOBS_SHOWN = 30;
-/** As many loop runs as the away recap's own channel reads. */
+/** The newest loop runs of all chats; only those that ended since the last look are listed. */
 const LOOP_RUNS_READ = 200;
 
 export interface SinceLastLookedSummaryDeps {

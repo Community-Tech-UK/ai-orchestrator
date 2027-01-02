@@ -120,8 +120,6 @@ export function createLoopDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_CHANNE
       ipcRenderer.invoke(ch.LOOP_LIST_RUNS_FOR_CHAT, { chatId, limit }),
     loopListRuns: (limit?: number): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.LOOP_LIST_RUNS, { limit }),
-    loopGetAwayRecap: (awaySince: number): Promise<IpcResponse> =>
-      ipcRenderer.invoke(ch.LOOP_GET_AWAY_RECAP, { awaySince }),
     loopResolveBlockedWorktree: (loopRunId: string): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.LOOP_RESOLVE_BLOCKED_WORKTREE, { loopRunId }),
     getLoopScorecard: (loopRunId: string): Promise<IpcResponse> => ipcRenderer.invoke(ch.LOOP_GET_SCORECARD, { loopRunId }),

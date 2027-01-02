@@ -9,7 +9,6 @@ import {
   LoopByIdPayloadSchema,
   LoopInterveneePayloadSchema,
   LoopListByChatPayloadSchema,
-  LoopGetAwayRecapPayloadSchema,
   LoopListRunsPayloadSchema,
   LoopGetIterationsPayloadSchema,
   VerificationRunsListPayloadSchema,
@@ -18,7 +17,6 @@ import {
 } from '@contracts/schemas/loop';
 import { LoopViewFocusPayloadSchema } from '@contracts/schemas/loop-view-focus';
 import type { IpcResponse } from '../../../shared/types/ipc.types';
-import { buildAwayRecap } from '../../orchestration/away-recap';
 import { registerLoopWorktreeResolveHandler } from './loop-worktree-resolve-handler';
 import { isTerminalLoopRuntimeState } from '../../orchestration/loop-runtime-status';
 import { getLoopCoordinator } from '../../orchestration/loop-coordinator';
@@ -504,25 +502,6 @@ export function registerLoopHandlers(deps: {
       return { success: true, data: { runs } };
     } catch (error) {
       return errorResponse('LOOP_LIST_RUNS_FAILED', error);
-    }
-  });
-
-  // N12: the recap the renderer shows on refocus. Main only filters `loop_runs`
-  // through a caller-supplied boundary — no main-process "when were you last
-  // here" state, no push channel, no window-manager changes. Zero LLM calls.
-  ipcMain.handle(IPC_CHANNELS.LOOP_GET_AWAY_RECAP, async (_event, payload: unknown): Promise<IpcResponse> => {
-    try {
-      const validated = validateIpcPayload(
-        LoopGetAwayRecapPayloadSchema, payload, 'LOOP_GET_AWAY_RECAP',
-      );
-      const recap = buildAwayRecap({
-        runs: store.listRuns(200),
-        awaySince: validated.awaySince,
-        now: Date.now(),
-      });
-      return { success: true, data: { recap } };
-    } catch (error) {
-      return errorResponse('LOOP_GET_AWAY_RECAP_FAILED', error);
     }
   });
 

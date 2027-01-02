@@ -87,32 +87,3 @@ const LOOP_TEXT_LEADS: Record<AwayOutcome, string> = {
 export function sinceLastLookedLoopText(card: AwayRunCard): string {
   return `${LOOP_TEXT_LEADS[card.outcome]}: ${card.goal}`;
 }
-
-/**
- * Fold a newly-arrived recap into one already on screen.
- *
- * Why this exists: the banner's `awaySince` boundary advances every time a
- * recap is shown, so a run reported in an earlier recap can never be returned
- * by a later query. Overwriting therefore did not merely reorder the banner, it
- * destroyed information permanently — two ordinary alt-tabs without an
- * intervening dismissal were enough to replace an unread `needs-you` card with
- * a less urgent `finished` one, with no way to get it back.
- *
- * `existing` wins on a duplicate `runId`. A run's terminal record does not
- * change after it ends, so the two copies are the same facts; keeping the first
- * avoids re-ordering a card the user has already read past.
- */
-export function mergeAwayRecaps(
-  existing: AwayRecap | null,
-  incoming: AwayRecap | null,
-): AwayRecap | null {
-  if (!existing) return incoming;
-  if (!incoming) return existing;
-
-  const seen = new Set(existing.cards.map((c) => c.runId));
-  const merged = [
-    ...existing.cards,
-    ...incoming.cards.filter((c) => !seen.has(c.runId)),
-  ];
-  return summariseAwayCards(merged);
-}

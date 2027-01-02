@@ -9,7 +9,6 @@ import type {
   LoopTerminalIntentPayload,
   LoopAnswerOutstandingPayload,
 } from '@contracts/schemas/loop';
-import type { AwayRecapPayload } from '@contracts/schemas/loop';
 import { ElectronIpcService, type IpcResponse } from './electron-ipc.service';
 import type { PersonInputOrigin } from '../../../../../shared/types/input-provenance.types';
 import type { AnchorStatus, EvidenceClass, FindingAnchor } from '../../../../../shared/types/review-evidence';
@@ -381,22 +380,6 @@ export class LoopIpcService {
       return { success: false, error: { message: 'list-runs bridge unavailable. Reload the app.' } };
     }
     return fn(limit);
-  }
-
-  /**
-   * N12: runs that ended after `awaySince`, summarised. Guarded the same way as
-   * `listRuns` — an older preload has no bridge, and a missing bridge must read
-   * as "unavailable, reload" rather than a silent empty recap.
-   */
-  async getAwayRecap(awaySince: number): Promise<IpcResponse<{ recap: AwayRecapPayload | null }>> {
-    if (!this.api) return notInElectron();
-    const fn = (this.api as unknown as {
-      loopGetAwayRecap?: (since: number) => Promise<IpcResponse<{ recap: AwayRecapPayload | null }>>;
-    }).loopGetAwayRecap;
-    if (typeof fn !== 'function') {
-      return { success: false, error: { message: 'away-recap bridge unavailable. Reload the app.' } };
-    }
-    return fn(awaySince);
   }
 
   /** Mark a run's blocked managed worktree resolved by hand. Deletes nothing. */

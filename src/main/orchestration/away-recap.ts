@@ -1,5 +1,6 @@
 /**
- * N12 — "while you were away", built from the loop store and nothing else.
+ * N12 — the ended loop runs of "Since you last looked", built from the loop store
+ * and nothing else.
  *
  * Zero LLM calls, by requirement and by good sense: a recap you cannot trust is
  * worse than no recap, and every number here is already recorded. Summarising
@@ -12,8 +13,7 @@ import { isAcceptedUnchecked } from '../../shared/loop/loop-end-wording';
 import { summariseAwayCards } from '../../shared/types/away-recap-summary';
 import { isTerminalLoopRuntimeStatus } from './loop-runtime-status';
 
-// Sorting, counting and the headline sentence live in `away-recap-summary.ts`
-// so the renderer can reuse them verbatim when it merges two recaps together.
+// Sorting, counting and the headline sentence live in `away-recap-summary.ts`.
 export type {
   AwayOutcome,
   AwayRunCard,

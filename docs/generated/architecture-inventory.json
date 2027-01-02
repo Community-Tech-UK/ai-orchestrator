@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generatedBy": "scripts/generate-architecture-inventory.js",
   "ipc": {
-    "channelCount": 1280,
+    "channelCount": 1279,
     "channels": [
       {
         "name": "INSTANCE_CREATE",
@@ -5330,1079 +5330,1074 @@
         "line": 1360
       },
       {
-        "name": "LOOP_GET_AWAY_RECAP",
-        "value": "loop:get-away-recap",
-        "line": 1361
-      },
-      {
         "name": "LOOP_RESOLVE_BLOCKED_WORKTREE",
         "value": "loop:resolve-blocked-worktree",
-        "line": 1364
+        "line": 1363
       },
       {
         "name": "LOOP_GET_ITERATIONS",
         "value": "loop:get-iterations",
-        "line": 1365
+        "line": 1364
       },
       {
         "name": "LOOP_GET_SCORECARD",
         "value": "loop:get-scorecard",
-        "line": 1366
+        "line": 1365
       },
       {
         "name": "VERIFICATION_RUNS_LIST",
         "value": "verification-runs:list",
-        "line": 1368
+        "line": 1367
       },
       {
         "name": "LOOP_INFER_VERIFY",
         "value": "loop:infer-verify",
-        "line": 1371
+        "line": 1370
       },
       {
         "name": "LOOP_ASSESS_SCOPE",
         "value": "loop:assess-scope",
-        "line": 1373
+        "line": 1372
       },
       {
         "name": "LOOP_LIST_RECIPES",
         "value": "loop:list-recipes",
-        "line": 1375
+        "line": 1374
       },
       {
         "name": "LOOP_LIST_OUTSTANDING",
         "value": "loop:list-outstanding",
-        "line": 1378
+        "line": 1377
       },
       {
         "name": "LOOP_SET_OUTSTANDING_STATUS",
         "value": "loop:set-outstanding-status",
-        "line": 1380
+        "line": 1379
       },
       {
         "name": "LOOP_ANSWER_OUTSTANDING",
         "value": "loop:answer-outstanding",
-        "line": 1381
+        "line": 1380
       },
       {
         "name": "LOOP_EXPORT_OUTSTANDING",
         "value": "loop:export-outstanding",
-        "line": 1383
+        "line": 1382
       },
       {
         "name": "LOOP_RESUME_WITH_ANSWERS",
         "value": "loop:resume-with-answers",
-        "line": 1386
+        "line": 1385
       },
       {
         "name": "LOOP_PINGPONG_SKIP_ROUND",
         "value": "loop:pingpong-skip-round",
-        "line": 1388
+        "line": 1387
       },
       {
         "name": "LOOP_PINGPONG_FORCE_ARBITRATION",
         "value": "loop:pingpong-force-arbitration",
-        "line": 1390
+        "line": 1389
       },
       {
         "name": "LOOP_VIEW_FOCUS",
         "value": "loop:view-focus",
-        "line": 1394
+        "line": 1393
       },
       {
         "name": "LOOP_STARTED",
         "value": "loop:started",
-        "line": 1397
+        "line": 1396
       },
       {
         "name": "LOOP_ITERATION_STARTED",
         "value": "loop:iteration-started",
-        "line": 1398
+        "line": 1397
       },
       {
         "name": "LOOP_ACTIVITY",
         "value": "loop:activity",
-        "line": 1399
+        "line": 1398
       },
       {
         "name": "LOOP_ITERATION_COMPLETE",
         "value": "loop:iteration-complete",
-        "line": 1400
+        "line": 1399
       },
       {
         "name": "LOOP_PAUSED_NO_PROGRESS",
         "value": "loop:paused-no-progress",
-        "line": 1401
+        "line": 1400
       },
       {
         "name": "LOOP_CLAIMED_DONE_BUT_FAILED",
         "value": "loop:claimed-done-but-failed",
-        "line": 1402
+        "line": 1401
       },
       {
         "name": "LOOP_TERMINAL_INTENT_RECORDED",
         "value": "loop:terminal-intent-recorded",
-        "line": 1403
+        "line": 1402
       },
       {
         "name": "LOOP_TERMINAL_INTENT_REJECTED",
         "value": "loop:terminal-intent-rejected",
-        "line": 1404
+        "line": 1403
       },
       {
         "name": "LOOP_FRESH_EYES_REVIEW_STARTED",
         "value": "loop:fresh-eyes-review-started",
-        "line": 1405
+        "line": 1404
       },
       {
         "name": "LOOP_FRESH_EYES_REVIEW_PASSED",
         "value": "loop:fresh-eyes-review-passed",
-        "line": 1406
+        "line": 1405
       },
       {
         "name": "LOOP_FRESH_EYES_REVIEW_FAILED",
         "value": "loop:fresh-eyes-review-failed",
-        "line": 1407
+        "line": 1406
       },
       {
         "name": "LOOP_FRESH_EYES_REVIEW_BLOCKED",
         "value": "loop:fresh-eyes-review-blocked",
-        "line": 1408
+        "line": 1407
       },
       {
         "name": "LOOP_INTERVENTION_APPLIED",
         "value": "loop:intervention-applied",
-        "line": 1409
+        "line": 1408
       },
       {
         "name": "LOOP_COMPLETED",
         "value": "loop:completed",
-        "line": 1410
+        "line": 1409
       },
       {
         "name": "LOOP_COMPLETED_NEEDS_REVIEW",
         "value": "loop:completed-needs-review",
-        "line": 1412
+        "line": 1411
       },
       {
         "name": "LOOP_NOTES_CURATED",
         "value": "loop:notes-curated",
-        "line": 1414
+        "line": 1413
       },
       {
         "name": "LOOP_CONTEXT_COMPACTED",
         "value": "loop:context-compacted",
-        "line": 1416
+        "line": 1415
       },
       {
         "name": "LOOP_BRANCH_SELECT",
         "value": "loop:branch-select",
-        "line": 1418
+        "line": 1417
       },
       {
         "name": "LOOP_PLAN_REGENERATED",
         "value": "loop:plan-regenerated",
-        "line": 1420
+        "line": 1419
       },
       {
         "name": "LOOP_LEDGER_LINT",
         "value": "loop:ledger-lint",
-        "line": 1423
+        "line": 1422
       },
       {
         "name": "LOOP_STEERING_DOWNGRADED",
         "value": "loop:steering-downgraded",
-        "line": 1427
+        "line": 1426
       },
       {
         "name": "LOOP_FOLLOW_UP_DRAINED",
         "value": "loop:follow-up-drained",
-        "line": 1430
+        "line": 1429
       },
       {
         "name": "LOOP_MORE_WORK_DECLARED",
         "value": "loop:more-work-declared",
-        "line": 1433
+        "line": 1432
       },
       {
         "name": "LOOP_FAILED",
         "value": "loop:failed",
-        "line": 1434
+        "line": 1433
       },
       {
         "name": "LOOP_CAP_REACHED",
         "value": "loop:cap-reached",
-        "line": 1435
+        "line": 1434
       },
       {
         "name": "LOOP_PROVIDER_LIMIT",
         "value": "loop:provider-limit",
-        "line": 1440
+        "line": 1439
       },
       {
         "name": "LOOP_CANCELLED",
         "value": "loop:cancelled",
-        "line": 1441
+        "line": 1440
       },
       {
         "name": "LOOP_ERROR",
         "value": "loop:error",
-        "line": 1442
+        "line": 1441
       },
       {
         "name": "LOOP_STATE_CHANGED",
         "value": "loop:state-changed",
-        "line": 1443
+        "line": 1442
       },
       {
         "name": "LOOP_OUTSTANDING_CHANGED",
         "value": "loop:outstanding-changed",
-        "line": 1446
+        "line": 1445
       },
       {
         "name": "MOBILE_GATEWAY_GET_STATUS",
         "value": "mobile-gateway:get-status",
-        "line": 1448
+        "line": 1447
       },
       {
         "name": "MOBILE_GATEWAY_START",
         "value": "mobile-gateway:start",
-        "line": 1449
+        "line": 1448
       },
       {
         "name": "MOBILE_GATEWAY_STOP",
         "value": "mobile-gateway:stop",
-        "line": 1450
+        "line": 1449
       },
       {
         "name": "MOBILE_GATEWAY_ISSUE_PAIRING",
         "value": "mobile-gateway:issue-pairing",
-        "line": 1451
+        "line": 1450
       },
       {
         "name": "MOBILE_GATEWAY_LIST_DEVICES",
         "value": "mobile-gateway:list-devices",
-        "line": 1452
+        "line": 1451
       },
       {
         "name": "MOBILE_GATEWAY_REVOKE_DEVICE",
         "value": "mobile-gateway:revoke-device",
-        "line": 1453
+        "line": 1452
       },
       {
         "name": "MOBILE_GATEWAY_LIST_PEOPLE",
         "value": "mobile-gateway:list-people",
-        "line": 1454
+        "line": 1453
       },
       {
         "name": "MOBILE_GATEWAY_ADD_PERSON",
         "value": "mobile-gateway:add-person",
-        "line": 1455
+        "line": 1454
       },
       {
         "name": "MOBILE_GATEWAY_REMOVE_PERSON",
         "value": "mobile-gateway:remove-person",
-        "line": 1456
+        "line": 1455
       },
       {
         "name": "MOBILE_GATEWAY_SET_PERSON_SESSION",
         "value": "mobile-gateway:set-person-session",
-        "line": 1457
+        "line": 1456
       },
       {
         "name": "MOBILE_GATEWAY_MARK_VIEWED",
         "value": "mobile-gateway:mark-viewed",
-        "line": 1459
+        "line": 1458
       },
       {
         "name": "MOBILE_GATEWAY_COMPLETION_VIEWED",
         "value": "mobile-gateway:completion-viewed",
-        "line": 1461
+        "line": 1460
       },
       {
         "name": "TERMINAL_SPAWN",
         "value": "terminal:spawn",
-        "line": 1464
+        "line": 1463
       },
       {
         "name": "TERMINAL_WRITE",
         "value": "terminal:write",
-        "line": 1465
+        "line": 1464
       },
       {
         "name": "TERMINAL_RESIZE",
         "value": "terminal:resize",
-        "line": 1466
+        "line": 1465
       },
       {
         "name": "TERMINAL_KILL",
         "value": "terminal:kill",
-        "line": 1467
+        "line": 1466
       },
       {
         "name": "TERMINAL_GET_BUFFER",
         "value": "terminal:get-buffer",
-        "line": 1469
+        "line": 1468
       },
       {
         "name": "TERMINAL_OUTPUT",
         "value": "terminal:output",
-        "line": 1472
+        "line": 1471
       },
       {
         "name": "TERMINAL_EXIT",
         "value": "terminal:exit",
-        "line": 1473
+        "line": 1472
       },
       {
         "name": "TERMINAL_SPAWNED",
         "value": "terminal:spawned",
-        "line": 1474
+        "line": 1473
       },
       {
         "name": "AUXILIARY_LLM_LIST_CANDIDATES",
         "value": "auxiliary-llm:list-candidates",
-        "line": 1476
+        "line": 1475
       },
       {
         "name": "AUXILIARY_LLM_PROBE_ENDPOINT",
         "value": "auxiliary-llm:probe-endpoint",
-        "line": 1477
+        "line": 1476
       },
       {
         "name": "AUXILIARY_LLM_TEST_GENERATE",
         "value": "auxiliary-llm:test-generate",
-        "line": 1478
+        "line": 1477
       },
       {
         "name": "AUXILIARY_LLM_SAVE_SETTINGS",
         "value": "auxiliary-llm:save-settings",
-        "line": 1479
+        "line": 1478
       },
       {
         "name": "AUXILIARY_LLM_EXTRACT_WEB",
         "value": "auxiliary-llm:extract-web",
-        "line": 1480
+        "line": 1479
       },
       {
         "name": "CAMPAIGN_START",
         "value": "campaign:start",
-        "line": 1483
+        "line": 1482
       },
       {
         "name": "CAMPAIGN_GET",
         "value": "campaign:get",
-        "line": 1484
+        "line": 1483
       },
       {
         "name": "CAMPAIGN_LIST",
         "value": "campaign:list",
-        "line": 1485
+        "line": 1484
       },
       {
         "name": "CAMPAIGN_HALT",
         "value": "campaign:halt",
-        "line": 1486
+        "line": 1485
       },
       {
         "name": "CAMPAIGN_RESUME",
         "value": "campaign:resume",
-        "line": 1487
+        "line": 1486
       },
       {
         "name": "CAMPAIGN_VALIDATE",
         "value": "campaign:validate",
-        "line": 1488
+        "line": 1487
       },
       {
         "name": "CAMPAIGN_IMPORT_PLAN_PREVIEW",
         "value": "campaign:import-plan-preview",
-        "line": 1490
+        "line": 1489
       },
       {
         "name": "CAMPAIGN_STATE_CHANGED",
         "value": "campaign:state-changed",
-        "line": 1493
+        "line": 1492
       },
       {
         "name": "DOC_REVIEW_LIST",
         "value": "doc-review:list",
-        "line": 1497
+        "line": 1496
       },
       {
         "name": "DOC_REVIEW_GET",
         "value": "doc-review:get",
-        "line": 1499
+        "line": 1498
       },
       {
         "name": "DOC_REVIEW_READ_ARTIFACT",
         "value": "doc-review:read-artifact",
-        "line": 1501
+        "line": 1500
       },
       {
         "name": "DOC_REVIEW_SUBMIT_DECISION",
         "value": "doc-review:submit-decision",
-        "line": 1505
+        "line": 1504
       },
       {
         "name": "DOC_REVIEW_DISMISS",
         "value": "doc-review:dismiss",
-        "line": 1507
+        "line": 1506
       },
       {
         "name": "DOC_REVIEW_OPEN_EXTERNAL",
         "value": "doc-review:open-external",
-        "line": 1509
+        "line": 1508
       },
       {
         "name": "DOC_REVIEW_RETRY_DELIVERY",
         "value": "doc-review:retry-delivery",
-        "line": 1511
+        "line": 1510
       },
       {
         "name": "DOC_REVIEW_CHANGED",
         "value": "doc-review:changed",
-        "line": 1515
+        "line": 1514
       },
       {
         "name": "PLAN_QUEUE_LIST",
         "value": "plan-queue:list",
-        "line": 1519
+        "line": 1518
       },
       {
         "name": "PLAN_QUEUE_GET",
         "value": "plan-queue:get",
-        "line": 1521
+        "line": 1520
       },
       {
         "name": "PLAN_QUEUE_ALERTS",
         "value": "plan-queue:alerts",
-        "line": 1523
+        "line": 1522
       },
       {
         "name": "PLAN_QUEUE_DIFFSTAT",
         "value": "plan-queue:diffstat",
-        "line": 1525
+        "line": 1524
       },
       {
         "name": "PLAN_QUEUE_PREVIEW",
         "value": "plan-queue:preview",
-        "line": 1527
+        "line": 1526
       },
       {
         "name": "PLAN_QUEUE_LINEAR_LIST",
         "value": "plan-queue:linear-list",
-        "line": 1530
+        "line": 1529
       },
       {
         "name": "PLAN_QUEUE_LINEAR_IDENTIFY",
         "value": "plan-queue:linear-identify",
-        "line": 1532
+        "line": 1531
       },
       {
         "name": "PLAN_QUEUE_LINEAR_PROJECTS",
         "value": "plan-queue:linear-projects",
-        "line": 1534
+        "line": 1533
       },
       {
         "name": "PLAN_QUEUE_LINEAR_LINKS",
         "value": "plan-queue:linear-links",
-        "line": 1536
+        "line": 1535
       },
       {
         "name": "PLAN_QUEUE_SET_ASIDE_LIST",
         "value": "plan-queue:set-aside-list",
-        "line": 1539
+        "line": 1538
       },
       {
         "name": "PLAN_QUEUE_START",
         "value": "plan-queue:start",
-        "line": 1543
+        "line": 1542
       },
       {
         "name": "PLAN_QUEUE_START_SET_ASIDE_AGENT",
         "value": "plan-queue:start-set-aside-agent",
-        "line": 1545
+        "line": 1544
       },
       {
         "name": "PLAN_QUEUE_SET_ASIDE_STOP",
         "value": "plan-queue:set-aside-stop",
-        "line": 1547
+        "line": 1546
       },
       {
         "name": "PLAN_QUEUE_SET_ASIDE_CHECK_AGAIN",
         "value": "plan-queue:set-aside-check-again",
-        "line": 1549
+        "line": 1548
       },
       {
         "name": "PLAN_QUEUE_LIVETEST_FIXTURE_START",
         "value": "plan-queue:livetest-fixture-start",
-        "line": 1551
+        "line": 1550
       },
       {
         "name": "PLAN_QUEUE_LIVETEST_FIXTURE_REMOVE",
         "value": "plan-queue:livetest-fixture-remove",
-        "line": 1553
+        "line": 1552
       },
       {
         "name": "PLAN_QUEUE_LIVETEST_FIXTURE_LIST",
         "value": "plan-queue:livetest-fixture-list",
-        "line": 1555
+        "line": 1554
       },
       {
         "name": "PLAN_QUEUE_ANSWER",
         "value": "plan-queue:answer",
-        "line": 1557
+        "line": 1556
       },
       {
         "name": "PLAN_QUEUE_CONTROL",
         "value": "plan-queue:control",
-        "line": 1559
+        "line": 1558
       },
       {
         "name": "PLAN_QUEUE_LINEAR_CONFIRM",
         "value": "plan-queue:linear-confirm",
-        "line": 1562
+        "line": 1561
       },
       {
         "name": "PLAN_QUEUE_LINEAR_FORGET",
         "value": "plan-queue:linear-forget",
-        "line": 1564
+        "line": 1563
       },
       {
         "name": "PLAN_QUEUE_LINEAR_CHECK",
         "value": "plan-queue:linear-check",
-        "line": 1566
+        "line": 1565
       },
       {
         "name": "PLAN_QUEUE_LINEAR_LINKS_SAVE",
         "value": "plan-queue:linear-links-save",
-        "line": 1568
+        "line": 1567
       },
       {
         "name": "PLAN_QUEUE_LINEAR_TEAM_CHOICES",
         "value": "plan-queue:linear-team-choices",
-        "line": 1570
+        "line": 1569
       },
       {
         "name": "PLAN_QUEUE_LINEAR_TEAM_MEMBERS",
         "value": "plan-queue:linear-team-members",
-        "line": 1572
+        "line": 1571
       },
       {
         "name": "PLAN_QUEUE_LINEAR_TEAMS_CHECK",
         "value": "plan-queue:linear-teams-check",
-        "line": 1574
+        "line": 1573
       },
       {
         "name": "PLAN_QUEUE_LINEAR_TEAMS_SAVE",
         "value": "plan-queue:linear-teams-save",
-        "line": 1576
+        "line": 1575
       },
       {
         "name": "PLAN_QUEUE_LINEAR_PREVIEW_LOAD",
         "value": "plan-queue:linear-preview-load",
-        "line": 1579
+        "line": 1578
       },
       {
         "name": "PLAN_QUEUE_LINEAR_PREVIEW_TEXT",
         "value": "plan-queue:linear-preview-text",
-        "line": 1581
+        "line": 1580
       },
       {
         "name": "PLAN_QUEUE_LINEAR_START",
         "value": "plan-queue:linear-start",
-        "line": 1583
+        "line": 1582
       },
       {
         "name": "PLAN_QUEUE_TICKET_ASK_READ",
         "value": "plan-queue:ticket-ask-read",
-        "line": 1585
+        "line": 1584
       },
       {
         "name": "PLAN_QUEUE_TICKET_ASK_ANSWER",
         "value": "plan-queue:ticket-ask-answer",
-        "line": 1587
+        "line": 1586
       },
       {
         "name": "PLAN_QUEUE_STATE_CHANGED",
         "value": "plan-queue:state-changed",
-        "line": 1591
+        "line": 1590
       },
       {
         "name": "PLAN_QUEUE_SET_ASIDE_CHANGED",
         "value": "plan-queue:set-aside-changed",
-        "line": 1593
+        "line": 1592
       },
       {
         "name": "NOTIFICATION_LIST",
         "value": "notification:list",
-        "line": 1595
+        "line": 1594
       },
       {
         "name": "NOTIFICATION_DELTA",
         "value": "notification:delta",
-        "line": 1596
+        "line": 1595
       },
       {
         "name": "NOTIFICATION_DISMISS",
         "value": "notification:dismiss",
-        "line": 1597
+        "line": 1596
       },
       {
         "name": "NOTIFICATION_CLEAR",
         "value": "notification:clear",
-        "line": 1598
+        "line": 1597
       },
       {
         "name": "NOTIFICATION_MARK_SEEN",
         "value": "notification:mark-seen",
-        "line": 1599
+        "line": 1598
       },
       {
         "name": "NOTIFICATION_OPEN_TARGET",
         "value": "notification:open-target",
-        "line": 1600
+        "line": 1599
       },
       {
         "name": "NOTIFICATION_SET_BADGE",
         "value": "notification:set-badge",
-        "line": 1601
+        "line": 1600
       },
       {
         "name": "CONTEXT_EVIDENCE_LIST",
         "value": "context-evidence:list",
-        "line": 1603
+        "line": 1602
       },
       {
         "name": "CONTEXT_EVIDENCE_GET_CARD",
         "value": "context-evidence:get-card",
-        "line": 1604
+        "line": 1603
       },
       {
         "name": "CONTEXT_EVIDENCE_SEARCH",
         "value": "context-evidence:search",
-        "line": 1605
+        "line": 1604
       },
       {
         "name": "CONTEXT_EVIDENCE_READ",
         "value": "context-evidence:read",
-        "line": 1606
+        "line": 1605
       },
       {
         "name": "CONTEXT_EVIDENCE_COMPARE",
         "value": "context-evidence:compare",
-        "line": 1607
+        "line": 1606
       },
       {
         "name": "CONTEXT_EVIDENCE_VERIFY",
         "value": "context-evidence:verify",
-        "line": 1608
+        "line": 1607
       },
       {
         "name": "CONTEXT_EVIDENCE_GET_METRICS",
         "value": "context-evidence:get-metrics",
-        "line": 1609
+        "line": 1608
       },
       {
         "name": "CONTEXT_EVIDENCE_STATE_CHANGED",
         "value": "context-evidence:state-changed",
-        "line": 1610
+        "line": 1609
       },
       {
         "name": "LOCAL_AI_GUARD_RETRY_HELPER_NOW",
         "value": "local-ai-guard:retry-helper-now",
-        "line": 1612
+        "line": 1611
       },
       {
         "name": "LOCAL_AI_GUARD_GET_SNAPSHOT",
         "value": "local-ai-guard:get-snapshot",
-        "line": 1613
+        "line": 1612
       },
       {
         "name": "LOCAL_AI_GUARD_TARGET_CREATE",
         "value": "local-ai-guard:target-create",
-        "line": 1614
+        "line": 1613
       },
       {
         "name": "LOCAL_AI_GUARD_TARGET_UPDATE",
         "value": "local-ai-guard:target-update",
-        "line": 1615
+        "line": 1614
       },
       {
         "name": "LOCAL_AI_GUARD_TARGET_SET_LIFECYCLE",
         "value": "local-ai-guard:target-set-lifecycle",
-        "line": 1616
+        "line": 1615
       },
       {
         "name": "LOCAL_AI_GUARD_DISCOVER",
         "value": "local-ai-guard:discover",
-        "line": 1617
+        "line": 1616
       },
       {
         "name": "LOCAL_AI_GUARD_VALIDATE",
         "value": "local-ai-guard:validate",
-        "line": 1618
+        "line": 1617
       },
       {
         "name": "LOCAL_AI_GUARD_RECHECK",
         "value": "local-ai-guard:recheck",
-        "line": 1619
+        "line": 1618
       },
       {
         "name": "LOCAL_AI_GUARD_INCIDENT_ACKNOWLEDGE",
         "value": "local-ai-guard:incident-acknowledge",
-        "line": 1620
+        "line": 1619
       },
       {
         "name": "LOCAL_AI_GUARD_DIAGNOSE",
         "value": "local-ai-guard:diagnose",
-        "line": 1621
+        "line": 1620
       },
       {
         "name": "LOCAL_AI_GUARD_REPAIR",
         "value": "local-ai-guard:repair",
-        "line": 1622
+        "line": 1621
       },
       {
         "name": "LOCAL_AI_GUARD_SUMMARY_QUERY",
         "value": "local-ai-guard:summary-query",
-        "line": 1623
+        "line": 1622
       },
       {
         "name": "LOCAL_AI_GUARD_PENDING_FALLBACK_LIST",
         "value": "local-ai-guard:pending-fallback-list",
-        "line": 1624
+        "line": 1623
       },
       {
         "name": "LOCAL_AI_GUARD_PENDING_FALLBACK_RESOLVE",
         "value": "local-ai-guard:pending-fallback-resolve",
-        "line": 1625
+        "line": 1624
       },
       {
         "name": "LOCAL_AI_GUARD_STATUS_DELTA",
         "value": "local-ai-guard:status-delta",
-        "line": 1626
+        "line": 1625
       },
       {
         "name": "WORKBOARD_DECISIONS_FOR_ITEM",
         "value": "workboard:decisions-for-item",
-        "line": 1628
+        "line": 1627
       },
       {
         "name": "PERMISSION_REGISTRY_LIST_PENDING",
         "value": "permission-registry:list-pending",
-        "line": 1630
+        "line": 1629
       },
       {
         "name": "PERMISSION_REGISTRY_RESOLVE",
         "value": "permission-registry:resolve",
-        "line": 1631
+        "line": 1630
       },
       {
         "name": "PERMISSION_REGISTRY_EXTEND",
         "value": "permission-registry:extend",
-        "line": 1632
+        "line": 1631
       },
       {
         "name": "SECRET_CARD_SUBMIT",
         "value": "secret-card:submit",
-        "line": 1635
+        "line": 1634
       },
       {
         "name": "SECRET_CARD_DECLINE",
         "value": "secret-card:decline",
-        "line": 1637
+        "line": 1636
       },
       {
         "name": "SECRET_CARD_LIST",
         "value": "secret-card:list",
-        "line": 1639
+        "line": 1638
       },
       {
         "name": "SECRET_CARD_FORGET",
         "value": "secret-card:forget",
-        "line": 1641
+        "line": 1640
       },
       {
         "name": "SECRET_CARD_AUDIT",
         "value": "secret-card:audit",
-        "line": 1643
+        "line": 1642
       },
       {
         "name": "COPILOT_ACCOUNT_LIST",
         "value": "copilot-account:list",
-        "line": 1646
+        "line": 1645
       },
       {
         "name": "COPILOT_ACCOUNT_CREATE",
         "value": "copilot-account:create",
-        "line": 1648
+        "line": 1647
       },
       {
         "name": "COPILOT_ACCOUNT_RENAME",
         "value": "copilot-account:rename",
-        "line": 1650
+        "line": 1649
       },
       {
         "name": "COPILOT_ACCOUNT_UPDATE_POLICY",
         "value": "copilot-account:update-policy",
-        "line": 1652
+        "line": 1651
       },
       {
         "name": "COPILOT_ACCOUNT_REMOVE",
         "value": "copilot-account:remove",
-        "line": 1654
+        "line": 1653
       },
       {
         "name": "COPILOT_ACCOUNT_SET_DEFAULT",
         "value": "copilot-account:set-default",
-        "line": 1656
+        "line": 1655
       },
       {
         "name": "COPILOT_ACCOUNT_VERIFY_BINDING",
         "value": "copilot-account:verify-binding",
-        "line": 1658
+        "line": 1657
       },
       {
         "name": "COPILOT_ACCOUNT_ADOPT_IDENTITY",
         "value": "copilot-account:adopt-identity",
-        "line": 1660
+        "line": 1659
       },
       {
         "name": "COPILOT_ACCOUNT_RULE_LIST",
         "value": "copilot-account:rule-list",
-        "line": 1662
+        "line": 1661
       },
       {
         "name": "COPILOT_ACCOUNT_RULE_CREATE",
         "value": "copilot-account:rule-create",
-        "line": 1664
+        "line": 1663
       },
       {
         "name": "COPILOT_ACCOUNT_RULE_REMOVE",
         "value": "copilot-account:rule-remove",
-        "line": 1666
+        "line": 1665
       },
       {
         "name": "COPILOT_ACCOUNT_PREVIEW_ROUTE",
         "value": "copilot-account:preview-route",
-        "line": 1668
+        "line": 1667
       },
       {
         "name": "COPILOT_ACCOUNT_SUGGEST_RULES",
         "value": "copilot-account:suggest-rules",
-        "line": 1670
+        "line": 1669
       },
       {
         "name": "COPILOT_ACCOUNT_NODE_MATRIX",
         "value": "copilot-account:node-matrix",
-        "line": 1672
+        "line": 1671
       },
       {
         "name": "COPILOT_ACCOUNT_DISCOVER",
         "value": "copilot-account:discover",
-        "line": 1678
+        "line": 1677
       },
       {
         "name": "COPILOT_ACCOUNT_DIAGNOSTICS",
         "value": "copilot-account:diagnostics",
-        "line": 1680
+        "line": 1679
       },
       {
         "name": "PROVIDER_ACCOUNT_LIST",
         "value": "provider-account:list",
-        "line": 1683
+        "line": 1682
       },
       {
         "name": "PROVIDER_ACCOUNT_CREATE",
         "value": "provider-account:create",
-        "line": 1685
+        "line": 1684
       },
       {
         "name": "PROVIDER_ACCOUNT_UPDATE",
         "value": "provider-account:update",
-        "line": 1687
+        "line": 1686
       },
       {
         "name": "PROVIDER_ACCOUNT_SET_PRIORITY_ORDER",
         "value": "provider-account:set-priority-order",
-        "line": 1689
+        "line": 1688
       },
       {
         "name": "PROVIDER_ACCOUNT_REMOVE",
         "value": "provider-account:remove",
-        "line": 1691
+        "line": 1690
       },
       {
         "name": "PROVIDER_ACCOUNT_VERIFY",
         "value": "provider-account:verify",
-        "line": 1693
+        "line": 1692
       },
       {
         "name": "PROVIDER_ACCOUNT_LAUNCH_LOGIN",
         "value": "provider-account:launch-login",
-        "line": 1695
+        "line": 1694
       },
       {
         "name": "PROVIDER_ACCOUNT_QUOTA_SESSION",
         "value": "provider-account:quota-session",
-        "line": 1697
+        "line": 1696
       },
       {
         "name": "PROVIDER_ACCOUNT_POOL_READ",
         "value": "provider-account:pool-read",
-        "line": 1699
+        "line": 1698
       },
       {
         "name": "PROVIDER_ACCOUNT_POOL_UPDATE",
         "value": "provider-account:pool-update",
-        "line": 1701
+        "line": 1700
       },
       {
         "name": "PROVIDER_ACCOUNT_ACKNOWLEDGE_OWNERSHIP",
         "value": "provider-account:acknowledge-ownership",
-        "line": 1703
+        "line": 1702
       },
       {
         "name": "PROVIDER_ACCOUNT_DOCTOR",
         "value": "provider-account:doctor",
-        "line": 1705
+        "line": 1704
       },
       {
         "name": "PROVIDER_ACCOUNT_RESOLVE_PREVIEW",
         "value": "provider-account:resolve-preview",
-        "line": 1707
+        "line": 1706
       },
       {
         "name": "PROVIDER_ACCOUNT_SWITCH_SESSION",
         "value": "provider-account:switch-session",
-        "line": 1709
+        "line": 1708
       },
       {
         "name": "PROVIDER_KEY_SAVE",
         "value": "provider-key:save",
-        "line": 1712
+        "line": 1711
       },
       {
         "name": "PROVIDER_KEY_STATUS",
         "value": "provider-key:status",
-        "line": 1714
+        "line": 1713
       },
       {
         "name": "CLAUDE_COST_RECONCILE_GET",
         "value": "claude-cost-reconcile:get",
-        "line": 1716
+        "line": 1715
       },
       {
         "name": "CLAUDE_COST_RECONCILE_RUN",
         "value": "claude-cost-reconcile:run",
-        "line": 1717
+        "line": 1716
       },
       {
         "name": "INSTANCE_RUNTIME_CHANGE_PREVIEW",
         "value": "instance:runtime-change-preview",
-        "line": 1719
+        "line": 1718
       },
       {
         "name": "MAIL_WATCH_OVERVIEW",
         "value": "mail-watch:overview",
-        "line": 1722
+        "line": 1721
       },
       {
         "name": "MAIL_WATCH_FAULTS",
         "value": "mail-watch:faults",
-        "line": 1723
+        "line": 1722
       },
       {
         "name": "MAIL_WATCH_RULE",
         "value": "mail-watch:rule",
-        "line": 1724
+        "line": 1723
       },
       {
         "name": "MAIL_WATCH_PREVIEW",
         "value": "mail-watch:preview",
-        "line": 1725
+        "line": 1724
       },
       {
         "name": "MAIL_WATCH_ACT",
         "value": "mail-watch:act",
-        "line": 1726
+        "line": 1725
       },
       {
         "name": "MAIL_WATCH_SESSION_WAITS",
         "value": "mail-watch:session-waits",
-        "line": 1727
+        "line": 1726
       },
       {
         "name": "MAIL_WATCH_CHANGED",
         "value": "mail-watch:changed",
-        "line": 1729
+        "line": 1728
       },
       {
         "name": "SESSION_WATCHER_LIST_FLAGS",
         "value": "session-watcher:list-flags",
-        "line": 1732
+        "line": 1731
       },
       {
         "name": "SESSION_WATCHER_ANSWER_YES",
         "value": "session-watcher:answer-yes",
-        "line": 1733
+        "line": 1732
       },
       {
         "name": "SESSION_WATCHER_SET_MUTED",
         "value": "session-watcher:set-muted",
-        "line": 1734
+        "line": 1733
       },
       {
         "name": "SESSION_WATCHER_TYPING_HOLD",
         "value": "session-watcher:typing-hold",
-        "line": 1735
+        "line": 1734
       },
       {
         "name": "SESSION_WATCHER_FLAGS_CHANGED",
         "value": "session-watcher:flags-changed",
-        "line": 1737
+        "line": 1736
       },
       {
         "name": "SPARE_TIME_LIST",
         "value": "spare-time:list",
-        "line": 1739
+        "line": 1738
       },
       {
         "name": "SPARE_TIME_REFRESH",
         "value": "spare-time:refresh",
-        "line": 1740
+        "line": 1739
       },
       {
         "name": "SPARE_TIME_STOP",
         "value": "spare-time:stop",
-        "line": 1741
+        "line": 1740
       },
       {
         "name": "SPARE_TIME_ACCOUNTS",
         "value": "spare-time:accounts",
-        "line": 1742
+        "line": 1741
       },
       {
         "name": "SPARE_TIME_CHANGED",
         "value": "spare-time:changed",
-        "line": 1743
+        "line": 1742
       },
       {
         "name": "SINCE_LAST_LOOKED_GET",
         "value": "since-last-looked:get",
-        "line": 1745
+        "line": 1744
       },
       {
         "name": "SINCE_LAST_LOOKED_MARK",
         "value": "since-last-looked:mark",
-        "line": 1746
+        "line": 1745
       },
       {
         "name": "SINCE_LAST_LOOKED_SET_NEEDS_YOU",
         "value": "since-last-looked:set-needs-you",
-        "line": 1747
+        "line": 1746
       }
     ]
   },

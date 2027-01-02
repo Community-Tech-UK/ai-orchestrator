@@ -1,13 +1,10 @@
 /**
- * The summariser is shared by main (which builds a recap from the loop store)
- * and the renderer (which merges a later recap into one still on screen), so
- * these pin the behaviour both depend on — particularly that merging never
- * loses a card, which is the defect `mergeAwayRecaps` exists to prevent.
+ * Main builds the ended loop runs from the loop store and the renderer words the
+ * rows it shows, so these pin the behaviour both depend on.
  */
 import { describe, expect, it } from 'vitest';
 
 import {
-  mergeAwayRecaps,
   sinceLastLookedLoopText,
   summariseAwayCards,
   type AwayRunCard,
@@ -72,37 +69,5 @@ describe('summariseAwayCards', () => {
       card({ runId: 'a', costCents: 25 }),
       card({ runId: 'b', costCents: 5 }),
     ])?.totalCostCents).toBe(30);
-  });
-});
-
-describe('mergeAwayRecaps', () => {
-  const first = summariseAwayCards([card({ runId: 'a', outcome: 'needs-you' })]);
-  const second = summariseAwayCards([card({ runId: 'b', outcome: 'finished' })]);
-
-  it('keeps both sets of cards', () => {
-    const merged = mergeAwayRecaps(first, second);
-    expect(merged?.cards.map((c) => c.runId)).toEqual(['a', 'b']);
-    expect(merged?.headline).toBe('2 loop runs ended: 1 needs you, 1 finished.');
-  });
-
-  it('never lets a later, less urgent recap displace an unread one', () => {
-    // The exact failure: `needs-you` shown, `finished` arrives, and the boundary
-    // has already moved past the first run so it can never be re-queried.
-    const merged = mergeAwayRecaps(first, second);
-    expect(merged?.needsYou).toBe(1);
-    expect(merged?.cards[0]?.runId).toBe('a');
-  });
-
-  it('de-duplicates by runId, keeping the copy already on screen', () => {
-    const again = summariseAwayCards([card({ runId: 'a', outcome: 'needs-you', goal: 'Rewritten' })]);
-    const merged = mergeAwayRecaps(first, again);
-    expect(merged?.cards).toHaveLength(1);
-    expect(merged?.cards[0]?.goal).toBe('A goal');
-  });
-
-  it('passes either side through when the other is null', () => {
-    expect(mergeAwayRecaps(null, second)).toBe(second);
-    expect(mergeAwayRecaps(first, null)).toBe(first);
-    expect(mergeAwayRecaps(null, null)).toBeNull();
   });
 });
