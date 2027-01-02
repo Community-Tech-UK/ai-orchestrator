@@ -1,5 +1,6 @@
 import { angularJitApplicationTransform } from '@angular/compiler-cli';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import ts from 'typescript';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
@@ -9,8 +10,9 @@ import { resolveTestMaxForks } from './vitest.pool';
 
 // Every test file starts a fresh process, which would otherwise compile the same libraries
 // again: about 5% of a full run's processor time. Workers inherit this. Node checks each
-// entry against its source, so a stale one is ignored.
-process.env['NODE_COMPILE_CACHE'] ??= fileURLToPath(new URL('./node_modules/.cache/node-compile-cache', import.meta.url));
+// entry against its source, so a stale one is ignored. It lives outside `node_modules`,
+// which Harness copies into job folders: by 2 Jan 2027 that meant 273,000 cache files a time.
+process.env['NODE_COMPILE_CACHE'] ??= join(tmpdir(), 'harness-node-compile-cache');
 
 function angularJitPlugin(): Plugin {
   // Parsing all 4,000 source files costs a few seconds, so only a run that reaches a

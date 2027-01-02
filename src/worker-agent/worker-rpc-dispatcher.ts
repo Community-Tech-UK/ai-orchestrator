@@ -47,16 +47,10 @@ import type {
   WorkerNodeExtensionRelaySummary,
   WorkerNodeFileTransferSummary,
 } from '../shared/types/worker-node.types';
-import {
-  FsRpcError,
-  type NodeFilesystemHandler
-} from '../main/remote-node/node-filesystem-handler';
+import { FsRpcError, type NodeFilesystemHandler } from '../main/remote-node/node-filesystem-handler';
 import { createServiceManager } from './service/manager-factory';
 import type { LocalInstanceManager, SpawnParams } from './local-instance-manager';
-import {
-  diagnoseProviderRuntime,
-  isDiagnosableProvider
-} from './provider-runtime-diagnostics';
+import { diagnoseProviderRuntime, isDiagnosableProvider } from './provider-runtime-diagnostics';
 import type { SyncHandler } from './sync-handler';
 import type {
   WorkerAndroidAutomationConfig,
@@ -84,6 +78,7 @@ import type { RpcMessage } from './worker-rpc-types';
 import { validateScope } from './worker-rpc-types';
 import { WorkerLocalAiHealth } from './worker-local-ai-health';
 import { parseBoundedServiceRpcResponse } from '../main/remote-node/worker-node-connection-helpers';
+import { relayWindowsJob } from './windows-job-relay';
 import { NodeExecInvalidParamsError, WorkerNodeExecutor } from './worker-node-executor';
 import { configuredNodeExecRoots } from './worker-node-exec-policy';
 import { validateWorkerAccountRoute } from './worker-account-route';
@@ -288,6 +283,10 @@ export class WorkerRpcDispatcher {
         }
         case COORDINATOR_TO_NODE.NODE_PING:
           result = { pong: Date.now() };
+          break;
+        case COORDINATOR_TO_NODE.WINDOWS_JOB:
+          if (!this.hasServiceScope(msg)) return;
+          result = await relayWindowsJob(params, this.deps.config.nodeId);
           break;
         case COORDINATOR_TO_NODE.NODE_EXEC: {
           if (!this.hasServiceScope(msg)) return;

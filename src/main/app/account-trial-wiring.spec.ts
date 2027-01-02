@@ -2,6 +2,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDefaultAgent } from '../../shared/types/agent.types';
+import type { Instance, InstanceCreateConfig } from '../../shared/types/instance.types';
+import { getHiddenAutomationSessionIds } from '../../shared/utils/hidden-automation-sessions';
+import { buildInstanceRecord } from '../instance/lifecycle/instance-create-builder';
+import { claimSessionOwnership } from '../instance/session-ownership';
+import { isOperatorSession } from '../mobile-gateway/mobile-gateway-session-visibility';
+import { archivedAtOnClose } from '../history/history-archive-state';
 
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
 import { GlobalPauseService } from '../global-pause/global-pause-service';
@@ -126,6 +133,52 @@ describe('startAccountTrial', () => {
     expect(receipt.sessions).toEqual([{ instanceId: 'arm-1', stopped: true }]);
     expect(im.terminateInstance).toHaveBeenCalledWith('arm-1');
     expect(h.profiles[0]?.automationPolicy).toBe('disabled');
+  });
+
+  it.each([
+    { folder: '/tmp/aio-lt-chats-example', inherited: false, hidden: true },
+    { folder: '/private/tmp/aio-review-check/ten', inherited: true, hidden: true },
+    { folder: path.join(os.tmpdir(), 'check'), inherited: false, hidden: true },
+    { folder: '/work/tmp/project', inherited: false, hidden: false },
+    { folder: '/tmp/../work/project', inherited: true, hidden: false },
+  ])('applies project list, completion and archive rules to a trial in $folder', async ({ folder, inherited, hidden }) => {
+    const instances: Record<string, FakeInstance> = {
+      owner: { id: 'owner', status: 'idle', workingDirectory: inherited ? folder : '/work/project' },
+    };
+    const im = manager(instances);
+    let session!: Instance;
+    h.createInstance.mockImplementation(async (config: InstanceCreateConfig) => {
+      session = buildInstanceRecord(config, getDefaultAgent(), { defaultYoloMode: false, getParent: () => undefined });
+      claimSessionOwnership(session, config, () => undefined);
+      session.status = 'busy';
+      instances[session.id] = session;
+      return session;
+    });
+    const trial = await startAccountTrial(im as never);
+    const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
+    try {
+      await trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'Check',
+        ...(!inherited ? { workingDirectory: folder } : {}) });
+      const listed = () => !getHiddenAutomationSessionIds([session], false, null).has(session.id);
+      expect(listed()).toBe(!hidden);
+      session.status = 'idle';
+      expect(listed()).toBe(!hidden);
+      expect(isOperatorSession(session)).toBe(!hidden);
+      expect(Boolean(archivedAtOnClose(folder, '/profile', session))).toBe(hidden);
+      session.status = 'waiting_for_permission';
+      expect(listed()).toBe(true);
+      expect(archivedAtOnClose(folder, '/profile', session)).toBeUndefined();
+      session.status = 'error';
+      expect(listed()).toBe(true);
+      expect(Boolean(archivedAtOnClose(folder, '/profile', session))).toBe(hidden);
+      session.metadata = { ...session.metadata, automationRevealed: true };
+      expect(archivedAtOnClose(folder, '/profile', session)).toBeUndefined();
+      session.status = 'idle';
+      expect(isOperatorSession(session)).toBe(true);
+      expect(listed()).toBe(true);
+    } finally {
+      for (const cleanup of h.cleanups) await cleanup();
+    }
   });
 
   it('asks for a folder when the caller has none, and surfaces a refused route', async () => {

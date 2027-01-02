@@ -1,3 +1,4 @@
+import { WindowsJobRequest } from './windows-job';
 import { z } from 'zod/v4';
 import { InstanceSpawnParamsSchema, InstanceChangeModelParamsSchema } from './instance-spawn-rpc-schema';
 import { NodeKeepAwakeParamsSchema } from './keep-awake-rpc';
@@ -745,6 +746,7 @@ export const COORDINATOR_TO_NODE_PARAM_SCHEMAS: Record<string, z.ZodType> = {
   'terminal.resize': TerminalResizeParamsSchema,
   'terminal.kill': TerminalKillParamsSchema,
   'provider.diagnose': ProviderDiagnoseParamsSchema,
+  'windows.job': WindowsJobRequest,
   'node.exec': NodeExecParamsSchema,
   'fs.readFile': FsReadFileParamsSchema,
   'fs.writeFile': FsWriteFileParamsSchema,

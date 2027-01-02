@@ -21,6 +21,8 @@ import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
 import type { MobileAttachmentDto, MobileQueuedMessageDto } from '../../core/models';
+import { hasAcceptedInput, UnconfirmedInputError } from '../../core/mobile-optimistic-echo';
+import { UnconfirmedInputs, type UnconfirmedInput } from '../../core/unconfirmed-inputs.store';
 import { VoiceInputService } from '../../core/voice-input.service';
 import { AttachMenuComponent } from '../../shared/attach-menu.component';
 import { injectKeyboardInset } from '../../shared/keyboard-inset';
@@ -45,6 +47,8 @@ function errorText(error: unknown): string {
 })
 export class ConversationComposerComponent {
   private readonly gateway = inject(GatewayClient);
+  private readonly uncertain = inject(UnconfirmedInputs);
+  protected readonly unconfirmed = computed(() => this.uncertain.forSession(this.contextKey()));
   private readonly files = inject(AttachmentService);
   private readonly drafts = inject(DraftStore);
   private readonly recovery = inject(ConversationDraftRecoveryService);
@@ -117,6 +121,17 @@ export class ConversationComposerComponent {
     });
 
     effect(() => this.persistDraft());
+
+    effect(() => {
+      const pending = this.unconfirmed();
+      if (!pending.length || this.gateway.dataHostId() !== this.hosts.activeHost()?.id) return;
+      const messages = this.gateway.messagesFor(this.instanceId());
+      for (const item of pending) {
+        if (this.queued().some(row => row.id === item.id) || hasAcceptedInput(messages, item.id)) {
+          this.uncertain.remove(this.contextKey(), item.id);
+        }
+      }
+    });
 
     afterRenderEffect(() => {
       this.draft();
@@ -228,7 +243,7 @@ export class ConversationComposerComponent {
     event.preventDefault();
     if ('submitter' in event && (event as SubmitEvent).submitter) this.draftEl()?.nativeElement.blur();
     if (!this.canSend() || this.sending() || !this.online()) return;
-    if (steer && !this.canSteer()) return;
+    if (steer && this.queueSendMode() !== 'steer') return;
     const key = this.contextKey();
     const current = this.operationScope();
     this.pendingAction.set(steer ? 'Steering' : this.canSteer() ? 'Queuing' : 'Sending');
@@ -254,6 +269,11 @@ export class ConversationComposerComponent {
         if (current() && result.queued) this.showNotice('Queued. It will send when this session is free.');
       }
     } catch (error) {
+      if (error instanceof UnconfirmedInputError) {
+        await this.uncertain.keep(key, error.messageId, text, attachments);
+        if (current()) this.haptics.error();
+        return;
+      }
       await this.restoreDraft(key, text, attachments);
       if (current()) {
         this.haptics.error();
@@ -262,6 +282,15 @@ export class ConversationComposerComponent {
     } finally {
       if (current()) this.pendingAction.set(null);
     }
+  }
+
+  protected async resolveUnconfirmed(item: UnconfirmedInput, recover: boolean): Promise<void> {
+    if (!this.unconfirmed().includes(item)) return;
+    const key = this.contextKey();
+    const attachments = this.uncertain.remove(key, item.id);
+    if (!recover) return;
+    if (item.hasAttachments && !attachments.length) this.showNotice('Add the attachments again before sending.', true);
+    await this.restoreDraft(key, item.text, attachments);
   }
 
   protected async changeQueue(item: MobileQueuedMessageDto, action: 'send' | 'recover' | 'remove'): Promise<void> {
@@ -304,6 +333,7 @@ export class ConversationComposerComponent {
     this.detachDraft?.();
     void this.voice.stop();
     this.persistDraftOnExit();
+    void this.uncertain.load(key);
     this.loadingDraftKey = key;
     this.draftKeyId.set('');
     this.draft.set('');

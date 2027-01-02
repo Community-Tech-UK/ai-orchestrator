@@ -9,6 +9,7 @@ import { DraftStore } from '../../core/draft-store';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HapticsService } from '../../core/haptics.service';
 import { HostStore } from '../../core/host-store';
+import { UnconfirmedInputError } from '../../core/mobile-optimistic-echo';
 import { AttachmentService } from '../../core/attachment.service';
 import type { MobileMessageDto, MobileSnapshot } from '../../core/models';
 import { VoiceInputService } from '../../core/voice-input.service';
@@ -28,6 +29,7 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
   sendQueuedNow?: ReturnType<typeof vi.fn>;
 } = {}) {
   const host = signal({ id: 'host', name: 'Preview' });
+  const messages = signal(transcript);
   const snapshot = signal<MobileSnapshot>({
     hostName: 'Preview', serverTime: 100,
     instances: [{ id: 'session', displayName: 'Agent', status: options.status ?? 'idle', isLooping: options.isLooping, attentionLevel: 'idle',
@@ -39,13 +41,13 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
   TestBed.configureTestingModule({ imports: [ConversationComponent], providers: [
     { provide: GatewayClient, useValue: {
       snapshot, historySessions: signal([]), online: signal(options.online ?? true), state: signal('connected'), dataHostId: signal('host'),
-      messagesFor: () => transcript, messageStateFor: () => ({ status: 'loaded', error: null }),
+      messagesFor: messages, messageStateFor: () => ({ status: 'loaded', error: null }),
       hasEarlierFor: () => false, earlierStateFor: () => ({ status: 'idle', error: null }),
       loadMessages: vi.fn(), sendInput, steerInput: options.steerInput ?? vi.fn().mockResolvedValue(undefined), setActiveView: vi.fn(), clearActiveView: vi.fn(),
       wakeInstance: options.wakeInstance, sendQueuedNow: options.sendQueuedNow, pause: () => snapshot().pause,
     } },
     { provide: HostStore, useValue: { activeHost: host } },
-    { provide: DraftStore, useValue: { load: async () => '', save: vi.fn(), attachments: () => [], saveAttachments: vi.fn() } },
+    { provide: DraftStore, useFactory: () => Object.assign(new DraftStore(), { load: async () => '', save: vi.fn() }) },
     { provide: ApprovalPresentationStore, useValue: { requests: () => snapshot().prompts, open: vi.fn() } },
     { provide: VoiceInputService, useValue: { available: false, listening: signal(false), text: signal(''), stop: vi.fn() } },
     { provide: AttachmentService, useValue: { available: false } },
@@ -56,7 +58,7 @@ async function setup(sendInput = vi.fn().mockResolvedValue({ queued: false }), o
   const fixture = TestBed.createComponent(ConversationComponent);
   fixture.componentRef.setInput('instanceId', 'session');
   await fixture.whenStable();
-  return Object.assign(fixture, { snapshot });
+  return Object.assign(fixture, { snapshot, messages });
 }
 
 describe('Conversation rendered split boundary', () => {
@@ -96,6 +98,48 @@ describe('Conversation rendered split boundary', () => {
     const fixture = await setup(undefined, { status: 'busy', online: false });
     expect((fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label="Steer current turn"]')?.disabled).toBe(true);
   });
+
+  it('blocks a steer while paused and rounds the context percentage', async () => {
+    const fixture = await setup(undefined, { status: 'busy' });
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.debugElement.query(By.directive(ConversationComposerComponent)).componentInstance.draft.set('Change course');
+    fixture.snapshot.update(s => ({ ...s, pause: { ...s.pause, isPaused: true },
+      instances: [{ ...s.instances[0]!, contextPercentage: 56.253095 }] }));
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>('.composer-steer')?.disabled).toBe(true);
+    expect(root.querySelector('.session-summary')?.textContent).toContain('Context 56%');
+  });
+
+  for (const restore of [false, true]) {
+    it(`keeps an unconfirmed message separate until ${restore ? 'explicit recovery' : 'an exact late receipt'}`, async () => {
+      const send = vi.fn().mockRejectedValue(new UnconfirmedInputError('mobile-first'));
+      const fixture = await setup(send);
+      const root = fixture.nativeElement as HTMLElement;
+      const controller = fixture.debugElement.query(By.directive(ConversationComposerComponent)).componentInstance;
+      const attachment = { name: 'photo.png', type: 'image/png', size: 4, data: 'data:image/png;base64,AAAA' };
+      controller.draft.set('Go ahead');
+      controller.attachments.set([attachment]);
+      await controller.send(new Event('submit'));
+      expect(controller.draft()).toBe('');
+      controller.draft.set('New text');
+      const row: MobileMessageDto = { type: 'user', id: 'mobile-first', timestamp: 102, content: 'Go ahead' };
+      fixture.messages.set([...transcript, { ...row, id: 'mobile-other', metadata: { deliveryState: 'accepted' } },
+        { ...row, metadata: { deliveryState: 'sending' } }]);
+      await fixture.whenStable();
+      expect(root.textContent).toContain('Delivery unknown');
+      expect(root.querySelector('.message.user small')?.textContent).toContain('Sending');
+      if (restore) {
+        root.querySelector<HTMLButtonElement>('.mobile-load-state button')!.click();
+      } else {
+        fixture.messages.set([...transcript, { ...row, metadata: { deliveryState: 'accepted' } }]);
+      }
+      await fixture.whenStable();
+      expect(root.textContent).not.toContain('Delivery unknown');
+      expect(controller.draft()).toBe(restore ? 'New text\n\nGo ahead' : 'New text');
+      expect(controller.attachments()).toEqual(restore ? [attachment] : []);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+  }
 
   async function openQueue(sendQueuedNow: ReturnType<typeof vi.fn>, online = true) {
     const fixture = await setup(undefined, { status: 'busy', sendQueuedNow, online });

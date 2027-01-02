@@ -11,7 +11,7 @@ export function isInTemporaryFolder(folder: string, systemTemp: string): boolean
 }
 
 /**
- * A chat an agent opened in a temporary folder to try something out. `start_project_session` marks it
+ * A chat an agent opened in a temporary folder to try something out. Project checks and account trials start
  * `automationHidden`, so it follows the hidden automation rules: out of the project lists while it works
  * normally, back when it fails or waits for a person, and shown for good once the person takes it over.
  * No automation owns it, which is what tells it apart from a hidden automation's own session.

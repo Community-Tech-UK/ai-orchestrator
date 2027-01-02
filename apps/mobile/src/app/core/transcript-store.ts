@@ -1,6 +1,6 @@
 import { signal, untracked } from '@angular/core';
 import { IDLE_LOAD, LOADING, LOADED, failedLoad, type MobileLoadState } from './gateway-request-state';
-import { findOptimisticUserEchoIndex } from './mobile-optimistic-echo';
+import { findOptimisticUserEchoIndex, LOCAL_MESSAGE_ID_PREFIX } from './mobile-optimistic-echo';
 import type { MobileMessageDto, MobileMessagesResumeDto } from './models';
 import { buildDisplayItems } from '../shared/transcript-items';
 
@@ -43,6 +43,7 @@ export class TranscriptStore {
   private readonly liveMessageStreamSeq = new Map<string, Map<string, number>>();
   private readonly resumeFrom = new Map<string, number>();
   private readonly messageLoads = new Map<string, number>();
+  private readonly acknowledged = new WeakSet<MobileMessageDto>();
   private readonly older = signal<Record<string, OlderMessagesState>>({});
 
   readonly transcripts = this._transcripts.asReadonly();
@@ -182,6 +183,16 @@ export class TranscriptStore {
     this._transcripts.set({ ...map, [instanceId]: next });
   }
 
+  /** Leave the bubble visible until a successful refresh, even if the first read fails.
+   * Older hosts assign their own message id, so the next full read must retire this copy. */
+  acknowledgeEcho(message: MobileMessageDto): void {
+    this.acknowledged.add(message);
+  }
+
+  private pendingEcho(message: MobileMessageDto): boolean {
+    return message.id.startsWith(LOCAL_MESSAGE_ID_PREFIX) && !this.acknowledged.has(message);
+  }
+
   removeMessage(instanceId: string, messageId: string): void {
     const map = this._transcripts();
     const list = map[instanceId];
@@ -227,7 +238,7 @@ export class TranscriptStore {
       const merged = mergeMessages(
         messages,
         this.messagesFor(instanceId).filter((message) =>
-          initial.get(message.id) !== message &&
+          this.pendingEcho(message) || initial.get(message.id) !== message &&
           this.isNewerThanWatermark(instanceId, message, Array.isArray(payload) ? undefined : payload.meta.streamSeq, true)),
       );
       this._transcripts.update((transcripts) => ({ ...transcripts, [instanceId]: merged }));
@@ -274,7 +285,7 @@ export class TranscriptStore {
         const merged = mergeMessages(
           messages,
           this.messagesFor(instanceId).filter((message) =>
-            initial.get(message.id) !== message &&
+            this.pendingEcho(message) || initial.get(message.id) !== message &&
             this.isNewerThanWatermark(instanceId, message, Array.isArray(payload) ? undefined : payload.meta.streamSeq, true)),
         );
         this._transcripts.update((transcripts) => ({ ...transcripts, [instanceId]: merged }));
@@ -454,18 +465,25 @@ function mergeMessages(
 ): MobileMessageDto[] {
   const merged = [...base];
   for (const message of additions) {
-    const identity = messageIdentity(message);
-    const existing = merged.findIndex((item) => messageIdentity(item) === identity);
-    const byId = existing >= 0 ? existing : merged.findIndex((item) => item.id === message.id);
-    if (byId >= 0) merged[byId] = message;
+    const existing = merged.findIndex(item => item.id === message.id);
+    if (existing >= 0) {
+      merged[existing] = message;
+      continue;
+    }
+    // User messages have stable ids. Two attachment-only sends can have identical text and time.
+    if (message.type === 'user' && message.id.startsWith(LOCAL_MESSAGE_ID_PREFIX)) {
+      const remote = message.id.slice(LOCAL_MESSAGE_ID_PREFIX.length);
+      if (!merged.some(item => item.id === remote)) merged.push(message);
+      continue;
+    }
+    const match = message.type === 'user'
+      ? findOptimisticUserEchoIndex(merged, message)
+      : merged.findIndex(item => item.type === message.type && item.timestamp === message.timestamp && item.content === message.content);
+    if (match >= 0) merged[match] = message;
     else merged.push(message);
   }
   return merged.sort((left, right) => {
     if (left.seq !== undefined && right.seq !== undefined) return left.seq - right.seq;
     return left.timestamp - right.timestamp;
   });
-}
-
-function messageIdentity(message: MobileMessageDto): string {
-  return `${message.timestamp}\u0000${message.content}`;
 }

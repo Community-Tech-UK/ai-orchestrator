@@ -72,6 +72,13 @@
           [class.loop-output]="isLoopTranscriptMessage(item.message)"
           [innerHTML]="item.html"
         ></div>
+        @if (item.message.type === 'user') {
+          @switch (item.message.metadata?.['deliveryState']) {
+            @case ('sending') { <small role="status">Sending…</small> }
+            @case ('uncertain') { <small role="status">Delivery unknown. Check before resending.</small> }
+            @case ('not-accepted') { <small role="status">The agent hasn’t accepted this message.</small> }
+          }
+        }
         @if (item.message.hasAttachments) {
           <span class="attach-flag"><app-mobile-icon name="attachment" /> Attachment included</span>
         }

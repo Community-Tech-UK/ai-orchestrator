@@ -10,6 +10,14 @@
   />
 }
 
+@for (item of unconfirmed(); track item.id) {
+  <div class="mobile-load-state">
+    <span class="markdown-body" role="status">Delivery unknown. Check the conversation before resending “{{ item.text.slice(0, 64) || 'Attachment' }}{{ item.text.length > 64 ? '…' : '' }}”.</span>
+    <button type="button" (click)="resolveUnconfirmed(item, true)">Return to draft</button>
+    <button type="button" (click)="resolveUnconfirmed(item, false)">Dismiss</button>
+  </div>
+}
+
 @if (notice(); as text) {
   <div class="composer-notice" [class.error]="noticeIsError()" [attr.role]="noticeIsError() ? 'alert' : 'status'">
     <span>{{ text }}</span>
@@ -54,7 +62,7 @@
   ></textarea>
   @if (canSteer()) {
     <button type="button" class="composer-steer" aria-label="Steer current turn"
-      [disabled]="!online() || !canSend() || sending()" (click)="send($event, true)">
+      [disabled]="!online() || !canSend() || sending() || queueSendMode() !== 'steer'" (click)="send($event, true)">
       Steer current turn
     </button>
   }

@@ -1,5 +1,5 @@
-import { IDLE_LOAD, LOADING, LOADED, failedLoad, friendlyRequestError, withRequestDeadline, type MobileLoadState } from './gateway-request-state';
-import { LOCAL_MESSAGE_ID_PREFIX } from './mobile-optimistic-echo';
+import { UnconfirmedRequestError, IDLE_LOAD, LOADING, LOADED, failedLoad, friendlyRequestError, withRequestDeadline, type MobileLoadState } from './gateway-request-state';
+import { hasAcceptedInput, LOCAL_MESSAGE_ID_PREFIX, UnconfirmedInputError } from './mobile-optimistic-echo';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { authFailureMessage } from './connection-status';
 import { HostStore } from './host-store';
@@ -42,7 +42,8 @@ import type {
   MobileRespondRequest,
   MobileServerEvent,
   MobileSnapshot,
-  MobileSteerRequest,
+  MobileInputRequest,
+  MobileInputResponse,
   MobileSteerResponse,
   MobileWakeResponse,
 } from './models';
@@ -246,7 +247,7 @@ export class GatewayClient {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
       } catch {
-        throw new Error('The connection to this host was interrupted. Check the connection before trying again.');
+        throw new UnconfirmedRequestError('The connection to this host was interrupted. Check the connection before trying again.');
       }
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -254,9 +255,13 @@ export class GatewayClient {
           if (current() && !signal.aborted) this.socket.markUnauthorized();
           throw new Error(authFailureMessage());
         }
-        throw new Error(friendlyRequestError(err.error, res.status));
+        const reason = friendlyRequestError(err.error, res.status);
+        if (res.status === 502 || res.status === 504) throw new UnconfirmedRequestError(reason);
+        throw new Error(reason);
       }
-      const value = await res.json() as T;
+      const value = await res.json().catch(() => {
+        throw new UnconfirmedRequestError('The reply was incomplete. Check the session before trying again.');
+      }) as T;
       if (!current() && !allowStaleResult) throw new Error('The active host changed. Return to the original host to check the result.');
       return value;
     });
@@ -338,49 +343,77 @@ export class GatewayClient {
     attachments: MobileAttachmentDto[] | undefined,
     action: 'input' | 'steer',
   ): Promise<{ queued: boolean }> {
-    const current = this.requestScope();
-    const echoId = `${LOCAL_MESSAGE_ID_PREFIX}${crypto.randomUUID()}`;
-    this.transcriptStore.appendMessage(instanceId, {
-      id: echoId,
-      timestamp: Date.now(),
-      type: 'user',
-      content: message,
+    const host = this.hostStore.activeHost()?.id;
+    const current = () => this.hostStore.activeHost()?.id === host;
+    const id = `mobile-${crypto.randomUUID()}`;
+    const echoId = LOCAL_MESSAGE_ID_PREFIX + id;
+    const echo: MobileMessageDto = {
+      id: echoId, timestamp: Date.now(), type: 'user', content: message,
       hasAttachments: Boolean(attachments?.length),
-    });
-    let result: { queued?: boolean };
+    };
+    this.transcriptStore.appendMessage(instanceId, echo);
+    let result: MobileInputResponse;
     try {
-      const body: MobileSteerRequest = { message, attachments };
-      result = await this.request<MobileSteerResponse & { queued?: boolean }>(
-        'POST',
-        `/api/instances/${encodeURIComponent(instanceId)}/${action}`,
-        body,
-        true,
+      const body: MobileInputRequest = { message, attachments, idempotencyKey: id };
+      result = await this.request<MobileInputResponse>(
+        'POST', `/api/instances/${encodeURIComponent(instanceId)}/${action}`, body, true,
       );
-    } catch (err) {
+      if (!result?.ok || (result.duplicate && !result.queued)) throw new UnconfirmedInputError(id);
+    } catch (error) {
       if (current()) this.transcriptStore.removeMessage(instanceId, echoId);
-      throw err;
+      if (current() && hasAcceptedInput(this.messagesFor(instanceId), id)) return { queued: false };
+      if (!(error instanceof UnconfirmedRequestError || error instanceof UnconfirmedInputError)) throw error;
+      if (current()) {
+        const receipt = await this.checkDelivery(instanceId, id, action, current);
+        if (receipt) return receipt;
+      }
+      throw new UnconfirmedInputError(id);
     }
-    // The sending screen owns its original draft even after navigation. Return
-    // the acknowledgement without loading or removing data on the new host.
-    if (!current()) return { queued: result?.queued === true };
-    if (result?.queued) {
-      // The queue strip owns it now — it isn't in the transcript yet, and the
-      // host emits the real user bubble when it delivers.
-      this.transcriptStore.removeMessage(instanceId, echoId);
-      return { queued: true };
+    if (current()) {
+      if (result.queued) this.transcriptStore.removeMessage(instanceId, echoId);
+      else {
+        this.transcriptStore.acknowledgeEcho(echo);
+        void this.loadMessages(instanceId);
+      }
     }
-    // Reconcile with the authoritative buffer (drops the optimistic temp id).
-    void this.loadMessages(instanceId);
-    return { queued: false };
+    return { queued: result.queued === true };
+  }
+
+  /** Read back only. An optimistic bubble, matching text or a busy session cannot prove acceptance. */
+  private async checkDelivery(instanceId: string, id: string, action: 'input' | 'steer', current: () => boolean) {
+    const queued = () => this.snapshot()?.instances.find(row => row.id === instanceId)?.queuedMessages?.some(item => item.id === id);
+    if (queued()) return { queued: true };
+    // A queued message is absent from the transcript until the session is free.
+    // Check both in parallel. A failed read leaves delivery unknown.
+    const snapshot = this.snapshot();
+    const queueCheck = action === 'input' && snapshot
+      ? this.request<MobileSnapshot>('GET', '/api/snapshot').then(latest => {
+          if (current() && this.snapshot() === snapshot) this.updateSnapshot(latest);
+        })
+      : undefined;
+    await Promise.allSettled([this.loadMessages(instanceId), queueCheck]);
+    if (!current()) return null;
+    if (hasAcceptedInput(this.messagesFor(instanceId), id)) return { queued: false };
+    return queued() ? { queued: true } : null;
   }
 
   /** The host already has the complete message, including any attachments. */
   async sendQueuedNow(instanceId: string, queueId: string): Promise<void> {
-    const current = this.requestScope();
-    await this.request<MobileSteerResponse>(
-      'POST',
-      `/api/instances/${encodeURIComponent(instanceId)}/queue/${encodeURIComponent(queueId)}/send-now`,
-    );
+    const host = this.hostStore.activeHost()?.id;
+    const current = () => this.hostStore.activeHost()?.id === host;
+    try {
+      await this.request<MobileSteerResponse>(
+        'POST',
+        `/api/instances/${encodeURIComponent(instanceId)}/queue/${encodeURIComponent(queueId)}/send-now`,
+        undefined, true,
+      );
+    } catch (error) {
+      const accepted = () => current() && hasAcceptedInput(this.messagesFor(instanceId), queueId);
+      if (!accepted() && current() && error instanceof UnconfirmedRequestError) await this.loadMessages(instanceId);
+      if (!accepted()) throw error;
+      this.removeQueued(instanceId, queueId);
+      return;
+    }
     if (!current()) return;
     this.removeQueued(instanceId, queueId);
     void this.loadMessages(instanceId);

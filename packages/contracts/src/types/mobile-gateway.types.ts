@@ -344,6 +344,8 @@ export interface MobileAttachmentDto {
 }
 
 export interface MobileInputRequest {
+  /** The phone sends mobile-<UUID v4>. The same id follows it through the queue and transcript. */
+  idempotencyKey?: string;
   message: string;
   attachments?: MobileAttachmentDto[];
 }
@@ -359,6 +361,7 @@ export interface MobileInputResponse {
 export type MobileSteerRequest = MobileInputRequest;
 export interface MobileSteerResponse {
   ok: true;
+  duplicate?: boolean;
 }
 
 export interface MobileCancelledInputDto {

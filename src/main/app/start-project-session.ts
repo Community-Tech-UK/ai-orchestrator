@@ -63,7 +63,7 @@ function authorisedCaller(manager: Pick<Manager, 'getInstance'>, id: string) {
   return { caller, messageId: turn.messageId };
 }
 
-/** Restore only the mark start_project_session puts on its own temporary checks. */
+/** Restore only the mark given to temporary project checks at creation. */
 export async function rehideProjectSession(
   manager: Pick<InstanceManager, 'getInstance' | 'queueInstanceUpdate'>, callerId: string, sessionId: string,
 ) {
@@ -201,7 +201,6 @@ export function createProjectSessionStarter(manager: Manager) {
           agentOpenedBy: { kind: 'project', ownerId: sessionOwnerId(caller) },
           ...(provider ? { provider } : {}),
           ...(model ? { modelOverride: model } : {}),
-          ...(isInTemporaryFolder(folder.resolved, tmpdir()) ? { metadata: { automationHidden: true } } : {}),
           agentOpeningPrompt: {
             text: prompt,
             beforeDispatch: () => {

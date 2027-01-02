@@ -72,6 +72,7 @@ export const COORDINATOR_TO_NODE = {
   TERMINAL_KILL: 'terminal.kill',
   NODE_PING: 'node.ping',
   NODE_KEEP_AWAKE: 'node.keepAwake',
+  WINDOWS_JOB: 'windows.job',
   NODE_EXEC: 'node.exec',
   // WS15 stream durability: replay request after reconnect + cursor acks.
   STREAM_RESUME: 'node.streamResume',

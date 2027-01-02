@@ -1,3 +1,5 @@
+import { isHarnessLiveTest } from './live-test-context';
+import { dispatchWindowsJob } from '../remote-node/dispatch-windows-job';
 import { randomUUID } from 'node:crypto';
 import { isVisibleOutputMessage } from '../../shared/types/tool-outcome';
 import { getSettingsManager } from '../core/config/settings-manager';
@@ -565,6 +567,13 @@ export function createOrchestratorToolsStep(
             result,
           };
         },
+        windowsJob: payload => dispatchWindowsJob(payload, {
+          enabled: getSettingsManager().get('agentAdminActionsEnabled') === true,
+          trial: isHarnessLiveTest(),
+          thread: id => instanceManager.getInstance(id)?.historyThreadId,
+          resolve: id => resolveConnectedWorkerNode(nodeControl(), id),
+          send: sendServiceRpc,
+        }),
         execOnNode: async (args) => {
           const node = resolveConnectedWorkerNode(nodeControl(), args.node);
           assertNodeExecArgvPolicy(args.executable, args.args);

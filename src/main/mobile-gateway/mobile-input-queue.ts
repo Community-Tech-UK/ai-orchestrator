@@ -74,6 +74,12 @@ export interface QueuedInput {
   error?: string;
 }
 
+export class UnconfirmedDeliveryError extends MobileRouteError {
+  constructor() {
+    super('Delivery is uncertain. Check the conversation before sending this again.', 502);
+  }
+}
+
 class QueueDeliveryInProgressError extends Error {
   constructor() {
     super('Delivery has already started. This message cannot be returned to your draft or removed. Check the conversation before sending it again.');
@@ -125,7 +131,7 @@ export interface MobileInputQueueDeps {
    */
   isPaused(instanceId: string): boolean;
   /** Actual delivery. Rejects exactly like `InstanceManager.sendInput`. */
-  deliver(instanceId: string, message: string, attachments: FileAttachment[] | undefined, typedAt: number): Promise<void>;
+  deliver(instanceId: string, item: QueuedInput): Promise<void>;
   /** Called whenever the queue contents changed, so the snapshot can be re-broadcast. */
   onChange(instanceId: string): void;
   logger: {
@@ -141,6 +147,8 @@ export class MobileInputQueue {
   private readonly queues = new Map<string, QueuedInput[]>();
   /** Automatic and manual delivery share this lock, including during an interrupt. */
   private readonly draining = new Set<string>();
+  /** A ready edge can arrive after acceptance but before the queue continuation removes its head. */
+  private readonly recheck = new Set<string>();
   /** Exact items whose provider delivery has started and cannot be cancelled. */
   private readonly delivering = new Set<QueuedInput>();
   /** Pending follow-up drains, keyed by instance, so they can be cancelled. */
@@ -167,13 +175,14 @@ export class MobileInputQueue {
     instanceId: string,
     message: string,
     attachments?: FileAttachment[],
+    messageId?: string,
   ): QueuedInput | null {
     const queue = this.queues.get(instanceId) ?? [];
     if (queue.length >= MAX_QUEUED_PER_INSTANCE) {
       return null;
     }
     const item: QueuedInput = {
-      id: this.nextId(),
+      id: messageId ?? this.nextId(),
       message,
       attachments,
       enqueuedAt: this.now(),
@@ -212,6 +221,7 @@ export class MobileInputQueue {
     if (!item) return null;
     if (this.delivering.has(item)) throw new QueueDeliveryInProgressError();
     this.remove(instanceId, item);
+    if (this.size(instanceId)) this.scheduleFollowUp(instanceId);
     return item;
   }
 
@@ -230,10 +240,12 @@ export class MobileInputQueue {
     try {
       await send(item);
       this.remove(instanceId, item);
+    } catch (error) {
+      if (error instanceof UnconfirmedDeliveryError) this.failHead(instanceId, item, error.message);
+      throw error;
     } finally {
       this.delivering.delete(item);
-      this.draining.delete(instanceId);
-      if (this.size(instanceId) > 0) this.scheduleFollowUp(instanceId);
+      this.finishDrain(instanceId, item);
     }
   }
 
@@ -251,14 +263,13 @@ export class MobileInputQueue {
   /** Drop everything parked for an instance (session removed, gateway stopping). */
   clear(instanceId: string): void {
     this.cancelFollowUp(instanceId);
+    this.recheck.delete(instanceId);
     const dropped = this.queues.get(instanceId);
     if (!this.queues.delete(instanceId)) return;
     if (dropped?.length) {
-      // Last trace of text the user sent that will now never be delivered.
       this.deps.logger.warn('Dropping queued mobile messages for a gone session', {
         instanceId,
         count: dropped.length,
-        previews: dropped.map((item) => item.message.slice(0, 120)),
       });
     }
     this.deps.onChange(instanceId);
@@ -268,6 +279,15 @@ export class MobileInputQueue {
     for (const instanceId of this.followUps.keys()) this.cancelFollowUp(instanceId);
     this.queues.clear();
     this.draining.clear();
+    this.recheck.clear();
+  }
+
+  onStatusChange(instanceId: string): void {
+    if (this.draining.has(instanceId)) {
+      this.recheck.add(instanceId);
+      return;
+    }
+    void this.drain(instanceId);
   }
 
   /**
@@ -280,17 +300,28 @@ export class MobileInputQueue {
    * instance isn't ready, or a drain is already running for that instance.
    */
   async drain(instanceId: string): Promise<void> {
-    if (this.draining.has(instanceId)) return;
-    if (this.size(instanceId) === 0) return;
+    const head = this.queues.get(instanceId)?.[0];
+    if (!head || head.error || this.draining.has(instanceId)) return;
     this.draining.add(instanceId);
     try {
       await this.deliverNext(instanceId);
     } finally {
-      this.draining.delete(instanceId);
+      this.finishDrain(instanceId, head);
+    }
+  }
+
+  private finishDrain(instanceId: string, item: QueuedInput): void {
+    this.draining.delete(instanceId);
+    const requested = this.recheck.delete(instanceId);
+    const queue = this.queues.get(instanceId);
+    if (!queue?.length || queue[0].error) return;
+    if (requested && !queue.includes(item)) {
+      void this.drain(instanceId);
+      return;
     }
     // Safety net for the case where delivery produced no status edge at all;
     // a no-op when the session is (correctly) busy with the message we just sent.
-    if (this.size(instanceId) > 0) this.scheduleFollowUp(instanceId);
+    this.scheduleFollowUp(instanceId);
   }
 
   private async deliverNext(instanceId: string): Promise<void> {
@@ -317,10 +348,10 @@ export class MobileInputQueue {
     // the provider promise is outstanding, including during synchronous callbacks.
     this.delivering.add(head);
     try {
-      await this.deps.deliver(instanceId, head.message, head.attachments, head.enqueuedAt);
+      await this.deps.deliver(instanceId, head);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      if (head.attempts >= MAX_DELIVERY_ATTEMPTS) {
+      if (err instanceof UnconfirmedDeliveryError || head.attempts >= MAX_DELIVERY_ATTEMPTS) {
         this.failHead(instanceId, head, reason);
       } else {
         this.deps.logger.warn('Mobile queued message delivery failed; will retry', {

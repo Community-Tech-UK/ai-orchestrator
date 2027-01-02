@@ -252,7 +252,7 @@ describe('MobileGatewayServer with a second person', () => {
 
     expect(res.status).toBe(200);
     expect(source.sendInput).toHaveBeenCalledWith('member-session', 'hello', undefined, {
-      origin: { kind: 'person', typedAt: expect.any(Number) },
+      origin: { kind: 'person', typedAt: expect.any(Number) }, onProviderInputDelivered: expect.any(Function),
     });
   });
 

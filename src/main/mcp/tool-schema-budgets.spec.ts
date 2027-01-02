@@ -112,7 +112,11 @@ const BUDGET = {
   // 4,276 bytes with their patterns left out: 115,324 measured; next 1 KiB ceiling is 115,712. None is a core tool, so the
   // deferred and stable lists did not move.
   // 30 Dec 2026 (merge): `rerun_specs` and the six mail tools together: 115,630 measured, so the ceiling stays 115,712.
-  orchestratorFull: { bytes: 115712, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Jan 2, Windows jobs. The new deferred tool includes the resource bounds and both hashes.
+  // Measured 116,535 bytes after trimming the date schema and remote-agent hint. Keep the prior
+  // ceiling for all other tools and round the combined list to the next KiB.
+  orchestratorBeforeWindowsJobs: { bytes: 115712, render: () => all().filter(tool => tool.name !== 'windows_job'), measure: measureOrchestratorToolSchemaBytes },
+  orchestratorFull: { bytes: 116736, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

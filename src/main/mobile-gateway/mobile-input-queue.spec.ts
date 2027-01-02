@@ -4,6 +4,7 @@ import {
   MAX_DELIVERY_ATTEMPTS,
   MAX_QUEUED_PER_INSTANCE,
   MobileInputQueue,
+  UnconfirmedDeliveryError,
   handleMobileQueueRoutes,
   isReadyForQueuedInput,
   shouldQueueInput,
@@ -132,10 +133,10 @@ describe('MobileInputQueue', () => {
     // One per ready edge, exactly like the desktop queue.
     h.setStatus('idle');
     await h.queue.drain('i1');
-    expect(h.deliver.mock.calls.map((c) => c[1])).toEqual(['first']);
+    expect(h.deliver.mock.calls.map((c) => c[1].message)).toEqual(['first']);
 
     await h.queue.drain('i1');
-    expect(h.deliver.mock.calls.map((c) => c[1])).toEqual(['first', 'second']);
+    expect(h.deliver.mock.calls.map((c) => c[1].message)).toEqual(['first', 'second']);
     expect(h.queue.size('i1')).toBe(0);
     expect(h.queue.toDto('i1')).toBeUndefined();
   });
@@ -158,7 +159,9 @@ describe('MobileInputQueue', () => {
     h.queue.enqueue('i1', 'typed while busy');
     h.setStatus('idle');
     await h.queue.drain('i1');
-    expect(h.deliver).toHaveBeenCalledWith('i1', 'typed while busy', undefined, 1000);
+    expect(h.deliver).toHaveBeenCalledWith('i1', {
+      id: 'q1', message: 'typed while busy', attachments: undefined, enqueuedAt: 1000, attempts: 1,
+    });
   });
 
   it('re-checks a still-loaded queue when a delivery produced no status edge', async () => {
@@ -252,6 +255,16 @@ describe('MobileInputQueue', () => {
     expect(h.deliver).toHaveBeenCalledTimes(MAX_DELIVERY_ATTEMPTS);
   });
 
+  it('parks uncertain delivery immediately and never retries it automatically', async () => {
+    h.queue.enqueue('i1', 'first');
+    h.setStatus('idle');
+    h.deliver.mockRejectedValue(new UnconfirmedDeliveryError());
+    await h.queue.drain('i1');
+    await h.queue.drain('i1');
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(h.queue.toDto('i1')?.[0].error).toContain('uncertain');
+  });
+
   it('resumes the queue once the failed head is cancelled', async () => {
     h.setStatus('idle');
     h.queue.enqueue('i1', 'first');
@@ -266,7 +279,9 @@ describe('MobileInputQueue', () => {
 
     h.deliver.mockResolvedValue(undefined);
     await h.queue.drain('i1');
-    expect(h.deliver).toHaveBeenLastCalledWith('i1', 'second', undefined, 1000);
+    expect(h.deliver).toHaveBeenLastCalledWith('i1', {
+      id: 'q2', message: 'second', attachments: undefined, enqueuedAt: 1000, attempts: 1,
+    });
     expect(h.queue.size('i1')).toBe(0);
   });
 
@@ -299,7 +314,9 @@ describe('MobileInputQueue', () => {
 
     h.setPaused(false);
     await h.queue.drain('i1');
-    expect(h.deliver).toHaveBeenCalledWith('i1', 'first', undefined, 1000);
+    expect(h.deliver).toHaveBeenCalledWith('i1', {
+      id: 'q1', message: 'first', attachments: undefined, enqueuedAt: 1000, attempts: 1,
+    });
   });
 
   it('refuses to queue past the per-instance cap', () => {

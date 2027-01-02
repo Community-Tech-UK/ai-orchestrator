@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Harness Windows approvals</string>
+    <key>CFBundleIdentifier</key><string>uk.co.communitytech.harness.windowsapprovals</string>
+    <key>CFBundleExecutable</key><string>HarnessWindowsApprovals</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect directly to the Windows computer you choose to review and approve jobs.</string>
+</dict>
+</plist>

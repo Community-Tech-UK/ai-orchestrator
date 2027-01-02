@@ -1106,7 +1106,8 @@ describe('MobileGatewayServer', () => {
       method: 'POST',
       body: JSON.stringify({ message: 'queued-first' }),
     });
-    expect((await queuedRes.json()).queued).toBe(true);
+    const parked = await queuedRes.json();
+    expect(parked.queued).toBe(true);
     expect(source.sendInput).not.toHaveBeenCalled();
 
     let resolveDrain: () => void = () => {};
@@ -1121,7 +1122,9 @@ describe('MobileGatewayServer', () => {
     source.instances[0].status = 'idle';
     source.emit('instance:state-update', { instanceId: 'a', status: 'idle' });
     await vi.waitFor(() => expect(source.sendInput).toHaveBeenCalledTimes(1));
-    expect(source.sendInput).toHaveBeenNthCalledWith(1, 'a', 'queued-first', undefined, { origin: { kind: 'person', typedAt: expect.any(Number) } });
+    expect(source.sendInput).toHaveBeenNthCalledWith(1, 'a', 'queued-first', undefined, {
+      userMessageId: parked.queueId, origin: { kind: 'person', typedAt: expect.any(Number) }, onProviderInputDelivered: expect.any(Function),
+    });
 
     // A fresh direct send arrives while the drain above is still in flight.
     const directRes = await authed(token, '/api/instances/a/input', {
@@ -1146,7 +1149,9 @@ describe('MobileGatewayServer', () => {
     source.emit('instance:state-update', { instanceId: 'a', status: 'busy' });
     source.emit('instance:state-update', { instanceId: 'a', status: 'idle' });
     await vi.waitFor(() => expect(source.sendInput).toHaveBeenCalledTimes(2));
-    expect(source.sendInput).toHaveBeenNthCalledWith(2, 'a', 'direct-second', undefined, { origin: { kind: 'person', typedAt: expect.any(Number) } });
+    expect(source.sendInput).toHaveBeenNthCalledWith(2, 'a', 'direct-second', undefined, {
+      userMessageId: directBody.queueId, origin: { kind: 'person', typedAt: expect.any(Number) }, onProviderInputDelivered: expect.any(Function),
+    });
   });
 
   it('routes input to sendInput when the session is ready', async () => {
@@ -1158,7 +1163,9 @@ describe('MobileGatewayServer', () => {
     });
     expect(res.status).toBe(200);
     expect((await res.json()).queued).toBeUndefined();
-    expect(source.sendInput).toHaveBeenCalledWith('a', 'do the thing', undefined, { origin: { kind: 'person', typedAt: expect.any(Number) } });
+    expect(source.sendInput).toHaveBeenCalledWith('a', 'do the thing', undefined, {
+      origin: { kind: 'person', typedAt: expect.any(Number) }, onProviderInputDelivered: expect.any(Function),
+    });
   });
 
   // ---- queue-while-busy (mobile parity with the desktop composer queue) ----

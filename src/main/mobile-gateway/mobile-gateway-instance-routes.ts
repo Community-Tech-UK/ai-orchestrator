@@ -39,6 +39,7 @@ import {
   handleMobileQueueRoutes,
   MobileInputQueue,
   shouldQueueInput,
+  UnconfirmedDeliveryError,
 } from "./mobile-input-queue";
 import { isValidMobileAttachments, validateMobileInput } from './mobile-input-validation';
 import { ProviderAccountProfileIdSchema } from '@contracts/schemas/provider-account';
@@ -48,6 +49,11 @@ import type { PersonInputOrigin } from '../../shared/types/input-provenance.type
 import type { QuotaAccountProfile } from '../../shared/utils/provider-quota-account-sections';
 import { buildMobileCreateConfig } from './mobile-gateway-create-config';
 import { MobileSessionRequestError } from './mobile-gateway-member-session';
+import { findMessageDeliveryTarget } from '../instance/message-delivery';
+import type { InstanceSendInputOptions } from '../instance/instance-input-cancellation';
+
+type DeliveryOptions = Pick<InstanceSendInputOptions, 'userMessageId' | 'onProviderInputDelivered'>;
+const MOBILE_MESSAGE_ID = /^mobile-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const MESSAGE_REPLAY_LIMIT = 300;
 const VALID_REASONING_EFFORTS = new Set<string>(REASONING_EFFORTS);
@@ -70,9 +76,9 @@ export interface GatewayInstanceSource extends EmitterLike {
     instanceId: string,
     message: string,
     attachments?: FileAttachment[],
-    options?: { origin?: PersonInputOrigin },
+    options?: DeliveryOptions & { origin?: PersonInputOrigin },
   ): Promise<void>;
-  steerInput(instanceId: string, message: string, attachments?: FileAttachment[], origin?: PersonInputOrigin): Promise<void>;
+  steerInput(instanceId: string, message: string, attachments?: FileAttachment[], origin?: PersonInputOrigin, delivery?: DeliveryOptions): Promise<void>;
   interruptInstance(instanceId: string, origin?: InterruptOrigin): boolean;
   terminateInstance(instanceId: string, graceful?: boolean): Promise<void>;
   resumeAfterDeferredPermission(
@@ -132,8 +138,8 @@ export class MobileGatewayInstanceRoutes {
       getInstance: (instanceId) => this.source().getInstance(instanceId),
       isPaused: (instanceId) =>
         this.deps.getPauseState().isPaused || this.sendInFlight.has(instanceId),
-      deliver: (instanceId, message, attachments, typedAt) =>
-        this.dispatchSend("input", instanceId, message, attachments, typedAt),
+      deliver: (instanceId, item) =>
+        this.dispatchSend("input", instanceId, item.message, item.attachments, item.enqueuedAt, item.id),
       onChange: () => this.deps.scheduleSnapshotBroadcast(),
       logger: deps.logger,
     });
@@ -180,12 +186,8 @@ export class MobileGatewayInstanceRoutes {
         this.handleMessages(res, instanceId, url);
         return true;
       }
-      if (action === "input" && method === "POST") {
-        await this.handleInput(req, res, instanceId);
-        return true;
-      }
-      if (action === "steer" && method === "POST") {
-        await this.handleSteer(req, res, instanceId);
+      if ((action === "input" || action === "steer") && method === "POST") {
+        await this.handleInput(req, res, instanceId, action);
         return true;
       }
       if (action === "respond" && method === "POST") {
@@ -218,8 +220,10 @@ export class MobileGatewayInstanceRoutes {
 
     if (method === "POST" && segments.length === 6 && segments[3] === "queue" && segments[5] === "send-now") {
       const instanceId = decodeURIComponent(segments[2]);
-      await this.inputQueue.sendNow(instanceId, decodeURIComponent(segments[4]), item =>
-        this.dispatchSend("steer", instanceId, item.message, item.attachments, item.enqueuedAt));
+      await this.inputQueue.sendNow(instanceId, decodeURIComponent(segments[4]), item => {
+        this.deps.markCompletionViewed(instanceId);
+        return this.dispatchSend("steer", instanceId, item.message, item.attachments, item.enqueuedAt, item.id);
+      });
       sendJsonResponse(res, 200, { ok: true } satisfies MobileSteerResponse);
       return true;
     }
@@ -243,7 +247,7 @@ export class MobileGatewayInstanceRoutes {
   }
 
   drain(instanceId: string): void {
-    void this.inputQueue.drain(instanceId);
+    this.inputQueue.onStatusChange(instanceId);
   }
 
   drainAll(): void {
@@ -311,6 +315,7 @@ export class MobileGatewayInstanceRoutes {
     req: IncomingMessage,
     res: ServerResponse,
     instanceId: string,
+    action: "input" | "steer",
   ): Promise<void> {
     const body = validateMobileInput(await readJsonBody(req).catch(() => null));
     if (!body) {
@@ -323,26 +328,25 @@ export class MobileGatewayInstanceRoutes {
       sendJsonResponse(res, 404, { error: "Instance not found" });
       return;
     }
-    this.deps.markCompletionViewed(instanceId);
-
-    const idempotencyKey =
-      typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
-    if (
-      idempotencyKey &&
-      getIdempotencyStore().isDuplicate(
-        IdempotencyStore.compose("input", instanceId, idempotencyKey),
-      )
-    ) {
-      const duplicate: MobileInputResponse = { ok: true, duplicate: true };
-      sendJsonResponse(res, 200, duplicate);
+    const key = body.idempotencyKey;
+    // Only phone-generated ids can name a transcript row. Older clients may send arbitrary dedupe keys.
+    const messageId = key && MOBILE_MESSAGE_ID.test(key) ? key : undefined;
+    const existingQueueItem = messageId && this.queuedMessages(instanceId)?.find(item => item.id === messageId);
+    if (existingQueueItem || (messageId && findMessageDeliveryTarget(instance, messageId)) ||
+        (key && getIdempotencyStore().isDuplicate(IdempotencyStore.compose("input", instanceId, key)))) {
+      sendJsonResponse(res, 200, {
+        ok: true, duplicate: true, ...(existingQueueItem ? { queued: true, queueId: existingQueueItem.id } : {}),
+      } satisfies MobileInputResponse);
       return;
     }
-
-    if (
-      shouldQueueInput(instance, this.deps.getPauseState().isPaused) ||
-      this.sendInFlight.has(instanceId)
-    ) {
-      const parked = this.inputQueue.enqueue(instanceId, message, attachments);
+    if (action === "steer" && this.sendInFlight.has(instanceId)) {
+      sendJsonResponse(res, 409, { error: "Another message is still being sent. Try again in a moment." });
+      return;
+    }
+    this.deps.markCompletionViewed(instanceId);
+    if (action === "input" && (shouldQueueInput(instance, this.deps.getPauseState().isPaused) ||
+        this.sendInFlight.has(instanceId) || this.inputQueue.size(instanceId) > 0)) {
+      const parked = this.inputQueue.enqueue(instanceId, message, attachments, messageId);
       if (!parked) {
         sendJsonResponse(res, 429, {
           error:
@@ -360,27 +364,8 @@ export class MobileGatewayInstanceRoutes {
       return;
     }
 
-    await this.dispatchSend("input", instanceId, message, attachments, Date.now());
-    const sent: MobileInputResponse = { ok: true };
-    sendJsonResponse(res, 200, sent);
-  }
-
-  private async handleSteer(req: IncomingMessage, res: ServerResponse, instanceId: string): Promise<void> {
-    const body = validateMobileInput(await readJsonBody(req).catch(() => null));
-    if (!body) {
-      sendJsonResponse(res, 400, { error: 'Invalid message or attachments' });
-      return;
-    }
-    if (!this.source().getInstance(instanceId)) {
-      sendJsonResponse(res, 404, { error: 'Instance not found' });
-      return;
-    }
-    if (this.sendInFlight.has(instanceId)) {
-      sendJsonResponse(res, 409, { error: "Another message is still being sent. Try again in a moment." });
-      return;
-    }
-    await this.dispatchSend("steer", instanceId, body.message, body.attachments, Date.now());
-    sendJsonResponse(res, 200, { ok: true } satisfies MobileSteerResponse);
+    await this.dispatchSend(action, instanceId, message, attachments, Date.now(), messageId);
+    sendJsonResponse(res, 200, { ok: true } satisfies MobileInputResponse);
   }
 
   private async dispatchSend(
@@ -389,18 +374,32 @@ export class MobileGatewayInstanceRoutes {
     message: string,
     attachments: FileAttachment[] | undefined,
     typedAt: number,
+    userMessageId: string | undefined,
   ): Promise<void> {
     this.sendInFlight.add(instanceId);
     try {
-      revealHiddenAutomationSession(this.source(), instanceId); // operator took it over
+      const source = this.source();
+      revealHiddenAutomationSession(source, instanceId);
       const origin: PersonInputOrigin = { kind: 'person', typedAt };
-      if (action === "steer") {
-        this.deps.markCompletionViewed(instanceId);
-        // The manager owns status races and compaction, including a turn that just finished.
-        await this.source().steerInput(instanceId, message, attachments, origin);
-      } else {
-        await this.source().sendInput(instanceId, message, attachments, { origin });
-      }
+      // Some adapters keep the promise open until the reply ends. A later turn failure
+      // must never requeue an input the provider has already taken.
+      await new Promise<void>((resolve, reject) => {
+        let accepted = false;
+        const delivery = { userMessageId, onProviderInputDelivered: () => { accepted = true; resolve(); } };
+        const turn = action === "steer"
+          ? source.steerInput(instanceId, message, attachments, origin, delivery)
+          : source.sendInput(instanceId, message, attachments, { origin, ...delivery });
+        turn.then(resolve, error => {
+          if (accepted) this.deps.logger.warn('Mobile turn ended with an error after acceptance', { instanceId });
+          else reject(error);
+        });
+      });
+    } catch (error) {
+      const instance = this.source().getInstance(instanceId);
+      const state = instance && findMessageDeliveryTarget(instance, userMessageId)?.metadata?.['deliveryState'];
+      if (state === 'accepted') return;
+      if (state === 'uncertain') throw new UnconfirmedDeliveryError();
+      throw error;
     } finally {
       this.sendInFlight.delete(instanceId);
     }

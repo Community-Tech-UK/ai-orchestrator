@@ -107,6 +107,10 @@ export class ConversationComponent {
     return { status: request.kind === 'user-action' ? 'waiting_for_input' : 'waiting_for_permission' };
   });
   protected readonly activityColor = computed(() => displayStatusColor(this.presentedStatus()));
+  protected readonly contextLabel = computed(() => {
+    const percentage = this.instance()?.contextPercentage;
+    return percentage === undefined ? 'unknown' : Math.round(percentage) + '%';
+  });
   protected readonly autoApproval = computed(() => {
     const enabled = this.instance()?.autoApprove;
     return enabled === undefined ? 'unknown' : enabled ? 'on' : 'off';

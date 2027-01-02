@@ -146,6 +146,9 @@ function builtInDenyReasonForApp(
   app: DesktopAppDescriptor,
   level: ComputerUseAutonomyLevel,
 ): string | undefined {
+  if (appNameFields(app).some(field => /^(uk\.co\.communitytech\.harness\.windowsapprovals|Harness Windows approvals)$/i.test(field))) {
+    return 'built-in hard deny';
+  }
   if (level !== 'unrestricted' && matchesSelfControl(app)) {
     return 'harness self-control denied';
   }

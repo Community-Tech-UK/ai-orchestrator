@@ -123,6 +123,7 @@ import { dispatchAdminActionCliRpc, isAdminActionCliRpcMethod } from './orchestr
 import { dispatchHomeBaseCliRpc, isHomeBaseCliRpcMethod } from './orchestrator-tools-rpc-home-base';
 import { dispatchCopilotAccountCliRpc, isCopilotAccountCliRpcMethod, type CopilotAccountCliOperations } from './orchestrator-tools-rpc-copilot-account';
 import { dispatchBrowserCredentialsCliRpc, isBrowserCredentialsCliRpcMethod } from './orchestrator-tools-rpc-browser-credentials';
+import { WindowsJobArgs } from '../remote-node/windows-job';
 import { MAIL_TOOL_NAMES } from './orchestrator-mail-tools';
 import { dispatchToolRevealRpc, isToolRevealRpcMethod, OrchestratorToolRevealStore } from './orchestrator-tools-rpc-tool-reveal';
 
@@ -130,8 +131,8 @@ const logger = getLogger('OrchestratorToolsRpcServer');
 
 /** Per-surface tool scoping for spawn-depth defense-in-depth. */
 const ORCHESTRATOR_TOOLSETS = createToolsetRegistry([
-  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', ...MAIL_TOOL_NAMES, 'exec_on_node', 'account_trial', 'codex_test_profile', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
-  { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial', '!codex_test_profile', '!start_project_session'] },
+  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'start_project_session', ...MAIL_TOOL_NAMES, 'exec_on_node', 'windows_job', 'account_trial', 'codex_test_profile', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
+  { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!windows_job', '!account_trial', '!codex_test_profile', '!start_project_session'] },
 ]);
 
 const DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024;
@@ -250,6 +251,7 @@ export class OrchestratorToolsRpcServer {
   private readonly readInstanceOutput: ReadInstanceOutputFn | null;
   private readonly terminateNodeInstances: TerminateNodeInstancesFn | null;
   private readonly sendNodeInput: SendNodeInputFn | null;
+  private readonly windowsJob: NodeConnectionToolContext['windowsJob'];
   private readonly resetNodeConnection: ResetNodeConnectionFn | null;
   private readonly issueRemoteNodePairing: IssueRemoteNodePairingFn | null;
   private readonly installTestBrowserExtension: InstallTestBrowserExtensionFn | null;
@@ -327,6 +329,7 @@ export class OrchestratorToolsRpcServer {
     this.readInstanceOutput = options.readInstanceOutput ?? null;
     this.terminateNodeInstances = options.terminateNodeInstances ?? null;
     this.sendNodeInput = options.sendNodeInput ?? null;
+    this.windowsJob = options.windowsJob;
     this.resetNodeConnection = options.resetNodeConnection ?? null;
     this.issueRemoteNodePairing = options.issueRemoteNodePairing ?? null;
     this.installTestBrowserExtension = options.installTestBrowserExtension ?? null;
@@ -518,18 +521,12 @@ export class OrchestratorToolsRpcServer {
         }
         return tool.handler(validated);
       }
-      case 'orchestrator_tools.reset_node_connection': {
-        const validated = ResetNodeConnectionArgsSchema.parse(params.payload);
-        const tool = this.getToolsForInstance(params.instanceId, abortSignal).find((t) => t.name === 'reset_node_connection');
-        if (!tool) throw new Error('reset_node_connection tool unavailable');
-        return tool.handler(validated);
-      }
-      case 'orchestrator_tools.issue_remote_node_pairing': {
-        const validated = IssueRemoteNodePairingArgsSchema.parse(params.payload);
-        const tool = this.getToolsForInstance(params.instanceId, abortSignal).find((t) => t.name === 'issue_remote_node_pairing');
-        if (!tool) throw new Error('issue_remote_node_pairing tool unavailable');
-        return tool.handler(validated);
-      }
+      case 'orchestrator_tools.windows_job':
+        return this.dispatchValidatedTool('windows_job', WindowsJobArgs, params, abortSignal);
+      case 'orchestrator_tools.reset_node_connection':
+        return this.dispatchValidatedTool('reset_node_connection', ResetNodeConnectionArgsSchema, params, abortSignal);
+      case 'orchestrator_tools.issue_remote_node_pairing':
+        return this.dispatchValidatedTool('issue_remote_node_pairing', IssueRemoteNodePairingArgsSchema, params, abortSignal);
       case 'orchestrator_tools.install_test_browser_extension':
         return this.dispatchValidatedTool('install_test_browser_extension', InstallTestBrowserExtensionArgsSchema, params, abortSignal);
       case 'orchestrator_tools.restore_test_browser_extension':
@@ -823,6 +820,7 @@ export class OrchestratorToolsRpcServer {
         readInstanceOutput: this.readInstanceOutput,
         terminateNodeInstances: this.terminateNodeInstances,
         sendNodeInput: this.sendNodeInput,
+        windowsJob: this.windowsJob,
         resetNodeConnection: this.resetNodeConnection,
         issueRemoteNodePairing: this.issueRemoteNodePairing,
         installTestBrowserExtension: this.installTestBrowserExtension,
@@ -868,6 +866,7 @@ export class OrchestratorToolsRpcServer {
       readInstanceOutput: this.readInstanceOutput,
       terminateNodeInstances: this.terminateNodeInstances,
         sendNodeInput: this.sendNodeInput,
+      windowsJob: this.windowsJob,
       resetNodeConnection: this.resetNodeConnection,
       issueRemoteNodePairing: this.issueRemoteNodePairing,
       installTestBrowserExtension: this.installTestBrowserExtension,

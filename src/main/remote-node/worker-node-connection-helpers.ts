@@ -51,6 +51,7 @@ export function parseBoundedServiceRpcResponse<T>(
  * `debug` to keep the signal clean.
  */
 export const WORK_DISPATCH_METHODS = new Set<string>([
+  COORDINATOR_TO_NODE.WINDOWS_JOB,
   COORDINATOR_TO_NODE.NODE_EXEC,
   COORDINATOR_TO_NODE.INSTANCE_SEND_RAW,
   COORDINATOR_TO_NODE.INSTANCE_CHANGE_MODEL,

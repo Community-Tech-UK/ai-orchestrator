@@ -83,6 +83,60 @@ describe('GatewayClient.sendInput', () => {
   });
 });
 
+describe('Mobile delivery confirmation', () => {
+  function connected() {
+    vi.stubGlobal('WebSocket', class { close() { /* no network */ } });
+    const gateway = makeClient();
+    gateway.fetchMock.mockResolvedValueOnce(jsonResponse([]));
+    TestBed.tick();
+    gateway.fetchMock.mockClear();
+    return gateway;
+  }
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  it('retires an acknowledged placeholder on the next successful refresh from an older host', async () => {
+    const { client, fetchMock } = connected();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true })).mockRejectedValueOnce(new TypeError('Disconnected'));
+    await client.sendInput('a', 'same');
+    await vi.waitFor(() => expect(client.messageStateFor('a').status).toBe('error'));
+    expect(client.messagesFor('a').map(row => row.content)).toEqual(['same']);
+    const hostRow = { id: 'host-message', type: 'user', timestamp: Date.now(), content: 'same' };
+    fetchMock.mockResolvedValue(jsonResponse([hostRow]));
+    await client.loadMessages('a');
+    expect(client.messagesFor('a')).toEqual([hostRow]);
+    await client.loadMessages('a');
+    expect(client.messagesFor('a')).toEqual([hostRow]);
+  });
+
+  it.each(['sendInput', 'steerInput'] as const)('keeps a confirmed %s when the HTTP reply times out', async action => {
+    const { client, fetchMock } = connected();
+    vi.useFakeTimers();
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => undefined));
+    const pending = client[action]('a', 'same');
+    const id = JSON.parse(fetchMock.mock.calls[0][1].body).idempotencyKey ?? 'old-host-id';
+    const message = { id, type: 'user' as const, timestamp: Date.now(), content: 'same', metadata: { deliveryState: 'accepted' } };
+    client['applyOutput']({ instanceId: 'a', seq: 1, message });
+    client['applyOutput']({ instanceId: 'a', seq: 2, message: { ...message, id: 'answer', type: 'assistant', content: 'Working' } });
+    const result = expect(pending).resolves.toEqual(action === 'sendInput' ? { queued: false } : undefined);
+    await vi.advanceTimersByTimeAsync(MOBILE_REQUEST_TIMEOUT_MS);
+    await result;
+    expect(client.messagesFor('a').map(row => row.id)).toEqual([id, 'answer']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a missed receipt by id on reconnect without posting again', async () => {
+    const { client, fetchMock } = connected();
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init.method === 'POST') throw new TypeError('offline');
+      const id = JSON.parse(fetchMock.mock.calls[0][1].body).idempotencyKey;
+      return jsonResponse([{ id, timestamp: 2, content: 'same', type: 'user', metadata: { deliveryState: 'accepted' } }]);
+    });
+    await expect(client.sendInput('a', 'same')).resolves.toEqual({ queued: false });
+    expect(fetchMock.mock.calls.filter(([,init]) => init.method === 'POST')).toHaveLength(1);
+    expect(client.messagesFor('a')).toHaveLength(1);
+  });
+});
+
 describe('GatewayClient.steerInput', () => {
   beforeEach(() => vi.stubGlobal('WebSocket', class {
     close(): void { /* no network in this HTTP boundary test */ }
@@ -102,7 +156,9 @@ describe('GatewayClient.steerInput', () => {
     const pending = client.steerInput('a', 'Change course', attachments);
     expect(client.messagesFor('a')).toEqual([expect.objectContaining({ content: 'Change course', hasAttachments: true })]);
     expect(fetchMock.mock.calls[0][0]).toBe('http://100.64.0.1:8899/api/instances/a/steer');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ message: 'Change course', attachments });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      message: 'Change course', attachments, idempotencyKey: expect.stringMatching(/^mobile-[a-f0-9-]{36}$/),
+    });
     finish(jsonResponse({ ok: true }));
     await pending;
     await vi.waitFor(() => expect(client.messagesFor('a').map(message => message.id)).toEqual(['host-message']));

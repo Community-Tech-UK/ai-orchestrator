@@ -1,7 +1,5 @@
 import type { MobileInputRequest } from '../../shared/types/mobile-gateway.types';
 
-type ValidatedInput = MobileInputRequest & { idempotencyKey?: string };
-
 function plainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -22,7 +20,7 @@ export function isValidMobileAttachments(attachments: unknown): boolean {
 }
 
 /** Shared strict boundary for Send and Steer. Errors never include message/attachment data. */
-export function validateMobileInput(body: unknown): ValidatedInput | null {
+export function validateMobileInput(body: unknown): MobileInputRequest | null {
   if (!plainObject(body) || Object.keys(body).some(key => !['message', 'attachments', 'idempotencyKey'].includes(key))) return null;
   if (body['message'] !== undefined && typeof body['message'] !== 'string') return null;
   const message = (body['message'] ?? '') as string;
@@ -33,5 +31,5 @@ export function validateMobileInput(body: unknown): ValidatedInput | null {
   const idempotencyKey = body['idempotencyKey'];
   if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || idempotencyKey.length > 500)) return null;
   return { message, ...(attachments === undefined ? {} : { attachments }),
-    ...(idempotencyKey === undefined ? {} : { idempotencyKey }) } as ValidatedInput;
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey }) } as MobileInputRequest;
 }

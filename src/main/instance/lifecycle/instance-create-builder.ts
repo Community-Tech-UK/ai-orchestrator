@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { posix, win32 } from 'node:path';
 import type { AgentProfile } from '../../../shared/types/agent.types';
 import { LIMITS } from '../../../shared/constants/limits';
 import type { Instance, InstanceCreateConfig } from '../../../shared/types/instance.types';
@@ -12,6 +14,7 @@ import {
 import { getSeededInitialUserMessage } from './initial-user-message';
 import { markFreshInitialSubmission } from './initial-submission-capture';
 import { crossPlatformBasename } from '../../../shared/utils/cross-platform-path';
+import { isInTemporaryFolder } from '../../../shared/utils/throwaway-chat';
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
 import { isLinearRunSession, linearRunSessionMark } from '../../../shared/utils/linear-run-session';
 import { isMailTriageSession, mailTriageMark } from '../../mail-watch/mail-triage-tools';
@@ -60,7 +63,7 @@ export function buildInstanceRecord(
     ? buildLocalModelRuntimeSummary(localModelTarget)
     : config.runtimeSummary;
 
-  const metadata = inheritParentMarks(config, options);
+  const metadata = initialMetadata(config, options);
   const failoverProviders = isMailTriageSession(metadata) ? undefined : config.failoverProviders ?? options.defaultFailoverProviders;
   const instance: Instance = {
     id: generateInstanceId(providerKey),
@@ -189,12 +192,20 @@ export function buildInstanceRecord(
  * A session a Linear run session starts is one too, at any depth (`linear-run-session.ts`). So is one that a session
  * held to reading an email starts (`mail-triage-tools.ts`): its task can repeat what the email said.
  */
-function inheritParentMarks(
+function initialMetadata(
   config: InstanceCreateConfig,
   options: BuildInstanceRecordOptions,
 ): InstanceCreateConfig['metadata'] {
   const parent = config.parentId ? options.getParent(config.parentId) : undefined;
-  const marks = { ...linearRunSessionMark(isLinearRunSession(parent?.metadata)), ...mailTriageMark(isMailTriageSession(parent?.metadata)) };
+  const paths = config.workingDirectory.startsWith('/') ? posix : win32;
+  const marks = {
+    ...linearRunSessionMark(isLinearRunSession(parent?.metadata)),
+    ...mailTriageMark(isMailTriageSession(parent?.metadata)),
+    // Both project checks and account trials have an agent opening prompt. A person
+    // opening the same folder or explicitly restoring a saved chat does not.
+    ...(config.agentOpeningPrompt && isInTemporaryFolder(paths.normalize(config.workingDirectory), tmpdir())
+      ? { automationHidden: true } : {}),
+  };
   return Object.keys(marks).length > 0 ? { ...config.metadata, ...marks } : config.metadata;
 }
 

@@ -5,6 +5,8 @@ import type { ExtensionTestInstallToolResult } from '../remote-node/extension-te
 import type { TestBrowserProbeToolResult } from '../remote-node/test-browser-probe-service';
 import { TEST_BROWSER_PROBE_MAX_WAIT_MS, TEST_BROWSER_PROBE_MIN_WAIT_MS } from '../remote-node/test-browser-probe-rpc';
 
+import { WindowsJobArgs, windowsJobDescription, windowsJobInput, type WindowsJobRequest } from '../remote-node/windows-job';
+
 const RESET_NODE_CONNECTION_DESCRIPTION =
   'Close a connected worker node\'s coordinator WebSocket WITHOUT revoking it; the worker reconnects on its own backoff. '
   + 'Use when a node is connected but its traffic is not flowing, e.g. browser_health shows relay_not_forwarding or the '
@@ -112,6 +114,7 @@ export type RestoreTestBrowserExtensionFn = (
 ) => Promise<ExtensionTestInstallToolResult>;
 
 export interface NodeConnectionToolContext {
+  windowsJob?: (args: WindowsJobRequest) => Promise<unknown>;
   resetNodeConnection?: ResetNodeConnectionFn | null;
   issueRemoteNodePairing?: IssueRemoteNodePairingFn | null;
   installTestBrowserExtension?: InstallTestBrowserExtensionFn | null;
@@ -158,6 +161,14 @@ export function createNodeConnectionToolDefinitions(
   context: NodeConnectionToolContext & { instanceId?: string | null },
 ): McpServerToolDefinition[] {
   return [{
+    name: 'windows_job',
+    description: windowsJobDescription,
+    inputSchema: windowsJobInput,
+    handler: async args => {
+      if (!context.instanceId || !context.windowsJob) throw new Error('Windows jobs need a connected Harness session.');
+      return context.windowsJob({ session: context.instanceId, request: WindowsJobArgs.parse(args) });
+    },
+  }, {
     name: 'reset_node_connection',
     description: RESET_NODE_CONNECTION_DESCRIPTION,
     inputSchema,
@@ -235,6 +246,7 @@ export function createNodeConnectionForwarderTools(
     },
   });
   return [
+    forward('windows_job', windowsJobDescription, windowsJobInput),
     forward('reset_node_connection', RESET_NODE_CONNECTION_DESCRIPTION, inputSchema),
     forward('issue_remote_node_pairing', ISSUE_REMOTE_NODE_PAIRING_DESCRIPTION, issuePairingInputSchema),
     forward('install_test_browser_extension', INSTALL_TEST_BROWSER_EXTENSION_DESCRIPTION, installTestExtensionInputSchema),

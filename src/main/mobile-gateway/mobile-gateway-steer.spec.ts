@@ -62,6 +62,41 @@ describe('Mobile steering HTTP boundary', () => {
     expect((await post('steer', { message: 'change course' }, 'a', false)).status).toBe(401);
     expect(source.steerInput).not.toHaveBeenCalled();
   });
+  it('releases Send, Steer and Send now at provider acceptance while their replies are still running', async () => {
+    const instance = source.getInstance('a')!;
+    instance.status = 'idle';
+    const first = 'mobile-' + crypto.randomUUID();
+    const second = 'mobile-' + crypto.randomUUID();
+    const third = 'mobile-' + crypto.randomUUID();
+    let fail!: (error: Error) => void;
+    const turn = new Promise<void>((_, reject) => { fail = reject; });
+    const accepted: string[] = [];
+    const take = (options?: { userMessageId?: string; onProviderInputDelivered?: () => void }) => {
+      instance.status = 'busy';
+      if (options?.userMessageId) accepted.push(options.userMessageId);
+      options?.onProviderInputDelivered?.();
+      return turn;
+    };
+    vi.mocked(source.sendInput).mockImplementation((_id, _text, _files, options) => take(options));
+    vi.mocked(source.steerInput).mockImplementation((_id, _text, _files, _origin, options) => take(options));
+    const send = post('input', { message: 'first', idempotencyKey: first });
+    try {
+      await vi.waitFor(() => expect(source.sendInput).toHaveBeenCalledTimes(1));
+      const steer = post('steer', { message: 'change', idempotencyKey: second });
+      await vi.waitFor(() => expect(source.steerInput).toHaveBeenCalledTimes(1));
+      expect((await send).status).toBe(200);
+      expect((await steer).status).toBe(200);
+      expect(await (await post('steer', { message: 'change', idempotencyKey: second })).json()).toMatchObject({ duplicate: true });
+      const queued = await post('input', { message: 'change', idempotencyKey: third });
+      expect(await queued.json()).toMatchObject({ queued: true, queueId: third });
+      expect((await post(`queue/${third}/send-now`, undefined)).status).toBe(200);
+      expect((await post(`queue/${third}/send-now`, undefined)).status).toBe(404);
+      expect(accepted).toEqual([first, second, third]);
+    } finally {
+      fail(new Error('turn interrupted after acceptance'));
+      await send;
+    }
+  });
   it('rejects a missing session', async () => {
     expect((await post('steer', { message: 'change course' }, 'missing')).status).toBe(404);
     expect(source.steerInput).not.toHaveBeenCalled();
@@ -70,7 +105,8 @@ describe('Mobile steering HTTP boundary', () => {
     const response = await post('steer', { message: 'change course', attachments: [attachment] });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(source.steerInput).toHaveBeenCalledExactlyOnceWith('a', 'change course', [attachment], { kind: 'person', typedAt: expect.any(Number) });
+    expect(source.steerInput).toHaveBeenCalledExactlyOnceWith('a', 'change course', [attachment], { kind: 'person', typedAt: expect.any(Number) },
+      { userMessageId: undefined, onProviderInputDelivered: expect.any(Function) });
     expect(source.sendInput).not.toHaveBeenCalled();
     expect(source.interruptInstance).not.toHaveBeenCalled();
     const snapshot = await fetch(`${base}/api/snapshot`, { headers: { authorization: `Bearer ${token}` } }).then(r => r.json());
@@ -93,9 +129,12 @@ describe('Mobile steering HTTP boundary', () => {
   it('marks both a normal Send and a steer from the phone as typed by a person', async () => {
     source.getInstance('a')!.status = 'idle';
     expect((await post('input', { message: 'land it anyway' })).status).toBe(200);
-    expect(source.sendInput).toHaveBeenCalledExactlyOnceWith('a', 'land it anyway', undefined, { origin: { kind: 'person', typedAt: expect.any(Number) } });
+    expect(source.sendInput).toHaveBeenCalledExactlyOnceWith('a', 'land it anyway', undefined, {
+      origin: { kind: 'person', typedAt: expect.any(Number) }, onProviderInputDelivered: expect.any(Function),
+    });
     expect((await post('steer', { message: 'change course' })).status).toBe(200);
-    expect(source.steerInput).toHaveBeenLastCalledWith('a', 'change course', undefined, { kind: 'person', typedAt: expect.any(Number) });
+    expect(source.steerInput).toHaveBeenLastCalledWith('a', 'change course', undefined, { kind: 'person', typedAt: expect.any(Number) },
+      { userMessageId: undefined, onProviderInputDelivered: expect.any(Function) });
   });
   it('keeps normal Send queued during an active turn', async () => {
     expect(await (await post('input', { message: 'later' })).json()).toMatchObject({ ok: true, queued: true });
@@ -117,7 +156,7 @@ describe('Mobile steering HTTP boundary', () => {
     expect(await snapshot()).toEqual(queued);
     expect((await post(action, undefined)).status).toBe(200);
     expect(source.steerInput).toHaveBeenLastCalledWith('a', 'first', [attachment],
-      { kind: 'person', typedAt: queued[1].enqueuedAt });
+      { kind: 'person', typedAt: queued[1].enqueuedAt }, { userMessageId: queueId, onProviderInputDelivered: expect.any(Function) });
     expect(await snapshot()).toEqual([queued[0]]);
     expect((await post(action, undefined)).status).toBe(404);
     expect(source.steerInput).toHaveBeenCalledTimes(2);
@@ -147,7 +186,8 @@ describe('Mobile steering HTTP boundary', () => {
     }
     expect((await pending).status).toBe(200);
     expect(source.steerInput).toHaveBeenCalledExactlyOnceWith('a', '', [attachment],
-      { kind: 'person', typedAt: expect.any(Number) });
+      { kind: 'person', typedAt: expect.any(Number) },
+      { userMessageId: queueId, onProviderInputDelivered: expect.any(Function) });
   });
   it('returns manager rejection without attempting normal delivery', async () => {
     vi.mocked(source.steerInput).mockRejectedValueOnce(new Error('Steer refused'));
@@ -158,7 +198,8 @@ describe('Mobile steering HTTP boundary', () => {
   it('allows attachment-only steering at the declared size boundary', async () => {
     const attachments = [{ ...attachment, size: 50 * 1024 * 1024 }];
     expect((await post('steer', { message: '', attachments })).status).toBe(200);
-    expect(source.steerInput).toHaveBeenCalledWith('a', '', attachments, { kind: 'person', typedAt: expect.any(Number) });
+    expect(source.steerInput).toHaveBeenCalledWith('a', '', attachments, { kind: 'person', typedAt: expect.any(Number) },
+      { userMessageId: undefined, onProviderInputDelivered: expect.any(Function) });
   });
   for (const action of ['input', 'steer']) {
     it('retains the 8 MiB transfer cap on ' + action, async () => {

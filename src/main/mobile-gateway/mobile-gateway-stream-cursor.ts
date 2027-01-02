@@ -124,6 +124,7 @@ export class MobileGatewayStreamCursor {
 }
 
 function messageIdentity(message: OutputMessage): string {
+  if (message.type === 'user') return `user:${message.id}`;
   return `${message.timestamp}\u0000${message.content}`;
 }
 

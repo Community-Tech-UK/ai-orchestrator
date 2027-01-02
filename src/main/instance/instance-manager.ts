@@ -1391,6 +1391,7 @@ export class InstanceManager extends EventEmitter {
     message: string,
     attachments?: FileAttachment[],
     origin?: PersonInputOrigin,
+    delivery?: Pick<InstanceSendInputOptions, 'userMessageId' | 'onProviderInputDelivered'>,
   ): Promise<void> {
     return this.runSessionOperation(async () => {
       const instance = this.state.getInstance(instanceId);
@@ -1417,7 +1418,7 @@ export class InstanceManager extends EventEmitter {
         logger.info('Steer input queued behind provider compaction without interrupting', { instanceId });
       }
 
-      await this.sendInput(instanceId, message, attachments, { origin });
+      await this.sendInput(instanceId, message, attachments, { origin, ...delivery });
     });
   }
 

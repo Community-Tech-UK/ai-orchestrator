@@ -48,6 +48,7 @@ describe('MCPToolSearchService browser routing hints', () => {
     const hint = service.getServerSummaries()[0]?.searchHint ?? '';
 
     expect(hint).toContain('one executable with exact argv');
+    expect(hint).toContain('For Hyper-V setup discover windows_job');
     expect(hint).toContain('shared Chrome session');
     expect(hint).toContain('stay on the coordinator');
   });

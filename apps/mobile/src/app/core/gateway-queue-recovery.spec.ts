@@ -40,6 +40,33 @@ function setup() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('GatewayClient queue recovery boundary', () => {
+  it('finds a queued send after both the reply and live update were lost', async () => {
+    const { client, fetchMock } = setup();
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init.method === 'POST') throw new TypeError('Disconnected');
+      if (!url.endsWith('/snapshot')) return new Response('[]');
+      const id = JSON.parse(fetchMock.mock.calls[0][1].body).idempotencyKey;
+      return new Response(JSON.stringify({ ...SNAPSHOT, instances: [{ ...SNAPSHOT.instances[0],
+        queuedMessages: [{ id, message: 'Second', hasAttachments: false, enqueuedAt: 2, attempts: 0 }] }] }));
+    });
+    await expect(client.sendInput('session', 'Second')).resolves.toEqual({ queued: true });
+    expect(client.snapshot()?.instances[0].queuedMessages?.[0].id).toMatch(/^mobile-/);
+    expect(client.messagesFor('session')).toEqual([]);
+    expect(fetchMock.mock.calls.filter(([,init]) => init.method === 'POST')).toHaveLength(1);
+  });
+
+  it('honours an accepted Send now even when its reply is lost', async () => {
+    const { client, fetchMock, receive } = setup();
+    fetchMock.mockRejectedValueOnce(new TypeError('Disconnected'));
+    const pending = client.sendQueuedNow('session', 'q2');
+    receive({ type: 'instance-output', data: { instanceId: 'session', seq: 1, message: {
+      id: 'q2', type: 'user', content: 'Second', timestamp: 2, metadata: { deliveryState: 'accepted' },
+    } } });
+    await pending;
+    expect(client.snapshot()?.instances[0].queuedMessages?.map(item => item.id)).toEqual(['q1']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('sends by id and refreshes the conversation only after confirmation', async () => {
     const { client, fetchMock } = setup();
     const load = vi.spyOn(client, 'loadMessages').mockResolvedValue(undefined);

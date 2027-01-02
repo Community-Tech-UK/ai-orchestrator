@@ -1,7 +1,17 @@
 import type { MobileMessageDto } from './models';
 
+export class UnconfirmedInputError extends Error {
+  constructor(readonly messageId: string) {
+    super('Check the conversation before sending this message again.');
+  }
+}
+
 export const LOCAL_MESSAGE_ID_PREFIX = 'local-';
 const LOCAL_ECHO_REPLACE_WINDOW_MS = 2 * 60_000;
+
+export function hasAcceptedInput(messages: MobileMessageDto[], id: string): boolean {
+  return messages.some(row => row.id === id && row.type === 'user' && row.metadata?.['deliveryState'] === 'accepted');
+}
 
 export function findOptimisticUserEchoIndex(
   messages: MobileMessageDto[],
@@ -22,6 +32,9 @@ function isOptimisticEchoOf(local: MobileMessageDto, incoming: MobileMessageDto)
   if (!local.id.startsWith(LOCAL_MESSAGE_ID_PREFIX) || local.type !== 'user') {
     return false;
   }
+  // Current gateways return the phone's exact id, even for two identical prompts.
+  if (incoming.id.startsWith('mobile-')) return local.id === LOCAL_MESSAGE_ID_PREFIX + incoming.id;
+  // Older gateways assign their own ids. This only replaces a visual placeholder.
   if (local.content !== incoming.content) {
     return false;
   }

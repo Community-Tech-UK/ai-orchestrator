@@ -28,7 +28,7 @@
   <app-session-family [instanceId]="instanceId()" />
   <button class="session-summary" type="button" (click)="detailsOpen.set(true)" aria-haspopup="dialog">
     Auto-approve {{ autoApproval() }} · {{ instance()?.model || 'Default model' }} ·
-    Context {{ instance()?.contextPercentage === undefined ? 'unknown' : instance()?.contextPercentage + '%' }}
+    Context {{ contextLabel() }}
   </button>
 
   @if (menuOpen()) {
@@ -135,7 +135,7 @@
         <dt>Project</dt><dd>{{ instance()?.projectName || 'No workspace' }}</dd>
         <dt>Folder</dt><dd>{{ instance()?.workingDirectory || 'No workspace' }}</dd>
         <dt>Provider and model</dt><dd>{{ instance()?.provider || 'Unknown' }} · {{ instance()?.model || 'Default' }}</dd>
-        <dt>Context used</dt><dd>{{ instance()?.contextPercentage === undefined ? 'Not reported' : instance()?.contextPercentage + '%' }}</dd>
+        <dt>Context used</dt><dd>{{ instance()?.contextPercentage === undefined ? 'Not reported' : contextLabel() }}</dd>
         <dt>Auto-approve</dt><dd>{{ autoApproval() }}</dd>
         <dt>Status</dt><dd>{{ activityLabel() }}</dd>
         <dt>Keyboard help</dt><dd>Return adds a line. ⌘/Ctrl + Return sends.</dd>

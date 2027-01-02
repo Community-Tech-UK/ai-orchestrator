@@ -14,6 +14,7 @@ describe('createOrchestratorToolsForwarderTools', () => {
       'list_remote_nodes',
       'run_on_node',
       'exec_on_node',
+      'windows_job',
       'reset_node_connection',
       'issue_remote_node_pairing',
       'install_test_browser_extension',

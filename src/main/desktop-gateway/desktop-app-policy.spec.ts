@@ -29,6 +29,11 @@ function statusAt(
   return decideDesktopAppPolicy(descriptor, policySettings, level).status;
 }
 
+it.each(['guarded', 'trusted', 'unrestricted'] as const)('blocks Windows approvals even when allowlisted at %s', level => {
+  const bundleId = 'uk.co.communitytech.harness.windowsapprovals';
+  expect(statusAt(app({ bundleId }), level, settings([bundleId]))).toBe('denied');
+});
+
 const HARNESS = app({
   appId: 'harness',
   displayName: 'Harness',

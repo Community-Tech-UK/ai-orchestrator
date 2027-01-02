@@ -27,6 +27,14 @@ const buildConfig = (overrides: Partial<InstanceCreateConfig> = {}): InstanceCre
 });
 
 describe('buildInstanceRecord', () => {
+  it('leaves personal chats and explicit restores visible even inside a temporary folder', () => {
+    for (const options of [{}, { isRestoredSession: true, agentOpenedBy: { kind: 'project' as const, ownerId: 'owner' } }]) {
+      const instance = buildInstanceRecord(buildConfig({ workingDirectory: '/private/tmp/aio-review-check/ten', ...options }),
+        buildAgent(), { defaultYoloMode: false, getParent: () => undefined });
+      expect(instance.metadata).toBeUndefined();
+    }
+  });
+
   it('validates and retains explicit OpenCode folders without sharing caller ownership', () => {
     const additionalDirectories = ['/repo/shared', 'C:\\shared'];
     const deps = { defaultYoloMode: false, getParent: () => undefined };

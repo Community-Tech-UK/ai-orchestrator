@@ -24,9 +24,15 @@ const LIVE_TEST_FOLDER = /^(?:\/private)?\/tmp\/aio-lt-/;
  * looks at, so it stays listed.
  */
 export function archivedAtOnClose(
-  workingDirectory: string, userDataDir: string, { metadata, status }: Pick<Instance, 'metadata' | 'status'>,
+  workingDirectory: string, userDataDir: string,
+  { metadata, status, agentOpenedBy }: Pick<Instance, 'metadata' | 'status' | 'agentOpenedBy'>,
 ): number | undefined {
   if (LIVE_TEST_FOLDER.test(userDataDir)) return undefined;
+  // A stopped trial can no longer take input. Its owner can still read the
+  // failure in History without leaving a dead project in the list.
+  if (agentOpenedBy?.kind === 'trial' && isThrowawayChat(metadata) && (status === 'error' || status === 'failed')) {
+    return Date.now();
+  }
   // Shutdown closes sessions too. Don't bury a failure or an unanswered request.
   if (metadata?.['automationRevealed'] === true || isAutomationAttentionStatus(status)) return undefined;
   return LIVE_TEST_FOLDER.test(workingDirectory) || isThrowawayChat(metadata) ? Date.now() : undefined;

@@ -7,6 +7,15 @@ function message(id: string, timestamp: number, content = id): OutputMessage {
 }
 
 describe('MobileGatewayStreamCursor', () => {
+  it('uses the exact user id for simultaneous identical attachment sends', () => {
+    const cursor = new MobileGatewayStreamCursor();
+    const first = { ...message('first', 10, ''), type: 'user' as const };
+    const second = { ...first, id: 'second' };
+    const receipt = cursor.recordLive('session', [first, second], first);
+    expect(receipt.message).toBe(first);
+    expect(receipt.bufferIndex).toBe(0);
+  });
+
   it('advances streamSeq only when a live output is recorded', () => {
     const cursor = new MobileGatewayStreamCursor();
     const buffer = [message('a', 1), message('b', 2)];
